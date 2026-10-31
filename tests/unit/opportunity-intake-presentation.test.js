@@ -20,7 +20,8 @@ function metric() {
   const value = observations.map(row => ({ key: row.source_key, label: row.label, source_kind: row.source_kind,
     count: row.record_count, won_count: row.won_count, lost_count: row.lost_count, closed_count: row.closed_count,
     nonclosed_count: row.nonclosed_count, unknown_status_count: row.unknown_status_count, value: row.rate }));
-  return { key: KEY, metric_key: KEY, name: 'Intake', title: 'Intake', current: value, value, status: receipt.status,
+  // Core labels each governed result it produces (LANA-AI governed-presentation.model.js).
+  return { presentation_status: 'verified', key: KEY, metric_key: KEY, name: 'Intake', title: 'Intake', current: value, value, status: receipt.status,
     format: 'distribution', unit: 'percent', currency: null, aggregation: 'report_window', metadata: {
       canonical_metric_key: KEY, definition_version: 'opportunity-intake-closed-win-rate-v1', organization_id: org,
       provenance: 'calculated', observation_receipt: receipt } };
@@ -48,15 +49,13 @@ test('ordinary same-bare-key custom scalar remains on its original card path', (
   const html = page('dashboard-detail.js', 'renderMetricCard').renderMetricCard({ key: 'conversion_by_source', name: 'Custom', current: 12, value: 12, format: 'number' });
   expect(html).toContain('Custom'); expect(html).not.toContain('Closed (won + lost)');
 });
-test.each(['receipt', 'null-row', 'rate', 'denominator', 'manual', 'scalar', 'organization'])('%s substitution is visibly unavailable', defect => {
+// The governed contract checks (tampered rows, receipts, overrides) run in Core
+// (LANA-AI assert*Calculation); the browser renders only what Core labels verified.
+test.each(['receipt', 'core_unavailable', 'unlabelled'])('%s result is visibly unavailable', defect => {
   const m = metric();
   if (defect === 'receipt') delete m.metadata.observation_receipt;
-  if (defect === 'null-row') m.metadata.observation_receipt.observations[0] = null;
-  if (defect === 'rate') m.value[0].value = 0;
-  if (defect === 'denominator') m.value[0].closed_count++;
-  if (defect === 'manual') m.metadata.manual_override = true;
-  if (defect === 'scalar') m.value = 50;
-  if (defect === 'organization') m.metadata.organization_id = 'foreign';
+  if (defect === 'core_unavailable') m.presentation_status = 'unavailable';
+  if (defect === 'unlabelled') delete m.presentation_status;
   expect(helper.renderCard(m)).toContain('Opportunity intake evidence unavailable');
 });
 test('partial coverage diagnostics and zero rates remain visible with missing denominator distinct', () => {

@@ -17,20 +17,21 @@ function metric(status = 'complete') {
   const value = totals.map(row => ({ key: row.currency, label: row.currency, currency: row.currency, value: row.positive_amount,
     positive_amount: row.positive_amount, negative_amount: row.negative_amount,
     positive_count: row.positive_count, negative_count: row.negative_count, zero_count: row.zero_count }));
-  return { key: KEY, metric_key: KEY, title: 'Pipeline', name: 'Pipeline', value, current: value, format: 'distribution',
+  // Core labels each governed result it produces (LANA-AI governed-presentation.model.js).
+  return { presentation_status: 'verified', key: KEY, metric_key: KEY, title: 'Pipeline', name: 'Pipeline', value, current: value, format: 'distribution',
     unit: 'currency', aggregation: 'current_snapshot', status, metadata: { observation_receipt: receipt,
       definition_version: 'current-open-active-positive-pipeline-v1', organization_id: receipt.organization_id, canonical_metric_key: KEY, provenance: 'calculated' } };
 }
 
-test('positive-only policy is explicit and stale signed calculations cannot certify current totals', () => {
+test('positive-only policy is explicit; a calculation Core did not verify cannot certify current totals', () => {
   const m = metric();
   const shown = helper().currentPipelinePresentation(m);
   expect(shown.status).toBe('complete');
   expect(shown.rows.every(row => row.value === '0')).toBe(true);
   const html = helper().renderCurrentPipeline(shown);
   expect(html).toContain('Pipeline amount'); expect(html).toContain('Excluded negative amount');
-  m.metadata.definition_version = m.metadata.observation_receipt.definition_version;
-  for (const row of m.value) row.value = row.negative_amount;
+  // A stale signed calculation is refused by Core's contract, which then labels it unavailable.
+  m.presentation_status = 'unavailable';
   expect(helper().currentPipelinePresentation(m).status).toBe('unverified');
 });
 function helper() {
@@ -70,14 +71,13 @@ test('unrelated scalar dashboard preserves its legacy formatting', () => {
   const html = page('js/admin/dashboard-detail.js', 'renderMetricCard').renderMetricCard({ metric_key: 'custom', value: 7, format: 'number' });
   expect(html).toContain('7'); expect(html).not.toContain('Current stock');
 });
-test.each(['amount', 'receipt', 'manual', 'currency', 'coverage', 'null_child'])('governed %s mismatch is visibly unverified', defect => {
+// The governed contract checks (tampered rows, receipts, overrides) run in Core
+// (LANA-AI assert*Calculation); the browser renders only what Core labels verified.
+test.each(['receipt', 'core_unavailable', 'unlabelled'])('governed %s result is visibly unverified', defect => {
   const m = metric();
-  if (defect === 'amount') m.value[0].value = '999';
   if (defect === 'receipt') delete m.metadata.observation_receipt;
-  if (defect === 'manual') m.override = true;
-  if (defect === 'currency') m.value[0].currency = 'USD';
-  if (defect === 'coverage') m.metadata.observation_receipt.coverage = {};
-  if (defect === 'null_child') m.metadata.observation_receipt.currency_totals[0] = null;
+  if (defect === 'core_unavailable') m.presentation_status = 'unavailable';
+  if (defect === 'unlabelled') delete m.presentation_status;
   const html = page('js/admin/dashboard-detail.js', 'renderMetricCard').renderMetricCard(m);
   expect(html).toContain('Current pipeline evidence unavailable'); expect(html).not.toContain('-9007199254740993');
 });

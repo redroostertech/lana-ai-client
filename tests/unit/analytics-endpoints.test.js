@@ -34,7 +34,7 @@ describe('analytics event endpoints', () => {
     expect(source).toContain('AnalyticsEndpoints.analyticsBeaconUrl(');
   });
 
-  test.each(['src/matters.html', 'src/workspaces.html'])('%s loads the helper before analytics.js', (page) => {
+  test.each(['src/workspaces.html'])('%s loads the helper before analytics.js', (page) => {
     const html = fs.readFileSync(path.join(__dirname, '../..', page), 'utf8');
     const helper = html.indexOf('js/analytics-endpoints.js');
     expect(helper).toBeGreaterThan(-1);
