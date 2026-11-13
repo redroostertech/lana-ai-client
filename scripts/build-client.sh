@@ -417,6 +417,16 @@ fetch_client_parts() {
     print_success "Native parts are in build/parts/"
 }
 
+# Places the pinned Visual C++ runtime files a Windows package carries beside its
+# exe in build/vc-runtime (vc-runtime/vc-runtime-pin.json). Checked again before
+# and after packing.
+fetch_vc_runtime() {
+    print_step "Placing the pinned Visual C++ runtime for Windows..."
+    cd "$PROJECT_ROOT"
+    node scripts/fetch-vc-runtime.js
+    print_success "Visual C++ runtime is in build/vc-runtime/"
+}
+
 bundle_electron() {
     print_step "Bundling Electron files with current version..."
     cd "$PROJECT_ROOT"
@@ -496,6 +506,7 @@ build_app() {
             ;;
         windows|win)
             print_info "Building for Windows x64..."
+            fetch_vc_runtime
             npm run build:win
             ;;
         linux)
@@ -511,6 +522,7 @@ build_app() {
             npm run build:mac-x64
             keep_mac_feed x64
             print_info "Step 3/4: Building Windows..."
+            fetch_vc_runtime
             npm run build:win
             # With per-target parts, Linux is built only when its parts were fetched.
             if [ -d "$PROJECT_ROOT/build/parts" ] && [ ! -d "$PROJECT_ROOT/build/parts/linux-x64" ]; then
