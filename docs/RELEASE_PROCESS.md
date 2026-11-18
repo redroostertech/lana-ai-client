@@ -120,6 +120,9 @@ app updates from is the `.zip` (Squirrel.Mac needs it); Windows uses the NSIS `.
 - Below `client.min_version` the update is required: LANA blocks use and shows the download
   until it installs.
 - A newer app never downgrades unless the firm's policy has `client_rollback` on.
+- Packaged builds trust only the `lana-release-prod` signing key: `scripts/bundle-electron.js` leaves the
+  dev key out. An internal test build that must accept dev-signed releases sets
+  `LANA_TRUST_DEV_RELEASE_KEY=1` when bundling; never for a customer build.
 
 **Check what a firm's computers are told:**
 ```bash

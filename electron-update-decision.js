@@ -19,22 +19,8 @@
 const crypto = require('crypto');
 const semver = require('semver');
 
-/**
- * Release signing keys, the same as LANA-AI infra/lib/release/verify.js TRUSTED_KEYS.
- * Rotation adds the new key here in one app release before signing with it.
- */
-const TRUSTED_KEYS = Object.freeze({
-  'lana-release-prod': [
-    '-----BEGIN PUBLIC KEY-----',
-    'MCowBQYDK2VwAyEAr+t483lYkLZOioFuJcKifU8PtwIYliLSzaPgwK4vzAU=',
-    '-----END PUBLIC KEY-----'
-  ].join('\n'),
-  'lana-release-dev': [
-    '-----BEGIN PUBLIC KEY-----',
-    'MCowBQYDK2VwAyEALXGbJRlQoGhwQRrg/58RKspHyns3Vi5qQVQh7TkRSbE=',
-    '-----END PUBLIC KEY-----'
-  ].join('\n')
-});
+// Release signing keys: production only in packaged builds (electron-release-keys.js).
+const { TRUSTED_KEYS } = require('./electron-release-keys');
 
 const SHA256 = /^[0-9a-f]{64}$/;
 

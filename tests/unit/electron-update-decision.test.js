@@ -25,8 +25,8 @@ describe('verifyManifestFiles', () => {
     expect(D.verifyManifestFiles({ json: pretty, sig, key: key.keyId }, key.trustedKeys)).toMatchObject({ valid: false, error: 'manifest is not canonical' });
   });
 
-  test('the real release keys are the app\'s default trust', () => {
-    expect(Object.keys(D.TRUSTED_KEYS)).toEqual(['lana-release-prod', 'lana-release-dev']);
+  test('the release keys are the app\'s default trust (dev only in source and test builds)', () => {
+    expect(Object.keys(D.TRUSTED_KEYS)).toContain('lana-release-prod');
     expect(D.verifyManifestFiles(sign(manifest(), key)).valid).toBe(false);
   });
 });
