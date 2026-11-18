@@ -10,7 +10,7 @@
  * whether CI verified its signature. Also the client commit and the parts the
  * installers packaged (from this checkout's pin files).
  *
- * LANA-AI's release-build workflow downloads the file this writes
+ * LANA-AI's assemble step (scripts/release/steps/assemble-release-inputs.sh) runs this on the collected installers and reads the file it writes
  * (client-release-section.json) and passes it to write-release-inputs.js.
  *
  *   node scripts/write-client-release-section.js --dist <dir with the built files>

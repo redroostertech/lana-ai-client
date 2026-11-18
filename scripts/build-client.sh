@@ -185,6 +185,12 @@ ENVIRONMENT:
                              are never printed. Each package step then uses its own target's
                              parts (scripts/parts-before-pack.js). Without build/parts the build
                              uses build/pip, build/redactor and build/engine as they are.
+    CSC_NAME                 Mac: the Developer ID Application identity in this Mac's keychain.
+    APPLE_KEYCHAIN_PROFILE   Mac: notarytool keychain profile (xcrun notarytool store-credentials);
+                             notarizes without asking for Apple ID credentials.
+    LANA_WIN_CERT_SHA1       Windows: SHA-1 thumbprint of the code-signing certificate in this
+                             machine's certificate store (Authenticode via signtool).
+    LANA_NONINTERACTIVE=1    Never prompt; refuse (exit 2) when a credential is missing.
 
 OUTPUT:
     Built applications will be in: ./dist/
@@ -496,7 +502,7 @@ build_app() {
             ;;
         windows|win)
             print_info "Building for Windows x64..."
-            npm run build:win
+            npm run build:win -- ${WIN_SIGN_ARGS[@]+"${WIN_SIGN_ARGS[@]}"}
             ;;
         linux)
             print_info "Building for Linux (AppImage, deb, rpm)..."
@@ -511,7 +517,7 @@ build_app() {
             npm run build:mac-x64
             keep_mac_feed x64
             print_info "Step 3/4: Building Windows..."
-            npm run build:win
+            npm run build:win -- ${WIN_SIGN_ARGS[@]+"${WIN_SIGN_ARGS[@]}"}
             # With per-target parts, Linux is built only when its parts were fetched.
             if [ -d "$PROJECT_ROOT/build/parts" ] && [ ! -d "$PROJECT_ROOT/build/parts/linux-x64" ]; then
                 print_info "Step 4/4: Skipping Linux (build/parts has no linux-x64)."
@@ -695,6 +701,13 @@ stage_release_for_r2_upload() {
 ###############################################################################
 
 # Apple signing and notarization apply only to mac targets.
+# Windows Authenticode from a certificate in this machine's store, chosen by its
+# SHA-1 thumbprint (LANA_WIN_CERT_SHA1). The certificate never leaves the store.
+WIN_SIGN_ARGS=()
+if [ -n "$LANA_WIN_CERT_SHA1" ]; then
+    WIN_SIGN_ARGS=("-c.win.signtoolOptions.certificateSha1=$LANA_WIN_CERT_SHA1")
+fi
+
 needs_apple_credentials() {
     case "$PLATFORM" in mac|all) return 0 ;; *) return 1 ;; esac
 }
@@ -708,7 +721,16 @@ main() {
     # Apple Developer credentials for signing and notarization, only when a
     # mac target is built. They can be set as environment variables or are
     # prompted for interactively.
-    if needs_apple_credentials; then
+    # A notarytool keychain profile (APPLE_KEYCHAIN_PROFILE, made once with
+    # `xcrun notarytool store-credentials`) keeps the Apple credentials in this
+    # Mac's keychain; electron-builder notarizes with it and nothing is asked.
+    # LANA_NONINTERACTIVE=1 (release steps) refuses instead of prompting.
+    if needs_apple_credentials && [ -z "$APPLE_KEYCHAIN_PROFILE" ] && [ "$LANA_NONINTERACTIVE" = "1" ] \
+        && { [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PASSWORD" ]; }; then
+        print_error "Notarization needs APPLE_KEYCHAIN_PROFILE (or APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID); not prompting (LANA_NONINTERACTIVE=1)."
+        exit 2
+    fi
+    if needs_apple_credentials && [ -z "$APPLE_KEYCHAIN_PROFILE" ]; then
     if [ -z "$APPLE_TEAM_ID" ]; then
         echo -e "${YELLOW}Apple Developer credentials required for signing/notarization${NC}"
         echo ""
