@@ -1,0 +1,61 @@
+/* "Restart to update" banner (js/app-update-banner.js). Fixed at the bottom of the app
+   shell, so it never covers the engine and reachability banners at the top; shown only
+   while a downloaded update waits for a restart. Its tokens carry light and dark. */
+
+.lana-app-update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  z-index: var(--lex-z-toast, 9000);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-radius-lg, 12px);
+  background: var(--lex-bg-elevated);
+  color: var(--lex-text-primary);
+  box-shadow: var(--lex-shadow-lg, 0 10px 30px rgba(0, 0, 0, 0.12));
+  font-family: var(--lex-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+  font-size: var(--lex-body-sm-size, 0.875rem);
+  font-weight: var(--lex-weight-medium, 500);
+  transform: translate(-50%, 140%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease, visibility 0s 0.4s;
+}
+
+.lana-app-update-banner--visible {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease, visibility 0s;
+}
+
+.lana-app-update-banner__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The same blue dot the status banners use, so it reads as news, not a warning. */
+.lana-app-update-banner__text::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  border-radius: var(--lex-radius-full, 9999px);
+  background: var(--lex-status-info);
+  vertical-align: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lana-app-update-banner,
+  .lana-app-update-banner--visible {
+    transition: none;
+  }
+}

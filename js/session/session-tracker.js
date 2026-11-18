@@ -173,7 +173,9 @@ class SessionTracker {
       // SECURITY FIX: Server generates session_id (no longer client-controlled)
       const response = await this.makeApiRequest('/api/v1/session-tracking/start', 'POST', {
         client_type: 'desktop',
-        client_version: require('electron').app.getVersion()
+        client_version: require('electron').app.getVersion(),
+        // The fleet view counts apps by version and platform (updates contract section 2).
+        client_platform: `${process.platform}-${process.arch}`
       });
 
       if (response.status === 'success' && response.session_id) {

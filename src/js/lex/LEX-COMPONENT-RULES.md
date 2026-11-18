@@ -1217,7 +1217,7 @@ Pages listed in `FULL_RELOAD_PAGES` bypass the SPA router entirely — clicking 
 // These pages have their own shell or no shell at all:
 'login.html', 'activate.html', 'password-reset.html',
 'error.html', 'auth_error.html', 'logged_out.html',
-'onboarding.html', 'demo.html', 'update-dialog.html',
+'onboarding.html', 'demo.html', 'app-update.html',
 'app.html',     // The SPA entry point itself
 'index.html',   // V1 legacy dashboard
 'matters.html', 'storage.html', 'connectors.html'  // V1 legacy pages

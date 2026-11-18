@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en" data-lex-theme="auto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Updating LANA</title>
+  <script src="js/lex/lex.theme.js"></script>
+  <link rel="stylesheet" href="css/lex-tokens.css">
+  <link rel="stylesheet" href="css/app-update.css">
+</head>
+<body class="au-body">
+  <!-- A required version blocks use until it is installed (electron-updater-custom.js). -->
+  <main class="au-main" aria-live="polite">
+    <lex-brand-mark id="au-mark" animation="spinner" size="96"></lex-brand-mark>
+    <h1 id="au-title" class="au-title">LANA needs to update</h1>
+    <p id="au-summary" class="au-summary"></p>
+    <lex-progress-bar id="au-progress" class="au-progress" value="0" size="md"></lex-progress-bar>
+    <p id="au-detail" class="au-detail"></p>
+    <div class="au-actions">
+      <lex-btn id="au-retry" variant="primary" label="Try again" hidden></lex-btn>
+    </div>
+  </main>
+
+  <script src="js/lex/lex.core.js"></script>
+  <script src="js/lex/lex.icons.js"></script>
+  <script src="js/lex/index.js"></script>
+  <script src="js/lex/components/foundation/lex-btn.js"></script>
+  <script src="js/lex/components/foundation/lex-progress-bar.js"></script>
+  <script src="js/vendor/lottie_light.min.js"></script>
+  <script src="js/lex/brand/lex-brand-animations.js"></script>
+  <script src="js/lex/components/foundation/lex-brand-mark.js"></script>
+  <script src="js/app-update.model.js"></script>
+  <script src="js/pages/app-update.js"></script>
+</body>
+</html>

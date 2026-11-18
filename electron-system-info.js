@@ -5,7 +5,7 @@
  *
  *   systemInfo(deps)            the About and Language & region facts
  *   registerSystemInfoIpc(...)  settings:system-info, settings:update-status,
- *                               settings:check-for-updates, settings:install-update
+ *                               settings:check-for-updates, settings:install-update (restart now)
  *
  * Nothing here is sent anywhere. The computer name is shown only on this computer.
  */
@@ -76,39 +76,24 @@ function systemInfo({ app, displayVersion, processRef = process, osRef = os, sta
   };
 }
 
-/** The last check's result as Settings shows it; the raw error never leaves main. */
-function resultView(info) {
-  if (!info) return null;
-  return {
-    updateAvailable: Boolean(info.updateAvailable),
-    updateRequired: Boolean(info.updateRequired),
-    version: info.version || null,
-    releaseNotes: info.releaseNotes || null,
-    message: info.message || null,
-    error: info.error ? 'LANA could not reach the update service.' : null,
-  };
-}
-
 /**
  * @param {Electron.IpcMain} ipcMain
  * @param {object} deps
  * @param {Electron.App} deps.app
  * @param {() => string} deps.displayVersion
- * @param {(serverUrl: string|null, token: null, orgId: string|null) => Promise<object>} deps.checkForUpdates
- * @param {() => Date|null} deps.lastChecked
- * @param {() => object|null} deps.lastResult   the last finished check's result (any caller)
- * @param {() => ({url?: string, orgId?: string}|null)} deps.savedServer
- * @param {(serverUrl: string|null) => Promise<void>} deps.installUpdate   the existing update dialog flow
+ * @param {() => object|null} deps.appUpdater   electron-updater-custom.js createAppUpdater(), once started
  * @param {(...args: unknown[]) => void} deps.logError
  */
 function registerSystemInfoIpc(ipcMain, deps) {
-  function status() {
-    const checked = deps.lastChecked();
+  function status(state) {
+    const s = state || (deps.appUpdater() ? deps.appUpdater().status() : null);
     return {
       currentVersion: deps.displayVersion(),
       packaged: Boolean(deps.app.isPackaged),
-      lastChecked: checked ? checked.toISOString() : null,
-      result: resultView(deps.lastResult()),
+      lastChecked: s ? s.lastChecked : null,
+      // phase: idle | checking | up_to_date | downloading | ready | error
+      update: s ? { phase: s.phase, version: s.version, required: s.required, rollback: s.rollback,
+        percent: s.percent, notes: s.notes, error: s.error } : null,
     };
   }
 
@@ -124,21 +109,20 @@ function registerSystemInfoIpc(ipcMain, deps) {
   ipcMain.handle('settings:update-status', async () => ({ success: true, status: status() }));
 
   ipcMain.handle('settings:check-for-updates', async () => {
+    const updater = deps.appUpdater();
+    if (!updater) return { success: false, error: 'LANA could not check for updates. Try again.' };
     try {
-      const server = deps.savedServer();
-      await deps.checkForUpdates(server ? server.url || null : null, null, server ? server.orgId || null : null);
-      return { success: true, status: status() };
+      return { success: true, status: status(await updater.check()) };
     } catch (error) {
       deps.logError('[settings] Update check failed', error);
       return { success: false, error: 'LANA could not check for updates. Try again.' };
     }
   });
 
+  // Restart now: installs the update that is ready (quits and starts LANA again).
   ipcMain.handle('settings:install-update', async () => {
-    const server = deps.savedServer();
-    // The existing flow: it checks again, then shows the update window with its progress.
-    deps.installUpdate(server ? server.url || null : null).catch((error) => deps.logError('[settings] Update install failed', error));
-    return { success: true };
+    const updater = deps.appUpdater();
+    return { success: Boolean(updater && updater.restartNow()) };
   });
 }
 

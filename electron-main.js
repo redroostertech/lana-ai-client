@@ -97,6 +97,7 @@ const { refreshHostedDiscovery, verifyServer, discoverByDomain } = require('./el
 // The box Chef's certificate pin (hardware boxes): one host and port, trusted by
 // the control plane's SHA-256 only; everything else keeps default checks.
 const chefPin = require('./electron-chef-pin');
+const axios = require('axios');
 const { decideWindowOpen } = require('./electron-window-open-policy');
 const { createAppLinkRouter, createFirmSignOut, oldSessionNotice, registerAppLinkIpc, createColdStartQueue, deepLinkFromArgv } = require('./electron-app-links');
 const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, locationPersistence, appearancePersistence } = require('./electron-storage');
@@ -110,7 +111,7 @@ const authTokenStore = createTokenStore({ safeStorage, persistence: authTokenPer
 // Phase 10: the offline copy key, OS-keychain encrypted; none without a keychain.
 const { createOfflineKeyStore } = require('./electron-offline-key');
 const offlineKeyStore = createOfflineKeyStore({ safeStorage, persistence: offlineKeyPersistence });
-const { checkForUpdates, downloadAndInstallUpdate, showOptionalUpdateDialog, showForceUpdateDialog, shouldCheckForUpdates, configureAutoUpdater, getLastUpdateCheck, getLastCheckResult } = require('./electron-updater-custom');
+const { createAppUpdater } = require('./electron-updater-custom');
 const { registerSystemInfoIpc } = require('./electron-system-info');
 const { installLocationPermissionHandlers, registerLocationIpc } = require('./electron-location');
 const { logInfo, logError, logWarn, exportLogs, getLogFilePath } = require('./electron-logger');
@@ -1116,14 +1117,8 @@ function createWindow(serverUrl = null, startPage = 'dashboard.html') {
   // Show window when ready to prevent visual flash
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-
-    // Configure auto-updater with GitHub release feed
-    configureAutoUpdater();
-
-    // Check for updates after window is shown
-    setTimeout(() => {
-      checkAndHandleUpdates(serverUrl);
-    }, 5000); // Wait 5 seconds after launch
+    // The app updates itself: started once, at the first window (electron-updater-custom.js).
+    startAppUpdates();
   });
 
   // Open DevTools in development mode
@@ -1223,13 +1218,7 @@ function createLoginWindow(next = 'login') {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-
-    // Configure auto-updater and check for updates
-    configureAutoUpdater();
-    setTimeout(() => {
-      logInfo('Login window: triggering update check...');
-      checkAndHandleUpdates(null);
-    }, 5000);
+    startAppUpdates();
   });
 
   mainWindow.on('closed', () => {
@@ -1254,65 +1243,80 @@ function createLoginWindow(next = 'login') {
   });
 }
 
-/**
- * Check for updates and handle based on policy
- * @param {string} serverUrl - Server URL
- * @param {{notifyUpToDate?: boolean}} [options] - notifyUpToDate: show a dialog
- *   when no update exists (manual checks only; startup checks stay silent)
- */
-async function checkAndHandleUpdates(serverUrl, options = {}) {
-  try {
-    logInfo('Checking for updates...');
+// ── The app updates itself (updates contract section 6, electron-updater-custom.js) ──
+let appUpdater = null;
 
-    // Get saved server to retrieve orgId
-    const savedServer = getSavedServer();
-    const orgId = savedServer?.orgId || null;
-
-    const updateInfo = await checkForUpdates(serverUrl, null, orgId);
-
-    // Keep the renderer informed either way — pages (admin Updates, banners)
-    // listen on 'update-available' via electronAPI.onUpdateAvailable.
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('update-available', updateInfo);
-    }
-
-    if (!updateInfo.updateAvailable) {
-      logInfo('No updates available');
-      if (options.notifyUpToDate) {
-        dialog.showMessageBox(mainWindow || undefined, {
-          type: 'info',
-          title: 'Check for Updates',
-          message: 'You’re up to date',
-          detail: `Lana AI ${getAppVersion()} is the latest version available.`
-        });
-      }
-      return;
-    }
-
-    // Handle force update
-    if (updateInfo.updateRequired) {
-      logInfo('Force update required');
-      await showForceUpdateDialog(updateInfo, mainWindow);
-      await downloadAndInstallUpdate(serverUrl, null, orgId);
-      return;
-    }
-
-    // Handle optional update
-    logInfo('Optional update available');
-    const choice = await showOptionalUpdateDialog(updateInfo, mainWindow);
-
-    if (choice === 'update') {
-      await downloadAndInstallUpdate(serverUrl, null, orgId);
-    } else if (choice === 'skip') {
-      logInfo('User skipped update');
-      // TODO: Store skipped version to not prompt again
-    } else {
-      logInfo('User chose to update later');
-    }
-
-  } catch (error) {
-    logError('Failed to check/handle updates', error);
+function broadcastAppUpdateState(state) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    win.webContents.send('app-update:state', state);
+    win.webContents.send('update-available', appUpdateInfo(state));
   }
+  enforceRequiredUpdate(state);
+}
+
+/** A required version blocks use: the window shows the update page until it is installed. */
+function enforceRequiredUpdate(state) {
+  if (!state || !state.required || !mainWindow || mainWindow.isDestroyed()) return;
+  if (state.phase !== 'downloading' && state.phase !== 'ready' && state.phase !== 'error') return;
+  const current = mainWindow.webContents.getURL() || '';
+  if (/\/app-update\.html(\?|$)/.test(current)) return;
+  logInfo('[updates] a required version blocks use until it is installed');
+  mainWindow.loadURL(publicPageUrl('app-update.html'));
+}
+
+function startAppUpdates() {
+  if (appUpdater) {
+    enforceRequiredUpdate(appUpdater.status());
+    return;
+  }
+  const { autoUpdater, Provider } = require('electron-updater');
+  const { resolveFiles } = require('electron-updater/out/providers/Provider');
+  const { powerMonitor } = require('electron');
+  appUpdater = createAppUpdater({
+    autoUpdater,
+    Provider,
+    resolveFiles,
+    app,
+    postJson: async (url, body, headers) => {
+      const response = await axios.post(url, body, {
+        httpsAgent: chefPin.httpsAgent(),
+        headers: { 'Content-Type': 'application/json', ...headers },
+        timeout: 10000
+      });
+      return response.data;
+    },
+    savedServer: () => getSavedServer(),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    onState: broadcastAppUpdateState,
+    // Testing only (a local feed): the version-check address.
+    versionCheckUrl: process.env.LANA_CLIENT_VERSION_CHECK_URL || undefined,
+    log: { info: logInfo, warn: logWarn, error: logError }
+  });
+  appUpdater.start();
+}
+
+/** The updater's state in the older updateInfo shape the admin Updates page reads. */
+function appUpdateInfo(state) {
+  const pending = state.phase === 'downloading' || state.phase === 'ready';
+  return {
+    updateAvailable: pending,
+    updateRequired: pending && state.required,
+    version: state.version,
+    releaseNotes: state.notes,
+    phase: state.phase,
+    percent: state.percent
+  };
+}
+
+async function checkAppUpdatesFromMenu() {
+  if (!appUpdater) return;
+  const state = await appUpdater.check();
+  const detail = state.phase === 'ready' ? `Version ${state.version} is ready. It installs when LANA restarts.`
+    : state.phase === 'downloading' ? `Version ${state.version} is downloading. LANA will ask you to restart when it is ready.`
+    : state.phase === 'error' ? state.error
+    : `LANA ${getAppVersion()} is the version your organization uses.`;
+  dialog.showMessageBox(mainWindow || undefined, { type: 'info', title: 'Check for Updates', message: state.phase === 'up_to_date' ? 'LANA is up to date' : 'Software update', detail });
 }
 
 /**
@@ -1400,10 +1404,7 @@ function createApplicationMenu() {
         },
         {
           label: 'Check for Updates…',
-          click: () => {
-            const savedServer = getSavedServer();
-            checkAndHandleUpdates(savedServer ? savedServer.url : null, { notifyUpToDate: true });
-          }
+          click: () => { checkAppUpdatesFromMenu(); }
         },
         { type: 'separator' },
         {
@@ -2027,33 +2028,22 @@ ipcMain.handle('exchange-oauth-code', async (event, { code, state, provider, con
   }
 });
 
-ipcMain.handle('check-updates', async (event, serverUrl) => {
-  try {
-    // Get saved server to retrieve orgId
-    const savedServer = getSavedServer();
-    const orgId = savedServer?.orgId || null;
+ipcMain.handle('app-update:status', async () => (appUpdater ? appUpdater.status() : null));
 
-    const updateInfo = await checkForUpdates(serverUrl, null, orgId);
-    return { success: true, updateInfo };
-  } catch (error) {
-    logError('IPC: check-updates failed', error);
-    return { success: false, error: error.message };
-  }
+// The admin Updates page's app card (src/js/admin/client-app-update-state.js reads updateInfo).
+ipcMain.handle('check-updates', async () => {
+  if (!appUpdater) return { success: false, error: 'Updates have not started yet.' };
+  const state = await appUpdater.check();
+  if (state.phase === 'error') return { success: false, error: state.error };
+  return { success: true, updateInfo: appUpdateInfo(state) };
 });
 
-// Download and install update
-ipcMain.handle('install-update', async (event, serverUrl) => {
-  try {
-    // Get saved server to retrieve orgId
-    const savedServer = getSavedServer();
-    const orgId = savedServer?.orgId || null;
-
-    const result = await downloadAndInstallUpdate(serverUrl, null, orgId);
-    return { success: result };
-  } catch (error) {
-    logError('IPC: install-update failed', error);
-    return { success: false, error: error.message };
-  }
+// Install now: restarts LANA when the update is ready; otherwise checks (it downloads by itself).
+ipcMain.handle('install-update', async () => {
+  if (!appUpdater) return { success: false, error: 'Updates have not started yet.' };
+  if (appUpdater.restartNow()) return { success: true };
+  const state = await appUpdater.check();
+  return state.phase === 'error' ? { success: false, error: state.error } : { success: true, updateInfo: appUpdateInfo(state) };
 });
 
 /**
@@ -2166,11 +2156,7 @@ registerAiTopologyIpc(ipcMain, {
 registerSystemInfoIpc(ipcMain, {
   app,
   displayVersion: getAppVersion,
-  checkForUpdates,
-  lastChecked: getLastUpdateCheck,
-  lastResult: getLastCheckResult,
-  savedServer: () => getSavedServer(),
-  installUpdate: (serverUrl) => checkAndHandleUpdates(serverUrl, { notifyUpToDate: true }),
+  appUpdater: () => appUpdater,
   logError
 });
 

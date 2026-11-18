@@ -33,7 +33,7 @@ test.each(themed.map((p) => [p.rel, p]))('%s loads lex.theme.js in <head>, befor
 });
 
 test('the pages without lex-tokens.css and the separate windows load the theme script too', () => {
-  ['auth_error.html', 'error.html', 'logged_out.html', 'session_expired.html', 'skills-marketplace.html', 'update-dialog.html',
+  ['auth_error.html', 'error.html', 'logged_out.html', 'session_expired.html', 'skills-marketplace.html',
     'screen-voice/overlay/index.html', 'briefs/index.html', 'briefs/dashboard.html'].forEach((rel) => {
     expect(themed.map((p) => p.rel)).toContain(rel);
   });
@@ -41,7 +41,7 @@ test('the pages without lex-tokens.css and the separate windows load the theme s
 
 test('only pages already dark-ready ask for the theme on <html> (the batches add the rest)', () => {
   const marked = pages.filter((p) => /<html[^>]*data-lex-theme="auto"/.test(p.html)).map((p) => p.rel).sort();
-  expect(marked).toEqual(['accept-invite.html', 'activate.html', 'first-launch.html', 'mfa-setup.html', 'settings-v2.html', 'shared-link.html']);
+  expect(marked).toEqual(['accept-invite.html', 'activate.html', 'app-update.html', 'first-launch.html', 'mfa-setup.html', 'settings-v2.html', 'shared-link.html']);
 });
 
 test('the app-link pages are themed on <html> and no longer read prefers-color-scheme themselves', () => {

@@ -61,32 +61,44 @@ describe('About', () => {
 
 describe('Software update', () => {
   const at = '2026-11-08T18:42:00.000Z';
+  const base = { currentVersion: 'v4.1.0', packaged: true, lastChecked: at };
 
   test('not checked yet: Check for updates', () => {
-    expect(G.updateView({ currentVersion: 'v4.1.0', packaged: true, lastChecked: null, result: null }, 'America/New_York')).toMatchObject({
-      version: 'v4.1.0', badge: 'Not checked', action: 'check', checked: 'Not checked since LANA started.', note: '',
+    expect(G.updateView({ currentVersion: 'v4.1.0', packaged: true, lastChecked: null, update: null }, 'America/New_York')).toMatchObject({
+      version: 'v4.1.0', state: 'not_checked', badge: 'Not checked', action: 'check', checked: 'Not checked since LANA started.', note: '',
     });
   });
 
   test('up to date, with the time of the check in the person\'s zone', () => {
-    const view = G.updateView({ currentVersion: 'v4.1.0', packaged: true, lastChecked: at, result: { updateAvailable: false } }, 'America/New_York');
-    expect(view).toMatchObject({ badge: 'Up to date', color: 'green', action: 'check', checked: 'Last checked Nov 8, 2026, 1:42 PM.' });
+    const view = G.updateView({ ...base, update: { phase: 'up_to_date' } }, 'America/New_York');
+    expect(view).toMatchObject({ state: 'up_to_date', badge: 'Up to date', color: 'green', action: 'check', checked: 'Last checked Nov 8, 2026, 1:42 PM.' });
   });
 
-  test('an update: Update to the version, with its notes', () => {
-    const view = G.updateView({ currentVersion: 'v4.1.0', lastChecked: at, result: { updateAvailable: true, version: '4.2.0', releaseNotes: 'Faster search.' } });
-    expect(view).toMatchObject({ badge: 'Update available', color: 'blue', action: 'install', actionLabel: 'Update to 4.2.0', releaseNotes: 'Faster search.' });
+  test('downloading in the background: the percent, the button waits', () => {
+    const view = G.updateView({ ...base, update: { phase: 'downloading', version: '4.2.0', percent: 45, notes: 'Faster search.' } });
+    expect(view).toMatchObject({ state: 'downloading', badge: 'Downloading', color: 'blue', disabled: true, releaseNotes: 'Faster search.' });
+    expect(view.summary).toBe('Downloading version 4.2.0 (45%). LANA will ask you to restart when it is ready.');
   });
 
-  test('a required update says the organization requires it', () => {
-    const view = G.updateView({ currentVersion: 'v4.1.0', lastChecked: at, result: { updateAvailable: true, updateRequired: true, version: '4.2.0' } });
-    expect(view.badge).toBe('Update required');
-    expect(view.summary).toBe('Version 4.2.0 is ready to install. Your organization requires it.');
+  test('ready: Restart now', () => {
+    const view = G.updateView({ ...base, update: { phase: 'ready', version: '4.2.0', percent: 100 } });
+    expect(view).toMatchObject({ state: 'ready', badge: 'Ready to restart', action: 'restart', actionLabel: 'Restart now', disabled: false });
+    expect(view.summary).toBe('Version 4.2.0 is ready. It installs when LANA restarts, or tonight if this computer is not in use.');
   });
 
-  test('a failed check keeps Check for updates', () => {
-    const view = G.updateView({ currentVersion: 'v4.1.0', lastChecked: at, result: { error: 'LANA could not reach the update service.' } });
-    expect(view).toMatchObject({ badge: 'Could not check', color: 'red', action: 'check', summary: 'LANA could not reach the update service.' });
+  test('a required version says the organization requires it', () => {
+    const view = G.updateView({ ...base, update: { phase: 'downloading', version: '4.2.0', percent: 10, required: true } });
+    expect(view).toMatchObject({ state: 'required', badge: 'Update required', color: 'yellow' });
+    expect(view.summary).toBe('Downloading version 4.2.0 (10%). Your organization requires it.');
+  });
+
+  test('a rollback says the organization moved LANA back', () => {
+    expect(G.updateView({ ...base, update: { phase: 'ready', version: '4.1.0', rollback: true } }).summary).toMatch(/moved LANA back/);
+  });
+
+  test('a failure keeps Check for updates and a plain line', () => {
+    const view = G.updateView({ ...base, update: { phase: 'error', error: 'LANA could not reach the update service.' } });
+    expect(view).toMatchObject({ state: 'error', badge: 'Could not update', color: 'red', action: 'check', summary: 'LANA could not reach the update service.' });
   });
 
   test('a copy run from source says updates apply to installed copies', () => {

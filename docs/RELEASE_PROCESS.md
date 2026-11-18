@@ -104,29 +104,28 @@ This will:
 3. Print the objects to upload and an example upload command. Upload the version folder and
    `latest/` first and the feeds last, so no feed points at a missing file.
 
-The app checks the feeds through `electron-updater-custom.js` (generic provider,
-`https://releases.lanaai.io/client/`).
+The feeds stay for people who download LANA. Installed apps do not read them: each app asks
+`POST https://www.redroostertec.com/lana-ai/v1/client/version-check` which version its firm runs
+and installs exactly that installer (`electron-updater-custom.js`, a pinned provider).
 
-### Step 4: Update Server Policy
+### Step 4: The release names the app version
 
-After release is published, update the hosted discovery service to allow the new version:
+The answer comes from the release manifest (`lana.release/v1`) of the release the firm's backend
+runs: `client.version`, `client.installers["<platform>-<arch>"]` (url, sha256) and
+`client.min_version`. There is no separate client policy to edit. On macOS the installer the
+app updates from is the `.zip` (Squirrel.Mac needs it); Windows uses the NSIS `.exe`.
 
-1. Log in to the Red Rooster Tech admin panel
-2. Navigate to Client Updates management
-3. Update the `latest_version` to the new version number
-4. Set `force_update` as needed (false for optional, true for required)
+- The app downloads in the background, checks the sha256 and installs on the next restart.
+  A "Restart to update" banner offers it sooner; overnight, an idle computer restarts LANA itself.
+- Below `client.min_version` the update is required: LANA blocks use and shows the download
+  until it installs.
+- A newer app never downgrades unless the firm's policy has `client_rollback` on.
 
-**API Endpoints Reference:**
-- **Version Check**: `POST https://www.redroostertec.com/lana-ai/v1/client/version-check`
-- **Admin List**: `GET https://www.redroostertec.com/api/admin/client-updates`
-
-**Verify the update policy:**
+**Check what a firm's computers are told:**
 ```bash
-# Test version check endpoint
 curl -X POST https://www.redroostertec.com/lana-ai/v1/client/version-check \
   -H "Content-Type: application/json" \
-  -H "User-Agent: LanaAI-Client/1.0.0" \
-  -d '{"client_version": "1.0.0", "platform": "darwin", "arch": "arm64"}'
+  -d '{"client_version": "4.1.0", "platform": "darwin", "arch": "arm64", "org_id": "<org id>"}'
 ```
 
 ---
