@@ -52,7 +52,7 @@ afterEach(() => fs.rmSync(dist, { recursive: true, force: true }));
 
 test('feeds point at <version>/<file> and electron-updater resolves them under client/<version>/', () => {
   const plan = stage.planRelease(dist, V);
-  const mac = yaml.load(plan.feeds.find((f) => f.key === 'client/latest-mac.yml').body);
+  const mac = yaml.load(plan.feeds.find((f) => f.key === `client/${V}/feeds/latest-mac.yml`).body);
 
   expect(mac.files.map((f) => f.url).sort()).toEqual([
     `${V}/LanaAI--genesis--${V}-arm64.dmg`,
@@ -87,21 +87,27 @@ test('files land in client/<version>/ with blockmaps, and installers get stable 
   expect(keys.some((k) => k.includes('Info.plist'))).toBe(false);
 });
 
-test('writeStage copies into dist/r2 and the printed plan uploads feeds last', () => {
+test('writeStage copies into dist/r2 and the printed plan never uploads a top-level feed', () => {
   const plan = stage.planRelease(dist, V);
   const stageDir = stage.writeStage(dist, plan);
-  expect(fs.existsSync(path.join(stageDir, 'client/latest-mac.yml'))).toBe(true);
+  expect(fs.existsSync(path.join(stageDir, `client/${V}/feeds/latest-mac.yml`))).toBe(true);
+  expect(fs.existsSync(path.join(stageDir, 'client/latest-mac.yml'))).toBe(false);
   expect(fs.existsSync(path.join(stageDir, `client/${V}/LanaAI--genesis--${V}-x64.zip`))).toBe(true);
 
   const lines = [];
   stage.printUploadPlan(stageDir, plan, (l) => lines.push(l));
-  const firstFeed = lines.findIndex((l) => l.includes('.yml   (feed'));
-  const lastFile = lines.map((l, i) => (l.includes(`client/${V}/`) ? i : -1)).filter((i) => i >= 0).pop();
   expect(lines.join('\n')).toMatch(/NOT run/);
-  expect(firstFeed).toBeGreaterThan(lastFile);
+  expect(lines.some((l) => /^\s+client\/latest[^/]*\.yml/.test(l))).toBe(false);
+  expect(lines.join('\n')).toMatch(/one-time bridge/);
 
   // A second run replaces the stage instead of planning from it.
   expect(() => stage.planRelease(dist, V)).not.toThrow();
+});
+
+test('a release never stages a moving client/latest*.yml: its feeds stay in its own folder (the bridge is separate)', () => {
+  const plan = stage.planRelease(dist, V);
+  expect(plan.feeds.map((f) => f.key).sort()).toEqual([`client/${V}/feeds/latest-mac.yml`, `client/${V}/feeds/latest.yml`]);
+  expect(plan.feeds.some((f) => /^client\/latest[^/]*\.yml$/.test(f.key))).toBe(false);
 });
 
 test('a feed for a different version or a missing file stops the staging', () => {

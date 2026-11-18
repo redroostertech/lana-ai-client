@@ -10,10 +10,13 @@
  * bucket needs and prints the list of objects to upload.
  *
  * Layout (keys under the bucket):
- *   client/latest-mac.yml, client/latest.yml, client/latest-linux.yml
- *       update feeds read by electron-updater (generic provider,
- *       url https://releases.lanaai.io/client/). Their file entries point at
- *       <version>/<file>, which electron-updater resolves against client/.
+ *   client/<version>/feeds/latest-mac.yml, latest.yml, latest-linux.yml
+ *       this version's electron-updater feeds, kept with the version. Their file
+ *       entries point at <version>/<file> (resolved against client/). A release
+ *       never writes client/latest*.yml: installed apps take the version their
+ *       firm's release names, and the top-level feeds are only the ONE-TIME bridge
+ *       for apps older than the pinned updater
+ *       (scripts/release-steps/publish-bridge-feed.js).
  *   client/<version>/<installer, zip and .blockmap files>
  *       every file of that version under its built name. Differential updates
  *       find the old version's blockmap by swapping the version in the path, so
@@ -145,7 +148,7 @@ function planRelease(distDir, versionArg) {
         else if (n === name) throw new Error(`${feedName} lists ${name} but it is not in ${distDir}`);
       });
     });
-    feeds.push({ key: `${PREFIX}/${feedName}`, body: yaml.dump(rewriteFeed(merged, version), { lineWidth: -1 }) });
+    feeds.push({ key: `${PREFIX}/${version}/feeds/${feedName}`, body: yaml.dump(rewriteFeed(merged, version), { lineWidth: -1 }) });
   }
 
   // Installers that are not in a feed (deb, rpm) still go under the version folder.
@@ -186,13 +189,13 @@ function printUploadPlan(stageDir, plan, log = console.log) {
   log('');
   log(`R2 upload (NOT run): stage folder ${stageDir}`);
   log(`Bucket ${BUCKET}, public at ${PUBLIC_BASE}`);
-  log('Upload the version folder and latest/ first, then the feeds, so no feed points at a missing file:');
+  log('Upload the version folder and latest/; the feeds stay in the version folder (no top-level feed):');
   plan.copies.forEach((c) => log(`  ${c.key}`));
-  plan.feeds.forEach((f) => log(`  ${f.key}   (feed, upload last, Cache-Control: no-cache)`));
+  plan.feeds.forEach((f) => log(`  ${f.key}   (feed of this version only)`));
   log('');
   log('For example, with the bucket credentials in your environment:');
-  log(`  aws s3 sync "${path.join(stageDir, PREFIX)}" s3://${BUCKET}/${PREFIX}/ --endpoint-url "$R2_ENDPOINT" --exclude "*.yml"`);
-  log(`  aws s3 cp "${path.join(stageDir, PREFIX)}" s3://${BUCKET}/${PREFIX}/ --recursive --exclude "*" --include "*.yml" --cache-control no-cache --endpoint-url "$R2_ENDPOINT"`);
+  log(`  aws s3 sync "${path.join(stageDir, PREFIX)}" s3://${BUCKET}/${PREFIX}/ --endpoint-url "$R2_ENDPOINT"`);
+  log('client/latest*.yml is never uploaded here: it is the one-time bridge (scripts/release-steps/publish-bridge-feed.js).');
 }
 
 function main(argv) {

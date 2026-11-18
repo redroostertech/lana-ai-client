@@ -639,7 +639,7 @@ For each user imported:
 | Script | Purpose | When to Use |
 |--------|---------|-------------|
 | `test-ollama-request.sh` | Test Ollama API | Debugging AI |
-| `test-ota.sh` | Test OTA updates | Client update testing |
+| `test-ota.sh` | Runs the app update tests (local feed, nothing installed) | Client update testing |
 | `verify-fixes.sh` | Verify bug fixes | After patches |
 
 ### run.sh Commands

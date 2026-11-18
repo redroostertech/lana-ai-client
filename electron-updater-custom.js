@@ -26,6 +26,41 @@ const fs = require('fs');
 const decision = require('./electron-update-decision');
 
 const VERSION_CHECK_URL = 'https://www.redroostertec.com/lana-ai/v1/client/version-check';
+// Automatic restarts to install one version stop after this many attempts that left the
+// app on its old version (the computer refused the installer).
+const MAX_INSTALL_ATTEMPTS = 2;
+const SUPPORT_LINE = 'Contact your administrator or LANA support at support@redroostertec.com.';
+
+/**
+ * Install attempts per version, on disk (userData/app-update-attempts.json), so a required
+ * update the computer will not install cannot restart LANA forever.
+ * @param {string} file
+ */
+function createInstallAttempts(file) {
+  function read() {
+    try {
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return data && typeof data === 'object' ? data : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function write(data) {
+    try {
+      fs.writeFileSync(file, JSON.stringify(data));
+    } catch (_) { /* best effort: the next start counts again */ }
+  }
+  return {
+    get: (version) => Number(read()[version]) || 0,
+    increment(version) {
+      const data = read();
+      data[version] = (Number(data[version]) || 0) + 1;
+      write(data);
+      return data[version];
+    },
+    clear: () => write({})
+  };
+}
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
 const OVERNIGHT_TICK_MS = 10 * 60 * 1000;
 
@@ -90,7 +125,13 @@ function createAppUpdater(deps) {
   const checkUrl = deps.versionCheckUrl || VERSION_CHECK_URL;
 
   let target = null;          // { version, url, sha256, bytes } being downloaded or ready
+  let readyFile = null;       // the downloaded installer, while ready
+  let quitting = false;       // LANA is installing on quit (macOS)
   let checking = false;
+  const attempts = deps.installAttempts || { get: () => 0, increment: () => 1, clear() {} };
+  // macOS: Squirrel.Mac installs whatever it has staged, so the download is staged only
+  // when LANA installs it (Restart now, or on quit through beforeQuit), never at download.
+  const stageAtInstall = platform === 'darwin';
   let handles = [];
   const state = {
     phase: 'idle',            // idle | checking | up_to_date | downloading | ready | error
@@ -103,7 +144,8 @@ function createAppUpdater(deps) {
     notes: null,
     lastChecked: null,
     error: null,
-    packaged: Boolean(deps.app.isPackaged)
+    packaged: Boolean(deps.app.isPackaged),
+    installBlocked: false
   };
 
   function emit(patch) {
@@ -115,7 +157,7 @@ function createAppUpdater(deps) {
     const Pinned = pinnedProviderClass(deps.Provider, deps.resolveFiles);
     updater.setFeedURL({ provider: 'custom', updateProvider: Pinned, getTarget: () => target });
     updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = true;
+    updater.autoInstallOnAppQuit = !stageAtInstall;
     updater.allowDowngrade = false;
     // Exactly the named file, checked whole: no blockmap differential download.
     updater.disableDifferentialDownload = true;
@@ -142,10 +184,26 @@ function createAppUpdater(deps) {
         return;
       }
     }
+    readyFile = file || null;
     log.info(`[updates] version ${info && info.version} is ready; it installs when LANA restarts`);
     emit({ phase: 'ready', percent: 100, error: null });
     // A required version already blocks use, so it installs as soon as it is here.
-    if (state.required) restartNow();
+    if (state.required) autoRestart();
+  }
+
+  /** Forget a ready or downloading update: never installed on quit, its file removed. */
+  function discard(reason) {
+    log.info(`[updates] dropping version ${target && target.version}: ${reason}`);
+    updater.autoInstallOnAppQuit = false;
+    if (readyFile) {
+      try { fs.rmSync(readyFile, { force: true }); } catch (error) { log.warn('[updates] could not remove the dropped download', error && error.message); }
+    }
+    readyFile = null;
+    target = null;
+  }
+
+  function sameTarget(a, b) {
+    return Boolean(a && b) && a.version === b.version && a.sha256 === b.sha256 && a.url === b.url;
   }
 
   async function ask() {
@@ -158,15 +216,23 @@ function createAppUpdater(deps) {
   /** Ask the portal and act on the answer. Never throws. */
   async function check() {
     if (checking) return { ...state };
-    if (state.phase === 'downloading' || state.phase === 'ready') {
-      // One version at a time: a ready update installs first; the next check after the
-      // restart asks again.
-      return { ...state };
-    }
+    // One download at a time. A ready update is checked again: if the firm's answer no
+    // longer names it (its backend was rolled back), it is dropped, never installed.
+    if (state.phase === 'downloading' || quitting) return { ...state };
+    const wasReady = state.phase === 'ready';
     checking = true;
-    emit({ phase: 'checking', error: null });
+    if (!wasReady) emit({ phase: 'checking', error: null });
     try {
-      const answer = await ask();
+      let answer;
+      try {
+        answer = await ask();
+      } catch (error) {
+        if (wasReady) {
+          log.warn('[updates] version check failed; the ready update stays', error && error.message);
+          return { ...state };
+        }
+        throw error;
+      }
       const d = decision.decideUpdate({
         currentVersion: state.currentVersion,
         platformKey: decision.platformKey(platform, arch),
@@ -174,18 +240,25 @@ function createAppUpdater(deps) {
         trustedKeys: deps.trustedKeys
       });
       const lastChecked = now().toISOString();
+      if (wasReady) {
+        if (d.action === 'download' && sameTarget(d.target, target)) {
+          emit({ lastChecked });
+          return { ...state };
+        }
+        discard(d.action === 'download' ? `the firm now names ${d.target.version}` : 'the firm no longer names it');
+      }
       if (d.action !== 'download') {
         if (d.reason === 'unverified' || d.reason === 'mismatch' || d.reason === 'invalid') {
           log.warn(`[updates] answer refused: ${d.reason}${d.error ? ` (${d.error})` : ''}`);
         }
-        emit({ phase: 'up_to_date', version: null, required: false, rollback: false, release: d.release, lastChecked });
+        emit({ phase: 'up_to_date', version: null, required: false, rollback: false, installBlocked: false, release: d.release, lastChecked });
         return { ...state };
       }
       target = d.target;
       updater.allowDowngrade = d.rollback;
-      updater.autoInstallOnAppQuit = true;
+      updater.autoInstallOnAppQuit = !stageAtInstall;
       emit({
-        phase: 'downloading', version: d.target.version, required: d.required, rollback: d.rollback,
+        phase: 'downloading', version: d.target.version, required: d.required, rollback: d.rollback, installBlocked: false,
         percent: 0, release: d.release, notes: d.notes, lastChecked
       });
       if (!state.packaged) {
@@ -213,9 +286,41 @@ function createAppUpdater(deps) {
 
   /** Install now: quits LANA, installs and starts it again. */
   function restartNow() {
-    if (state.phase !== 'ready') return false;
+    if (state.phase !== 'ready' || !target) return false;
     log.info('[updates] restarting to install the update');
+    attempts.increment(target.version);
+    quitting = true;
+    updater.autoRunAppAfterInstall = true;
     updater.quitAndInstall(true, true);
+    return true;
+  }
+
+  /** Restarts LANA did not ask the person for (required, overnight): stop after the limit. */
+  function autoRestart() {
+    if (!target) return false;
+    if (attempts.get(target.version) >= MAX_INSTALL_ATTEMPTS) {
+      log.error(`[updates] version ${target.version} did not install after ${MAX_INSTALL_ATTEMPTS} attempts; not restarting again`);
+      emit({
+        phase: state.required ? 'error' : state.phase,
+        installBlocked: true,
+        error: `This computer did not install LANA ${target.version} after ${MAX_INSTALL_ATTEMPTS} tries. ${SUPPORT_LINE}`
+      });
+      return false;
+    }
+    return restartNow();
+  }
+
+  /**
+   * LANA is quitting (app before-quit). On macOS a ready update is installed here, through
+   * LANA, without starting LANA again. Returns true when it took over the quit (the caller
+   * waits; electron-updater quits once Squirrel has the update).
+   */
+  function beforeQuit() {
+    if (!stageAtInstall || quitting || state.phase !== 'ready' || !target) return false;
+    quitting = true;
+    attempts.increment(target.version);
+    updater.autoRunAppAfterInstall = false;
+    updater.quitAndInstall(true, false);
     return true;
   }
 
@@ -223,11 +328,13 @@ function createAppUpdater(deps) {
     if (state.phase !== 'ready') return;
     if (decision.overnightRestartDue({ now: now(), idleSeconds: deps.idleSeconds() })) {
       log.info('[updates] idle overnight: restarting to install the update');
-      restartNow();
+      autoRestart();
     }
   }
 
   function start() {
+    // Attempts are counted until the app runs a version it tried: then the install worked.
+    if (attempts.get(state.currentVersion) > 0) attempts.clear();
     configure();
     check();
     handles = [
@@ -241,7 +348,10 @@ function createAppUpdater(deps) {
     handles = [];
   }
 
-  return { start, stop, check, restartNow, overnightTick, status: () => ({ ...state }) };
+  return { start, stop, check, restartNow, beforeQuit, overnightTick, status: () => ({ ...state }) };
 }
 
-module.exports = { createAppUpdater, pinnedProviderClass, sha256File, VERSION_CHECK_URL, CHECK_EVERY_MS, OVERNIGHT_TICK_MS };
+module.exports = {
+  createAppUpdater, createInstallAttempts, pinnedProviderClass, sha256File,
+  VERSION_CHECK_URL, CHECK_EVERY_MS, OVERNIGHT_TICK_MS, MAX_INSTALL_ATTEMPTS, SUPPORT_LINE
+};

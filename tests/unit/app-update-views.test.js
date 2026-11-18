@@ -23,6 +23,13 @@ describe('required update page', () => {
   });
 });
 
+test('an install the computer refused twice: a clear error with the support line, no endless retry', () => {
+  const view = requiredView({ phase: 'error', version: '4.2.0', installBlocked: true, error: 'This computer did not install LANA 4.2.0 after 2 tries. Contact your administrator or LANA support at support@redroostertec.com.' });
+  expect(view).toMatchObject({ title: 'LANA could not install the update', showProgress: false, tone: 'error', canRetry: false, mark: 'idle' });
+  expect(view.detail).toMatch(/support@redroostertec\.com/);
+  expect(view.summary).toBe('Your organization requires version 4.2.0 of LANA. LANA stopped trying to install it by itself.');
+});
+
 describe('Restart to update banner', () => {
   test('shown only when an optional update is ready', () => {
     expect(bannerView({ phase: 'ready', version: '4.2.0' }, null)).toEqual({ visible: true, message: 'LANA 4.2.0 is ready. Restart to update.' });

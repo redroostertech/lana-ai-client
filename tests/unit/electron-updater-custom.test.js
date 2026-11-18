@@ -23,7 +23,7 @@ function fakeUpdater() {
   return u;
 }
 
-function setup({ answer, version = '4.1.0', packaged = true, idle = 0, hour = 14 } = {}) {
+function setup({ answer, version = '4.1.0', packaged = true, idle = 0, hour = 14, platform = 'darwin', arch = 'arm64' } = {}) {
   const updater = fakeUpdater();
   const states = [];
   const intervals = [];
@@ -37,8 +37,8 @@ function setup({ answer, version = '4.1.0', packaged = true, idle = 0, hour = 14
     savedServer: () => ({ orgId: 'norton' }),
     idleSeconds: () => idle,
     onState: (s) => states.push(s),
-    platform: 'darwin',
-    arch: 'arm64',
+    platform,
+    arch,
     trustedKeys: key.trustedKeys,
     now: () => new Date(2026, 10, 18, hour, 0),
     timers: { setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; }, clearInterval: () => {} }
@@ -49,13 +49,19 @@ function setup({ answer, version = '4.1.0', packaged = true, idle = 0, hour = 14
 const flush = () => new Promise((r) => setImmediate(r));
 
 test('configures a pinned provider: auto download, install on quit, no downgrade, no differential', () => {
-  const { app, updater } = setup({ answer: {} });
+  const { app, updater } = setup({ answer: {}, platform: 'win32', arch: 'x64' });
   app.start();
   expect(updater.feed.provider).toBe('custom');
   expect(updater.autoDownload).toBe(true);
   expect(updater.autoInstallOnAppQuit).toBe(true);
   expect(updater.allowDowngrade).toBe(false);
   expect(updater.disableDifferentialDownload).toBe(true);
+});
+
+test('on macOS install on quit goes through LANA (Squirrel is not armed at download)', () => {
+  const { app, updater } = setup({ answer: {} });
+  app.start();
+  expect(updater.autoInstallOnAppQuit).toBe(false);
 });
 
 test('checks at start and every 4 hours, asking for this firm and platform', async () => {

@@ -84,8 +84,8 @@ dist/
 
 ### Step 3: Build and Lay Out the Release
 
-Installers and update feeds are served from https://releases.lanaai.io/client/ (R2 bucket
-`lana-releases`). The build script lays the files out for that bucket; it does not upload them.
+Installers are served from https://releases.lanaai.io/client/ (R2 bucket `lana-releases`). The
+build script lays the files out for that bucket; it does not upload them.
 
 ```bash
 ./scripts/build-client.sh --publish
@@ -95,18 +95,21 @@ Installers and update feeds are served from https://releases.lanaai.io/client/ (
 This will:
 1. Build the client for the specified platform(s)
 2. Copy the files into `dist/r2/` (`scripts/stage-client-release.js`):
-   - `client/<version>/`: every installer, zip and `.blockmap` of the version
+   - `client/<version>/`: every installer, zip and `.blockmap` of the version, and
+     `feeds/latest*.yml`, this version's electron-updater feeds, kept with the version
    - `client/latest/`: the installers under names that never change
      (`LANA-mac-arm64.dmg`, `LANA-mac-x64.dmg`, `LANA-windows-x64-setup.exe`,
      `LANA-linux-x86_64.AppImage`, `LANA-linux-amd64.deb`, `LANA-linux-x86_64.rpm`)
-   - `client/latest-mac.yml`, `client/latest.yml`, `client/latest-linux.yml`: the update feeds
-     (electron-updater generic provider), with file entries pointing at `<version>/<file>`
-3. Print the objects to upload and an example upload command. Upload the version folder and
-   `latest/` first and the feeds last, so no feed points at a missing file.
+3. Print the objects to upload.
 
-The feeds stay for people who download LANA. Installed apps do not read them: each app asks
+Installed apps do not read feeds: each app asks
 `POST https://www.redroostertec.com/lana-ai/v1/client/version-check` which version its firm runs
-and installs exactly that installer (`electron-updater-custom.js`, a pinned provider).
+and installs exactly that installer (`electron-updater-custom.js`, a pinned provider). A release
+never writes `client/latest*.yml`. Those top-level feeds exist only as the ONE-TIME bridge for apps
+older than the pinned updater, pinned to the first version that has it and never moved:
+`scripts/release-steps/publish-bridge-feed.js --version <bridge version>` writes them (no upload),
+and the portal's `LANA_CLIENT_BRIDGE_VERSION` names the same version. See
+`docs/RELEASE-RUNBOOK.md` section 5.
 
 ### Step 4: The release names the app version
 
