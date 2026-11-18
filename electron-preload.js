@@ -327,20 +327,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /**
    * Event listeners (one-way communication from main to renderer)
    */
+  // The admin Updates page's app card: the updater state in the older updateInfo shape.
   onUpdateAvailable: (callback) => {
     ipcRenderer.on('update-available', (event, info) => callback(info));
   },
 
-  onUpdateDownloaded: (callback) => {
-    ipcRenderer.on('update-downloaded', (event, info) => callback(info));
-  },
-
-  onUpdateProgress: (callback) => {
-    ipcRenderer.on('update-progress', (event, info) => callback(info));
-  },
-
-  onUpdateError: (callback) => {
-    ipcRenderer.on('update-error', (event, info) => callback(info));
+  // The app updater's state as it changes (electron-updater-custom.js): the shell's
+  // "Restart to update" banner, the required update page and Settings > General.
+  onAppUpdateState: (callback) => {
+    const handler = (event, state) => callback(state);
+    ipcRenderer.on('app-update:state', handler);
+    return () => ipcRenderer.removeListener('app-update:state', handler);
   },
 
   /**
@@ -413,6 +410,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUpdateStatus: () => ipcRenderer.invoke('settings:update-status'),
   checkForClientUpdates: () => ipcRenderer.invoke('settings:check-for-updates'),
   installClientUpdate: () => ipcRenderer.invoke('settings:install-update'),
+  getAppUpdateState: () => ipcRenderer.invoke('app-update:status'),
 
   listBridgeConsents: () => ipcRenderer.invoke('settings:list-bridge-consents'),
   revokeBridgeConsent: (app) =>

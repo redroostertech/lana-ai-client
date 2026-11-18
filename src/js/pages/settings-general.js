@@ -84,10 +84,12 @@
     badge.setAttribute('color', busy ? 'gray' : view.color);
     var button = el('sv2-update-action');
     button.label = view.actionLabel;
-    button.setAttribute('variant', view.action === 'install' ? 'primary' : 'secondary');
+    button.setAttribute('variant', view.action === 'restart' ? 'primary' : 'secondary');
     button.setAttribute('data-action', view.action);
     if (busy) button.setAttribute('loading', 'true');
     else button.removeAttribute('loading');
+    if (view.disabled) button.setAttribute('disabled', 'true');
+    else button.removeAttribute('disabled');
     el('sv2-update-notes').hidden = !view.releaseNotes;
     el('sv2-update-notes-text').textContent = view.releaseNotes;
     setText(el('sv2-update-note'), view.note);
@@ -98,10 +100,12 @@
     var api = window.electronAPI;
     var button = el('sv2-update-action');
     if (busy || button.hasAttribute('disabled')) return;
-    if (button.getAttribute('data-action') === 'install') {
-      // The update window takes over from here: it downloads, shows progress and restarts LANA.
-      api.installClientUpdate().catch(function () {
-        if (window.Lex && window.Lex.Toast) window.Lex.Toast.error('LANA could not start the update. Try again.');
+    if (button.getAttribute('data-action') === 'restart') {
+      // LANA quits, installs the update and starts again.
+      api.installClientUpdate().then(function (result) {
+        if (!result || !result.success) throw new Error('not ready');
+      }).catch(function () {
+        if (window.Lex && window.Lex.Toast) window.Lex.Toast.error('LANA could not restart to update. Try again.');
       });
       return;
     }
@@ -181,9 +185,9 @@
     api.getUpdateStatus().then(function (result) {
       if (result && result.success) renderUpdate(result.status);
     }).catch(function () { /* Software update stays hidden. */ });
-    if (typeof api.onUpdateAvailable === 'function') {
-      // A check from elsewhere (startup, the Help menu): refresh the status.
-      api.onUpdateAvailable(function () {
+    if (typeof api.onAppUpdateState === 'function') {
+      // The updater's state as it changes (a check, the download, ready to restart).
+      api.onAppUpdateState(function () {
         api.getUpdateStatus().then(function (result) {
           if (result && result.success && !busy) renderUpdate(result.status);
         }).catch(function () {});

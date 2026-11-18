@@ -123,8 +123,9 @@ test('the app and the build use the same releases address', () => {
   const builder = JSON.parse(fs.readFileSync(path.join(root, 'electron-builder.client.json'), 'utf8'));
   expect(builder.publish).toEqual({ provider: 'generic', url: stage.PUBLIC_BASE });
   expect(yaml.load(fs.readFileSync(path.join(root, 'dev-app-update.yml'), 'utf8'))).toEqual({ provider: 'generic', url: stage.PUBLIC_BASE });
+  // The app itself installs the installer its firm's release names (a pinned provider), never a channel feed.
   const updater = fs.readFileSync(path.join(root, 'electron-updater-custom.js'), 'utf8');
-  expect(updater).toContain(`const RELEASES_URL = '${stage.PUBLIC_BASE}'`);
-  expect(updater).not.toMatch(/provider: 'github'/);
+  expect(updater).toContain("provider: 'custom'");
+  expect(updater).not.toMatch(/provider: '(github|generic)'/);
   expect(fs.readFileSync(path.join(root, 'scripts/build-client.sh'), 'utf8')).not.toMatch(/gh release/);
 });

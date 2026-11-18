@@ -1296,6 +1296,7 @@
       // Build the banner element (hidden by default via CSS transform)
       this._buildOfflineBanner();
       this._mountEngineStatus();
+      this._mountAppUpdate();
 
       // Initial check after a short delay (let the first page load)
       var self = this;
@@ -1328,6 +1329,25 @@
         if (window.LanaEngineStatus) window.LanaEngineStatus.mount(engineApi);
       }).catch(function (error) {
         console.warn('[LexApp] Engine status banner could not load:', error && error.message);
+      });
+    }
+
+    /**
+     * Desktop app: load the "Restart to update" banner (src/js/app-update-banner.js +
+     * css/app-update-banner.css) once and let it follow the app updater's state.
+     */
+    _mountAppUpdate() {
+      var api = window.electronAPI;
+      if (!api || typeof api.onAppUpdateState !== 'function') return;
+      var base = docStudioAssetBase();
+      if (!base) return;
+      Promise.all([
+        loadAssetOnce('link', base.replace(/\/js\/$/, '/css/') + 'app-update-banner.css'),
+        window.LanaAppUpdateBanner ? Promise.resolve() : loadAssetOnce('script', base + 'app-update-banner.js')
+      ]).then(function () {
+        if (window.LanaAppUpdateBanner) window.LanaAppUpdateBanner.mount(api);
+      }).catch(function (error) {
+        console.warn('[LexApp] Update banner could not load:', error && error.message);
       });
     }
 
