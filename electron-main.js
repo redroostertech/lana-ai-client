@@ -111,7 +111,7 @@ const authTokenStore = createTokenStore({ safeStorage, persistence: authTokenPer
 // Phase 10: the offline copy key, OS-keychain encrypted; none without a keychain.
 const { createOfflineKeyStore } = require('./electron-offline-key');
 const offlineKeyStore = createOfflineKeyStore({ safeStorage, persistence: offlineKeyPersistence });
-const { createAppUpdater } = require('./electron-updater-custom');
+const { createAppUpdater, createInstallAttempts } = require('./electron-updater-custom');
 const { registerSystemInfoIpc } = require('./electron-system-info');
 const { installLocationPermissionHandlers, registerLocationIpc } = require('./electron-location');
 const { logInfo, logError, logWarn, exportLogs, getLogFilePath } = require('./electron-logger');
@@ -1289,6 +1289,8 @@ function startAppUpdates() {
     savedServer: () => getSavedServer(),
     idleSeconds: () => powerMonitor.getSystemIdleTime(),
     onState: broadcastAppUpdateState,
+    // Install attempts per version survive restarts, so a refused install cannot loop.
+    installAttempts: createInstallAttempts(path.join(app.getPath('userData'), 'app-update-attempts.json')),
     // Testing only (a local feed): the version-check address.
     versionCheckUrl: process.env.LANA_CLIENT_VERSION_CHECK_URL || undefined,
     log: { info: logInfo, warn: logWarn, error: logError }
@@ -2717,6 +2719,13 @@ app.on('before-quit', async (event) => {
       .then(() => Promise.all([pip.stop(), redactor.stop(), docling.stop(), editorService.stop()]))
       .catch((error) => logError('[electron-main] Failed to stop Pip', error))
       .finally(() => app.quit());
+    return;
+  }
+
+  // macOS: a ready app update installs on quit through LANA (electron-updater-custom.js
+  // beforeQuit); electron-updater quits again once Squirrel has it.
+  if (appUpdater && appUpdater.beforeQuit()) {
+    event.preventDefault();
     return;
   }
 

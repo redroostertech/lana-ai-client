@@ -193,14 +193,13 @@ Used internally by `build-client.sh`. You typically don't need to run this direc
 ## Test Scripts
 
 ### `test/test-ota.sh`
-Tests the over-the-air (OTA) update mechanism for the Electron client.
+Runs the app update tests: the decision rules, the updater wiring, and the end-to-end
+test against a local feed with a test-signed release and a fake installer (nothing is installed).
 
 **Usage:**
 ```bash
 ./scripts/test/test-ota.sh
 ```
-
-Verifies that the auto-update feature works correctly.
 
 ---
 

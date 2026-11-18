@@ -24,6 +24,16 @@
       canRetry: false,
       mark: 'spinner',
     };
+    if (s.phase === 'error' && s.installBlocked) {
+      // Two restarts did not install it: LANA stops restarting and says who can help.
+      view.title = 'LANA could not install the update';
+      view.summary = 'Your organization requires ' + version + ' of LANA. LANA stopped trying to install it by itself.';
+      view.showProgress = false;
+      view.detail = s.error || '';
+      view.tone = 'error';
+      view.mark = 'idle';
+      return view;
+    }
     if (s.phase === 'error') {
       view.showProgress = false;
       view.detail = s.error || 'LANA could not download the update.';
