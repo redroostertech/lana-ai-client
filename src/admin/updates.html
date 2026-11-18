@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lex-theme="auto">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../css/lex-tokens.css">
   <link rel="stylesheet" href="../css/components.css">
   <link rel="stylesheet" href="../css/admin/admin-switcher.css">
+  <link rel="stylesheet" href="../css/admin/admin-tables.css">
   <link rel="stylesheet" href="../css/admin/updates.css">
   <link rel="stylesheet" href="../css/tailwind-output.css">
   <script src="../js/tailwind-loader.js"></script>
@@ -40,7 +41,7 @@
         id="updatesBanner"
         variant="light"
         heading="Software Updates"
-        subtitle="Review and apply backend and client app updates"
+        subtitle="Review, apply and schedule LANA updates for your firm"
         lana
         lana-context-type="full_chat"
       >
@@ -59,66 +60,88 @@
       <!-- ══ BACKEND section ══ -->
       <div id="backendSection">
 
-      <!-- Mandatory update banner (shown by JS only when mandatory) -->
-      <div id="mandatoryBanner" class="hidden mb-6">
-        <lex-banner
-          variant="light"
-          status="warning"
-          heading="A required backend update is available"
-          subtitle="This update is mandatory. Apply it to keep this deployment supported."
-        ></lex-banner>
+      <!-- Shown while the backend says this release cannot wait (security,
+           required, or past its deferral days). It never applies anything. -->
+      <div id="mustApplyNotice" class="updates-notice hidden">
+        <lex-banner id="mustApplyBanner" variant="light" status="warning" size="compact" corners="false"
+          heading="" subtitle=""></lex-banner>
       </div>
 
-      <!-- Version + status -->
       <div class="updates-overview">
 
-        <lex-card id="versionCard" class="updates-card" heading="Deployment Version">
-          <div class="updates-info-grid">
-            <lex-kv id="kvCurrentVersion" label="Current Version" value="--"></lex-kv>
-            <lex-kv id="kvLatestVersion"  label="Latest Version"  value="--"></lex-kv>
-            <lex-kv id="kvUpdateStatus"   label="Status"          value="--"></lex-kv>
-            <lex-kv id="kvDeliveryMode"   label="Delivery"        value="--"></lex-kv>
+        <!-- The offered release: what it is, what changes, how long, actions -->
+        <lex-card id="offerCard" class="updates-card" heading="This deployment">
+          <div class="updates-offer">
+            <h2 id="offerTitle" class="updates-offer__title">Checking for updates</h2>
+            <div id="offerFlags" class="updates-offer__flags"></div>
+            <div class="updates-info-grid">
+              <lex-kv id="kvCurrentVersion" label="Running now" value="--"></lex-kv>
+              <lex-kv id="kvTargetVersion"  label="New release" value="--"></lex-kv>
+              <lex-kv id="kvExpectedTime"   label="Expected time" value="--"></lex-kv>
+              <lex-kv id="kvDownloadSize"   label="Download" value="--"></lex-kv>
+            </div>
+            <p id="backupLine" class="updates-offer__backup hidden">
+              <span id="backupIcon" class="updates-offer__backup-icon" aria-hidden="true"></span>
+              <span>Your firm's data is backed up first. If anything fails, LANA puts everything back on its own.</span>
+            </p>
+            <div id="partsBlock" class="updates-parts hidden">
+              <h3 class="updates-section-title">What changes</h3>
+              <ul id="partsList" class="updates-parts__list"></ul>
+            </div>
+            <p id="scheduleLine" class="updates-offer__schedule hidden"></p>
+            <p id="manifestWarning" class="updates-offer__warning hidden"></p>
           </div>
 
-          <!-- Action row -->
           <div class="updates-actions mt-6" data-slot="footer">
             <div class="updates-actions__buttons">
-              <lex-btn id="applyBtn" variant="success" leading-icon="download" disabled>Apply Update</lex-btn>
+              <lex-btn id="applyBtn" variant="primary" leading-icon="download" disabled>Apply now</lex-btn>
+              <lex-btn id="scheduleBtn" variant="secondary" leading-icon="calendar" disabled>Schedule</lex-btn>
+              <lex-btn id="cancelScheduleBtn" variant="ghost" class="hidden">Cancel schedule</lex-btn>
             </div>
             <span id="applyHint" class="updates-actions__hint text-xs lex-text-secondary"></span>
           </div>
         </lex-card>
 
-        <lex-card id="releaseNotesCard" heading="Release Notes">
-          <style>
-            .release-notes ul, .release-notes ol { list-style: revert; padding-left: 1.25rem; margin: 0.25rem 0; }
-            .release-notes li { margin: 0.15rem 0; }
-            .release-notes p { margin: 0.4rem 0; }
-            .release-notes h1, .release-notes h2, .release-notes h3 { font-weight: 600; margin: 0.5rem 0 0.25rem; color: var(--lex-text-primary, inherit); }
-            .release-notes strong { font-weight: 600; }
-            .release-notes code { font-family: ui-monospace, monospace; font-size: 0.85em; }
-          </style>
-          <div id="releaseNotes" class="text-sm lex-text-secondary release-notes">No release notes available.</div>
+        <lex-card id="releaseNotesCard" heading="Release notes">
+          <div id="releaseNotes" class="text-sm lex-text-secondary updates-release-notes">No release notes available.</div>
         </lex-card>
 
       </div>
 
-      <!-- Update progress / result (shown by JS during + after an apply) -->
-      <lex-card id="progressCard" heading="Update Progress" class="hidden mb-6">
+      <!-- Live progress of an apply or a rollback (polled) -->
+      <lex-card id="progressCard" heading="Progress" class="updates-progress hidden">
         <div class="updates-progress-row">
           <lex-spinner id="progressSpinner" size="sm" class="hidden"></lex-spinner>
           <div id="progressBadge"></div>
-          <span id="progressMessage" class="text-sm lex-text-primary">--</span>
+          <span id="progressMessage" class="text-sm lex-text-primary"></span>
+        </div>
+        <lex-stepper id="progressStepper" class="updates-progress__stepper"></lex-stepper>
+      </lex-card>
+
+      <!-- History of every attempt, with roll back -->
+      <lex-card id="historyCard" heading="Update history" class="updates-history">
+        <lex-table id="historyTable" class="admin-table lex-table--card" compact
+          columns="when,action,change,result,by"
+          labels="When,What,Change,Result,Who"
+          sortable-columns=""
+          empty-text="No updates have been applied from this app yet."></lex-table>
+        <div class="updates-actions mt-4" data-slot="footer">
+          <div class="updates-actions__buttons">
+            <lex-btn id="rollbackBtn" variant="secondary" leading-icon="rotate-ccw" class="hidden">Roll back</lex-btn>
+            <lex-btn id="refreshBtn" variant="ghost" leading-icon="refresh-cw">Refresh</lex-btn>
+          </div>
+          <span id="lastUpdatedText" class="updates-actions__hint text-xs lex-text-secondary"></span>
         </div>
       </lex-card>
 
-      <!-- Refresh -->
-      <div class="updates-actions">
-        <div class="updates-actions__buttons">
-          <lex-btn id="refreshBtn" variant="secondary" leading-icon="refresh-cw">Refresh</lex-btn>
+      <!-- Schedule picker -->
+      <lex-modal id="scheduleModal" heading="Schedule the update" size="sm" confirm-text="Schedule" cancel-text="Cancel">
+        <div class="updates-schedule-form">
+          <lex-select id="schedulePreset" label="When" aria-label="When"></lex-select>
+          <lex-input id="scheduleCustom" type="datetime-local" label="Pick a time" class="hidden"></lex-input>
+          <p class="text-xs lex-text-secondary">LANA restarts during the update. Pick a time when nobody is working. Your firm's data is backed up first.</p>
         </div>
-        <span id="lastUpdatedText" class="updates-actions__hint text-xs lex-text-secondary"></span>
-      </div>
+      </lex-modal>
 
       </div><!-- /backendSection -->
 
@@ -211,6 +234,9 @@
   <script src="../js/lex/components/foundation/lex-badge.js"></script>
   <script src="../js/lex/components/foundation/lex-kv.js"></script>
   <script src="../js/lex/components/foundation/lex-modal.js"></script>
+  <script src="../js/lex/components/foundation/lex-stepper.js"></script>
+  <script src="../js/lex/components/form/lex-input.js"></script>
+  <script src="../js/lex/components/data/lex-table.js"></script>
   <!-- Required by admin-switcher.js — it renders the admin page dropdown as a
        <lex-select> and bails silently if this element isn't registered. -->
   <script src="../js/lex/components/form/lex-select.js"></script>
@@ -225,6 +251,7 @@
 
   <!-- Page controller -->
   <script src="../js/admin/client-app-update-state.js"></script>
+  <script src="../js/admin/backend-update-view.js"></script>
   <script src="../js/admin/admin-updates.js"></script>
 
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>

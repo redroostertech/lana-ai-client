@@ -462,6 +462,9 @@
       // LANA Briefs handoff prompts (QR fallback, phone approval) on every page.
       this._startBriefsHandoff();
 
+      // "Update required" notice for org and system admins (never applies anything).
+      this._startBackendUpdateNotice();
+
       // Initialize backend reachability monitoring
       this._startReachabilityMonitor();
 
@@ -1098,6 +1101,27 @@
      * approval). Those prompts show over every page, so the shell loads them here
      * (src/js/briefs/briefs-handoff-ui.js) whenever the Briefs bridge exists.
      */
+    _startBackendUpdateNotice() {
+      const user = (window.Lex && window.Lex.state && window.Lex.state.user) || null;
+      const jsBase = docStudioAssetBase();
+      if (!jsBase || !user) return;
+      const cssBase = jsBase.replace(/js\/$/, 'css/');
+      // BackendUpdateNotice.start shows nothing to anyone but org and system
+      // admins; the backend is the real gate (a 403 stops it).
+      const banner = window.customElements && window.customElements.get('lex-banner')
+        ? Promise.resolve() : loadAssetOnce('script', jsBase + 'lex/components/foundation/lex-banner.js');
+      Promise.all([
+        banner,
+        loadAssetOnce('link', cssBase + 'backend-update-notice.css'),
+        window.BackendUpdateView ? Promise.resolve() : loadAssetOnce('script', jsBase + 'admin/backend-update-view.js'),
+        window.BackendUpdateNotice ? Promise.resolve() : loadAssetOnce('script', jsBase + 'shared/backend-update-notice.js')
+      ]).then(() => {
+        if (window.BackendUpdateNotice) window.BackendUpdateNotice.start(this._content, user);
+      }).catch((error) => {
+        console.warn('[updates] notice unavailable:', error && error.message);
+      });
+    }
+
     _startBriefsHandoff() {
       const briefs = window.lanaBriefs;
       if (!briefs || !briefs.handoff || typeof briefs.onEvent !== 'function') return;
