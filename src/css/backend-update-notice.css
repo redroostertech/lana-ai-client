@@ -1,0 +1,11 @@
+/* "Update required" notice the app shell shows org and system admins
+   (src/js/shared/backend-update-notice.js). Sits above the page content. */
+.lana-update-notice {
+  padding: 0.75rem 1rem 0;
+}
+
+@media (min-width: 1024px) {
+  .lana-update-notice {
+    padding: 1rem 2rem 0;
+  }
+}

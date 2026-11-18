@@ -83,12 +83,167 @@
   overflow-wrap: anywhere;
 }
 
-/* Long unbroken strings (URLs, hashes) in release notes wrap or scroll. */
-.release-notes {
+/* Release notes are markdown. Long unbroken strings (URLs, hashes) wrap or scroll. */
+.updates-release-notes {
   overflow-wrap: anywhere;
 }
 
-.release-notes pre {
+.updates-release-notes pre {
   max-width: 100%;
   overflow-x: auto;
+}
+
+.updates-release-notes ul,
+.updates-release-notes ol {
+  list-style: revert;
+  padding-left: 1.25rem;
+  margin: 0.25rem 0;
+}
+
+.updates-release-notes li { margin: 0.15rem 0; }
+.updates-release-notes p { margin: 0.4rem 0; }
+
+.updates-release-notes h1,
+.updates-release-notes h2,
+.updates-release-notes h3 {
+  font-weight: 600;
+  margin: 0.5rem 0 0.25rem;
+  color: var(--lex-text-primary);
+}
+
+.updates-release-notes strong { font-weight: 600; }
+
+.updates-release-notes code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+
+/* "Update required" notice above the cards. */
+.updates-notice {
+  margin-bottom: 1.5rem;
+}
+
+/* The offered release. */
+.updates-offer__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.updates-offer {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.updates-offer__flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.updates-offer__flags:empty {
+  display: none;
+}
+
+.updates-offer__backup {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--lex-success-border);
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-success-bg);
+  color: var(--lex-success-text);
+  font-size: 0.875rem;
+}
+
+.updates-offer__backup-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 0.1rem;
+}
+
+.updates-offer__schedule {
+  font-size: 0.875rem;
+  color: var(--lex-text-primary);
+}
+
+.updates-offer__warning {
+  padding: 0.75rem;
+  border: 1px solid var(--lex-warning-border);
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-warning-bg);
+  color: var(--lex-text-warning);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.updates-section-title {
+  margin: 0 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lex-text-secondary);
+}
+
+/* What changes: one row per part, label left, versions right; stacked when narrow. */
+.updates-parts__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: var(--lex-radius-md);
+}
+
+.updates-parts__row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.updates-parts__row + .updates-parts__row {
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.updates-parts__label {
+  color: var(--lex-text-primary);
+  font-weight: 500;
+}
+
+.updates-parts__detail {
+  min-width: 0;
+  color: var(--lex-text-secondary);
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+/* Progress and history. */
+.updates-progress,
+.updates-history {
+  display: block;
+  margin-bottom: 1.5rem;
+}
+
+.updates-progress__stepper {
+  display: block;
+  margin-top: 1rem;
+}
+
+.updates-schedule-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* lex-btn sets its own display, which outranks the utility .hidden class. */
+.updates-page lex-btn.hidden {
+  display: none;
 }

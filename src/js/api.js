@@ -3291,18 +3291,39 @@ class ApiClient {
   // ============================================================
   // Backend updates (admin only)
   // ============================================================
-  // Is a backend update available for THIS box? Returns
-  // { data: { update_available, current_version, latest_version, mandatory,
-  //           release_notes, delivery_mode, can_apply }, metadata }.
+  // Backend update status for THIS deployment (org_admin / system_admin only):
+  // { data: { current_version, delivery_mode, update_available, offer: {
+  //   version, available, notes, flags, due_at, overdue, must_apply, parts,
+  //   models, download_bytes, expected_minutes, ... }, schedule, progress,
+  //   in_flight, history, can_roll_back, rollback_to, can_apply } }.
   async getSystemUpdateStatus() {
     return this.get('/api/v1/system/update/status');
   }
 
-  // Trigger the update (system_admin/org_admin). For a cloud box this relays a
-  // re-provision onto the pinned image (the pod restarts); for on-prem it self-
-  // updates. Returns { data: { started, mode, target_version, ... }, metadata }.
-  async applySystemUpdate() {
-    return this.post('/api/v1/system/update/apply', {});
+  // Live progress of an apply or rollback: { data: { progress, in_flight } }.
+  async getSystemUpdateProgress() {
+    return this.get('/api/v1/system/update/progress');
+  }
+
+  // Apply the release offered to this firm now. `version` is the release the
+  // admin saw; the backend refuses any other. On-prem runs
+  // `lana update --release <version>`; cloud relays a re-provision.
+  async applySystemUpdate(version) {
+    return this.post('/api/v1/system/update/apply', version ? { version: version } : {});
+  }
+
+  // Apply the offered release at a time (UTC ISO string).
+  async scheduleSystemUpdate(at, version) {
+    return this.post('/api/v1/system/update/schedule', version ? { at: at, version: version } : { at: at });
+  }
+
+  async cancelSystemUpdateSchedule() {
+    return this.delete('/api/v1/system/update/schedule');
+  }
+
+  // Go back to the release before the last update (on-prem).
+  async rollbackSystemUpdate() {
+    return this.post('/api/v1/system/update/rollback', {});
   }
 
   // ============================================================
