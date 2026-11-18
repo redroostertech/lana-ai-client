@@ -49,25 +49,17 @@
       state.el = document.createElement('div');
       state.el.className = 'lana-update-notice';
       state.el.setAttribute('role', 'status');
-      var banner = document.createElement('lex-banner');
-      banner.setAttribute('variant', 'light');
-      banner.setAttribute('size', 'compact');
-      banner.setAttribute('corners', 'false');
-      var btn = document.createElement('lex-btn');
-      btn.setAttribute('variant', 'primary');
-      btn.setAttribute('size', 'sm');
-      btn.textContent = 'Review update';
-      btn.addEventListener('click', function () {
-        if (root.Lex && root.Lex.Nav) root.Lex.Nav.go(UPDATES_PAGE);
-      });
-      banner.appendChild(btn);
-      state.el.appendChild(banner);
       host.parentNode.insertBefore(state.el, host);
     }
-    var b = state.el.querySelector('lex-banner');
-    b.setAttribute('status', notice.status);
-    b.setAttribute('heading', notice.heading);
-    b.setAttribute('subtitle', notice.subtitle);
+    var btn = document.createElement('lex-btn');
+    btn.setAttribute('variant', 'primary');
+    btn.setAttribute('size', 'sm');
+    btn.textContent = 'Review update';
+    btn.addEventListener('click', function () {
+      if (root.Lex && root.Lex.Nav) root.Lex.Nav.go(UPDATES_PAGE);
+    });
+    state.el.innerHTML = '';
+    state.el.appendChild(root.BackendUpdateView.buildNoticeBanner(document, notice, btn));
   }
 
   function check(host) {

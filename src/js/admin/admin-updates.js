@@ -67,12 +67,11 @@
   // -------------------------------------------------------------------------
   function renderNotice(status) {
     var notice = View.noticeFor(status);
+    var holder = byId('mustApplyNotice');
     toggle('mustApplyNotice', notice.show);
-    if (!notice.show) return;
-    var banner = byId('mustApplyBanner');
-    banner.setAttribute('heading', notice.heading);
-    banner.setAttribute('subtitle', notice.subtitle);
-    banner.setAttribute('status', notice.status);
+    if (!holder) return;
+    holder.innerHTML = '';
+    if (notice.show) holder.appendChild(View.buildNoticeBanner(document, notice));
   }
 
   function renderOffer(status) {

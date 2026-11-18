@@ -1110,8 +1110,11 @@
       // admins; the backend is the real gate (a 403 stops it).
       const banner = window.customElements && window.customElements.get('lex-banner')
         ? Promise.resolve() : loadAssetOnce('script', jsBase + 'lex/components/foundation/lex-banner.js');
+      const badge = window.customElements && window.customElements.get('lex-badge')
+        ? Promise.resolve() : loadAssetOnce('script', jsBase + 'lex/components/foundation/lex-badge.js');
       Promise.all([
         banner,
+        badge,
         loadAssetOnce('link', cssBase + 'backend-update-notice.css'),
         window.BackendUpdateView ? Promise.resolve() : loadAssetOnce('script', jsBase + 'admin/backend-update-view.js'),
         window.BackendUpdateNotice ? Promise.resolve() : loadAssetOnce('script', jsBase + 'shared/backend-update-notice.js')
