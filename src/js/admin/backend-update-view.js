@@ -74,15 +74,17 @@
    * backend says the update must be applied and goes away once it is. It never
    * applies anything: its only action opens the Software Updates page.
    *
-   * @returns {{show:boolean, heading?:string, subtitle?:string, status?:string}}
+   * @returns {{show:boolean, heading?:string, subtitle?:string, badge?:{label:string, color:string}}}
    */
   function noticeFor(status) {
     var o = offer(status);
     if (!o.must_apply || !o.available) return { show: false };
     if (status.in_flight) return { show: false };
+    var badge = o.flags && o.flags.security ? { label: 'Security update', color: 'red' }
+      : (o.flags && o.flags.required ? { label: 'Required', color: 'yellow' } : { label: 'Overdue', color: 'yellow' });
     return {
       show: true,
-      status: o.flags && o.flags.security ? 'error' : 'warning',
+      badge: badge,
       heading: 'LANA ' + o.version + ' needs to be installed',
       subtitle: urgencyReason(o) + ' An admin needs to apply it. Your firm\'s data is backed up first.'
     };
@@ -175,7 +177,36 @@
     return out;
   }
 
+  /**
+   * A fresh lex-banner for the notice: the reason as a Lex badge in the
+   * banner's action area (the banner's own status square read as a stray
+   * mark beside the heading). Built whole each time, because changing a Lex
+   * host's attributes re-renders it from its first content.
+   *
+   * @param {Document} doc
+   * @param {Object} notice - noticeFor() result with show true
+   * @param {Element} [action] - an extra action (the shell's "Review update")
+   * @returns {Element}
+   */
+  function buildNoticeBanner(doc, notice, action) {
+    var banner = doc.createElement('lex-banner');
+    banner.setAttribute('variant', 'light');
+    banner.setAttribute('size', 'compact');
+    banner.setAttribute('corners', 'false');
+    banner.setAttribute('status', 'none');
+    banner.setAttribute('heading', notice.heading);
+    banner.setAttribute('subtitle', notice.subtitle);
+    var badge = doc.createElement('lex-badge');
+    badge.setAttribute('label', notice.badge.label.toUpperCase());
+    badge.setAttribute('color', notice.badge.color);
+    badge.setAttribute('size', 'lg');
+    banner.appendChild(badge);
+    if (action) banner.appendChild(action);
+    return banner;
+  }
+
   var api = {
+    buildNoticeBanner: buildNoticeBanner,
     APPLY_STEPS: APPLY_STEPS,
     partLabel: partLabel,
     bytesLabel: bytesLabel,

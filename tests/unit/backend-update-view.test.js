@@ -26,13 +26,13 @@ describe('noticeFor', () => {
   });
 
   test.each([
-    [{ flags: { security: true } }, 'error', /security update/],
-    [{ flags: { required: true } }, 'warning', /required/],
-    [{ overdue: true }, 'warning', /more than 14 days/]
-  ])('must_apply %j asks every time and names why', (o, tone, why) => {
+    [{ flags: { security: true } }, { label: 'Security update', color: 'red' }, /security update/],
+    [{ flags: { required: true } }, { label: 'Required', color: 'yellow' }, /required/],
+    [{ overdue: true }, { label: 'Overdue', color: 'yellow' }, /more than 14 days/]
+  ])('must_apply %j asks every time and names why', (o, badge, why) => {
     const n = View.noticeFor(status(Object.assign({ must_apply: true }, o)));
     expect(n.show).toBe(true);
-    expect(n.status).toBe(tone);
+    expect(n.badge).toEqual(badge);
     expect(n.heading).toBe('LANA 3.1.0 needs to be installed');
     expect(n.subtitle).toMatch(why);
     expect(n.subtitle).toMatch(/An admin needs to apply it/);
