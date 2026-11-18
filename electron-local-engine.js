@@ -210,6 +210,9 @@ function createLocalEngineHost({ ipcMain, app, storage, getWindows, env = proces
 
   function engineEnv() {
     const extra = { LANA_ENGINE_ID: engineId() };
+    // Phase 2 (updates contract A6): the engine reports this app's version to Chef, which counts
+    // the firm's desktop app versions for the portal's fleet view.
+    if (typeof app.getVersion === 'function') {extra.LANA_APP_VERSION = app.getVersion();}
     // Phase 10: the engine's offline copy folder, in this app's own data folder.
     if (offlineKey) {extra.LANA_ENGINE_OFFLINE_DIR = path.join(cwd, 'offline');}
     for (const name of [...ENGINE_MODEL_ENV, ...DOCLING_ENV]) {
