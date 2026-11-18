@@ -229,3 +229,9 @@ test('address changes that arrive close together share one engine restart, with 
   expect(spawned).toHaveLength(2);
   expect(spawned[1].env).toMatchObject({ LANA_ENGINE_EMBEDDING_URL: 'http://127.0.0.1:8082', REDACTOR_URL: 'http://127.0.0.1:5', LANA_ENGINE_CHAT_URL: 'http://127.0.0.1:8081' });
 });
+
+test('the engine is told this app version, so Chef can count desktop app versions (updates A6)', async () => {
+  makeHost({ LANA_ENGINE_ROOT: root }, { getPath: () => tmp, isPackaged: false, getVersion: () => '4.2.0' });
+  await host.sync();
+  expect(spawned[0].env.LANA_APP_VERSION).toBe('4.2.0');
+});
