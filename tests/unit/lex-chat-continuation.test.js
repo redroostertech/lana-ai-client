@@ -73,6 +73,33 @@ test('server offer renders a Lex Continue action and sends its bound request onl
   expect(message.querySelector('[data-chat-continue]').hasAttribute('disabled')).toBe(true);
 });
 
+test('Continue sends only the bound action and preserves the unsent composer and pending documents', async () => {
+  const { chat, done } = setup();
+  chat.matterId = 'matter-current';
+  chat._composerEl = { clear: jest.fn(), hideSuggestions: jest.fn(), setGenerating: jest.fn(), focus: jest.fn() };
+  done(descriptor());
+  chat._pendingDocumentAdds = [{ id: 'new-unsent-doc', name: 'Later.pdf' }];
+  chat.addDocument = jest.fn();
+  await chat.continueLatest(binding());
+  expect(chat._source.send).toHaveBeenCalledTimes(1);
+  const [content, options] = chat._source.send.mock.calls[0];
+  expect(content).toBe('continue');
+  expect(options).toMatchObject({ continuation: { resume: true, continuation_id: 'cont_saved' }, matterId: 'matter-current' });
+  expect(options).not.toHaveProperty('attachments');
+  expect(chat._composerEl.clear).not.toHaveBeenCalled();
+  expect(chat._pendingDocumentAdds).toEqual([{ id: 'new-unsent-doc', name: 'Later.pdf' }]);
+  expect(chat.addDocument).not.toHaveBeenCalled();
+});
+
+test('bound Continue options exclude another task reply, attachments and a changed surface', () => {
+  const { chat } = setup();
+  chat.matterId = 'matter-current';
+  const options = chat._buildInitialSendOptions({ continuation: { resume: true, continuation_id: 'cont_saved' },
+    attachments: { files: [{ file_id: 'other-doc' }], module_context: { type: 'report' } },
+    runtimeTaskId: 'old-task', runtimeReply: { approved: true } });
+  expect(options).toEqual({ matterId: 'matter-current', continuation: { resume: true, continuation_id: 'cont_saved' }, contextType: chat.contextType });
+});
+
 test('only a complete recognized server descriptor can offer Continue', () => {
   const { message, done } = setup();
   for (const value of [null, {}, { ...descriptor(), schema_version: 'other' },
