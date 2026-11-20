@@ -38,6 +38,8 @@ function loadPage() {
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 describe('Active Workflows table', () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW }));
+  afterEach(() => jest.useRealTimers());
   const win = loadPage();
   const t = win.WorkflowsActiveTable;
 
@@ -106,6 +108,8 @@ describe('Active Workflows table', () => {
     expect(f.success_rate.match(65, ['low'])).toBe(true);
     expect(f.created_at.single).toBe(true);
     expect(f.created_at.match(NOW.toISOString(), ['older'])).toBe(false);
+    expect(f.created_at.match('2026-09-01T15:30:00Z', ['older'])).toBe(true);
+    expect(f.created_at.match('2026-09-01T15:30:00Z', ['7d'])).toBe(false);
     expect(f.last_run.match('', ['7d'])).toBe(false);
   }
 
