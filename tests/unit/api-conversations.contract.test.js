@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { getEventListeners } = require('events');
 
 function loadApi(options = {}) {
   const includeLanaTime = options.includeLanaTime !== false;
@@ -46,6 +47,7 @@ function loadApi(options = {}) {
   }
   context.window = context;
   context.globalThis = context;
+  if (options.requestRetry) { context.RequestRetry = options.requestRetry; }
 
   const apiPath = path.join(__dirname, '../../src/js/api.js');
   vm.runInNewContext(fs.readFileSync(apiPath, 'utf8'), context, { filename: apiPath });
@@ -268,5 +270,153 @@ describe('ApiClient debug log redaction', () => {
     expect(logged.some((line) => line.indexOf('/configure') !== -1)).toBe(true);
     expect(logged.join(' ')).not.toContain('sk_live_SECRET');
     expect(api.__fetchMock.mock.calls[0][1].body).toContain('sk_live_SECRET');
+  });
+});
+
+describe('ApiClient request lifecycle', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  const response = (status = 200, text = '{"ok":true}') => ({
+    status, ok: status >= 200 && status < 300, text: jest.fn().mockResolvedValue(text)
+  });
+  const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const settle = (promise) => promise.then((value) => ({ value }), (error) => ({ error }));
+  const pendingFetch = (_url, config) => new Promise((_resolve, reject) => {
+    if (config.signal.aborted) { reject(abortError()); }
+    else { config.signal.addEventListener('abort', () => reject(abortError()), { once: true }); }
+  });
+
+  test.each([
+    ['success', (fetch) => fetch.mockResolvedValue(response()), null],
+    ['empty response', (fetch) => fetch.mockResolvedValue(response(204, '')), null],
+    ['network rejection', (fetch) => fetch.mockRejectedValue(new Error('offline')), 0],
+    ['304 refetch success', (fetch) => fetch.mockResolvedValueOnce(response(304)).mockResolvedValueOnce(response()), null],
+    ['304 refetch rejection', (fetch) => fetch.mockResolvedValueOnce(response(304)).mockRejectedValueOnce(new Error('offline')), 0],
+    ['body rejection', (fetch) => fetch.mockResolvedValue({ ...response(), text: jest.fn().mockRejectedValue(new Error('body failed')) }), 0],
+    ['invalid JSON', (fetch) => fetch.mockResolvedValue(response(200, 'invalid JSON')), 200],
+    ['HTTP failure', (fetch) => fetch.mockResolvedValue(response(403, '{"detail":"Forbidden"}')), 403]
+  ])('cleans deadline and caller listener after %s', async (_name, configure, status) => {
+    const api = loadApi();
+    const caller = new AbortController();
+    configure(api.__fetchMock);
+
+    const result = await settle(api.request('GET', '/test', null, { signal: caller.signal, timeout: 100 }));
+
+    if (status === null) { expect(result.error).toBeUndefined(); }
+    else { expect(result.error).toMatchObject({ status }); }
+    expect(jest.getTimerCount()).toBe(0);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+    const internalSignal = api.__fetchMock.mock.calls[0][1].signal;
+    caller.abort();
+    expect(internalSignal.aborted).toBe(false);
+  });
+
+  test.each([false, true])('cleans up caller cancellation (already aborted: %s)', async (alreadyAborted) => {
+    const api = loadApi();
+    const caller = new AbortController();
+    if (alreadyAborted) { caller.abort(); }
+    api.__fetchMock.mockImplementation(pendingFetch);
+
+    const result = settle(api.request('GET', '/test', null, { signal: caller.signal, timeout: 100 }));
+    if (!alreadyAborted) { caller.abort(); }
+
+    expect((await result).error).toMatchObject({ status: 408, message: 'Request timeout' });
+    expect(api.__fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+  });
+
+  test('a 304 refetch shares the original deadline and caller signal', async () => {
+    const api = loadApi();
+    const caller = new AbortController();
+    let resolveFirst;
+    let startSecond;
+    const secondStarted = new Promise((resolve) => { startSecond = resolve; });
+    api.__fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce((...args) => { startSecond(); return pendingFetch(...args); });
+    const result = settle(api.request('GET', '/test?item=1', null, { signal: caller.signal, timeout: 100 }));
+
+    jest.advanceTimersByTime(40);
+    resolveFirst(response(304));
+    await secondStarted;
+    expect(api.__fetchMock).toHaveBeenCalledTimes(2);
+    const firstSignal = api.__fetchMock.mock.calls[0][1].signal;
+    expect(api.__fetchMock.mock.calls[1][1]).toMatchObject({ signal: firstSignal, cache: 'reload' });
+    expect(api.__fetchMock.mock.calls[1][0]).toContain('/test?item=1&_cache_bust=');
+    jest.advanceTimersByTime(59);
+    expect(firstSignal.aborted).toBe(false);
+    jest.advanceTimersByTime(1);
+
+    expect((await result).error).toMatchObject({ status: 408 });
+    expect(firstSignal.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+  });
+
+  test('deadline ends at headers while caller cancellation remains active during body reading', async () => {
+    const api = loadApi();
+    const caller = new AbortController();
+    let textStarted;
+    const reading = new Promise((resolve) => { textStarted = resolve; });
+    api.__fetchMock.mockImplementation(async (_url, config) => ({
+      ...response(),
+      text: () => new Promise((_resolve, reject) => {
+        config.signal.addEventListener('abort', () => reject(abortError()), { once: true });
+        textStarted();
+      })
+    }));
+    const result = settle(api.request('GET', '/test', null, { signal: caller.signal, timeout: 100 }));
+    await reading;
+
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(200);
+    const internalSignal = api.__fetchMock.mock.calls[0][1].signal;
+    expect(internalSignal.aborted).toBe(false);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(1);
+    caller.abort();
+
+    expect((await result).error).toMatchObject({ status: 408 });
+    expect(internalSignal.aborted).toBe(true);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('a rate-limit retry releases the first listener and remains cancellable', async () => {
+    let startBackoff;
+    const backoffStarted = new Promise((resolve) => { startBackoff = resolve; });
+    const api = loadApi({ requestRetry: {
+      MAX_ATTEMPTS: 2,
+      shouldRetry: () => true,
+      parseRetryDelayMs: () => 50,
+      jitter: (delay) => { startBackoff(); return delay; }
+    } });
+    const caller = new AbortController();
+    let startSecond;
+    const secondStarted = new Promise((resolve) => { startSecond = resolve; });
+    api.__fetchMock.mockResolvedValueOnce(response(429, '{"detail":"Too many requests"}'))
+      .mockImplementationOnce((...args) => { startSecond(); return pendingFetch(...args); });
+    const result = settle(api.request('GET', '/test', null, { signal: caller.signal, timeout: 100 }));
+    await backoffStarted;
+    expect(jest.getTimerCount()).toBe(1);
+    jest.advanceTimersByTime(50);
+    await secondStarted;
+
+    expect(api.__fetchMock).toHaveBeenCalledTimes(2);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(1);
+    caller.abort();
+
+    expect((await result).error).toMatchObject({ status: 408 });
+    expect(api.__fetchMock.mock.calls[0][1].signal.aborted).toBe(false);
+    expect(api.__fetchMock.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(getEventListeners(caller.signal, 'abort')).toHaveLength(0);
+    expect(jest.getTimerCount()).toBe(0);
   });
 });
