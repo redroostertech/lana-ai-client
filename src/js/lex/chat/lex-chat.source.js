@@ -282,6 +282,12 @@
           if (options.runtimeReply && options.runtimeTaskId) {
             body.context = { task_id: options.runtimeTaskId, reply: options.runtimeReply };
           }
+          if (options.continuation?.resume === true &&
+              typeof options.continuation.continuation_id === 'string' && options.continuation.continuation_id.trim()) {
+            body.context = { ...(body.context || {}), continuation: {
+              resume: true, continuation_id: options.continuation.continuation_id
+            } };
+          }
           response = await this._conversationsApi.streamMessage(
             conversationId,
             body,
@@ -847,7 +853,8 @@
             tokenCount: data.token_count || data.total_tokens || null,
             processingTimeMs: data.processing_time_ms || data.generation_time_ms || null,
             matterId: data.matter_id || null,
-            references: data.references || []
+            references: data.references || [],
+            continuation: data.continuation || null
           };
 
         case 'block_hints':

@@ -713,6 +713,7 @@
           <div class="lex-chat-msg-agent-body">
             ${tsHtml}
             <div class="lex-chat-narrative${streamCls}" data-content-body>${formatted}</div>
+            <div data-chat-continuation-actions>${this._continuationMarkup()}</div>
           </div>
         </div>`;
     }
@@ -725,6 +726,16 @@
         if (target.hasAttribute('disabled')) return;
         this.emit('lex-chat-retry', {
           recoveryId: target.dataset.recoveryId || ''
+        });
+      });
+
+      this.delegate('click', '[data-chat-continue]', (e, target) => {
+        e.preventDefault();
+        const action = this._continuationAction;
+        if (!action || action.disabled || target.hasAttribute('disabled')) return;
+        this.emit('lex-chat-continue', {
+          conversationId: action.conversationId, messageId: action.messageId,
+          continuationId: action.continuationId
         });
       });
 
@@ -869,6 +880,19 @@
       if (!this.streaming && ChatFormat && typeof ChatFormat.renderMermaidDiagrams === 'function') {
         ChatFormat.renderMermaidDiagrams(this);
       }
+    }
+
+    _continuationMarkup() {
+      const action = this._continuationAction;
+      if (this.role !== 'assistant' || this.streaming || !action) return '';
+      return `<div class="lex-chat-msg-recovery-actions"><lex-btn data-chat-continue variant="secondary" size="sm"${action.disabled ? ' disabled' : ''}>Continue</lex-btn></div>`;
+    }
+
+    // Presentation state survives rerenders without rebuilding citation panels.
+    setContinuationAction(action) {
+      this._continuationAction = action ? { ...action } : null;
+      const controls = this.querySelector('[data-chat-continuation-actions]');
+      if (controls) controls.innerHTML = this._continuationMarkup();
     }
 
     setRecoveryState(next) {

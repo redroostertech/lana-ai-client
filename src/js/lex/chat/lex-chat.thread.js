@@ -179,6 +179,9 @@
      */
     addMessage(role, content, meta = {}) {
       if (!this._container) return null;
+      if ((role === 'user' || role === 'assistant') && this._lastAssistantMsg?.setContinuationAction) {
+        this._lastAssistantMsg.setContinuationAction(null);
+      }
 
       // Hide welcome if present
       const welcome = this._container.querySelector('.lex-chat-welcome');
@@ -226,6 +229,7 @@
      */
     startAssistantMessage() {
       if (!this._container) return null;
+      if (this._lastAssistantMsg?.setContinuationAction) this._lastAssistantMsg.setContinuationAction(null);
 
       const welcome = this._container.querySelector('.lex-chat-welcome');
       if (welcome) welcome.remove();
@@ -265,8 +269,13 @@
     }
 
     /**
-     * Get the last assistant message element.
+     * Get the latest user or assistant row, excluding UI-only notices.
      */
+    getLastTurnMessage() {
+      return this._messages.slice().reverse().find(message => message.role === 'user' || message.role === 'assistant') || null;
+    }
+
+    /** Get the last assistant message element. */
     getLastAssistantMessage() {
       return this._lastAssistantMsg;
     }

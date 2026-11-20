@@ -460,6 +460,7 @@
       this._activeTurnId = null;
       this._loadConversationSeq = 0;
       this._failedAttempt = null;
+      this._continuationOffer = null;
       this._recoveryMessageEl = null;
       this._recoverySequence = 0;
       this._activeRetryReceipt = null;
@@ -572,6 +573,10 @@
 
       this.addEventListener('lex-chat-retry', (e) => {
         this.retryLastFailed(e.detail || {});
+      });
+
+      this.addEventListener('lex-chat-continue', (e) => {
+        this.continueLatest(e.detail || {});
       });
 
       // Composer suggestion (fallback if bridge isn't loaded)
@@ -737,6 +742,7 @@
      * Set a programmatic source instance.
      */
     set sourceInstance(src) {
+      this._clearContinuation();
       if (this._source) this._source.disconnect();
       this._source = src;
     }
@@ -779,6 +785,45 @@
       );
     }
 
+    _clearContinuation() {
+      const offer = this._continuationOffer;
+      if (offer?.message?.setContinuationAction) offer.message.setContinuationAction(null);
+      this._continuationOffer = null;
+    }
+
+    _offerContinuation(descriptor, messageId) {
+      this._clearContinuation();
+      if (descriptor?.schema_version !== 'lana_chat_continuation.v1' || descriptor.can_continue !== true ||
+          descriptor.status !== 'incomplete' || typeof descriptor.continuation_id !== 'string' ||
+          !descriptor.continuation_id.trim() || descriptor.next_turn?.suggested_message !== 'continue' ||
+          !this.conversationId || !messageId) return;
+      const message = this._threadEl?.getLastAssistantMessage();
+      if (!message || message.messageId !== messageId || !message.setContinuationAction ||
+          (this._threadEl.getLastTurnMessage && this._threadEl.getLastTurnMessage() !== message)) return;
+      this._continuationOffer = { conversationId: this.conversationId, messageId,
+        continuationId: descriptor.continuation_id, message, used: false };
+      this._updateContinuationAction();
+    }
+
+    _updateContinuationAction() {
+      const offer = this._continuationOffer;
+      if (!offer) return;
+      offer.message.setContinuationAction({ conversationId: offer.conversationId, messageId: offer.messageId,
+        continuationId: offer.continuationId, disabled: offer.used || !!this._activeTurnId || !!this._activeRetryReceipt });
+    }
+
+    async continueLatest(detail = {}) {
+      const offer = this._continuationOffer;
+      if (!offer || offer.used || !this._source || this._activeTurnId || this._activeRetryReceipt ||
+          this.conversationId !== offer.conversationId || detail.conversationId !== offer.conversationId ||
+          detail.messageId !== offer.messageId || detail.continuationId !== offer.continuationId ||
+          this._threadEl?.getLastAssistantMessage() !== offer.message || offer.message.messageId !== offer.messageId ||
+          (this._threadEl.getLastTurnMessage && this._threadEl.getLastTurnMessage() !== offer.message)) return false;
+      offer.used = true;
+      this._updateContinuationAction();
+      return this.send('continue', { continuation: { resume: true, continuation_id: offer.continuationId } });
+    }
+
     async _sendAttempt(content, opts = {}, internal = {}) {
       if (!content || !this._source) return;
       if (this._activeRetryReceipt) {
@@ -797,6 +842,8 @@
         });
         return false;
       }
+
+      this._clearContinuation();
 
       if (!internal.retry && this._failedAttempt) {
         this._failedAttempt = null;
@@ -955,6 +1002,7 @@
         if (this._activityEl) this._activityEl.hide();
         if (this._composerEl) this._composerEl.setGenerating(false);
         this._activeTurnId = null;
+        this._updateContinuationAction();
         // Every way a turn ends (done, error, stop, a dropped stream), for
         // hosts that track the turn in progress (the dock's side panel).
         this.emit('lex-chat-turn-end', { conversationId: this.conversationId, failed: !!failure });
@@ -1164,6 +1212,7 @@
     }
 
     _watchActiveRetryReceipt(receipt) {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       const conversationId = this.conversationId;
       const generationId = receipt && receipt.generationId || null;
@@ -1342,6 +1391,7 @@
      * Load a conversation by ID.
      */
     async loadConversation(id) {
+      this._clearContinuation();
       if (this.conversationId && this.conversationId !== id) {
         this._clearActiveRetryReceipt();
         // Documents waiting on another thread's first message stay with it.
@@ -1469,6 +1519,9 @@
               bubbles: true, composed: true, detail: { conversationId: id, active: false }
             }));
             this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: false });
+            if (status.active === false && lastPersistedMessage?.role === 'assistant') {
+              this._offerContinuation(lastPersistedMessage.metadata?.continuation, lastPersistedMessage.id || lastPersistedMessage.message_id);
+            }
           } else {
             // A temporary connection failure is not evidence of completion.
             this._watchActiveRetryReceipt({ statusUnknown: true });
@@ -1492,6 +1545,7 @@
      * Clear the conversation.
      */
     clearConversation() {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       this._clearRetryAvailabilityTimer();
       this._loadConversationSeq += 1;
@@ -2072,6 +2126,8 @@
             this._props.conversationId = event.threadId;
             this.emit('lex-chat-conversation-created', { conversationId: event.threadId });
           }
+
+          this._offerContinuation(event.continuation, event.messageId);
 
           // The thread now has its first persisted message — flush document
           // attaches that were queued because state could not be persisted
@@ -3030,6 +3086,7 @@
     }
 
     disconnected() {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       if (this._bridge) {
         this._bridge.detach();
