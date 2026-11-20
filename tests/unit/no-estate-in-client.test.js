@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('crypto');
 
 const SRC_JS = path.join(__dirname, '..', '..', 'src', 'js');
 
@@ -32,17 +33,39 @@ function jsFiles(dir) {
   });
 }
 
+// Linkify's compressed IANA suffix table contains the bytes "estate" inside
+// encoded data. Ignore only this exact reviewed literal, never the file or
+// other library code. A changed table must be reviewed again; app code added
+// to the bundle remains covered by the same scan.
+const LINKIFY_TLDS_SHA256 = 'b66082064d6f1e9257e7fe609e6ab0ca4d10371ede1dc328a67c550ac07ba825';
+function withoutKnownSuffixData(source, rel) {
+  if (rel !== 'tiptap-bundle-built.js') return source;
+  return source.replace(/var encodedTlds = ("[^"\n]*");/g, (declaration, literal) =>
+    createHash('sha256').update(literal).digest('hex') === LINKIFY_TLDS_SHA256
+      ? 'var encodedTlds = "";' : declaration);
+}
+
 function offenders(root, allowed) {
   return jsFiles(root)
     .map((file) => path.relative(root, file).split(path.sep).join('/'))
     .filter((rel) => !allowed.includes(rel))
-    .filter((rel) => fs.readFileSync(path.join(root, rel), 'utf8').includes('estate'));
+    .filter((rel) => withoutKnownSuffixData(fs.readFileSync(path.join(root, rel), 'utf8'), rel).includes('estate'));
 }
 
 describe('no estate in client code', () => {
-  test('src/js has no "estate" anywhere', () => {
+  test('src/js has no estate logic outside the pinned vendor data literal', () => {
     expect(ALLOWED).toEqual([]);
     expect(offenders(SRC_JS, ALLOWED)).toEqual([]);
+  });
+
+  test('the vendor-data correction cannot hide new bundle code or a changed literal', () => {
+    const name = 'tiptap-bundle-built.js';
+    const { declaration } = require('../fixtures/linkify-encoded-tlds.json');
+    expect(declaration).toContain('estate');
+    expect(withoutKnownSuffixData(declaration, name)).not.toContain('estate');
+    expect(withoutKnownSuffixData(declaration + "\nif (makeup.key === 'estate') {}", name)).toContain('estate');
+    expect(withoutKnownSuffixData(declaration.replace('aaa', 'aab'), name)).toContain('estate');
+    expect(withoutKnownSuffixData(declaration, 'app.js')).toContain('estate');
   });
 
   test('the Implementation Assurance page is gone', () => {
