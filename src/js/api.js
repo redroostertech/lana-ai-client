@@ -702,20 +702,26 @@ class ApiClient {
 
     this.log(`${method} ${endpoint}`, ApiClient.redactForLog(data));
 
+    const callerSignal = options.signal;
+    let timeoutId;
+    let abortFromCaller;
     try {
       const controller = new AbortController();
       // A caller may extend the limit for a request that legitimately runs
       // long (a PDF conversion waits on layout analysis and OCR, about half a
       // minute per five scanned pages); options.signal can only shorten it.
       const requestTimeout = Number(options.timeout) > 0 ? Number(options.timeout) : this.timeout;
-      const timeoutId = setTimeout(() => controller.abort(), requestTimeout);
+      timeoutId = setTimeout(() => controller.abort(), requestTimeout);
       // Honor a caller-supplied AbortSignal (e.g. a per-request timeout) in
       // addition to the internal request timeout: abort the fetch if either
       // fires. Without this, a caller's signal passed via options would be
       // silently overwritten by config.signal below.
-      if (options.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+      if (callerSignal) {
+        if (callerSignal.aborted) controller.abort();
+        else {
+          abortFromCaller = () => controller.abort();
+          callerSignal.addEventListener('abort', abortFromCaller, { once: true });
+        }
       }
       config.signal = controller.signal;
 
@@ -853,6 +859,12 @@ class ApiClient {
       // For non-ApiError exceptions, provide more context
       console.error('[LanaAPI] Unexpected error:', error);
       throw new ApiError(error.message || 'Network error occurred', 0, null);
+    } finally {
+      // Rejected fetches must release their deadline too. The successful
+      // fetch path still clears it before reading the body; caller aborts
+      // remain connected until the body and response handling finish.
+      clearTimeout(timeoutId);
+      if (abortFromCaller) callerSignal.removeEventListener('abort', abortFromCaller);
     }
   }
 
