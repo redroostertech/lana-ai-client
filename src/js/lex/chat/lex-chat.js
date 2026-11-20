@@ -461,6 +461,7 @@
       this._loadConversationSeq = 0;
       this._failedAttempt = null;
       this._continuationOffer = null;
+      this._continuingResponse = false;
       this._recoveryMessageEl = null;
       this._recoverySequence = 0;
       this._activeRetryReceipt = null;
@@ -866,6 +867,7 @@
       const sendOpts = internal.optionsBuilt
         ? this._cloneRetryOptions(opts)
         : this._buildInitialSendOptions(opts);
+      this._continuingResponse = sendOpts.continuation?.resume === true;
       const messageAttachments = this._messageAttachmentsFromSendOptions(sendOpts);
 
       // The original user bubble remains in place for a safe pre-admission
@@ -879,7 +881,7 @@
 
       // Hide suggestions after first message
       if (this._composerEl) {
-        this._composerEl.clear();
+        if (!this._continuingResponse) this._composerEl.clear();
         this._composerEl.hideSuggestions();
         this._composerEl.setGenerating(true);
       }
@@ -1002,6 +1004,7 @@
         if (this._activityEl) this._activityEl.hide();
         if (this._composerEl) this._composerEl.setGenerating(false);
         this._activeTurnId = null;
+        this._continuingResponse = false;
         this._updateContinuationAction();
         // Every way a turn ends (done, error, stop, a dropped stream), for
         // hosts that track the turn in progress (the dock's side panel).
@@ -1042,6 +1045,12 @@
     }
 
     _buildInitialSendOptions(opts = {}) {
+      if (opts.continuation?.resume === true) {
+        // Continue the bound answer without submitting an unrelated composer
+        // draft, pending document upload, surface payload or task approval.
+        return { matterId: this.matterId, contextType: this.contextType,
+          continuation: { resume: true, continuation_id: opts.continuation.continuation_id } };
+      }
       const sendOpts = this._buildSendOptions(opts);
       return sendOpts;
     }
@@ -2132,7 +2141,7 @@
           // The thread now has its first persisted message — flush document
           // attaches that were queued because state could not be persisted
           // on a brand-new thread (see addDocument).
-          if (this._pendingDocumentAdds && this._pendingDocumentAdds.length > 0) {
+          if (!this._continuingResponse && this._pendingDocumentAdds && this._pendingDocumentAdds.length > 0) {
             const pending = this._pendingDocumentAdds;
             this._pendingDocumentAdds = [];
             (async () => {
