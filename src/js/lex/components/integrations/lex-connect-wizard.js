@@ -132,6 +132,14 @@
         else el.value = self._values[name];
       });
 
+      // The optional Data shape step mounts the connector's section
+      // (services.mountDataShape) into its host, once per render of the host.
+      var shapeHost = this.querySelector('[data-cw-data-shape]');
+      if (shapeHost && shapeHost !== this._dataShapeHost && typeof this._services().mountDataShape === 'function') {
+        this._dataShapeHost = shapeHost;
+        this._services().mountDataShape(shapeHost, this._sourceId);
+      }
+
       var frequency = this.querySelector('[data-cw-sync-frequency]');
       if (frequency) {
         frequency.options = this._model.steps[this._index].frequencies || [];
@@ -180,6 +188,7 @@
         case 'connect': return this._renderConnect(step);
         case 'result': return this._renderResult();
         case 'sync': return this._renderSync();
+        case 'data_shape': return this._renderDataShape();
         case 'done': return this._renderDone();
         default: return '';
       }
@@ -327,6 +336,11 @@
         '<lex-select data-cw-sync-frequency name="cw-sync-frequency" label="How often"></lex-select>';
     }
 
+    _renderDataShape() {
+      return this._p('Optional. Tell LANA how this connection\'s data fits, so every report counts it the same way. You can also do this later on the connector page.') +
+        '<div class="lex-cw-data-shape" data-cw-data-shape></div>';
+    }
+
     _renderDone() {
       return this._p(this._model.connectorName + ' is set up. Open the connector to see its data, change settings or run a sync.');
     }
@@ -359,6 +373,8 @@
       } else if (step.kind === 'sync') {
         buttons += '<lex-btn variant="secondary" data-cw-nav="sync-later"' + (this._busy ? ' disabled' : '') + '>Not now</lex-btn>' +
           '<lex-btn variant="primary" data-cw-nav="sync-on"' + busy + '>Turn on auto sync</lex-btn>';
+      } else if (step.kind === 'data_shape') {
+        buttons += '<lex-btn variant="primary" data-cw-nav="finish">Finish</lex-btn>';
       } else if (step.kind === 'done') {
         buttons += '<lex-btn variant="secondary" data-cw-nav="close">Close</lex-btn>' +
           '<lex-btn variant="primary" data-cw-nav="open-connector">Open connector</lex-btn>';
@@ -421,6 +437,7 @@
         case 'cancel-oauth': this._stopOAuth(); this._scheduleUpdate(); break;
         case 'sync-on': this._saveSync(true); break;
         case 'sync-later': this._saveSync(false); break;
+        case 'finish': this._goTo(Model().stepIndex(this._model, 'done')); break;
         case 'open-connector': this._call('onOpenConnector', { sourceId: this._sourceId }); break;
         case 'close': this._call('onClose', {}); break;
         case 'advanced': this._advanced(); break;
@@ -701,6 +718,22 @@
       this._busy = false;
       this._result = outcome;
       this._goTo(Model().stepIndex(this._model, 'result'));
+      this._probeDataShape();
+    }
+
+    // Firm connections get the optional Data shape step when the data shape
+    // API answers for the new source (services.dataShapeAvailable).
+    _probeDataShape() {
+      var self = this;
+      var services = this._services();
+      if (this._options.dataShape || !this._sourceId || this._model.saveMode === 'user_oauth') return;
+      if (typeof services.dataShapeAvailable !== 'function' || typeof services.mountDataShape !== 'function') return;
+      services.dataShapeAvailable(this._sourceId).then(function (available) {
+        if (!available) return;
+        self._options.dataShape = true;
+        self._rebuild();
+        self._scheduleUpdate();
+      }).catch(function () { /* stays without the step */ });
     }
 
     // ── Sync ──────────────────────────────────────────────────────────
@@ -709,7 +742,9 @@
       var self = this;
       var services = this._services();
       var userScope = this._model.saveMode === 'user_oauth';
-      var doneIndex = Model().stepIndex(this._model, 'done');
+      // After Sync: the optional Data shape step when there is one, else Done.
+      var shapeIndex = Model().stepIndex(this._model, 'data_shape');
+      var doneIndex = shapeIndex !== -1 ? shapeIndex : Model().stepIndex(this._model, 'done');
       var settings = { sync_frequency: turnOn ? this._syncFrequency : 'manual' };
       if (turnOn && (settings.sync_frequency === 'daily' || settings.sync_frequency === 'weekly')) {
         settings.scheduled_sync_time = '08:00:00';

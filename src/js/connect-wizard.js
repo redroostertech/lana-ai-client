@@ -179,7 +179,18 @@
       subscribeOAuth: function (handler) {
         return window.ConnectorOAuth ? window.ConnectorOAuth.subscribe(handler) : null;
       },
-      openExternal: openExternal
+      openExternal: openExternal,
+      // The optional Data shape step (js/connector-data-shape.js): offered
+      // only when the section is loaded and the API answers for the source
+      // (404 or 422 NOT_CONFIGURED mean the feature is off).
+      dataShapeAvailable: function (sourceId) {
+        if (!window.LanaConnectorDataShape || !api || typeof api.getDataShape !== 'function' || !sourceId) return Promise.resolve(false);
+        return api.getDataShape(sourceId, { quietStatuses: [400, 401, 403, 404, 422, 500, 501, 502, 503, 504] })
+          .then(function () { return true; }, function () { return false; });
+      },
+      mountDataShape: function (container, sourceId) {
+        return window.LanaConnectorDataShape.mount(container, { sourceId: sourceId, canEdit: true });
+      }
     };
   }
 

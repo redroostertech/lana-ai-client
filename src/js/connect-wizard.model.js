@@ -8,7 +8,10 @@
  * wizard steps:
  *
  *   before_you_start, [choose_method], setup guide steps..., secure_it,
- *   [details], connect, result, sync, done
+ *   [details], connect, result, sync, [data_shape], done
+ *
+ * data_shape is optional and only for firm connections: the wizard adds it
+ * (options.dataShape) once the data shape API answers for the new source.
  *
  * The backend stays the source of truth: this module only reads the package
  * and maps it to view steps. It holds no field values, never logs, and the
@@ -458,7 +461,7 @@
    * @param {Object} [input.redirect] - redirect-uri response, or {status:'forbidden'}
    * @param {Object} [input.oauthApp] - { lana_managed_available, credential_source }
    * @param {Object} [input.userConnection] - available row of GET /me/connections
-   * @param {{method?: string, useOwnApp?: boolean, newInstance?: boolean}} [input.options]
+   * @param {{method?: string, useOwnApp?: boolean, newInstance?: boolean, dataShape?: boolean}} [input.options]
    * @returns {Object} wizard model
    */
   function buildWizard(input) {
@@ -675,6 +678,9 @@
     model.steps.push({ id: 'result', kind: 'result', title: 'Result' });
     if (model.supportsSync) {
       model.steps.push({ id: 'sync', kind: 'sync', title: 'Sync', frequencies: SYNC_FREQUENCIES.slice() });
+    }
+    if (options.dataShape === true && saveMode !== 'user_oauth') {
+      model.steps.push({ id: 'data_shape', kind: 'data_shape', title: 'Data shape', optional: true });
     }
     model.steps.push({ id: 'done', kind: 'done', title: 'Done' });
 

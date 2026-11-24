@@ -578,3 +578,19 @@ describe('sanitizeForLog', () => {
     expect(M.sanitizeForLog([{ token: 't' }])).toEqual([{ token: '[redacted]' }]);
   });
 });
+
+describe('optional Data shape step', () => {
+  test('off by default: the steps are unchanged', () => {
+    expect(ids(M.buildWizard({ catalog: stripe(), capability: admin }))).not.toContain('data_shape');
+  });
+  test('when the data shape API answers, an org connection gets an optional step before Done', () => {
+    const model = M.buildWizard({ catalog: stripe(), capability: admin, options: { dataShape: true } });
+    expect(ids(model).slice(-3)).toEqual(['sync', 'data_shape', 'done']);
+    expect(model.steps[model.steps.length - 2]).toEqual({ id: 'data_shape', kind: 'data_shape', title: 'Data shape', optional: true });
+  });
+  test('a personal connection never gets it', () => {
+    const catalog = googleDrive(null, 'user');
+    const model = M.buildWizard({ catalog, capability: member, userConnection: { status: 'available' }, options: { dataShape: true } });
+    expect(ids(model)).not.toContain('data_shape');
+  });
+});

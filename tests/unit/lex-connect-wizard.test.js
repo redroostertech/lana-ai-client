@@ -524,3 +524,100 @@ describe('Lex.ConnectWizard.open', () => {
     expect(window.Lex.ConnectWizard.isEnabled()).toBe(true);
   });
 });
+
+describe('<lex-connect-wizard> optional Data shape step', () => {
+  function shapeServices(available) {
+    const mounted = [];
+    const extra = {
+      dataShapeAvailable: (sourceId) => { mounted.push(['probe', sourceId]); return Promise.resolve(available); },
+      mountDataShape: (container, sourceId) => { mounted.push(['mount', sourceId]); container.innerHTML = '<p class="fake-shape">Data shape for ' + sourceId + '</p>'; return Promise.resolve({ available: true }); },
+    };
+    return Object.assign(fakeServices(extra), { mounted });
+  }
+
+  async function connectToResult(window, services) {
+    const wizard = await mountWizard(window, { catalog: stripeCatalog(), capability: { canManageCredentials: true } }, services);
+    for (const step of ['next', 'next', 'next']) { click(wizard, step); await flush(); }
+    type(wizard, 'api_key', 'sk_test_1');
+    click(wizard, 'next'); await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+    return wizard;
+  }
+
+  test('after connecting, a Data shape step follows Sync and mounts the section for the new source', async () => {
+    const window = boot();
+    const { services, mounted } = shapeServices(true);
+    const wizard = await connectToResult(window, services);
+    expect(wizard.currentStep.id).toBe('result');
+    expect(wizard.model.steps.map((s) => s.id).slice(-3)).toEqual(['sync', 'data_shape', 'done']);
+    click(wizard, 'next'); await flush();
+    click(wizard, 'sync-later'); await flush();
+    expect(wizard.currentStep.id).toBe('data_shape');
+    expect(mounted).toContainEqual(['mount', 'src-1']);
+    expect(wizard.querySelector('.fake-shape').textContent).toBe('Data shape for src-1');
+    expect(wizard.textContent).toContain('Optional');
+    click(wizard, 'finish'); await flush();
+    expect(wizard.currentStep.id).toBe('done');
+  });
+
+  test('feature off: no Data shape step; Sync goes straight to Done', async () => {
+    const window = boot();
+    const { services, mounted } = shapeServices(false);
+    const wizard = await connectToResult(window, services);
+    expect(mounted).toContainEqual(['probe', 'src-1']);
+    expect(wizard.model.steps.map((s) => s.id)).not.toContain('data_shape');
+    click(wizard, 'next'); await flush();
+    click(wizard, 'sync-later'); await flush();
+    expect(wizard.currentStep.id).toBe('done');
+  });
+
+  test('without the data shape services nothing changes', async () => {
+    const window = boot();
+    const { services } = fakeServices();
+    const wizard = await connectToResult(window, services);
+    expect(wizard.model.steps.map((s) => s.id)).not.toContain('data_shape');
+  });
+});
+
+describe('Lex.ConnectWizard.open data shape services', () => {
+  test('the drawer wires the Data shape probe and mount to the connector section', async () => {
+    const window = boot();
+    for (const rel of ['js/lex/components/foundation/lex-drawer.js', 'js/connect-wizard.js']) window.eval(read(rel));
+    window.Lex.Auth = { canAccessAdminPages: () => true };
+    const drive = {
+      connector: { id: 'google-drive', metadata: { name: 'Google Drive' }, connector_scope: 'org', auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'google-drive' }
+    };
+    window.Connectors = { helpers: { looksLikeUuid: () => false }, getCatalogPackage: () => Promise.resolve(drive), getRedirectUri: () => Promise.resolve({}),
+      getBridgeConfig: () => Promise.resolve({}), getAll: () => Promise.resolve({ connectors: [] }) };
+    const mount = jest.fn(() => Promise.resolve({ available: true }));
+    window.LanaConnectorDataShape = { mount };
+    window.api = {
+      getUserConnections: () => Promise.resolve({}),
+      getDataShape: jest.fn((id) => (id === 'on' ? Promise.resolve({ data: {} }) : Promise.reject(Object.assign(new Error('x'), { status: 422, code: 'NOT_CONFIGURED' })))),
+    };
+    const drawer = window.Lex.ConnectWizard.open({ connectorType: 'google-drive' });
+    await flush(); await flush(); await flush();
+    const services = drawer.querySelector('lex-connect-wizard')._ctx.services;
+    expect(await services.dataShapeAvailable('on')).toBe(true);
+    expect(await services.dataShapeAvailable('off')).toBe(false);
+    expect(window.api.getDataShape.mock.calls[0][1].quietStatuses).toEqual(expect.arrayContaining([404, 422]));
+    const host = window.document.createElement('div');
+    await services.mountDataShape(host, 'on');
+    expect(mount).toHaveBeenCalledWith(host, { sourceId: 'on', canEdit: true });
+  });
+
+  test('without the section script the probe says no', async () => {
+    const window = boot();
+    for (const rel of ['js/lex/components/foundation/lex-drawer.js', 'js/connect-wizard.js']) window.eval(read(rel));
+    window.Lex.Auth = { canAccessAdminPages: () => true };
+    window.Connectors = { helpers: { looksLikeUuid: () => false }, getCatalogPackage: () => Promise.resolve({ connector: { id: 'x', metadata: { name: 'X' }, connector_scope: 'org', auth: { type: 'api_key' }, configuration: {} }, metadata: { connectorType: 'x' } }),
+      getRedirectUri: () => Promise.resolve({}), getBridgeConfig: () => Promise.resolve({}), getAll: () => Promise.resolve({ connectors: [] }) };
+    window.api = { getUserConnections: () => Promise.resolve({}), getDataShape: jest.fn(() => Promise.resolve({})) };
+    const drawer = window.Lex.ConnectWizard.open({ connectorType: 'x' });
+    await flush(); await flush(); await flush();
+    const services = drawer.querySelector('lex-connect-wizard')._ctx.services;
+    expect(await services.dataShapeAvailable('on')).toBe(false);
+    expect(window.api.getDataShape).not.toHaveBeenCalled();
+  });
+});
