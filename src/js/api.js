@@ -4083,6 +4083,19 @@ class ApiClient {
     return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/fees', options || {});
   }
 
+  // ── Data shape for one integration source (connector connection) ──
+  // Provisional contract (server pending); kept here so it is easy to adapt.
+  // GET  -> { fields, values, records: { rules }, coverage, reapply }
+  // PUT  <- only what changed: { fields?, values?, records? }
+  // options.quietStatuses: statuses the caller handles itself (connector-data-shape.js).
+  async getDataShape(sourceId, options) {
+    return this.get('/api/v1/integrations/sources/' + encodeURIComponent(sourceId) + '/data-shape', options || {});
+  }
+
+  async saveDataShape(sourceId, body) {
+    return this.put('/api/v1/integrations/sources/' + encodeURIComponent(sourceId) + '/data-shape', body || {});
+  }
+
   // GET /api/v1/vocabularies/:vocabulary -> [{ key, label, parent, description }]
   async getVocabulary(vocabulary) {
     return this.get('/api/v1/vocabularies/' + encodeURIComponent(vocabulary));

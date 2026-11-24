@@ -722,13 +722,18 @@
       scripts: [
         'js/lex/components/form/lex-select.js',
         'js/lex/components/form/lex-dropdown-btn.js',
+        'js/lex/components/form/lex-segmented.js',
+        'js/lex/components/foundation/lex-tabs.js',
+        'js/connector-data-shape.model.js',
+        'js/connector-data-shape.js',
         'js/utils/event-display-names.js',
         'js/services/feature-tracker.js',
         'js/activity-heatmap.js',
         'js/services/session-tracking-service.js'
       ],
       stylesheets: [
-        'css/session-tracking.css'
+        'css/session-tracking.css',
+        'css/connector-data-shape.css'
       ]
     },
 

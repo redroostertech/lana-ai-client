@@ -163,6 +163,7 @@
   </style>
   <link rel="stylesheet" href="../css/lex-chat.css">
   <link rel="stylesheet" href="../css/connector-health-notice.css">
+  <link rel="stylesheet" href="../css/connector-data-shape.css">
   <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
   <script src="../js/shared/external-links.js"></script>
 </head>
@@ -233,6 +234,7 @@
             <nav id="tabNav" class="flex flex-wrap gap-2 py-3">
               <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium text-gray-600 transition" data-tab="overview">Overview</button>
               <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium text-gray-600 transition" data-tab="configuration">Configuration</button>
+              <button type="button" id="dataShapeTabButton" class="connector-tab hidden rounded-full border border-transparent px-4 py-2 text-sm font-medium text-gray-600 transition" data-tab="data-shape">Data shape</button>
               <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium text-gray-600 transition" data-tab="run">Run</button>
               <button type="button" id="webhooksTabButton" class="connector-tab hidden rounded-full border border-transparent px-4 py-2 text-sm font-medium text-gray-600 transition" data-tab="webhooks">Webhooks</button>
               <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium text-gray-600 transition" data-tab="data">Output</button>
@@ -279,6 +281,11 @@
                   </div>
                 </div>
               </div>
+            </section>
+
+            <!-- Data shape: how this connection's data fits LANA (js/connector-data-shape.js). -->
+            <section id="tab-data-shape" class="connector-tabpane space-y-6">
+              <div id="connectorDataShape" class="cds-host" hidden></div>
             </section>
 
             <section id="tab-run" class="connector-tabpane space-y-6">
@@ -447,6 +454,8 @@
   <script src="../js/lex/components/form/lex-select.js"></script>
   <script src="../js/lex/components/form/lex-dropdown-btn.js"></script>
   <script src="../js/lex/components/form/lex-input.js"></script>
+  <script src="../js/lex/components/form/lex-segmented.js"></script>
+  <script src="../js/lex/components/foundation/lex-tabs.js"></script>
   <script src="../js/lex/components/foundation/lex-badge.js"></script>
   <script src="../js/lex/components/data/lex-table.js"></script>
   <script src="../js/lex/components/layout/lex-sidebar.js"></script>
@@ -461,6 +470,8 @@
   <script src="js/integration-tables.js"></script>
   <script src="js/connector-viewer-tables.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
+  <script src="../js/connector-data-shape.model.js"></script>
+  <script src="../js/connector-data-shape.js"></script>
 
   <script src="../js/shared/dom-actions.js"></script>
   <script>
@@ -7407,6 +7418,21 @@
       }
     }
 
+    // Data shape (js/connector-data-shape.js): how this connection's data
+    // fits LANA. The tab shows only when the API answers (feature on); the
+    // section is driven by the response, never by the connector's name.
+    let dataShapeMounted = false;
+    function renderDataShape() {
+      const button = document.getElementById('dataShapeTabButton');
+      const host = document.getElementById('connectorDataShape');
+      if (dataShapeMounted || !host || !window.LanaConnectorDataShape || !state.sourceId) return;
+      dataShapeMounted = true;
+      const canEdit = !!(window.Lex && Lex.Auth && typeof Lex.Auth.isAdmin === 'function' && Lex.Auth.isAdmin());
+      window.LanaConnectorDataShape.mount(host, { sourceId: state.sourceId, canEdit }).then((result) => {
+        if (button) button.classList.toggle('hidden', !result.available);
+      });
+    }
+
     function renderViewer() {
       applyPageIdentity();
       setLoading(false);
@@ -7426,6 +7452,7 @@
       renderOverview();
       renderDocumentationGuide();
       renderConfiguration();
+      renderDataShape();
       renderWebhooksTab();
       renderRunTab();
       renderDataRuleBuilder();
