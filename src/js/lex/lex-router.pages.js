@@ -596,9 +596,6 @@
         'js/shared/as-of-cards.js',
         'js/shared/lineage-view.js',
         'js/shared/insights-breadcrumbs.js',
-        'js/settings-mappings.model.js',
-        'js/shared/feature-flags.js',
-        'js/shared/setup-banner.js',
         'js/shared/metric-detail-view.js',
         'js/lex/components/foundation/lex-drawer.js',
         'js/shared/report-objects.js',
@@ -613,7 +610,6 @@
         'css/detail-page.css',
         'css/lex-motion.css',
         'css/mini-charts.css',
-        'css/setup-banner.css',
         'css/report-object-panel.css'
       ]
     },

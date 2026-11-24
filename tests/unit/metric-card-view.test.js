@@ -466,3 +466,10 @@ test('integer is a known format: a whole number, never currency', () => {
   expect(View.listValueFormat({ row_format: 'INTEGER', value_format: 'currency', value: [] })).toBe('number');
   expect(View.secondLine({ metadata: { second_line: { label: 'Open deals', value: 266.4, format: 'integer' } } })).toBe('Open deals 266');
 });
+
+test('coverageCaveat: the dashboard card caveat from mapping_coverage', () => {
+  expect(View.coverageCaveat({ mapped: 874, not_mapped: 42 })).toBe('42 matters are not mapped to a service yet');
+  expect(View.coverageCaveat({ mapped: 10, not_mapped: 1 })).toBe('1 matter is not mapped to a service yet');
+  expect(View.coverageCaveat({ mapped: 10, not_mapped: 0 })).toBe(null);
+  expect(View.coverageCaveat(null)).toBe(null);
+});

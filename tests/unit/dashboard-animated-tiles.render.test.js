@@ -656,7 +656,7 @@ describe('breadcrumbs and the way back', () => {
 
 describe('mappings on dashboard cards', () => {
   const declared = require(path.join(__dirname, '../fixtures/dashboard/declared-layouts.json'));
-  test('mapping_coverage adds a caveat with a link; a Not mapped bar links to Mappings; not_mapped is a calm state', async () => {
+  test('mapping_coverage adds a caveat linking to Data connectors; a Not mapped bar too; not_mapped is a calm state', async () => {
     const cards = declared.cards_synthetic.map((c) => {
       if (c.metric_key.endsWith('closed_cases_by_service_offering')) {
         return Object.assign({}, c, { mapping_coverage: { mapped: 8, not_mapped: 42 },
@@ -673,9 +673,11 @@ describe('mappings on dashboard cards', () => {
     expect(text(html)).toContain('42 matters are not mapped to a service yet');
     expect(html).toContain('class="dash-card__caveat"');
     expect(html).toContain('mini-cols__group--muted');
-    expect(html).toContain('data-metric-detail-link="settings-v2.html#mappings"');
+    expect(html).toContain('data-metric-detail-link="data-connectors.html"');
+    expect(html).not.toContain('settings-v2.html#mappings');
+    expect(text(html)).toContain('Open Data connectors');
     expect(text(html)).toContain('1 card is waiting for setup');
-    expect(text(html)).toContain('Map your case types to see this number.');
+    expect(text(html)).toContain('Shape your case types on the connector page to see this number.');
   });
 });
 

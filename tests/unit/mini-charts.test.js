@@ -315,10 +315,10 @@ describe('the visual vocabulary drawings', () => {
 
 test('a muted (Not mapped) column is styled apart and opens its own link', () => {
   const model = View.listBars([{ label: 'A', value: 2 }, { service_key: 'not_mapped', value: 1 }], 12);
-  model.rows[1].linkHref = 'settings-v2.html#mappings';
+  model.rows[1].linkHref = 'data-connectors.html';
   const html = Charts.breakdownHtml(model, fmt, { href: () => 'detail' });
   expect(html).toContain('mini-cols__group mini-cols__group--muted');
-  expect(html).toContain('data-metric-detail-link="settings-v2.html#mappings"');
+  expect(html).toContain('data-metric-detail-link="data-connectors.html"');
 });
 
 describe('server labels in place of bars', () => {

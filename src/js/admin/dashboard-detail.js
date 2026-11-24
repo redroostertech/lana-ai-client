@@ -896,7 +896,7 @@
       // More than 12 rows read better as horizontal bars (8 shown, the rest counted).
       bars = window.MetricCardView.listBars(metric.value, 8);
     }
-    // Each column opens the records; a "Not mapped" column opens Mappings.
+    // Each column opens the records; a "Not mapped" column opens Data connectors.
     var listKey = metric.metric_key || metric.key;
     bars.rows.forEach(function (row) {
       row.key = listKey;
@@ -1608,8 +1608,9 @@
   // "How this card works" panel.
   var cardInfoByKey = {};
 
-  // Settings > Mappings, where a firm maps its case and appointment types.
-  var MAPPINGS_PAGE = 'settings-v2.html#mappings';
+  // Data connectors: each connection's Data shape tab is where a firm says
+  // what its case and appointment types mean.
+  var MAPPINGS_PAGE = 'data-connectors.html';
 
   // Settings > Mappings is for admins and org admins (Lex.Auth.isAdmin);
   // nobody else gets a link into it.
@@ -1640,17 +1641,15 @@
   }
 
   function coverageHtml(metrics) {
-    var model = window.SettingsMappingsModel;
-    if (!model) return '';
     for (var i = 0; i < metrics.length; i += 1) {
       // The server sends mapping_coverage on the card or under metadata
       // ({ mapped, not_mapped, unlinked }); the caveat counts not_mapped.
       var metric = metrics[i];
       var coverage = metric ? (metric.mapping_coverage || (metric.metadata && metric.metadata.mapping_coverage) || null) : null;
-      var text = coverage ? model.coverageCaveat(coverage) : null;
+      var text = coverage ? window.MetricCardView.coverageCaveat(coverage) : null;
       if (text) {
         return '<p class="dash-card__caveat">' + escapeHtml(text) + '.' + (canManageMappings()
-          ? ' <a href="#" class="dash-card__caveat-link" data-metric-detail-link="' + escapeHtml(MAPPINGS_PAGE) + '">Map them</a>' : '') + '</p>';
+          ? ' <a href="#" class="dash-card__caveat-link" data-metric-detail-link="' + escapeHtml(MAPPINGS_PAGE) + '">Open Data connectors</a>' : '') + '</p>';
       }
     }
     return '';
@@ -2638,8 +2637,6 @@
     }
 
     var initialPeriod = initPeriodControls();
-    // "Finish your setup" when some case or appointment types are not mapped.
-    if (window.LanaSetupBanner) window.LanaSetupBanner.mount('lanaSetupBanner');
 
     content.addEventListener('click', function (event) {
 

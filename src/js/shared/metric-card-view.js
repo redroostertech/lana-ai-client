@@ -555,6 +555,14 @@
     return 1 - Math.pow(1 - p, 3);
   }
 
+  // The dashboard card caveat from mapping_coverage ({ mapped, not_mapped }), or null.
+  function coverageCaveat(coverage) {
+    var n = coverage ? Math.round(Number(coverage.not_mapped) || 0) : 0;
+    if (!n) return null;
+    return n === 1 ? '1 matter is not mapped to a service yet' : n.toLocaleString('en-US') + ' matters are not mapped to a service yet';
+  }
+
+
   // metadata.headline (one sentence) and metadata.callouts shown under a
   // card. A callout is plain text or { kind, rule, text, metric_key } (the
   // server's shape); only its text shows, anything without text is ignored.
@@ -565,6 +573,7 @@
       return typeof value === 'string' ? value.trim() : '';
     };
     return {
+    coverageCaveat: coverageCaveat,
       headline: clean(meta.headline),
       callouts: (Array.isArray(meta.callouts) ? meta.callouts : []).map(clean).filter(Boolean),
     };

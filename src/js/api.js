@@ -3990,13 +3990,6 @@ class ApiClient {
     return this.post('/api/v1/connected-data/' + encodeURIComponent(dataId) + '/conflicts/' + encodeURIComponent(flagId) + '/resolve', { keep: keep });
   }
 
-  // ── Mappings (Settings > Mappings): source values to governed keys ──
-  // GET /api/v1/mappings/summary -> per vocabulary { mapped_records, unmapped_records, unmapped_values }
-  // options.quietStatuses: statuses the caller handles itself (setup-banner.js).
-  async getMappingSummary(options) {
-    return this.get('/api/v1/mappings/summary', options || {});
-  }
-
   // The firm's matter types: { configured, matter_types: [{ key, label,
   // service_offering_key, connector_ids }] } (matters:read).
   async getMatterTypes(options) {
@@ -4099,21 +4092,6 @@ class ApiClient {
   // GET /api/v1/vocabularies/:vocabulary -> [{ key, label, parent, description }]
   async getVocabulary(vocabulary) {
     return this.get('/api/v1/vocabularies/' + encodeURIComponent(vocabulary));
-  }
-
-  // GET /api/v1/mappings/:vocabulary?status=unmapped|mapped|all
-  async getMappings(vocabulary, status = 'all') {
-    return this.get('/api/v1/mappings/' + encodeURIComponent(vocabulary) + '?status=' + encodeURIComponent(status));
-  }
-
-  // PUT /api/v1/mappings/:vocabulary { items: [{ connector, source_value, canonical_key }] } -> { saved, records_to_update }
-  async saveMappings(vocabulary, items) {
-    return this.request('PUT', '/api/v1/mappings/' + encodeURIComponent(vocabulary), { items: items });
-  }
-
-  // DELETE /api/v1/mappings/:vocabulary/:id
-  async deleteMapping(vocabulary, id) {
-    return this.request('DELETE', '/api/v1/mappings/' + encodeURIComponent(vocabulary) + '/' + encodeURIComponent(id));
   }
 
   async getMetricDetail(metricKey, params = {}, options = {}) {
