@@ -86,7 +86,7 @@
   grid-template-columns: minmax(0, 1.4fr) 7rem minmax(12rem, 1.2fr) 6rem;
   align-items: center;
   gap: 1rem;
-  padding: 0.75rem 0;
+  padding: 0.75rem 0 0.75rem 0.75rem;
   border-bottom: 1px solid var(--lex-border-subtle);
 }
 
@@ -100,7 +100,6 @@
 
 .cds-row.is-unshaped {
   box-shadow: inset 3px 0 0 var(--lex-status-warning);
-  padding-left: 0.75rem;
 }
 
 .cds-row.is-changed {

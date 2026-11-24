@@ -129,3 +129,10 @@ describe('feature off or failing', () => {
     warn.mockRestore();
   });
 });
+
+test('Accept all suggestions shows only on Values', async () => {
+  const { w, node } = await mount();
+  expect(node.querySelector('[data-cds-accept]').hidden).toBe(false);
+  tab(w, node, 'fields');
+  expect(node.querySelector('[data-cds-accept]').hidden).toBe(true);
+});

@@ -220,7 +220,7 @@
         save.setAttribute('label', n ? 'Save ' + n + (n === 1 ? ' change' : ' changes') : 'Save');
       }
       var accept = q('[data-cds-accept]');
-      if (accept) accept.hidden = !state.canEdit;
+      if (accept) accept.hidden = !state.canEdit || state.section !== 'values';
       var readonly = q('[data-cds-readonly]');
       if (readonly) readonly.hidden = state.canEdit;
       var message = q('[data-cds-message]');
