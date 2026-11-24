@@ -1,0 +1,107 @@
+{
+ "_note": "Provisional GET /api/v1/integrations/sources/:sourceId/data-shape response (synthetic values). Server contract pending.",
+ "source_id": "6f1c2b9e-0000-4000-8000-000000000001",
+ "fields": [
+  {
+   "target": "matter_service",
+   "label": "Matter service",
+   "source_field": "matter_type",
+   "options": [
+    {
+     "value": "matter_type",
+     "label": "Matter type"
+    },
+    {
+     "value": "practice_area",
+     "label": "Practice area"
+    }
+   ]
+  },
+  {
+   "target": "meeting_type",
+   "label": "Meeting type",
+   "source_field": null,
+   "options": [
+    {
+     "value": "appointment_type",
+     "label": "Appointment type"
+    },
+    {
+     "value": "calendar_name",
+     "label": "Calendar name"
+    }
+   ]
+  },
+  {
+   "target": "lead_channel",
+   "label": "Lead channel",
+   "source_field": "referral_source",
+   "options": [
+    {
+     "value": "referral_source",
+     "label": "Referral source"
+    }
+   ]
+  }
+ ],
+ "values": {
+  "matter_service": [
+   {
+    "source_value": "EP - Will",
+    "record_count": 212,
+    "canonical_key": null,
+    "suggested_key": "will_based_plan"
+   },
+   {
+    "source_value": "Probate Admin",
+    "record_count": 64,
+    "canonical_key": null,
+    "suggested_key": "probate"
+   },
+   {
+    "source_value": "Misc",
+    "record_count": 2,
+    "canonical_key": null,
+    "suggested_key": null
+   },
+   {
+    "source_value": "EP - Trust",
+    "record_count": 148,
+    "canonical_key": "trust_based_plan",
+    "suggested_key": "trust_based_plan"
+   }
+  ],
+  "meeting_type": [
+   {
+    "source_value": "Design Meeting",
+    "record_count": 40,
+    "canonical_key": null,
+    "suggested_key": null
+   },
+   {
+    "source_value": "Signing",
+    "record_count": 31,
+    "canonical_key": "signing_meeting",
+    "suggested_key": null
+   }
+  ]
+ },
+ "records": {
+  "rules": [
+   {
+    "field": "matter_name",
+    "op": "contains",
+    "value": "TEST",
+    "label": "Skip test matters"
+   }
+  ]
+ },
+ "coverage": {
+  "shaped": 179,
+  "not_shaped": 318
+ },
+ "reapply": {
+  "status": "idle",
+  "records_to_update": 0
+ }
+}

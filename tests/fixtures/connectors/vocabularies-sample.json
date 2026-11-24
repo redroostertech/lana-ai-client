@@ -1,0 +1,59 @@
+{
+ "_note": "GET /api/v1/vocabularies/:vocabulary (synthetic).",
+ "matter_service": [
+  {
+   "key": "estate_planning",
+   "label": "Estate Planning",
+   "parent": null
+  },
+  {
+   "key": "will_based_plan",
+   "label": "Will-based plan",
+   "parent": "estate_planning"
+  },
+  {
+   "key": "trust_based_plan",
+   "label": "Trust-based plan",
+   "parent": "estate_planning"
+  },
+  {
+   "key": "probate",
+   "label": "Probate",
+   "parent": null
+  },
+  {
+   "key": "small_estate",
+   "label": "Small Estate or Heirship",
+   "parent": "probate"
+  },
+  {
+   "key": "guardianship",
+   "label": "Guardianship",
+   "parent": null
+  },
+  {
+   "key": "not_a_case",
+   "label": "Not a paying matter",
+   "parent": null
+  }
+ ],
+ "meeting_type": [
+  {
+   "key": "design_meeting",
+   "label": "Design meeting",
+   "parent": null
+  },
+  {
+   "key": "signing_meeting",
+   "label": "Signing meeting",
+   "parent": null
+  }
+ ],
+ "lead_channel": [
+  {
+   "key": "referral",
+   "label": "Referral",
+   "parent": null
+  }
+ ]
+}
