@@ -12,12 +12,22 @@
  * every permission; when the feature is off (404 FEATURE_DISABLED) the
  * panel empties itself.
  *
+ * Preview and "Draft for past wins" are the step's operations: the listing
+ * (GET /api/v1/automations/:id/steps) says which ones this person may run;
+ * starting one returns enqueued_at, and its result is polled every 2
+ * seconds for up to 2 minutes, then shows its summary (and the step's own
+ * result, in words, when there is one).
+ *
  *   LanaLetterStepPanel.mount(host, { api, automation, isAdmin, connectors,
- *     saveConfig(actionIndex, config), execute(body) })
+ *     saveConfig(actionIndex, config),
+ *     operations: { list(), start(stepId, op, body), result(stepId, op, enqueuedAt) },
+ *     wait(ms) })
  */
 (function (global) {
   'use strict';
 
+  var POLL_MS = 2000;
+  var POLL_LIMIT = 60; // 2 minutes
   var TEMPLATES_URL = '/api/v1/document-studio/templates?kind=fill&include_org_wide=true&limit=100';
 
   function L() { return global.LanaEngagementLetters; }
@@ -82,7 +92,30 @@
       matterTypes: (conditions.matter_type_keys || []).slice(),
       connectors: (conditions.connector_ids || []).slice(),
     };
-    var view = { templates: [], versions: [], services: [], matterTypes: null, message: '', error: '', result: '' };
+    var view = { templates: [], versions: [], services: [], matterTypes: null, message: '', error: '', result: '', resultLines: [], running: false,
+      stepId: step.action.action_id || '', ops: { preview: true, backfill: true } };
+    var wait = typeof d.wait === 'function' ? d.wait : function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+
+    // Which operations this person may run (the step listing); both when it cannot be read.
+    async function loadOperations() {
+      if (!d.operations || typeof d.operations.list !== 'function') return;
+      try {
+        var listing = unwrap(await d.operations.list());
+        var steps = listing && Array.isArray(listing.steps) ? listing.steps : (Array.isArray(listing) ? listing : []);
+        var mine = steps.filter(function (st) {
+          return st && ((st.action_type || st.type) === L().LETTER_STEP || (st.action_id && st.action_id === step.action.action_id));
+        })[0];
+        if (!mine) return;
+        view.stepId = mine.action_id || mine.id || view.stepId;
+        var ops = Array.isArray(mine.operations) ? mine.operations : [];
+        if (ops.length) {
+          view.ops = { preview: false, backfill: false };
+          ops.forEach(function (op) { if (op && op.key && op.can_run !== false) view.ops[op.key] = true; });
+        }
+      } catch (error) {
+        if (L().isFeatureOff(error)) throw error;
+      }
+    }
 
     async function loadVersions() {
       view.versions = [];
@@ -113,6 +146,7 @@
       view.matterTypes = types.configured && types.matterTypes.length ? types.matterTypes : null;
       view.noMatterTypes = !types.configured || !types.matterTypes.length;
       await loadVersions();
+      await loadOperations();
     } catch (error) {
       if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
     }
@@ -139,15 +173,15 @@
         + '<lex-select size="sm" label="Connectors" multiple searchable placeholder="Any connector" data-lsp="connectors" options="' + json(connectors) + '"></lex-select>'
         + '</div>'
         + '<div class="lsp-actions"><lex-btn variant="primary" size="sm" data-lsp-save>Save settings</lex-btn>'
-        + '<lex-btn variant="secondary" size="sm" data-lsp-preview>Preview</lex-btn></div>'
+        + (view.ops.preview ? '<lex-btn variant="secondary" size="sm" data-lsp-preview' + (view.running ? ' disabled' : '') + '>Preview</lex-btn>' : '') + '</div>'
         + (view.message ? '<p class="lsp-message" role="status">' + esc(view.message) + '</p>' : '')
         + (view.error ? '<p class="lsp-message lsp-message--error" role="alert">' + esc(view.error) + '</p>' : '')
-        + (view.result ? '<p class="lsp-result" role="status">' + esc(view.result) + '</p>' : '')
-        + '<div class="lsp-backfill"><h5 class="lsp-title">Draft for past wins</h5>'
+        + (view.resultLines.length ? '<div class="lsp-result" role="status">' + view.resultLines.map(function (line, i) { return i === 0 ? '<p class="lsp-result__title">' + esc(line) + '</p>' : '<p>' + esc(line) + '</p>'; }).join('') + '</div>' : '')
+        + (view.ops.backfill ? '<div class="lsp-backfill"><h5 class="lsp-title">Draft for past wins</h5>'
         + '<p class="lsp-intro">Drafts letters for won deals that have a matter and no letter yet, oldest first.</p>'
         + '<div class="lsp-grid"><lex-input size="sm" type="number" label="How many at most" data-lsp="limit" value="' + esc(config.backfill_limit || '') + '"></lex-input>'
         + '<lex-input size="sm" type="date" label="Won since" data-lsp="since" value="' + esc(config.backfill_since || '') + '"></lex-input></div>'
-        + '<lex-btn variant="secondary" size="sm" data-lsp-backfill>Draft for past wins</lex-btn></div>'
+        + '<lex-btn variant="secondary" size="sm" data-lsp-backfill' + (view.running ? ' disabled' : '') + '>Draft for past wins</lex-btn></div>' : '')
         + '</section>';
       // Multi-selects take arrays as properties.
       var setMulti = function (name, value) { var el = host.querySelector('[data-lsp="' + name + '"]'); if (el) el.value = value.slice(); };
@@ -165,17 +199,42 @@
       return Array.isArray(value) ? value.map(String) : (value ? [String(value)] : []);
     }
 
-    async function run(body) {
+    function resultWords(result) {
+      if (!result) return [];
+      if (result.mode === 'preview') return [L().previewText(result)];
+      if (result.mode === 'backfill') return [L().backfillText(result)];
+      return L().eventRunText(result);
+    }
+
+    // Start an operation, then poll its result (every 2 s, up to 2 minutes).
+    async function run(op, body) {
       view.error = '';
+      view.resultLines = [];
+      view.running = true;
+      draw();
       try {
-        var result = L().findRunResult(await d.execute(body));
-        if (!result) view.result = 'The run started. Its result shows under Runs.';
-        else view.result = body && body.trigger_data ? L().backfillText(result) : L().previewText(result);
+        var started = unwrap(await d.operations.start(view.stepId, op, body || {}));
+        var enqueuedAt = started && started.enqueued_at;
+        var outcome = null;
+        for (var i = 0; i < POLL_LIMIT; i += 1) {
+          var r = unwrap(await d.operations.result(view.stepId, op, enqueuedAt));
+          if (r && r.status && r.status !== 'running' && r.status !== 'queued') { outcome = r; break; }
+          if (i < POLL_LIMIT - 1) await wait(POLL_MS);
+        }
+        if (!outcome) {
+          view.resultLines = ['Still running. The result will show under Runs.'];
+        } else {
+          var summary = outcome.summary || {};
+          view.resultLines = [summary.title || (outcome.status === 'done' ? 'Done.' : 'It did not finish.')]
+            .concat(Array.isArray(summary.lines) ? summary.lines.map(String) : [])
+            .concat(outcome.status === 'done' ? resultWords(L().findRunResult(outcome)) : []);
+        }
       } catch (error) {
         if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
-        view.result = '';
+        view.resultLines = [];
         view.error = L().errorText(error);
       }
+      view.running = false;
       draw();
     }
 
@@ -228,18 +287,19 @@
           draw();
           return;
         }
-        if (t.closest('[data-lsp-preview]')) { run({}); return; }
+        if (t.closest('[data-lsp-preview]')) { if (!view.running) run('preview', {}); return; }
         if (t.closest('[data-lsp-backfill]')) {
           var limitEl = host.querySelector('[data-lsp="limit"]');
           var sinceEl = host.querySelector('[data-lsp="since"]');
-          var backfill = { confirm: true };
+          // The backfill operation takes limit and since.
+          var backfill = {};
           var limit = limitEl ? Number(limitEl.value) : NaN;
           if (limitEl && String(limitEl.value).trim() !== '' && isFinite(limit) && limit > 0) backfill.limit = limit;
           if (sinceEl && sinceEl.value) backfill.since = String(sinceEl.value).slice(0, 10);
           var ok = global.Lex && global.Lex.Modal && global.Lex.Modal.confirmAsync
             ? await global.Lex.Modal.confirmAsync('Draft for past wins', 'Draft engagement letters for past won deals that have a matter and no letter yet? Each one creates a draft document on its matter.', { confirmText: 'Draft letters' })
             : false;
-          if (ok) run({ trigger_data: { backfill: backfill } });
+          if (ok && !view.running) run('backfill', backfill);
         }
       });
     }

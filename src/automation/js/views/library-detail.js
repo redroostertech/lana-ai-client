@@ -157,11 +157,17 @@ function mountLetterPanel(context, automation) {
       });
       automation.automation_config = request.body.config;
     },
-    execute: (body) => fetchJson(`/api/v1/automations/${id}/execute`, {
-      method: 'POST',
-      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(body || {})
-    })
+    // Preview and "Draft for past wins" are the step's operations: start
+    // one (enqueued_at), then poll its result.
+    operations: {
+      list: () => fetchJson(`/api/v1/automations/${id}/steps`, { headers: authHeaders() }),
+      start: (stepId, op, body) => fetchJson(`/api/v1/automations/${id}/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}`, {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {})
+      }),
+      result: (stepId, op, enqueuedAt) => fetchJson(`/api/v1/automations/${id}/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}/result?enqueued_at=${encodeURIComponent(enqueuedAt || '')}`, { headers: authHeaders() })
+    }
   });
 }
 

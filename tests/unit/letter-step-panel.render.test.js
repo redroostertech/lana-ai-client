@@ -41,9 +41,17 @@ async function mount(over = {}) {
     api, automation, isAdmin: over.isAdmin !== false,
     connectors: [{ id: 'leadly', name: 'Leadly' }, { id: 'actionstep', name: 'ActionStep' }],
     saveConfig: over.saveConfig || jest.fn(() => Promise.resolve({})),
-    execute: over.execute || jest.fn((body) => Promise.resolve(body && body.trigger_data
-      ? { data: { result: { mode: 'backfill', drafted: [{}, {}], more_remaining: 4 } } }
-      : { data: { result: { mode: 'preview', won_deals_with_matter: 12, already_drafted: 3, would_draft: 9 } } })),
+    operations: over.operations || {
+      list: jest.fn(() => Promise.resolve({ data: { steps: [{ action_id: 'draft-letter', action_type: 'document.draftFromTemplate',
+        operations: [{ key: 'preview', label: 'Preview', can_run: true }, { key: 'backfill', label: 'Draft for past wins', can_run: true, params: [{ key: 'limit' }, { key: 'since' }] }] }] } })),
+      start: jest.fn(() => Promise.resolve({ data: { enqueued_at: '2026-11-27T10:00:00.000Z' } })),
+      result: over.result || jest.fn()
+        .mockResolvedValueOnce({ data: { status: 'running' } })
+        .mockImplementation((stepId, op) => Promise.resolve({ data: op === 'backfill'
+          ? { status: 'done', execution_id: 'x-2', summary: { title: 'Drafted 2 letters', lines: ['4 more past wins are waiting.'] }, result: { mode: 'backfill', drafted: [{}, {}], existing: [], skipped: [], failed: [], more_remaining: 4 } }
+          : { status: 'done', execution_id: 'x-1', summary: { title: 'Preview ready', lines: ['Acting as Jordan Reese'] }, result: { mode: 'preview', won_deals_with_matter: 12, already_drafted: 3, would_draft: 9 } } })),
+    },
+    wait: jest.fn(() => Promise.resolve()),
   };
   const host = w.document.getElementById('panel');
   await w.LanaLetterStepPanel.mount(host, deps);
@@ -78,12 +86,41 @@ test('saving writes the step config', async () => {
   expect(text(host)).toContain('Saved.');
 });
 
-test('Preview shows the counts in words', async () => {
+test('Preview runs the step operation, waits for its result, and shows its summary and the counts in words', async () => {
   const { w, host, deps } = await mount();
   host.querySelector('[data-lsp-preview]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
-  expect(deps.execute).toHaveBeenCalledWith({});
+  expect(deps.operations.start).toHaveBeenCalledWith('draft-letter', 'preview', {});
+  expect(deps.operations.result).toHaveBeenCalledWith('draft-letter', 'preview', '2026-11-27T10:00:00.000Z');
+  expect(deps.operations.result.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(deps.wait).toHaveBeenCalledWith(2000);
+  expect(text(host)).toContain('Preview ready');
+  expect(text(host)).toContain('Acting as Jordan Reese');
   expect(text(host)).toContain('12 won deals have a matter, 3 already have a letter, 9 would get a draft.');
+});
+
+test('still running after 2 minutes: says the result will show under Runs', async () => {
+  const { w, host, deps } = await mount({ result: jest.fn(() => Promise.resolve({ data: { status: 'running' } })) });
+  host.querySelector('[data-lsp-preview]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  for (let i = 0; i < 20; i += 1) await settle();
+  expect(deps.operations.result.mock.calls.length).toBe(60);
+  expect(text(host)).toContain('Still running. The result will show under Runs.');
+});
+
+test('a failed run shows its summary', async () => {
+  const { w, host } = await mount({ result: jest.fn(() => Promise.resolve({ data: { status: 'failed', summary: { title: 'Preview failed', lines: ['The template has no field map yet.'] } } })) });
+  host.querySelector('[data-lsp-preview]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(text(host)).toContain('Preview failed');
+  expect(text(host)).toContain('The template has no field map yet.');
+});
+
+test('an operation the person may not run is not offered', async () => {
+  const { host } = await mount({ operations: {
+    list: jest.fn(() => Promise.resolve({ data: { steps: [{ action_id: 'draft-letter', action_type: 'document.draftFromTemplate', operations: [{ key: 'preview', can_run: true }, { key: 'backfill', can_run: false }] }] } })),
+    start: jest.fn(), result: jest.fn() } });
+  expect(host.querySelector('[data-lsp-preview]')).not.toBeNull();
+  expect(host.querySelector('[data-lsp-backfill]')).toBeNull();
 });
 
 test('"Draft for past wins" asks first, sends the limit and date, and says how many are left', async () => {
@@ -93,7 +130,7 @@ test('"Draft for past wins" asks first, sends the limit and date, and says how m
   host.querySelector('[data-lsp-backfill]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(w.Lex.Modal.confirmAsync).toHaveBeenCalled();
-  expect(deps.execute).toHaveBeenCalledWith({ trigger_data: { backfill: { confirm: true, limit: 25, since: '2026-01-01' } } });
+  expect(deps.operations.start).toHaveBeenCalledWith('draft-letter', 'backfill', { limit: 25, since: '2026-01-01' });
   expect(text(host)).toContain('Drafted 2 letters. 4 more past wins are waiting; run it again to draft them.');
 });
 
@@ -102,12 +139,12 @@ test('declining the confirm drafts nothing', async () => {
   w.Lex.Modal.confirmAsync.mockResolvedValueOnce(false);
   host.querySelector('[data-lsp-backfill]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
-  expect(deps.execute).not.toHaveBeenCalled();
+  expect(deps.operations.start).not.toHaveBeenCalled();
 });
 
 test('feature off: the panel says letters are not turned on', async () => {
   const off = Object.assign(new Error('off'), { status: 404, code: 'FEATURE_DISABLED', data: { error: { code: 'FEATURE_DISABLED' } } });
-  const { w, host } = await mount({ execute: jest.fn(() => Promise.reject(off)) });
+  const { w, host } = await mount({ operations: { list: jest.fn(() => Promise.resolve({ data: { steps: [{ action_id: 'draft-letter', action_type: 'document.draftFromTemplate', operations: [{ key: 'preview', can_run: true }] }] } })), start: jest.fn(() => Promise.reject(off)), result: jest.fn() } });
   host.querySelector('[data-lsp-preview]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(host.innerHTML).toBe('');
@@ -143,4 +180,12 @@ test('no matter types set up yet: says so, and keys can still be typed in', asyn
 
 test('api.getMatterTypes reads the matter intake list', () => {
   expect(read('js/api.js')).toContain("return this.get('/api/v1/matter-intake/matter-types', options || {});");
+});
+
+test('the automation detail runs the step operations, never /execute, for the letter panel', () => {
+  const detail = read('automation/js/views/library-detail.js');
+  const panelBlock = detail.slice(detail.indexOf('function mountLetterPanel'), detail.indexOf('function letterRunLines'));
+  expect(panelBlock).toContain('/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}');
+  expect(panelBlock).toContain('/result?enqueued_at=');
+  expect(panelBlock).not.toContain('/execute');
 });
