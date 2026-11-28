@@ -186,7 +186,7 @@
     async function load() {
       var quiet = { quietStatuses: [403, 404] };
       var results = await Promise.all([
-        // o.schedule === false: the payment schedules switch is off.
+        // o.schedule === false: the caller doesn't want the schedule.
         o.schedule !== false && typeof o.api.getPaymentSchedule === 'function' ? settle(o.api.getPaymentSchedule(o.matterId, quiet)) : { ok: false },
         o.schedule !== false && typeof o.api.getMilestones === 'function' ? settle(o.api.getMilestones(o.matterId, quiet)) : { ok: false },
         typeof o.api.getMatterFees === 'function' ? settle(o.api.getMatterFees(o.matterId, quiet)) : { ok: false },
@@ -194,12 +194,15 @@
       view.schedule = results[0].ok ? results[0].data : null;
       view.milestones = results[1].ok ? results[1].data : null;
       view.fees = results[2].ok ? results[2].data : null;
-      // With both switches off, the fees still show when the server returns
-      // a fee record or any payments; never an empty card.
-      if (view.fees && o.feesSwitchOn === false) {
+      // Shown by data, never an empty card: fees only with a fee record or
+      // payments; the schedule only with steps or a firm schedule for this
+      // matter. With neither, only admins see it, since they can add one in
+      // the Firm Handbook (non-admins could do nothing with it).
+      if (view.fees) {
         var hasPayments = Array.isArray(view.fees.payments) && view.fees.payments.length > 0;
         if (!view.fees.fee && !hasPayments) view.fees = null;
       }
+      if (view.schedule && !P().stepsOf(view.schedule).length && !view.schedule.schedule && !o.isAdmin) view.schedule = null;
     }
 
     function draw() {

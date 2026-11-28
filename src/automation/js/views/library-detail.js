@@ -128,12 +128,11 @@ function letters() {
 
 // The admin-only "Letter drafting" tab: automations with a
 // document.draftFromTemplate step (js/shared/letter-step-panel.js).
-function lettersOff() {
-  return Boolean(window.LanaFeatures && window.LanaFeatures.isOn('engagement_letters') === false);
-}
+// Shown by data: the tab appears for an automation with a letter step; the
+// panel clears itself if the server doesn't serve letters (404 FEATURE_DISABLED).
 
 function hasLetterTab(context, automation) {
-  return Boolean(letters() && !lettersOff() && window.LanaLetterStepPanel && isAdminUser(context) && letters().letterStep(automation));
+  return Boolean(letters() && window.LanaLetterStepPanel && isAdminUser(context) && letters().letterStep(automation));
 }
 
 function mountLetterPanel(context, automation) {
@@ -1992,7 +1991,7 @@ export function renderLibraryDetail(context) {
             <lex-btn variant="primary" size="sm" data-ld-run-now>Run Now</lex-btn>
             <lex-btn variant="secondary" size="sm" data-ld-edit data-ld-edit-automation="${escapeAttribute(ld.automationId || '')}">Edit</lex-btn>
             <lex-btn variant="ghost" size="sm" data-ld-attach-to-matter title="Attach this automation to a matter">Attach to Matter</lex-btn>
-            ${lettersOff() ? '' : '<lex-btn variant="ghost" size="sm" data-ld-duplicate>Duplicate</lex-btn>'}
+            <lex-btn variant="ghost" size="sm" data-ld-duplicate>Duplicate</lex-btn>
             <lex-btn variant="ghost" size="sm" data-ld-toggle-activation>
               ${isEnabled ? 'Deactivate' : 'Activate'}
             </lex-btn>
@@ -2033,11 +2032,6 @@ export function renderLibraryDetail(context) {
   });
   if (activeStepId) afterStepTabRender(context, activeStepId);
   if (activeTab === 'letter' && letterTab) mountLetterPanel(context, automation);
-  // Copying and letter drafting are part of engagement letters: when the
-  // switch is off (GET /api/v1/config/features, read once), they go away.
-  if (window.LanaFeatures && window.api && window.LanaFeatures.isOn('engagement_letters') === null) {
-    window.LanaFeatures.load(window.api).then(() => { if (window.LanaFeatures.isOn('engagement_letters') === false) context.renderCurrentView(); });
-  }
 }
 
 // ---------------------------------------------------------------------------

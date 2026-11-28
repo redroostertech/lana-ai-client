@@ -162,24 +162,20 @@ describe('letter automation', () => {
   });
 });
 
-test('no matter probe: the feature switch list (LanaFeatures) decides instead', () => {
+test('shown by data, not switches: the app never hides letters, fees or Duplicate on a feature switch', () => {
   expect(L.probeFeature).toBeUndefined();
   const fs = require('fs');
   const path = require('path');
   const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
-  const detail = read('automation/js/views/library-detail.js');
-  const list = read('automation/js/views/library.js');
-  expect(detail).toContain("window.LanaFeatures.isOn('engagement_letters') === false");
-  expect(list).toContain("window.LanaFeatures.isOn('engagement_letters') === false");
-  expect(read('automation/index.html')).toContain('../js/shared/feature-flags.js');
-  const page = read('js/workspace-details.js');
-  expect(page).toContain("window.LanaFeatures.isOn('engagement_letters')");
-  expect(page).toContain("window.LanaFeatures.isOn('payment_schedules')");
-  expect(read('workspace-details.html')).toContain('js/shared/feature-flags.js');
-  expect(read('js/lex/lex-router.pages.js')).toContain("'js/shared/feature-flags.js'");
+  for (const file of ['automation/js/views/library-detail.js', 'automation/js/views/library.js', 'js/workspace-details.js', 'js/firm-handbook.js']) {
+    expect(read(file)).not.toContain("isOn('engagement_letters')");
+    expect(read(file)).not.toContain("isOn('payment_schedules')");
+  }
+  // Only the server's own refusal (404 FEATURE_DISABLED) hides a part.
+  expect(read('js/workspace-details.js')).toContain('isFeatureOff(error)');
 });
 
-test('the Firm Handbook leaves out payment schedules while that switch is off, and Mappings follows value_mappings', () => {
+test('the Firm Handbook offers the kinds the server lists, and Mappings still follows value_mappings', () => {
   const fs = require('fs');
   const path = require('path');
   const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
@@ -188,7 +184,7 @@ test('the Firm Handbook leaves out payment schedules while that switch is off, a
   expect(M.typeChoices(types, [], { payment_schedules: false }).map((c) => c.value)).toEqual(['text']);
   expect(M.typeChoices(types, [], { payment_schedules: true }).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
   expect(M.typeChoices(types, []).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
-  expect(read('js/firm-handbook.js')).toContain("window.LanaFeatures.isOn('payment_schedules')");
+  expect(read('js/firm-handbook.js')).toContain('function featureSwitches() {\n    return {};');
   expect(read('js/shared/setup-banner.js')).toContain("global.LanaFeatures.isOn('value_mappings') === false");
 });
 

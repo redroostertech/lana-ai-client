@@ -2730,16 +2730,13 @@
   function mountMatterPayments(matter) {
     var host = document.getElementById('matterPaymentsHost');
     if (!host || !window.LanaMatterPaymentsSection || !matter) return;
-    var schedules = window.LanaFeatures ? window.LanaFeatures.isOn('payment_schedules') : null;
-    var letters = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-    // The fees show while either switch is on, or whenever the server
-    // returns a fee record or payments.
+    // Shown by data, not by a switch: the card appears when the matter has a
+    // fee record, payments or payment steps (a route the server doesn't
+    // serve for this firm answers 404 and the card stays hidden).
     window.LanaMatterPaymentsSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
-      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
-      schedule: schedules !== false,
-      feesSwitchOn: schedules !== false || letters !== false
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin())
     });
   }
 
@@ -2770,10 +2767,10 @@
   // The Documents tab only needs to know whether letters are on (for "Set up
   // as engagement letter" on template files).
   function checkLettersAvailable() {
-    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
-    features.then(function () {
-      var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-      if (lettersOn !== null || typeof api.getEngagementLetters !== 'function' || !currentMatterData || !currentMatterData.matter) return lettersOn === true;
+    // Asked of the letters route itself, not a switch: only a 404
+    // FEATURE_DISABLED means the server doesn't serve letters for this firm.
+    Promise.resolve().then(function () {
+      if (typeof api.getEngagementLetters !== 'function' || !currentMatterData || !currentMatterData.matter) return false;
       return api.getEngagementLetters(currentMatterData.matter.matter_id, { quietStatuses: [404] })
         .then(function () { return true; }, function (error) {
           return !(window.LanaEngagementLetters && window.LanaEngagementLetters.isFeatureOff(error));
@@ -2803,20 +2800,17 @@
   }
 
   function mountEngagementLetters(matter, documents) {
-    // Feature switches (GET /api/v1/config/features), read once per page.
-    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
-    features.then(function () { mountLetterSections(matter, documents); });
+    // No switch to wait for: each card asks its own routes and shows by data.
+    mountLetterSections(matter, documents);
   }
 
   function mountLetterSections(matter, documents) {
     mountMatterPayments(matter);
     var host = document.getElementById('engagementLettersHost');
     if (!host || !window.LanaEngagementLettersSection || !matter) return;
-    var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-    if (lettersOn === false) {
-      _engagementLettersAvailable = false;
-      return;
-    }
+    // Shown by data: the card appears when the matter has a letter or the
+    // firm has a letter template; it stays hidden only if the server doesn't
+    // serve letters for this firm (404 FEATURE_DISABLED).
     window.LanaEngagementLettersSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
@@ -2830,7 +2824,7 @@
       onSuggest: function (action) { runLetterSuggestion(action, matter); }
     }).then(function (result) {
       var was = _engagementLettersAvailable;
-      _engagementLettersAvailable = lettersOn === true || !!(result && result.available);
+      _engagementLettersAvailable = !!(result && result.available);
       if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
         _matterDocsViewInstance.render();
       }
