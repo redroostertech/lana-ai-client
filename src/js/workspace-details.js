@@ -2649,6 +2649,7 @@
       container.innerHTML =
         '<div class="workspace-documents-panel space-y-4">' +
           '<div id="engagementLettersHost" class="el-host" hidden></div>' +
+          '<div id="matterPaymentsHost" class="mp-host" hidden></div>' +
           '<div class="workspace-docs-header flex items-center justify-between gap-4 mb-4">' +
             '<div>' +
               '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
@@ -2684,6 +2685,7 @@
     container.innerHTML =
       '<div class="workspace-documents-panel space-y-4">' +
         '<div id="engagementLettersHost" class="el-host" hidden></div>' +
+          '<div id="matterPaymentsHost" class="mp-host" hidden></div>' +
         '<div class="workspace-docs-header flex items-center justify-between gap-4">' +
           '<div>' +
             '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
@@ -2719,7 +2721,20 @@
   // template documents (admins only).
   var _engagementLettersAvailable = false;
 
+  // Fees and payment steps (js/components/matter-payments-section.js),
+  // beside the engagement letters; hidden when the routes answer 404.
+  function mountMatterPayments(matter) {
+    var host = document.getElementById('matterPaymentsHost');
+    if (!host || !window.LanaMatterPaymentsSection || !matter) return;
+    window.LanaMatterPaymentsSection.mount(host, {
+      api: api,
+      matterId: matter.matter_id,
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin())
+    });
+  }
+
   function mountEngagementLetters(matter, documents) {
+    mountMatterPayments(matter);
     var host = document.getElementById('engagementLettersHost');
     if (!host || !window.LanaEngagementLettersSection || !matter) return;
     window.LanaEngagementLettersSection.mount(host, {

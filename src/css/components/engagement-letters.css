@@ -353,3 +353,162 @@
   font-size: 0.8125rem;
   color: var(--lex-text-secondary);
 }
+
+/* Fees and payment steps on a matter (matter-payments-section.js). */
+.mp-host[hidden] {
+  display: none;
+}
+
+.mp {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.mp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 1rem;
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: 12px;
+  background: var(--lex-bg-card, var(--lex-bg-primary));
+}
+
+.mp-card__title,
+.mp-block__title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.mp-block__title {
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.mp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.mp-engagement {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.mp-fees {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.mp-fees dt {
+  font-size: 0.75rem;
+  color: var(--lex-text-tertiary);
+}
+
+.mp-fees dd {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.mp-collect {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--lex-text-primary);
+}
+
+.mp-muted {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--lex-text-tertiary);
+}
+
+.mp-steps,
+.mp-milestones {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mp-step,
+.mp-milestone {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(8rem, 1.6fr) auto;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--lex-border-subtle);
+  font-size: 0.8125rem;
+}
+
+.mp-milestone {
+  grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 1fr) auto;
+}
+
+.mp-step__name,
+.mp-milestone__label {
+  font-weight: 600;
+  color: var(--lex-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.mp-step__due,
+.mp-milestone__state {
+  color: var(--lex-text-secondary);
+}
+
+.mp-step__status--paid {
+  color: var(--lex-color-success-700, #047857);
+  font-weight: 600;
+}
+
+.mp-step__status--cancelled {
+  color: var(--lex-text-tertiary);
+}
+
+.mp-tag {
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--lex-bg-tertiary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--lex-text-secondary);
+}
+
+.mp-milestone__mark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.mp-message {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.mp-message--error {
+  color: var(--lex-color-warning-700, #b45309);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .mp-step,
+  .mp-milestone {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

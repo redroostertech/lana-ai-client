@@ -44,3 +44,19 @@ test.each([
   expect(call[1]).toBe(url);
   expect(call[2] === undefined ? null : call[2]).toEqual(body);
 });
+
+test.each([
+  ['getPaymentSchedule', ['M-1'], 'GET', '/api/v1/matters/M-1/payment-schedule', null],
+  ['generatePaymentSchedule', ['M-1'], 'POST', '/api/v1/matters/M-1/payment-schedule/generate', {}],
+  ['getMilestones', ['M-1'], 'GET', '/api/v1/matters/M-1/milestones', null],
+  ['markMilestone', ['M-1', 'design_meeting', '2026-11-20'], 'POST', '/api/v1/matters/M-1/milestones/design_meeting', { occurred_on: '2026-11-20' }],
+  ['undoMilestone', ['M-1', 'design_meeting'], 'DELETE', '/api/v1/matters/M-1/milestones/design_meeting', null],
+  ['getMatterFees', ['M-1'], 'GET', '/api/v1/matters/M-1/fees', null],
+])('payments: %s sends %#', async (method, args, verb, url, body) => {
+  const api = loadApi();
+  await api[method](...args);
+  const call = api.request.mock.calls[0];
+  expect(call[0]).toBe(verb);
+  expect(call[1]).toBe(url);
+  expect(call[2] === undefined ? null : call[2]).toEqual(body);
+});

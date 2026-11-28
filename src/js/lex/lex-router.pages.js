@@ -109,6 +109,8 @@
         'js/shared/engagement-letters.js',
         'js/components/engagement-letters-section.js',
         'js/components/engagement-template-setup.js',
+        'js/shared/matter-payments.js',
+        'js/components/matter-payments-section.js',
         'js/workspace-details.js'
       ],
       stylesheets: [

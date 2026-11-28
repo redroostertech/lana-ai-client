@@ -4001,6 +4001,34 @@ class ApiClient {
     return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});
   }
 
+  // ── Payment schedules, milestones and fees on a matter (behind
+  // FEATURE_PAYMENT_SCHEDULES; a hidden matter or the feature off answers
+  // 404). Views: js/shared/matter-payments.js.
+  async getPaymentSchedule(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/payment-schedule', options || {});
+  }
+
+  // Idempotent: { outcome: ok | no_product | no_schedule | type_missing | type_not_attached | has_payments | disabled }.
+  async generatePaymentSchedule(matterId) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/payment-schedule/generate', {});
+  }
+
+  async getMilestones(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones', options || {});
+  }
+
+  async markMilestone(matterId, trigger, occurredOn) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones/' + encodeURIComponent(trigger), { occurred_on: occurredOn });
+  }
+
+  async undoMilestone(matterId, trigger) {
+    return this.delete('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones/' + encodeURIComponent(trigger));
+  }
+
+  async getMatterFees(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/fees', options || {});
+  }
+
   // GET /api/v1/vocabularies/:vocabulary -> [{ key, label, parent, description }]
   async getVocabulary(vocabulary) {
     return this.get('/api/v1/vocabularies/' + encodeURIComponent(vocabulary));
