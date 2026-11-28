@@ -232,6 +232,11 @@
   async function start() {
     if (!el('sv2-panel-mappings') || !window.api || typeof api.getMappingSummary !== 'function' || !window.LanaSetupBanner) return;
     state.canEdit = canEdit();
+    // Value mappings switched off for this firm: no section, no request.
+    if (window.LanaFeatures) {
+      await window.LanaFeatures.load(window.api);
+      if (window.LanaFeatures.isOn('value_mappings') === false) return;
+    }
     // Admins and org admins only: nobody else gets the section or a request.
     if (!state.canEdit) {
       syncAdminOnlyNote();

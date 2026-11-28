@@ -3965,6 +3965,11 @@ class ApiClient {
     return this.get('/api/v1/mappings/summary', options || {});
   }
 
+  // Feature switches for this firm (js/shared/feature-flags.js caches them).
+  async getFeatures(options) {
+    return this.get('/api/v1/config/features', options || {});
+  }
+
   // ── Engagement letters (behind FEATURE_ENGAGEMENT_LETTERS; off answers
   // 404 FEATURE_DISABLED). Views: js/shared/engagement-letters.js.
   async scanTemplate(matterId, documentId, body) {

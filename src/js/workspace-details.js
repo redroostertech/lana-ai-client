@@ -2726,17 +2726,33 @@
   function mountMatterPayments(matter) {
     var host = document.getElementById('matterPaymentsHost');
     if (!host || !window.LanaMatterPaymentsSection || !matter) return;
+    var schedules = window.LanaFeatures ? window.LanaFeatures.isOn('payment_schedules') : null;
+    var letters = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
+    // Both switches off: nothing to ask for.
+    if (schedules === false && letters === false) return;
     window.LanaMatterPaymentsSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
-      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin())
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+      schedule: schedules !== false
     });
   }
 
   function mountEngagementLetters(matter, documents) {
+    // Feature switches (GET /api/v1/config/features), read once per page.
+    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
+    features.then(function () { mountLetterSections(matter, documents); });
+  }
+
+  function mountLetterSections(matter, documents) {
     mountMatterPayments(matter);
     var host = document.getElementById('engagementLettersHost');
     if (!host || !window.LanaEngagementLettersSection || !matter) return;
+    var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
+    if (lettersOn === false) {
+      _engagementLettersAvailable = false;
+      return;
+    }
     window.LanaEngagementLettersSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
@@ -2746,7 +2762,7 @@
       onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); }
     }).then(function (result) {
       var was = _engagementLettersAvailable;
-      _engagementLettersAvailable = !!(result && result.available);
+      _engagementLettersAvailable = lettersOn === true || !!(result && result.available);
       if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
         _matterDocsViewInstance.render();
       }

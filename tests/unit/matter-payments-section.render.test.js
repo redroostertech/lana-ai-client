@@ -101,3 +101,16 @@ test('the matter page mounts it beside the engagement letters', () => {
   expect(page).toContain('window.LanaMatterPaymentsSection.mount(');
   expect(read('workspace-details.html')).toContain('js/components/matter-payments-section.js');
 });
+
+test('payment schedules switched off: only the fees are asked for', async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(read('js/shared/matter-payments.js'));
+  w.eval(read('js/components/matter-payments-section.js'));
+  const api = { getPaymentSchedule: jest.fn(), getMilestones: jest.fn(), getMatterFees: jest.fn(() => Promise.resolve({ data: fees })) };
+  await w.LanaMatterPaymentsSection.mount(w.document.getElementById('host'), { api, matterId: 'M-1', schedule: false });
+  await settle();
+  expect(api.getPaymentSchedule).not.toHaveBeenCalled();
+  expect(api.getMilestones).not.toHaveBeenCalled();
+  expect(text(w.document.getElementById('host'))).toContain('Fees');
+});

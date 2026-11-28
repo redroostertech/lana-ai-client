@@ -130,8 +130,9 @@
     async function load() {
       var quiet = { quietStatuses: [403, 404] };
       var results = await Promise.all([
-        typeof o.api.getPaymentSchedule === 'function' ? settle(o.api.getPaymentSchedule(o.matterId, quiet)) : { ok: false },
-        typeof o.api.getMilestones === 'function' ? settle(o.api.getMilestones(o.matterId, quiet)) : { ok: false },
+        // o.schedule === false: the payment schedules switch is off.
+        o.schedule !== false && typeof o.api.getPaymentSchedule === 'function' ? settle(o.api.getPaymentSchedule(o.matterId, quiet)) : { ok: false },
+        o.schedule !== false && typeof o.api.getMilestones === 'function' ? settle(o.api.getMilestones(o.matterId, quiet)) : { ok: false },
         typeof o.api.getMatterFees === 'function' ? settle(o.api.getMatterFees(o.matterId, quiet)) : { ok: false },
       ]);
       view.schedule = results[0].ok ? results[0].data : null;

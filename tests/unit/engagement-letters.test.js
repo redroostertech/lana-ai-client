@@ -162,27 +162,32 @@ describe('letter automation', () => {
   });
 });
 
-describe('feature probe (pages with no matter to ask about)', () => {
-  const fresh = () => { jest.resetModules(); return require('../../src/js/shared/engagement-letters.js'); };
-  test('asks once; FEATURE_DISABLED means off, any other answer means on', async () => {
-    const M = fresh();
-    const api = { getEngagementLetters: jest.fn(() => Promise.reject(Object.assign(new Error('off'), { status: 404, code: 'FEATURE_DISABLED' }))) };
-    expect(M.featureKnownOff()).toBe(false);
-    expect(await M.probeFeature(api)).toBe(false);
-    expect(await M.probeFeature(api)).toBe(false);
-    expect(api.getEngagementLetters).toHaveBeenCalledTimes(1);
-    expect(M.featureKnownOff()).toBe(true);
-    const on = fresh();
-    expect(await on.probeFeature({ getEngagementLetters: jest.fn(() => Promise.reject(Object.assign(new Error('nf'), { status: 404, code: 'NOT_FOUND' }))) })).toBe(true);
-    expect(on.featureKnownOff()).toBe(false);
-  });
-});
-
-test('the automations app hides Duplicate while the feature is off', () => {
+test('no matter probe: the feature switch list (LanaFeatures) decides instead', () => {
+  expect(L.probeFeature).toBeUndefined();
   const fs = require('fs');
   const path = require('path');
-  const detail = fs.readFileSync(path.join(__dirname, '../../src/automation/js/views/library-detail.js'), 'utf8');
-  const list = fs.readFileSync(path.join(__dirname, '../../src/automation/js/views/library.js'), 'utf8');
-  expect(detail).toContain('featureKnownOff()');
-  expect(list).toContain('featureKnownOff()');
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
+  const detail = read('automation/js/views/library-detail.js');
+  const list = read('automation/js/views/library.js');
+  expect(detail).toContain("window.LanaFeatures.isOn('engagement_letters') === false");
+  expect(list).toContain("window.LanaFeatures.isOn('engagement_letters') === false");
+  expect(read('automation/index.html')).toContain('../js/shared/feature-flags.js');
+  const page = read('js/workspace-details.js');
+  expect(page).toContain("window.LanaFeatures.isOn('engagement_letters')");
+  expect(page).toContain("window.LanaFeatures.isOn('payment_schedules')");
+  expect(read('workspace-details.html')).toContain('js/shared/feature-flags.js');
+  expect(read('js/lex/lex-router.pages.js')).toContain("'js/shared/feature-flags.js'");
+});
+
+test('the Firm Handbook leaves out payment schedules while that switch is off, and Mappings follows value_mappings', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
+  const M = require('../../src/js/firm-handbook/firm-handbook-structured.models.js');
+  const types = { types: [{ kind: 'text', label: 'Text' }, { kind: 'payment_schedules', label: 'Payment schedules' }] };
+  expect(M.typeChoices(types, [], { payment_schedules: false }).map((c) => c.value)).toEqual(['text']);
+  expect(M.typeChoices(types, [], { payment_schedules: true }).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
+  expect(M.typeChoices(types, []).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
+  expect(read('js/firm-handbook.js')).toContain("window.LanaFeatures.isOn('payment_schedules')");
+  expect(read('js/shared/setup-banner.js')).toContain("global.LanaFeatures.isOn('value_mappings') === false");
 });

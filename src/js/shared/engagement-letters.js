@@ -352,31 +352,7 @@
     return walk(response);
   }
 
-  // ── Feature probe ────────────────────────────────────────────────
-  // Pages with no matter to ask about (the automations app) ask once with
-  // a placeholder matter: only FEATURE_DISABLED means the feature is off.
-  var PROBE_MATTER = 'feature-check';
-  var probe = null;
-  var knownOff = false;
-
-  function probeFeature(api) {
-    if (probe) return probe;
-    if (!api || typeof api.getEngagementLetters !== 'function') return Promise.resolve(true);
-    probe = Promise.resolve().then(function () { return api.getEngagementLetters(PROBE_MATTER, { quietStatuses: [400, 403, 404] }); })
-      .then(function () { return true; }, function (error) {
-        knownOff = isFeatureOff(error);
-        return !knownOff;
-      });
-    return probe;
-  }
-
-  function featureKnownOff() {
-    return knownOff;
-  }
-
   return {
-    probeFeature: probeFeature,
-    featureKnownOff: featureKnownOff,
     isFeatureOff: isFeatureOff,
     errorText: errorText,
     codeOf: codeOf,

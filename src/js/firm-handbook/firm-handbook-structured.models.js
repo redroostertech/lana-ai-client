@@ -79,8 +79,16 @@
    * disabled, reason }. A one-per-firm type that already exists is offered
    * disabled, with the reason.
    */
-  function typeChoices(typesPayload, managedItems) {
+  // A kind behind a feature switch (GET /api/v1/config/features) is left
+  // out while that switch is off.
+  var KIND_FEATURES = { payment_schedules: 'payment_schedules' };
+
+  function typeChoices(typesPayload, managedItems, features) {
     var types = typesPayload && Array.isArray(typesPayload.types) ? typesPayload.types : [];
+    types = types.filter(function (type) {
+      var flag = type && KIND_FEATURES[type.kind];
+      return !(flag && features && features[flag] === false);
+    });
     var existing = {};
     (managedItems || []).forEach(function (item) { if (item && item.kind) existing[item.kind] = true; });
     if (!types.length) {
