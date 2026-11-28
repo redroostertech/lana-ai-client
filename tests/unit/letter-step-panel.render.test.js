@@ -28,7 +28,10 @@ async function mount(over = {}) {
   w.eval(read('js/shared/engagement-letters.js'));
   w.eval(read('js/shared/letter-step-panel.js'));
   const api = Object.assign({
-    get: jest.fn(() => Promise.resolve({ templates: [{ kind: 'fill', id: 't-1', display_filename: 'Estate Plan Engagement.docx', matter_name: 'Templates' }, { kind: 'fill', id: 't-2', display_filename: 'Trust Engagement.docx' }] })),
+    get: jest.fn(() => Promise.resolve({ templates: [
+      { kind: 'fill', id: 't-1', display_filename: 'Estate Plan Engagement.docx', matter_name: 'Templates', source_matter_id: 'MAT-1', content_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+      { kind: 'fill', id: 't-2', display_filename: 'Trust Engagement.docx', source_matter_id: 'MAT-2', content_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+      { kind: 'fill', id: 't-3', display_filename: 'Fee Schedule.pdf', content_type: 'application/pdf' }], total: 3, counts_by_kind: { fill: 3 }, limit: 100, offset: 0 })),
     getVocabulary: jest.fn(() => Promise.reject(Object.assign(new Error('off'), { status: 422 }))),
     getMatterTypes: jest.fn(() => Promise.resolve(over.matterTypes || { configured: true, matter_types: [
       { key: 'will', label: 'Will', service_offering_key: 'estate_plan', connector_ids: ['actionstep'] },
@@ -188,4 +191,12 @@ test('the automation detail runs the step operations, never /execute, for the le
   expect(panelBlock).toContain('/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}');
   expect(panelBlock).toContain('/result?enqueued_at=');
   expect(panelBlock).not.toContain('/execute');
+});
+
+test('the template picker offers Word templates only (fill rows), and keeps each one\'s matter for the scan', async () => {
+  const { host, deps } = await mount();
+  expect(deps.api.get).toHaveBeenCalledWith('/api/v1/document-studio/templates?kind=fill');
+  const options = JSON.parse(host.querySelector('[data-lsp="template"]').getAttribute('options'));
+  expect(options.map((o) => o.value)).toEqual(['t-1', 't-2']);
+  expect(options[0]).toMatchObject({ value: 't-1', sourceMatterId: 'MAT-1' });
 });

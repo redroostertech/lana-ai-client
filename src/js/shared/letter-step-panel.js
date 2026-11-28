@@ -28,7 +28,11 @@
 
   var POLL_MS = 2000;
   var POLL_LIMIT = 60; // 2 minutes
-  var TEMPLATES_URL = '/api/v1/document-studio/templates?kind=fill&include_org_wide=true&limit=100';
+  // Fill templates; only Word files (.docx) can be letters. A row's id is the
+  // template_document_id; its source_matter_id is the :matter_id the scan
+  // route takes.
+  var TEMPLATES_URL = '/api/v1/document-studio/templates?kind=fill';
+  var WORD = 'wordprocessingml';
 
   function L() { return global.LanaEngagementLetters; }
 
@@ -135,10 +139,11 @@
         typeof d.api.getMatterTypes === 'function' ? d.api.getMatterTypes().catch(function () { return null; }) : null,
       ]);
       var t = unwrap(loaded[0]);
-      view.templates = (t && Array.isArray(t.templates) ? t.templates : []).filter(function (row) { return row && row.id && (!row.kind || row.kind === 'fill'); })
+      view.templates = (t && Array.isArray(t.templates) ? t.templates : [])
+        .filter(function (row) { return row && row.id && (!row.kind || row.kind === 'fill') && String(row.content_type || '').toLowerCase().indexOf(WORD) !== -1; })
         .map(function (row) {
           var name = row.display_filename || row.original_filename || row.name || 'Template';
-          return { value: String(row.id), label: name + (row.matter_name ? ' (' + row.matter_name + ')' : '') };
+          return { value: String(row.id), label: name + (row.matter_name ? ' (' + row.matter_name + ')' : ''), sourceMatterId: row.source_matter_id ? String(row.source_matter_id) : '' };
         });
       var types = matterTypeOptions(loaded[1]);
       view.services = types.services;
