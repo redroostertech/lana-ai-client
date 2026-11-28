@@ -2677,7 +2677,6 @@
       setupDrawerUpload(matter, 'drawerEmptyDropZone', 'drawerEmptyFileInput');
       bindWorkspaceNewDocumentButton(matter);
       mountMatterDocumentsView(matter, documents, orphanedFiles);
-      checkLettersAvailable();
       return;
     }
 
@@ -2716,14 +2715,10 @@
     setupDrawerUpload(matter, 'drawerDocDropZone', 'drawerDocFileInput');
     bindWorkspaceNewDocumentButton(matter);
     mountMatterDocumentsView(matter, documents, orphanedFiles);
-    checkLettersAvailable();
   }
 
   // Engagement letters on this matter (js/components/engagement-letters-
-  // section.js): hidden when the feature is off or there are none. Whether
-  // the feature is on also decides "Set up as engagement letter" on
-  // template documents (admins only).
-  var _engagementLettersAvailable = false;
+  // section.js) show by data; every firm has them.
 
   // Fees and payment steps (js/components/matter-payments-section.js),
   // beside the engagement letters; hidden when the routes answer 404.
@@ -2764,25 +2759,6 @@
     if (fresh) mountEngagementLetters(matter, (currentMatterData && currentMatterData.documents) || []);
   }
 
-  // The Documents tab only needs to know whether letters are on (for "Set up
-  // as engagement letter" on template files).
-  function checkLettersAvailable() {
-    // Asked of the letters route itself, not a switch: only a 404
-    // FEATURE_DISABLED means the server doesn't serve letters for this firm.
-    Promise.resolve().then(function () {
-      if (typeof api.getEngagementLetters !== 'function' || !currentMatterData || !currentMatterData.matter) return false;
-      return api.getEngagementLetters(currentMatterData.matter.matter_id, { quietStatuses: [404] })
-        .then(function () { return true; }, function (error) {
-          return !(window.LanaEngagementLetters && window.LanaEngagementLetters.isFeatureOff(error));
-        });
-    }).then(function (available) {
-      var was = _engagementLettersAvailable;
-      _engagementLettersAvailable = !!available;
-      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
-        _matterDocsViewInstance.render();
-      }
-    });
-  }
 
   function runLetterSuggestion(action, matter) {
     var payments = document.getElementById('matterPaymentsHost');
@@ -2809,8 +2785,7 @@
     var host = document.getElementById('engagementLettersHost');
     if (!host || !window.LanaEngagementLettersSection || !matter) return;
     // Shown by data: the card appears when the matter has a letter or the
-    // firm has a letter template; it stays hidden only if the server doesn't
-    // serve letters for this firm (404 FEATURE_DISABLED).
+    // firm has a letter template.
     window.LanaEngagementLettersSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
@@ -2822,12 +2797,6 @@
       onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
       // "To fill the missing values" buttons, generated per letter from its field map.
       onSuggest: function (action) { runLetterSuggestion(action, matter); }
-    }).then(function (result) {
-      var was = _engagementLettersAvailable;
-      _engagementLettersAvailable = !!(result && result.available);
-      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
-        _matterDocsViewInstance.render();
-      }
     });
   }
 
@@ -2905,10 +2874,9 @@
       // The Matter documents header already renders its own "Create with Doc
       // Studio" button, so suppress the component's duplicate one here.
       enableDocStudio: false,
-      // Admins (Lex.Auth.isAdmin, as Mappings) set up template documents as
-      // engagement letters, only while the feature is on.
+      // Admins (system and org) set up template documents as engagement letters.
       engagementSetup: {
-        available: function () { return !!(_engagementLettersAvailable && Lex.Auth && Lex.Auth.isAdmin()); },
+        available: function () { return !!(Lex.Auth && Lex.Auth.isAdmin()); },
         open: function (fileId, file) {
           if (!window.LanaEngagementTemplateSetup) return;
           window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,

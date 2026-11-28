@@ -3996,8 +3996,7 @@ class ApiClient {
     return this.get('/api/v1/config/features', options || {});
   }
 
-  // ── Engagement letters (behind FEATURE_ENGAGEMENT_LETTERS; off answers
-  // 404 FEATURE_DISABLED). Views: js/shared/engagement-letters.js.
+  // ── Engagement letters (every firm). Views: js/shared/engagement-letters.js.
   async scanTemplate(matterId, documentId, body) {
     return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/documents/' + encodeURIComponent(documentId) + '/template/scan', body || {});
   }

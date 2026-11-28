@@ -31,10 +31,6 @@
     return String(error.code || errorBody(error).code || '');
   }
 
-  /** The feature is off: every route answers 404 FEATURE_DISABLED. */
-  function isFeatureOff(error) {
-    return !!error && error.status === 404 && codeOf(error) === 'FEATURE_DISABLED';
-  }
 
   var ERROR_TEXT = {
     DRAFT_EDITED: 'Someone edited the draft file. Open it to check, then try again.',
@@ -584,7 +580,6 @@
   }
 
   return {
-    isFeatureOff: isFeatureOff,
     errorText: errorText,
     codeOf: codeOf,
     STATUS_LABELS: STATUS_LABELS,

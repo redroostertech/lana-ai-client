@@ -9,8 +9,7 @@
  * list. When no matter types are set up yet (configured false), keys can be
  * typed in as chips. Connectors come from the automations app's list.
  * Words come from js/shared/engagement-letters.js. The server enforces
- * every permission; when the feature is off (404 FEATURE_DISABLED) the
- * panel empties itself.
+ * every permission.
  *
  * Preview and "Draft for past wins" are the step's operations: the listing
  * (GET /api/v1/automations/:id/steps) says which ones this person may run;
@@ -117,7 +116,7 @@
           ops.forEach(function (op) { if (op && op.key && op.can_run !== false) view.ops[op.key] = true; });
         }
       } catch (error) {
-        if (L().isFeatureOff(error)) throw error;
+        /* operations are optional; Preview and past wins stay hidden */
       }
     }
 
@@ -129,7 +128,7 @@
         view.versions = (data && Array.isArray(data.versions) ? data.versions : []).map(function (v) { return Number(v.version); })
           .filter(function (n) { return isFinite(n); }).sort(function (a, b) { return b - a; });
       } catch (error) {
-        if (L().isFeatureOff(error)) throw error;
+        /* no versions listed: "latest" is used */
       }
     }
 
@@ -153,7 +152,7 @@
       await loadVersions();
       await loadOperations();
     } catch (error) {
-      if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
+      /* show what loaded */
     }
 
     function draw() {
@@ -236,7 +235,6 @@
             .concat(outcome.status === 'done' ? resultWords(L().findRunResult(outcome)) : []);
         }
       } catch (error) {
-        if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
         view.resultLines = [];
         view.error = L().errorText(error);
       }
@@ -286,7 +284,6 @@
             view.message = 'Saved.';
             view.error = '';
           } catch (error) {
-            if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
             view.message = '';
             view.error = L().errorText(error);
           }
@@ -321,7 +318,6 @@
               await d.saveConfig(step.index, next);
               config = next;
             } catch (error) {
-              if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
               view.error = L().errorText(error);
               draw();
               return;

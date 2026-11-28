@@ -149,12 +149,13 @@ test('declining the confirm drafts nothing', async () => {
   expect(deps.operations.start).not.toHaveBeenCalled();
 });
 
-test('feature off: the panel says letters are not turned on', async () => {
-  const off = Object.assign(new Error('off'), { status: 404, code: 'FEATURE_DISABLED', data: { error: { code: 'FEATURE_DISABLED' } } });
+test('a failed Preview stays on the panel and says what went wrong in plain words', async () => {
+  const off = Object.assign(new Error('Preview failed'), { status: 500, code: 'INTERNAL', data: { error: { code: 'INTERNAL', message: 'Preview failed.' } } });
   const { w, host } = await mount({ operations: { list: jest.fn(() => Promise.resolve({ data: { steps: [{ action_id: 'draft-letter', action_type: 'document.draftFromTemplate', operations: [{ key: 'preview', can_run: true }] }] } })), start: jest.fn(() => Promise.reject(off)), result: jest.fn() } });
   host.querySelector('[data-lsp-preview]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
-  expect(host.innerHTML).toBe('');
+  expect(host.innerHTML).not.toBe('');
+  expect(host.textContent).toContain('Preview failed.');
 });
 
 describe('the automations app', () => {

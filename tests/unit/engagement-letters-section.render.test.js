@@ -116,14 +116,14 @@ test('a signed letter has no form and no link control', async () => {
   expect(text(host)).toContain('Signed Nov 20, 2026');
 });
 
-test('feature off (404 FEATURE_DISABLED): the section stays hidden and says so to the page', async () => {
-  const { host, result } = await mount({ getLetters: jest.fn(() => Promise.reject(apiError(404, 'FEATURE_DISABLED'))) });
+test('a failed load keeps the section hidden (every firm has letters; nothing to show yet)', async () => {
+  const { host, result } = await mount({ getLetters: jest.fn(() => Promise.reject(apiError(500, 'INTERNAL'))) });
   expect(host.hidden).toBe(true);
   expect(host.innerHTML).toBe('');
-  expect(result).toEqual({ available: false, letters: 0 });
+  expect(result).toEqual({ available: true, letters: 0 });
 });
 
-test('no letters yet: nothing shows, but the feature is on', async () => {
+test('no letters yet and no templates: nothing shows', async () => {
   const { host, result } = await mount({ letters: [] });
   expect(host.hidden).toBe(true);
   expect(result).toEqual({ available: true, letters: 0 });
@@ -136,7 +136,7 @@ test('the matter page mounts the section on Summary (under Information), not Doc
   expect(page).toContain('placeEngagementSection(matter);');
   const documentsTab = page.slice(page.indexOf('function renderDocumentsTab('), page.indexOf('function placeEngagementSection('));
   expect(documentsTab).not.toContain('engagementLettersHost');
-  expect(documentsTab).toContain('checkLettersAvailable();');
+  expect(documentsTab).not.toContain('mountEngagementLetters');
   expect(page).toContain("how && how.insights ? { review: 'insights' } : null");
   const viewer = read('js/file-viewer-page.js');
   expect(viewer).toContain("state.openInsights = params.get('review') === 'insights';");

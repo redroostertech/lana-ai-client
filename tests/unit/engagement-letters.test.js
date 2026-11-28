@@ -11,11 +11,8 @@ const L = require('../../src/js/shared/engagement-letters.js');
 const err = (status, code, details, message) => Object.assign(new Error(message || code), { status, code, data: { error: { code, message: message || code, details } } });
 
 describe('feature switch and errors', () => {
-  test('404 FEATURE_DISABLED means the feature is off; any other error does not', () => {
-    expect(L.isFeatureOff(err(404, 'FEATURE_DISABLED'))).toBe(true);
-    expect(L.isFeatureOff(err(404, 'NOT_FOUND'))).toBe(false);
-    expect(L.isFeatureOff(err(500, 'FEATURE_DISABLED'))).toBe(false);
-    expect(L.isFeatureOff(null)).toBe(false);
+  test('there is no feature-off state any more: no isFeatureOff helper', () => {
+    expect(L.isFeatureOff).toBeUndefined();
   });
 
   test('the 409s and other errors read in plain words', () => {
@@ -171,8 +168,11 @@ test('shown by data, not switches: the app never hides letters, fees or Duplicat
     expect(read(file)).not.toContain("isOn('engagement_letters')");
     expect(read(file)).not.toContain("isOn('payment_schedules')");
   }
-  // Only the server's own refusal (404 FEATURE_DISABLED) hides a part.
-  expect(read('js/workspace-details.js')).toContain('isFeatureOff(error)');
+  // No feature-off handling at all: every firm has letters and payments.
+  for (const file of ['js/workspace-details.js', 'js/shared/letter-step-panel.js', 'js/components/engagement-letters-section.js']) {
+    expect(read(file)).not.toContain('FEATURE_DISABLED');
+    expect(read(file)).not.toContain('isFeatureOff');
+  }
 });
 
 test('the Firm Handbook offers the kinds the server lists, and Mappings still follows value_mappings', () => {
@@ -209,6 +209,4 @@ test("a 403 on save shows the server's own words", () => {
 test("the automations app's errors (error.payload) read the same way", () => {
   const appError = Object.assign(new Error('Request failed'), { status: 403, payload: { error: { code: 'FORBIDDEN', message: 'Only system admins and org admins can change which letter an automation drafts.' } } });
   expect(L.errorText(appError)).toBe('Only system admins and org admins can change which letter an automation drafts.');
-  const off = Object.assign(new Error('x'), { status: 404, payload: { error: { code: 'FEATURE_DISABLED' } } });
-  expect(L.isFeatureOff(off)).toBe(true);
 });

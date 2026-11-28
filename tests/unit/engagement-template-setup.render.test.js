@@ -112,11 +112,11 @@ test('a scan that fails shows the reason in plain words', async () => {
   expect(text(body)).toContain('Only system admins and org admins can do this.');
 });
 
-test('the documents list offers "Set up as engagement letter" on templates for admins when the feature is on', () => {
+test('the documents list offers "Set up as engagement letter" on templates to admins', () => {
   const view = read('js/components/matter-documents-view.js');
   expect(view).toContain("menuItem('engagement-setup', 'file-text', 'Set up as engagement letter')");
   expect(view).toContain("case 'engagement-setup':");
   const page = read('js/workspace-details.js');
-  expect(page).toContain('_engagementLettersAvailable && Lex.Auth && Lex.Auth.isAdmin()');
+  expect(page).toContain("available: function () { return !!(Lex.Auth && Lex.Auth.isAdmin()); }");
   expect(page).toContain('window.LanaEngagementTemplateSetup.open(');
 });

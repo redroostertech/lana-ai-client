@@ -128,8 +128,7 @@ function letters() {
 
 // The admin-only "Letter drafting" tab: automations with a
 // document.draftFromTemplate step (js/shared/letter-step-panel.js).
-// Shown by data: the tab appears for an automation with a letter step; the
-// panel clears itself if the server doesn't serve letters (404 FEATURE_DISABLED).
+// Shown by data: the tab appears for an automation with a letter step.
 
 function hasLetterTab(context, automation) {
   return Boolean(letters() && window.LanaLetterStepPanel && isAdminUser(context) && letters().letterStep(automation));
