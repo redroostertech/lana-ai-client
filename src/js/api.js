@@ -4007,11 +4007,6 @@ class ApiClient {
     return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/signed', { document_id: documentId });
   }
 
-  // Only the document type (for example 'signed_engagement_letter').
-  async setDocumentType(documentId, documentType) {
-    return this.patch('/api/v1/storage/files/' + encodeURIComponent(documentId) + '/metadata', { document_type: documentType });
-  }
-
   // The copy is inactive and private; copying a letter step needs an admin.
   async duplicateAutomation(automationId, automationName) {
     return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});

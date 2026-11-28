@@ -140,17 +140,16 @@ test('the matter page mounts the section on Documents and opens a linked signed 
   expect(router).toContain("'js/components/engagement-letters-section.js'");
 });
 
-test('a linked signed copy is marked as a signed engagement letter (best effort)', async () => {
-  const dom = await mount();
-  dom.api.setDocumentType = jest.fn(() => Promise.resolve({}));
-  // Remount with the method present.
-  const again = await (async () => {
-    const { w, host, api } = dom;
-    return { w, host, api };
-  })();
-  const picker = again.host.querySelector('[data-el-signed-pick="l-1"]');
+test('linking: the server types the signed copy; the client sends no file-details update, and the fee review is mentioned', async () => {
+  const link = jest.fn(() => Promise.resolve({ data: { letter: letter({ status: 'signed_uploaded', signed: { document_id: 'd-9', filename: 'Signed.pdf' } }), signed_document_typed: true, fee_review: { suggestions: 5 } } }));
+  const { w, host, api } = await mount({ link });
+  api.setDocumentType = jest.fn();
+  const picker = host.querySelector('[data-el-signed-pick="l-1"]');
   picker.value = 'd-9';
-  again.host.querySelector('[data-el-link="l-1"]').dispatchEvent(new again.w.MouseEvent('click', { bubbles: true }));
+  host.querySelector('[data-el-link="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
-  expect(again.api.setDocumentType).toHaveBeenCalledWith('d-9', 'signed_engagement_letter');
+  expect(api.setDocumentType).not.toHaveBeenCalled();
+  expect(text(host)).toContain('Linked. Check the fees it found, then confirm them.');
+  expect(read('js/components/engagement-letters-section.js')).not.toContain('setDocumentType');
+  expect(read('js/api.js')).not.toContain('async setDocumentType(');
 });

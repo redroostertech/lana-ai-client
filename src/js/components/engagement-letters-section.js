@@ -17,7 +17,6 @@
   'use strict';
 
   var INPUT_TYPES = { currency: 'number', number: 'number', date: 'date', text: 'text' };
-  var SIGNED_TYPE = 'signed_engagement_letter';
 
   function L() { return global.LanaEngagementLetters; }
 
@@ -171,12 +170,9 @@
       try {
         var result = unwrap(await o.api.linkSignedEngagementLetter(o.matterId, letterId, documentId));
         replaceLetter(result && result.letter);
-        // Mark the document as a signed engagement letter (a type from
-        // GET /api/v1/document-types); best effort, the link already holds.
-        if (typeof o.api.setDocumentType === 'function') {
-          o.api.setDocumentType(documentId, SIGNED_TYPE).catch(function () {});
-        }
-        view.states[letterId] = { notice: 'Linked. Check the fees it found, then confirm them.' };
+        // The server sets the signed copy's document type
+        // (signed_document_typed) and starts the fee review (fee_review).
+        view.states[letterId] = { notice: result && result.fee_review ? 'Linked. Check the fees it found, then confirm them.' : 'Linked.' };
         draw();
         if (typeof o.onOpenDocument === 'function') o.onOpenDocument(documentId, { insights: true });
       } catch (error) {
