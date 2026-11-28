@@ -98,26 +98,67 @@
   // people in a role...): the server answers 409 with a list and the person
   // chooses. Each code names its list and the request field the choice
   // goes back in. New cases are added here.
+  function money(value) {
+    return value !== undefined && value !== null && value !== '' && !isNaN(Number(value)) ? '$' + Number(value).toLocaleString('en-US') : '';
+  }
+
+  function joinLabel(parts, fallback) {
+    var text = parts.filter(Boolean).join(DOT);
+    return text || fallback;
+  }
+
+  // Each spec: the details list, where the answer goes in the request body
+  // (path), the picker's noun and question, the row's answer (ref) and label.
+  // Questions stack, so every earlier answer is resent.
   var CHOICES = {
-    DEAL_REF_REQUIRED: { list: 'deals', field: 'deal_ref', noun: 'Deal', ask: 'Choose the deal this letter is for.',
-      ref: function (d) { return d.external_id ? { connector_id: d.connector_id, entity_type: d.entity_type, external_id: d.external_id } : null; } },
+    DEAL_REF_REQUIRED: {
+      list: 'deals', path: function () { return ['deal_ref']; },
+      noun: function () { return 'Deal'; }, ask: function () { return 'Choose the deal this letter is for.'; },
+      ref: function (d) { return d.external_id ? { connector_id: d.connector_id, entity_type: d.entity_type, external_id: d.external_id } : null; },
+      label: function (d, i) { return joinLabel([d.name || d.title || d.label || d.display_name || 'Deal ' + (i + 1), d.stage_name || d.stage, money(d.amount)]); }
+    },
+    CLIENT_CONTACT_REQUIRED: {
+      list: 'contacts', path: function () { return ['choices', 'client_contact_id']; },
+      noun: function () { return 'Client'; }, ask: function () { return 'Choose the client this letter is for.'; },
+      ref: function (c) { return c.contact_id || null; },
+      label: function (c, i) { return joinLabel([c.display_name, c.role ? humanize(c.role) : ''], 'Contact ' + (i + 1)); }
+    },
+    PARTICIPANT_REQUIRED: {
+      list: 'contacts', path: function (d) { return d.role ? ['choices', 'participants', String(d.role)] : null; },
+      noun: function (d) { return humanize(d.role) || 'Person'; },
+      ask: function (d) { return 'Which ' + (humanize(d.role).toLowerCase() || 'person') + '? Choose who this letter names.'; },
+      ref: function (c) { return c.contact_id || null; },
+      label: function (c, i) { return c.display_name || 'Person ' + (i + 1); }
+    },
+    FEE_RECORD_REQUIRED: {
+      list: 'records', path: function () { return ['choices', 'fee_record_id']; },
+      noun: function () { return 'Fee record'; }, ask: function () { return 'This matter has more than one fee record. Choose the one for this letter.'; },
+      ref: function (r) { return r.record_id || null; },
+      label: function (r, i) { return joinLabel([r.label || r.plan_type, money(r.total_fee), r.created_at ? 'Added ' + dayText(r.created_at) : ''], 'Fee record ' + (i + 1)); }
+    },
+    PAYMENT_RECORD_REQUIRED: {
+      list: 'records', path: function (d) { return d.step !== undefined && d.step !== null ? ['choices', 'payment_record_ids', String(d.step)] : null; },
+      noun: function (d) { return 'Payment step ' + d.step; },
+      ask: function (d) { return 'Payment step ' + d.step + ' has more than one record. Choose the one for this letter.'; },
+      ref: function (r) { return r.record_id || null; },
+      label: function (r, i) { return joinLabel([r.label || r.step_name, money(r.amount), r.due_date ? 'Due ' + dayText(r.due_date) : ''], 'Payment ' + (i + 1)); }
+    },
   };
 
-  /** The choice a 409 asks for: { code, field, noun, ask, options }, or null. */
+  /** The choice a 409 asks for: { code, key, path, noun, ask, options }, or null. */
   function choiceFor(error) {
     var code = codeOf(error);
     var spec = CHOICES[code];
     if (!spec) return null;
-    var rows = (errorBody(error).details || {})[spec.list];
+    var details = errorBody(error).details || {};
+    var path = spec.path(details);
+    if (!path) return null;
+    var rows = details[spec.list];
     var options = (Array.isArray(rows) ? rows : []).map(function (row, i) {
       var ref = row ? spec.ref(row) : null;
-      if (!ref) return null;
-      var name = row.name || row.title || row.label || row.display_name || (spec.noun + ' ' + (i + 1));
-      var extra = [row.stage_name || row.stage, row.amount !== undefined && row.amount !== null && row.amount !== '' ? '$' + Number(row.amount).toLocaleString('en-US') : '']
-        .filter(Boolean).join(DOT);
-      return { value: JSON.stringify(ref), label: extra ? name + DOT + extra : name };
+      return ref ? { value: JSON.stringify(ref), label: spec.label(row, i) } : null;
     }).filter(Boolean);
-    return { code: code, field: spec.field, noun: spec.noun, ask: spec.ask, options: options };
+    return { code: code, key: path.join('.'), field: path.join('.'), path: path, noun: spec.noun(details), ask: spec.ask(details), options: options };
   }
 
   /** Back-compat: the deals a 409 DEAL_REF_REQUIRED lists, as picker options. */
@@ -126,13 +167,26 @@
     return choice && choice.code === 'DEAL_REF_REQUIRED' ? choice.options : [];
   }
 
-  /** choices: { deal_ref: '<option value>', ... } from the record pickers. */
-  function draftRequest(templateId, choices) {
+  /**
+   * picked: { '<key>': { path: [...], value: '<option value>' } } from the
+   * record pickers (a bare string is a deal_ref value). Each answer is set at
+   * its path, e.g. choices.participants.spouse.
+   */
+  function draftRequest(templateId, picked) {
     var body = { template_document_id: templateId };
-    var picked = typeof choices === 'string' ? { deal_ref: choices } : (choices || {});
-    Object.keys(picked).forEach(function (field) {
-      if (!picked[field]) return;
-      try { body[field] = JSON.parse(picked[field]); } catch (e) { /* not a record choice */ }
+    var answers = typeof picked === 'string' ? { deal_ref: { path: ['deal_ref'], value: picked } } : (picked || {});
+    Object.keys(answers).forEach(function (key) {
+      var a = answers[key];
+      if (typeof a === 'string') a = { path: key.split('.'), value: a };
+      if (!a || !a.value || !Array.isArray(a.path) || !a.path.length) return;
+      var value;
+      try { value = JSON.parse(a.value); } catch (e) { return; }
+      var node = body;
+      for (var i = 0; i < a.path.length - 1; i += 1) {
+        if (!node[a.path[i]] || typeof node[a.path[i]] !== 'object') node[a.path[i]] = {};
+        node = node[a.path[i]];
+      }
+      node[a.path[a.path.length - 1]] = value;
     });
     return body;
   }
@@ -174,7 +228,9 @@
 
   // ── Letters on a matter ─────────────────────────────────────────
   var STATUS_LABELS = { draft: 'Draft', signed_uploaded: 'Signed copy uploaded', signed: 'Signed' };
-  var REASON_NOTES = { no_fee_records: 'No fee records yet' };
+  var SEVERAL = 'More than one on this matter: fill it by hand';
+  var REASON_NOTES = { no_fee_records: 'No fee records yet', several_client_contacts: SEVERAL, several_participants: SEVERAL,
+    several_fee_records: SEVERAL, several_payment_records: SEVERAL };
   var FIELD_TYPES = { text: true, currency: true, number: true, date: true };
 
   function typesOf(fieldMap) {

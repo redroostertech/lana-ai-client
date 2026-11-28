@@ -186,8 +186,8 @@
       var unanswered = '';
       Object.keys(d.choices).forEach(function (field) {
         d.choices[field].value = pickValue('[data-el-draft-choice="' + field + '"]');
-        picked[field] = d.choices[field].value;
-        if (!picked[field] && !unanswered) unanswered = d.choices[field].ask;
+        picked[field] = { path: d.choices[field].path, value: d.choices[field].value };
+        if (!picked[field].value && !unanswered) unanswered = d.choices[field].ask;
       });
       d.notice = ''; d.error = '';
       if (!d.template) { d.error = 'Choose a template first.'; draw(); return; }
@@ -204,8 +204,9 @@
         d.notice = L().draftResultText(result);
       } catch (error) {
         var choice = L().choiceFor(error);
-        if (choice) d.choices[choice.field] = { noun: choice.noun, ask: choice.ask, options: choice.options, value: '' };
-        d.error = L().errorText(error);
+        // Earlier answers stay; this question is added after them.
+        if (choice) d.choices[choice.key] = { path: choice.path, noun: choice.noun, ask: choice.ask, options: choice.options, value: '' };
+        d.error = choice ? choice.ask : L().errorText(error);
       }
       d.busy = false;
       draw();

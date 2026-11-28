@@ -164,3 +164,74 @@ test('target lists match what the backend accepts (no close_date / owner_name; f
 test('an unknown 409 is not treated as a record choice', () => {
   expect(L.choiceFor(apiError(409, 'NO_FIELD_MAP'))).toBeNull();
 });
+
+describe('record choices: client, person in a role, fee record, payment step', () => {
+  const contacts = [
+    { contact_id: 'c-1', display_name: 'Avery Stone', role: 'client', is_primary: false },
+    { contact_id: 'c-2', display_name: 'Jordan Stone', role: 'client', is_primary: false },
+  ];
+
+  test('each 409 names its question and where the answer goes', () => {
+    const client = L.choiceFor(apiError(409, 'CLIENT_CONTACT_REQUIRED', { contacts }));
+    expect(client).toMatchObject({ key: 'choices.client_contact_id', noun: 'Client' });
+    expect(client.options.map((o) => o.label)).toEqual(['Avery Stone · Client', 'Jordan Stone · Client']);
+
+    const spouse = L.choiceFor(apiError(409, 'PARTICIPANT_REQUIRED', { role: 'spouse', contacts }));
+    expect(spouse).toMatchObject({ key: 'choices.participants.spouse', noun: 'Spouse' });
+    expect(spouse.ask).toContain('Which spouse?');
+
+    const fee = L.choiceFor(apiError(409, 'FEE_RECORD_REQUIRED', { records: [{ record_id: 'f-1', label: null, total_fee: 4500, plan_type: 'Estate plan', created_at: '2026-11-03' }] }));
+    expect(fee.options[0]).toEqual({ value: '"f-1"', label: 'Estate plan · $4,500 · Added Nov 3, 2026' });
+
+    const pay = L.choiceFor(apiError(409, 'PAYMENT_RECORD_REQUIRED', { step: 2, records: [{ record_id: 'p-7', label: null, amount: 1500, due_date: '2026-12-01', step_name: 'Second payment' }] }));
+    expect(pay).toMatchObject({ key: 'choices.payment_record_ids.2', noun: 'Payment step 2' });
+    expect(pay.options[0].label).toBe('Second payment · $1,500 · Due Dec 1, 2026');
+  });
+
+  test('stacked answers are all resent, each at its own place', () => {
+    const body = L.draftRequest('t-1', {
+      deal_ref: { path: ['deal_ref'], value: JSON.stringify({ connector_id: 'k', entity_type: 'opportunity', external_id: 'op-9' }) },
+      'choices.client_contact_id': { path: ['choices', 'client_contact_id'], value: '"c-2"' },
+      'choices.participants.spouse': { path: ['choices', 'participants', 'spouse'], value: '"c-1"' },
+      'choices.payment_record_ids.2': { path: ['choices', 'payment_record_ids', '2'], value: '"p-7"' },
+    });
+    expect(body).toEqual({
+      template_document_id: 't-1',
+      deal_ref: { connector_id: 'k', entity_type: 'opportunity', external_id: 'op-9' },
+      choices: { client_contact_id: 'c-2', participants: { spouse: 'c-1' }, payment_record_ids: { 2: 'p-7' } },
+    });
+  });
+
+  test('in the section, a second question stacks under the first and both answers go back', async () => {
+    const create = jest.fn()
+      .mockImplementationOnce(() => Promise.reject(apiError(409, 'CLIENT_CONTACT_REQUIRED', { contacts })))
+      .mockImplementationOnce(() => Promise.reject(apiError(409, 'PARTICIPANT_REQUIRED', { role: 'spouse', contacts })))
+      .mockImplementationOnce(() => Promise.resolve({ success: true, data: Object.assign({}, drafted, { created: true, missing_count: 0 }) }));
+    const { host } = await mount({ create });
+    const pickTemplate = () => { host.querySelector('[data-el-draft-template]').value = 't-1'; };
+    pickTemplate();
+    host.querySelector('[data-el-draft]').click();
+    await settle();
+    expect(host.querySelector('.el-message--error').textContent).toBe('Choose the client this letter is for.');
+    pickTemplate();
+    host.querySelector('[data-el-draft-choice="choices.client_contact_id"]').value = '"c-2"';
+    host.querySelector('[data-el-draft]').click();
+    await settle();
+    expect(host.querySelector('.el-message--error').textContent).toContain('Which spouse?');
+    expect(host.querySelector('[data-el-draft-choice="choices.client_contact_id"]')).not.toBeNull();
+    pickTemplate();
+    host.querySelector('[data-el-draft-choice="choices.client_contact_id"]').value = '"c-2"';
+    host.querySelector('[data-el-draft-choice="choices.participants.spouse"]').value = '"c-1"';
+    host.querySelector('[data-el-draft]').click();
+    await settle();
+    expect(create.mock.calls[2][1]).toEqual({ template_document_id: 't-1', choices: { client_contact_id: 'c-2', participants: { spouse: 'c-1' } } });
+    expect(text(host)).toContain('Letter drafted.');
+  });
+
+  test('a field the automation could not choose for says to fill it by hand', () => {
+    const model = L.letterModel({ id: 'l-1', status: 'draft', template: { document_id: 't-1', filename: 'T.docx' },
+      values: { SPOUSE: { value: null, reason: 'several_participants' } },
+      missing_fields: [{ key: 'SPOUSE', label: 'Spouse name', required: false }], instructions: [] }, null);
+    expect(model.missing[0].note).toBe('More than one on this matter: fill it by hand');
+  });
+});
