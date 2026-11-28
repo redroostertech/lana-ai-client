@@ -18,8 +18,15 @@
   var DATE_TRIGGER = 'on_date';
   var HANDBOOK_PAGE = 'firm-handbook.html';
 
+  // A plain date ("2026-11-27") reads as written; a timestamp
+  // ("2026-11-28T02:38:53Z") reads as the viewer's local day.
   function dayText(value) {
-    var text = String(value || '').slice(0, 10);
+    var raw = String(value || '');
+    if (raw.indexOf('T') > 0) {
+      var when = new Date(raw);
+      if (!isNaN(when.getTime())) return MONTHS[when.getMonth()] + ' ' + when.getDate() + ', ' + when.getFullYear();
+    }
+    var text = raw.slice(0, 10);
     var parts = text.split('-');
     var m = Number(parts[1]);
     if (parts.length !== 3 || !(m >= 1 && m <= 12)) return String(value || '');

@@ -55,8 +55,14 @@
     return message ? String(message) : 'Something went wrong. Try again.';
   }
 
+  // A plain date reads as written; a timestamp reads as the viewer's local day.
   function dayText(value) {
-    var text = String(value || '').slice(0, 10);
+    var raw = String(value || '');
+    if (raw.indexOf('T') > 0) {
+      var when = new Date(raw);
+      if (!isNaN(when.getTime())) return MONTHS[when.getMonth()] + ' ' + when.getDate() + ', ' + when.getFullYear();
+    }
+    var text = raw.slice(0, 10);
     var parts = text.split('-');
     var m = Number(parts[1]);
     if (parts.length !== 3 || !(m >= 1 && m <= 12)) return String(value || '');
