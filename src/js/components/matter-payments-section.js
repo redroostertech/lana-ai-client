@@ -74,9 +74,13 @@
     }).join('') + '</ul>';
   }
 
-  function milestonesHtml(rows) {
+  // Folded by default ("Milestones · 1 of 2 done"); stays open across redraws.
+  function milestonesHtml(rows, open) {
     if (!rows.length) return '';
-    return '<div class="mp-block"><h5 class="mp-block__title">Milestones</h5><ul class="mp-milestones">' + rows.map(function (m) {
+    var done = rows.filter(function (m) { return m.done; }).length;
+    return '<details class="mp-block mp-milestones-fold" data-mp-milestones-fold' + (open ? ' open' : '') + '>'
+      + '<summary class="mp-block__title">Milestones <span class="mp-muted">' + done + ' of ' + rows.length + ' done</span></summary>'
+      + '<ul class="mp-milestones">' + rows.map(function (m) {
       return '<li class="mp-milestone" data-mp-milestone="' + esc(m.trigger) + '">'
         + '<span class="mp-milestone__label">' + esc(m.label) + '</span>'
         + '<span class="mp-milestone__state">' + esc(m.text) + '</span>'
@@ -85,7 +89,7 @@
           : '<span class="mp-milestone__mark"><lex-input size="sm" type="date" aria-label="' + esc('When ' + m.label + ' happened') + '" data-mp-date value="' + esc(today()) + '"></lex-input>'
             + '<lex-btn variant="secondary" size="sm" data-mp-mark>Mark done</lex-btn></span>')
         + '</li>';
-    }).join('') + '</ul></div>';
+    }).join('') + '</ul></details>';
   }
 
   function feesHtml(fees, withPayments) {
@@ -114,7 +118,7 @@
       + stepsHtml(steps)
       + (steps.length ? '' : '<p class="mp-muted">No payment steps on this matter yet.</p><lex-btn variant="secondary" size="sm" data-mp-generate>Create payment steps</lex-btn>')
       + outcome
-      + milestonesHtml(P().milestoneRows(steps, view.milestones))
+      + milestonesHtml(P().milestoneRows(steps, view.milestones), !!view.milestonesOpen)
       + '</div>';
   }
 
@@ -147,6 +151,7 @@
     }
 
     function draw() {
+      view.milestonesOpen = !!host._mpMilestonesOpen;
       if (!view.schedule && !view.fees) {
         host.hidden = true;
         host.innerHTML = '';
@@ -181,6 +186,10 @@
 
     if (!host._mpBound) {
       host._mpBound = true;
+      host.addEventListener('toggle', function (event) {
+        var fold = event.target;
+        if (fold && fold.hasAttribute && fold.hasAttribute('data-mp-milestones-fold')) host._mpMilestonesOpen = fold.open;
+      }, true);
       host.addEventListener('click', function (event) {
         var t = event.target && event.target.closest ? event.target : null;
         if (!t) return;

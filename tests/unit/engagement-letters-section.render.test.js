@@ -127,10 +127,14 @@ test('no letters yet: nothing shows, but the feature is on', async () => {
   expect(result).toEqual({ available: true, letters: 0 });
 });
 
-test('the matter page mounts the section on Documents and opens a linked signed copy with Insights', () => {
+test('the matter page mounts the section on Summary (under Information), not Documents, and opens a linked signed copy with Insights', () => {
   const page = read('js/workspace-details.js');
   expect(page).toContain("'<div id=\"engagementLettersHost\" class=\"el-host\" hidden></div>'");
-  expect(page).toContain('mountEngagementLetters(matter, documents);');
+  expect(page).toContain("buildInformationCardHtml(matter) +\n          '<div id=\"wsumEngagementSlot\"></div>'");
+  expect(page).toContain('placeEngagementSection(matter);');
+  const documentsTab = page.slice(page.indexOf('function renderDocumentsTab('), page.indexOf('function placeEngagementSection('));
+  expect(documentsTab).not.toContain('engagementLettersHost');
+  expect(documentsTab).toContain('checkLettersAvailable();');
   expect(page).toContain("how && how.insights ? { review: 'insights' } : null");
   const viewer = read('js/file-viewer-page.js');
   expect(viewer).toContain("state.openInsights = params.get('review') === 'insights';");

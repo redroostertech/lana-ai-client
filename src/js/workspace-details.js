@@ -2181,6 +2181,7 @@
         '</div>' +
         '<div class="wsum-col">' +
           buildInformationCardHtml(matter) +
+          '<div id="wsumEngagementSlot"></div>' +
           activityCardHtml +
           '<lex-card heading="Types of work" subtitle="Distribution of work items by type"' + wsumLanaCardAttrs('types_of_work', 'Types of work', {
             type_counts: typeCounts,
@@ -2193,6 +2194,7 @@
       '</div>';
 
     container.innerHTML = kpiHtml + chipsHtml + gridHtml;
+    placeEngagementSection(matter);
 
     // Fill the Details/Context placeholders so their cards (Shared With,
     // Custom Fields, Linked Matters, Connected Data) flow into the columns.
@@ -2648,8 +2650,6 @@
     if (documents.length === 0 && orphanedFiles.length === 0) {
       container.innerHTML =
         '<div class="workspace-documents-panel space-y-4">' +
-          '<div id="engagementLettersHost" class="el-host" hidden></div>' +
-          '<div id="matterPaymentsHost" class="mp-host" hidden></div>' +
           '<div class="workspace-docs-header flex items-center justify-between gap-4 mb-4">' +
             '<div>' +
               '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
@@ -2677,7 +2677,7 @@
       setupDrawerUpload(matter, 'drawerEmptyDropZone', 'drawerEmptyFileInput');
       bindWorkspaceNewDocumentButton(matter);
       mountMatterDocumentsView(matter, documents, orphanedFiles);
-      mountEngagementLetters(matter, documents);
+      checkLettersAvailable();
       return;
     }
 
@@ -2687,8 +2687,6 @@
     // per-row / batch / orphan / workflow action via the injected api.
     container.innerHTML =
       '<div class="workspace-documents-panel space-y-4">' +
-        '<div id="engagementLettersHost" class="el-host" hidden></div>' +
-          '<div id="matterPaymentsHost" class="mp-host" hidden></div>' +
         '<div class="workspace-docs-header flex items-center justify-between gap-4">' +
           '<div>' +
             '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
@@ -2718,7 +2716,7 @@
     setupDrawerUpload(matter, 'drawerDocDropZone', 'drawerDocFileInput');
     bindWorkspaceNewDocumentButton(matter);
     mountMatterDocumentsView(matter, documents, orphanedFiles);
-    mountEngagementLetters(matter, documents);
+    checkLettersAvailable();
   }
 
   // Engagement letters on this matter (js/components/engagement-letters-
@@ -2742,6 +2740,50 @@
       isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
       schedule: schedules !== false,
       feesSwitchOn: schedules !== false || letters !== false
+    });
+  }
+
+  // The engagement letter and "Fees and payments" live on the Summary tab
+  // (right column, under Information). The section's node is kept across
+  // Summary redraws and mounted once per matter; a documents refresh remounts
+  // it so "Link signed copy" lists the new files. Each part hides itself when
+  // its feature is off or there is nothing to show.
+  var _engagementNode = null;
+  var _engagementMatterId = null;
+
+  function placeEngagementSection(matter) {
+    var slot = document.getElementById('wsumEngagementSlot');
+    if (!slot || !matter) return;
+    var fresh = !_engagementNode || _engagementMatterId !== matter.matter_id;
+    if (fresh) {
+      _engagementNode = document.createElement('div');
+      _engagementNode.className = 'wsum-engagement';
+      _engagementNode.setAttribute('data-testid', 'workspace-summary-engagement');
+      _engagementNode.innerHTML = '<div id="engagementLettersHost" class="el-host" hidden></div>'
+        + '<div id="matterPaymentsHost" class="mp-host" hidden></div>';
+      _engagementMatterId = matter.matter_id;
+    }
+    slot.replaceWith(_engagementNode);
+    if (fresh) mountEngagementLetters(matter, (currentMatterData && currentMatterData.documents) || []);
+  }
+
+  // The Documents tab only needs to know whether letters are on (for "Set up
+  // as engagement letter" on template files).
+  function checkLettersAvailable() {
+    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
+    features.then(function () {
+      var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
+      if (lettersOn !== null || typeof api.getEngagementLetters !== 'function' || !currentMatterData || !currentMatterData.matter) return lettersOn === true;
+      return api.getEngagementLetters(currentMatterData.matter.matter_id, { quietStatuses: [404] })
+        .then(function () { return true; }, function (error) {
+          return !(window.LanaEngagementLetters && window.LanaEngagementLetters.isFeatureOff(error));
+        });
+    }).then(function (available) {
+      var was = _engagementLettersAvailable;
+      _engagementLettersAvailable = !!available;
+      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
+        _matterDocsViewInstance.render();
+      }
     });
   }
 
@@ -3014,6 +3056,10 @@
         currentMatterData.documents = documents;
         currentMatterData.docPagination = pagination;
         currentMatterData.orphanedFiles = orphanedFiles;
+      }
+      if (_engagementNode && currentMatterData && currentMatterData.matter && _engagementMatterId === currentMatterData.matter.matter_id
+          && _engagementNode.isConnected) {
+        mountEngagementLetters(currentMatterData.matter, documents);
       }
 
       if (currentMatterData && currentMatterData.matter && getCurrentActiveTab() === 'documents') {
