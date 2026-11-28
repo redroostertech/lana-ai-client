@@ -235,3 +235,24 @@ describe('record choices: client, person in a role, fee record, payment step', (
     expect(model.missing[0].note).toBe('More than one on this matter: fill it by hand');
   });
 });
+
+test('a stale choice (404 CHOICE_NOT_FOUND) drops every answer and asks again from the first question', async () => {
+  const contacts = [{ contact_id: 'c-1', display_name: 'Avery Stone' }, { contact_id: 'c-2', display_name: 'Jordan Stone' }];
+  const create = jest.fn()
+    .mockImplementationOnce(() => Promise.reject(apiError(409, 'CLIENT_CONTACT_REQUIRED', { contacts })))
+    .mockImplementationOnce(() => Promise.reject(apiError(404, 'CHOICE_NOT_FOUND')))
+    .mockImplementationOnce(() => Promise.reject(apiError(409, 'CLIENT_CONTACT_REQUIRED', { contacts: contacts.slice(0, 1).concat([{ contact_id: 'c-3', display_name: 'Riley Stone' }]) })));
+  const { host } = await mount({ create });
+  host.querySelector('[data-el-draft-template]').value = 't-1';
+  host.querySelector('[data-el-draft]').click();
+  await settle();
+  host.querySelector('[data-el-draft-template]').value = 't-1';
+  host.querySelector('[data-el-draft-choice="choices.client_contact_id"]').value = '"c-2"';
+  host.querySelector('[data-el-draft]').click();
+  await settle();
+  expect(create).toHaveBeenCalledTimes(3);
+  expect(create.mock.calls[2][1]).toEqual({ template_document_id: 't-1' });
+  expect(host.querySelector('.el-message--error').textContent).toBe('Something you chose is no longer on this matter. Choose the client this letter is for.');
+  const options = JSON.parse(host.querySelector('[data-el-draft-choice="choices.client_contact_id"]').getAttribute('options'));
+  expect(options.map((o) => o.label)).toEqual(['Avery Stone', 'Riley Stone']);
+});

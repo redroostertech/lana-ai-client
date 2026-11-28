@@ -176,10 +176,10 @@
 
     function pickValue(selector) {
       var el = host.querySelector(selector);
-      return el ? String(el.value || '') : '';
+      return el ? String(el.value || el.getAttribute('value') || '') : '';
     }
 
-    async function draftLetter() {
+    async function draftLetter(retried) {
       var d = view.draft;
       d.template = pickValue('[data-el-draft-template]');
       var picked = {};
@@ -203,6 +203,16 @@
         d.choices = {};
         d.notice = L().draftResultText(result);
       } catch (error) {
+        // A choice that is no longer on the matter: drop every answer and ask
+        // again from the first question (one automatic resend).
+        if (L().codeOf(error) === 'CHOICE_NOT_FOUND' && !retried) {
+          d.choices = {};
+          d.busy = false;
+          await draftLetter(true);
+          if (view.draft.error) view.draft.error = 'Something you chose is no longer on this matter. ' + view.draft.error;
+          draw();
+          return;
+        }
         var choice = L().choiceFor(error);
         // Earlier answers stay; this question is added after them.
         if (choice) d.choices[choice.key] = { path: choice.path, noun: choice.noun, ask: choice.ask, options: choice.options, value: '' };
@@ -275,7 +285,7 @@
         var linkBtn = target.closest('[data-el-link]');
         if (linkBtn) { linkSigned(linkBtn.getAttribute('data-el-link')); return; }
         var draftBtn = target.closest('[data-el-draft]');
-        if (draftBtn && !view.draft.busy) draftLetter();
+        if (draftBtn && !view.draft.busy) draftLetter(false);
       });
     }
     draw();

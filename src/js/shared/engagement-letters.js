@@ -41,6 +41,7 @@
     LETTER_SIGNED: "This letter is signed; it can't be changed.",
     DRAFT_MISSING: 'The draft file is missing, so the values could not be saved into it.',
     TEMPLATE_NOT_DOCX: 'Letters can only be drafted from a Word (.docx) template.',
+    CHOICE_NOT_FOUND: 'Something you chose is no longer on this matter. Choose again.',
     NO_FIELD_MAP: "This template isn't set up yet. An admin can set it up from the file's menu: Set up as engagement letter.",
     DEAL_REF_REQUIRED: 'This matter has more than one deal. Choose the deal this letter is for.',
     LIMIT_UNEXPECTED_FILE: "The file couldn't be uploaded. Try again; if it keeps happening, tell support.",

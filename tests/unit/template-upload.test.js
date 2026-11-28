@@ -57,8 +57,11 @@ test('only .docx files go up, at most 50', () => {
 
 test('refusals before anything is stored say nothing was uploaded', () => {
   const err = (status, detail, code) => Object.assign(new Error(detail || 'x'), { status, code, data: { detail } });
-  expect(TU.errorText(err(403, 'Only org admins and system admins can share a file with the whole firm. Use access_scope workspace or private instead.')))
+  expect(TU.errorText(err(403, 'Any wording at all', 'ORGANIZATION_SCOPE_ADMIN_REQUIRED')))
     .toBe('Only admins can share templates with the whole firm. Nothing was uploaded.');
+  const wrapped = Object.assign(new Error('x'), { status: 403, data: { error: { code: 'ORGANIZATION_SCOPE_ADMIN_REQUIRED', message: 'whatever' } } });
+  expect(TU.errorText(wrapped)).toContain('Only admins can share');
+  expect(TU.errorText(err(403, 'mentions the whole firm and organization', 'PERMISSION_DENIED'))).toContain("don't have access");
   expect(TU.errorText(err(403, 'Missing matters:write'))).toBe("You don't have access to add templates to this matter. Nothing was uploaded.");
   expect(TU.errorText(err(413))).toContain('too large');
 });

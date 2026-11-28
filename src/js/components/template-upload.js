@@ -93,13 +93,14 @@
   /** Refusals before anything is stored (nothing was uploaded). */
   function errorText(error) {
     var status = error && error.status;
-    var detail = String((error && error.data && (error.data.detail || (error.data.error && error.data.error.message))) || (error && error.message) || '');
-    if (status === 403 && /whole firm|access_scope|organization/i.test(detail)) {
-      return 'Only admins can share templates with the whole firm. Nothing was uploaded.';
-    }
+    var body = error && error.data && typeof error.data === 'object' ? error.data : {};
+    var inner = body.error && typeof body.error === 'object' ? body.error : {};
+    var code = String((error && error.code) || inner.code || body.code || '');
+    var detail = String(inner.message || body.detail || (error && error.message) || '');
+    if (code === 'ORGANIZATION_SCOPE_ADMIN_REQUIRED') return 'Only admins can share templates with the whole firm. Nothing was uploaded.';
     if (status === 403) return "You don't have access to add templates to this matter. Nothing was uploaded.";
     if (status === 413) return 'One of the files is too large to upload. Nothing was uploaded.';
-    if (error && error.code === 'LIMIT_UNEXPECTED_FILE') return "The files couldn't be uploaded. Try again; if it keeps happening, tell support.";
+    if (code === 'LIMIT_UNEXPECTED_FILE') return "The files couldn't be uploaded. Try again; if it keeps happening, tell support.";
     return detail ? detail : 'Something went wrong. Nothing was uploaded.';
   }
 
