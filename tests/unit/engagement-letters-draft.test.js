@@ -128,8 +128,10 @@ test('a template whose {{ }} tags cannot be read names the tags and says to fix 
   expect(words).toContain('Fix them in Word');
 });
 
-test('contact_fill readable false becomes a notice; readable or absent says nothing', () => {
-  expect(L.contactFillNotice({ contact_fill: { readable: false, message: 'Saved. Contact fill cannot use 2 tags.', unreadable_tags: ['{{a}}'] } }))
+test('contact_fill: only a warning becomes a notice; info (or no level) stays quiet', () => {
+  expect(L.contactFillNotice({ contact_fill: { readable: false, level: 'info', message: 'x', unreadable_tags: ['{{a}}'] } })).toBe('');
+  expect(L.contactFillNotice({ contact_fill: { readable: false, message: 'x' } })).toBe('');
+  expect(L.contactFillNotice({ contact_fill: { readable: false, level: 'warning', message: 'Saved. Contact fill cannot use 2 tags.', unreadable_tags: ['{{a}}'] } }))
     .toBe('Saved. Contact fill cannot use 2 tags. ({{a}})');
   expect(L.contactFillNotice({ contact_fill: { readable: true } })).toBe('');
   expect(L.contactFillNotice({})).toBe('');

@@ -53,6 +53,9 @@
         if (fill && fill.readable === false) {
           row.detail = String(fill.message || 'Contact fill cannot use some of its tags.');
           row.tags = tagText(fill.unreadable_tags);
+          // Michael: a note that doesn't affect letters stays quiet. Only
+          // level 'warning' is shown as a problem.
+          row.quiet = fill.level !== 'warning';
         }
         return row;
       }
@@ -120,8 +123,13 @@
       + '<div class="tu-row__head"><span class="tu-badge tu-badge--' + esc(row.state) + '">' + esc(STATE_LABEL[row.state] || '') + '</span>'
       + '<span class="tu-row__name">' + esc(row.filename) + '</span></div>'
       + '<p class="tu-row__title">' + esc(row.title) + '</p>'
-      + (row.detail ? '<p class="tu-row__detail">' + esc(row.detail) + '</p>' : '')
-      + (row.tags.length ? '<ul class="tu-row__tags">' + row.tags.slice(0, 12).map(function (t) { return '<li><code>' + esc(t.tag) + '</code>' + (t.why ? ' <span>' + esc(t.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '')
+      + (row.detail && row.quiet
+        ? '<details class="tu-row__quiet"><summary>Note about contact fill</summary><p class="tu-row__detail">' + esc(row.detail) + '</p>'
+          + (row.tags.length ? '<ul class="tu-row__tags">' + row.tags.slice(0, 12).map(function (t) { return '<li><code>' + esc(t.tag) + '</code>' + (t.why ? ' <span>' + esc(t.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '')
+          + '</details>'
+        : '')
+      + (row.detail && !row.quiet ? '<p class="tu-row__detail">' + esc(row.detail) + '</p>' : '')
+      + (row.tags.length && !row.quiet ? '<ul class="tu-row__tags">' + row.tags.slice(0, 12).map(function (t) { return '<li><code>' + esc(t.tag) + '</code>' + (t.why ? ' <span>' + esc(t.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '')
       + next + '</li>';
   }
 

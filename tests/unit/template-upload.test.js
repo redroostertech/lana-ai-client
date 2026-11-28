@@ -36,6 +36,7 @@ test('each file reads in plain words, with tags and reasons', () => {
   expect(rows[1].title).toBe('Already on this matter. It is now a template.');
   expect(rows[1].detail).toContain('contact fill cannot use 1 tag');
   expect(rows[1].tags).toEqual([{ tag: '{{spouse name}}', why: '' }]);
+  expect(rows[1].quiet).toBe(true);
   expect(rows[2].title).toBe('Saved as an ordinary file, not a template.');
   expect(rows[2].tags).toEqual([{ tag: '{{client_name', why: 'no closing }}' }]);
   expect(rows[3].detail).toContain('Try again later');
@@ -117,4 +118,22 @@ test('nothing chosen: asks for a Word file and sends nothing', async () => {
   await handle.upload();
   expect(api.uploadDocuments).not.toHaveBeenCalled();
   expect(modal.querySelector('[data-tu-message]').textContent).toBe('Choose at least one Word (.docx) file.');
+});
+
+test('a contact-fill note is quiet (folded) unless the server marks it a warning', () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(fs.readFileSync(path.join(SRC, 'js/components/template-upload.js'), 'utf8'));
+  const resp = (level) => ({ results: [{ filename: 'A.docx', document_id: 'd-1', status: 'completed', is_template: true,
+    contact_fill: { readable: false, level, message: 'Contact fill cannot use 1 tag.', unreadable_tags: ['{{a}}'] } }] });
+  const h = w.LanaTemplateUpload.open({ api: { uploadDocuments: () => Promise.resolve(resp('info')) }, matterId: 'M', isAdmin: false });
+  expect(TU.resultRows(resp('info'))[0].quiet).toBe(true);
+  expect(TU.resultRows(resp('warning'))[0].quiet).toBe(false);
+  h.choose([{ name: 'A.docx' }]);
+  return h.upload().then(() => {
+    const quiet = h.modal.querySelector('.tu-row__quiet');
+    expect(quiet).not.toBeNull();
+    expect(quiet.open).toBe(false);
+    expect(quiet.textContent).toContain('Note about contact fill');
+  });
 });

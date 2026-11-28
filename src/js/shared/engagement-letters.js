@@ -204,7 +204,9 @@
   /** Mark-as-template success that can't use some tags for contact fill. */
   function contactFillNotice(data) {
     var fill = data && data.contact_fill;
-    if (!fill || fill.readable !== false) return '';
+    // Only a 'warning' is worth interrupting for; an 'info' note (the letter
+    // can still read every tag) stays quiet.
+    if (!fill || fill.readable !== false || fill.level !== 'warning') return '';
     var tags = tagList({ tags: fill.unreadable_tags });
     return String(fill.message || 'The template was saved, but contact fill cannot use some of its tags.') + (tags && String(fill.message || '').indexOf(tags) === -1 ? ' (' + tags + ')' : '');
   }
