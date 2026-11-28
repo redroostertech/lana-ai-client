@@ -1925,3 +1925,11 @@ html[data-lex-chrome="embedded"] lex-body {
   font-weight: 600;
   color: var(--lex-text-primary);
 }
+
+/* Fee review for people who are not admins: values and evidence, no actions. */
+.file-viewer-insights__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--lex-text-tertiary);
+}

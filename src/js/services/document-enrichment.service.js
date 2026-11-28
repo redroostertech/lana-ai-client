@@ -193,7 +193,8 @@
     }
     if (kind === 'payment') {
       return {
-        title: PAYMENT_LABELS[p.payment_type] || humanize(p.payment_type) || 'Payment step',
+        // The step's own name; the payment type's label only when it has none.
+        title: (p.step_name ? String(p.step_name) : '') || PAYMENT_LABELS[p.payment_type] || humanize(p.payment_type) || 'Payment step',
         detail: paymentText(p.amount, p.due_date, p.due_date_basis_label, p.estimated === true),
         payment: { dueDate: p.due_date || null, dueDateBasis: p.due_date_basis || null, estimated: p.estimated === true },
         editors: [{ name: 'amount', label: 'Amount', format: 'currency', value: editorValue(p.amount) },
@@ -336,11 +337,14 @@
 
   // A fee, payment step or signing: the value, where it came from, inline
   // editors, and Save (or, after a 409, Replace or Keep).
-  function renderReviewItem(row, conflict) {
+  // canConfirm: system admins and org admins save or dismiss fees; others
+  // see the values and evidence with a note.
+  function renderReviewItem(row, conflict, canConfirm) {
     var source = row.sourceNote
       ? '<div class="file-viewer-insights__source' + (row.sourceWarning ? ' file-viewer-insights__source--warning" role="note">' : '">') + escapeHtml(row.sourceNote) + '</div>'
       : '';
-    var actions = conflict ? renderConflict(row, conflict)
+    var actions = !canConfirm ? '<p class="file-viewer-insights__note">An admin confirms fees.</p>'
+      : conflict ? renderConflict(row, conflict)
       : '<div class="file-viewer-insights__actions">' +
           '<lex-btn type="button" variant="primary" size="sm" data-enrichment-action="accept" data-suggestion-id="' + escapeHtml(row.id) + '">' + escapeHtml(row.verb) + '</lex-btn>' +
           '<lex-btn type="button" variant="secondary" size="sm" data-enrichment-action="dismiss" data-suggestion-id="' + escapeHtml(row.id) + '">Dismiss</lex-btn>' +
@@ -351,7 +355,7 @@
       source +
       renderEvidence(row.evidence) +
       (row.confidence ? '<div class="file-viewer-insights__confidence">' + escapeHtml(row.confidence) + '</div>' : '') +
-      (conflict ? '' : renderEditors(row)) +
+      (conflict || !canConfirm ? '' : renderEditors(row)) +
       actions +
     '</li>';
   }
@@ -385,6 +389,7 @@
   /** The panel as HTML. Every value is escaped; actions carry data attributes the page delegates on. */
   function renderPanelHtml(vm, extras) {
     var conflicts = (extras && extras.conflicts) || {};
+    var canConfirmFees = !(extras && extras.canConfirmFees === false);
     if (!vm || !vm.enabled) {
       return '<lex-empty size="compact" message="Insights are off" description="Document enrichment is turned off on this deployment."></lex-empty>';
     }
@@ -412,7 +417,7 @@
     Object.keys(REVIEW_GROUPS).forEach(function (kind) {
       var rows = vm.suggestions.open.filter(function (row) { return row.reviewGroup === kind; });
       if (!rows.length) return;
-      parts.push(renderSection(REVIEW_GROUPS[kind], '<ul class="file-viewer-insights__list">' + rows.map(function (row) { return renderReviewItem(row, conflicts[row.id] || null); }).join('') + '</ul>'));
+      parts.push(renderSection(REVIEW_GROUPS[kind], '<ul class="file-viewer-insights__list">' + rows.map(function (row) { return renderReviewItem(row, conflicts[row.id] || null, canConfirmFees); }).join('') + '</ul>'));
     });
     var general = vm.suggestions.open.filter(function (row) { return !row.reviewGroup; });
     if (general.length) {

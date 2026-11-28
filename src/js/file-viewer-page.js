@@ -6074,7 +6074,8 @@
     var service = enrichmentService();
     if (!body || !service) return;
     var vm = service.viewModel(payload);
-    body.innerHTML = service.renderPanelHtml(vm, { conflicts: conflictTexts() });
+    // Fees, payment steps and signing are confirmed by system admins and org admins.
+    body.innerHTML = service.renderPanelHtml(vm, { conflicts: conflictTexts(), canConfirmFees: !!(window.Lex && Lex.Auth && Lex.Auth.isAdmin()) });
     state.enrichment = payload || null;
     // A document that cannot be reviewed (a PDF, an image) still has insights:
     // show the rail with this tab and keep the review workflow out of it.

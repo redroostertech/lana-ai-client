@@ -60,3 +60,9 @@ test.each([
   expect(call[1]).toBe(url);
   expect(call[2] === undefined ? null : call[2]).toEqual(body);
 });
+
+test('setDocumentType patches only the document type', async () => {
+  const api = loadApi();
+  await api.setDocumentType('D-9', 'signed_engagement_letter');
+  expect(api.request.mock.calls[0].slice(0, 3)).toEqual(['PATCH', '/api/v1/storage/files/D-9/metadata', { document_type: 'signed_engagement_letter' }]);
+});

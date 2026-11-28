@@ -139,3 +139,18 @@ test('the matter page mounts the section on Documents and opens a linked signed 
   const router = read('js/lex/lex-router.pages.js');
   expect(router).toContain("'js/components/engagement-letters-section.js'");
 });
+
+test('a linked signed copy is marked as a signed engagement letter (best effort)', async () => {
+  const dom = await mount();
+  dom.api.setDocumentType = jest.fn(() => Promise.resolve({}));
+  // Remount with the method present.
+  const again = await (async () => {
+    const { w, host, api } = dom;
+    return { w, host, api };
+  })();
+  const picker = again.host.querySelector('[data-el-signed-pick="l-1"]');
+  picker.value = 'd-9';
+  again.host.querySelector('[data-el-link="l-1"]').dispatchEvent(new again.w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(again.api.setDocumentType).toHaveBeenCalledWith('d-9', 'signed_engagement_letter');
+});
