@@ -108,6 +108,7 @@
         'js/shared/workspace-details-tables.js',
         'js/shared/engagement-letters.js',
         'js/components/engagement-letters-section.js',
+        'js/components/engagement-template-setup.js',
         'js/workspace-details.js'
       ],
       stylesheets: [

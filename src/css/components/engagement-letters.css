@@ -159,3 +159,114 @@
   color: var(--lex-color-warning-700, #b45309);
   font-weight: 600;
 }
+
+/* Template setup drawer (engagement-template-setup.js). */
+.ts {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ts-intro,
+.ts-muted {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.ts-muted {
+  color: var(--lex-text-tertiary);
+}
+
+.ts-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ts-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.875rem;
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: 10px;
+  background: var(--lex-bg-card, var(--lex-bg-primary));
+}
+
+.ts-field__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.ts-field__key {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ts-context {
+  margin: 0;
+  padding: 0.375rem 0.5rem;
+  border-radius: 6px;
+  background: var(--lex-bg-secondary);
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ts-context mark {
+  padding: 0 0.125rem;
+  border-radius: 3px;
+  background: var(--lex-color-warning-100, #fef3c7);
+  color: inherit;
+}
+
+.ts-near {
+  margin: 0;
+  padding-left: 1.125rem;
+  font-size: 0.75rem;
+  color: var(--lex-color-warning-700, #b45309);
+}
+
+.ts-field__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.625rem;
+}
+
+.ts-field__checks,
+.ts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.ts-title {
+  margin: 0 0 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.ts-versions ul {
+  margin: 0;
+  padding-left: 1.125rem;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.ts-message {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.ts-message--error {
+  padding: 0.5rem 0.625rem;
+  border-radius: 8px;
+  background: var(--lex-color-warning-50, #fffbeb);
+  color: var(--lex-color-warning-700, #b45309);
+  font-weight: 600;
+}

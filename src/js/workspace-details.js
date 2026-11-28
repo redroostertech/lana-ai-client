@@ -2794,7 +2794,17 @@
       },
       // The Matter documents header already renders its own "Create with Doc
       // Studio" button, so suppress the component's duplicate one here.
-      enableDocStudio: false
+      enableDocStudio: false,
+      // Admins (Lex.Auth.isAdmin, as Mappings) set up template documents as
+      // engagement letters, only while the feature is on.
+      engagementSetup: {
+        available: function () { return !!(_engagementLettersAvailable && Lex.Auth && Lex.Auth.isAdmin()); },
+        open: function (fileId, file) {
+          if (!window.LanaEngagementTemplateSetup) return;
+          window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,
+            filename: file ? (file.filename || file.original_filename || file.name || '') : '' });
+        }
+      }
     });
     openPendingArtifactDeepLink();
   }

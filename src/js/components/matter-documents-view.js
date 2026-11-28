@@ -285,6 +285,9 @@
     var enableTemplateToggle = opts.enableTemplateToggle === true;
     var enableRetry = opts.enableRetry === true;
     var enableReplace = opts.enableReplace === true;
+    // { available(): bool, open(fileId, file) }: "Set up as engagement
+    // letter" on template documents (the page decides: admins, feature on).
+    var engagementSetup = opts.engagementSetup && typeof opts.engagementSetup.open === 'function' ? opts.engagementSetup : null;
     var enableArtifacts = opts.enableArtifacts === true;
     // Host may own search via its own toolbar (e.g. the Library folder view),
     // in which case the component's built-in search bar is suppressed to avoid
@@ -572,6 +575,10 @@
         } else {
           items.push(menuItem('template-mark', 'file', 'Use as Template'));
         }
+      }
+
+      if (engagementSetup && file.is_template && !readOnly && engagementSetup.available()) {
+        items.push(menuItem('engagement-setup', 'file-text', 'Set up as engagement letter'));
       }
 
       if (enableRename && !readOnly) {
@@ -1581,6 +1588,9 @@
         case 'template-mark': toggleTemplate(fileId, true); return true;
         case 'template-unmark': toggleTemplate(fileId, false); return true;
         case 'template-generate': openTemplateModal(fileId); return true;
+        case 'engagement-setup':
+          if (engagementSetup) engagementSetup.open(fileId, state.files.filter(function (f) { return String(f.id) === String(fileId); })[0] || null);
+          return true;
         case 'request-review': requestLegalReview(fileId); return true;
         case 'request-signatures': requestSignatures(fileId); return true;
         case 'mark-approved': updateLegalReviewStatus(fileId, 'approved'); return true;
