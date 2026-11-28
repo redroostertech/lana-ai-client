@@ -2757,6 +2757,8 @@
     window.LanaEngagementLettersSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
+      // Admins (system and org) also see templates that still need setup.
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
       documents: (documents || []).map(function (doc) {
         return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
       }),

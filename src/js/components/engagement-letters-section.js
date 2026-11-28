@@ -13,7 +13,7 @@
  * refusal shows in plain words. Words and request bodies come from
  * js/shared/engagement-letters.js (window.LanaEngagementLetters).
  *
- *   LanaEngagementLettersSection.mount(host, { api, matterId, documents,
+ *   LanaEngagementLettersSection.mount(host, { api, matterId, documents, isAdmin,
  *     onOpenDocument(documentId, { insights }) }) -> Promise<{ available, letters }>
  */
 (function (global) {
@@ -146,9 +146,9 @@
     view.letters = data && Array.isArray(data.letters) ? data.letters : [];
     if (typeof o.api.createEngagementLetter === 'function' && typeof o.api.getLetterTemplates === 'function') {
       try {
-        var files = await o.api.getLetterTemplates();
+        var files = await o.api.getLetterTemplates({ setUpOnly: !o.isAdmin });
         var rows = files && (files.files || files.documents || (files.data && files.data.files)) || [];
-        view.draft.templates = L().templateOptions(rows);
+        view.draft.templates = L().templateOptions(rows, !!o.isAdmin);
       } catch (e) { view.draft.templates = []; }
     }
     if (!view.letters.length && !view.draft.templates.length) {

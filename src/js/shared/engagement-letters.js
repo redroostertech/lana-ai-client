@@ -74,17 +74,23 @@
 
   // ── Drafting a letter (POST /matters/:id/engagement-letters) ──
 
-  /** Word templates (is_template rows) as picker options, newest first as sent. */
-  function templateOptions(files) {
+  /**
+   * Word templates (is_template rows) as picker options, newest first as sent.
+   * Only set-up templates (has_field_map) are offered, except to admins, who
+   * see the rest marked "Needs setup". A row without the flag counts as set up.
+   */
+  function templateOptions(files, isAdmin) {
     var seen = {};
     return (files || []).filter(function (f) {
       var id = f && (f.id || f.document_id);
       var name = f && (f.filename || f.original_filename || f.name || f.title || '');
       if (!id || !f.is_template || seen[id] || !/\.docx$/i.test(String(name))) return false;
+      if (f.has_field_map === false && !isAdmin) return false;
       seen[id] = true;
       return true;
     }).map(function (f) {
-      return { value: String(f.id || f.document_id), label: f.filename || f.original_filename || f.name || f.title };
+      var label = f.filename || f.original_filename || f.name || f.title;
+      return { value: String(f.id || f.document_id), label: f.has_field_map === false ? label + DOT + 'Needs setup' : label };
     });
   }
 

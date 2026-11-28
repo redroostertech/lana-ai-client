@@ -4021,8 +4021,10 @@ class ApiClient {
   }
 
   // Firm Word templates (rows carry is_template) for the draft picker.
-  async getLetterTemplates() {
-    return this.get('/api/v1/storage/library/files?is_template=true&extensions=docx&page=1&page_size=100&sort_by=updated_at&sort_order=desc');
+  // { setUpOnly: true } lists only templates with a field map (non-admins).
+  async getLetterTemplates(options) {
+    const setUpOnly = options && options.setUpOnly ? '&has_field_map=true' : '';
+    return this.get('/api/v1/storage/library/files?is_template=true&extensions=docx' + setUpOnly + '&page=1&page_size=100&sort_by=updated_at&sort_order=desc');
   }
 
   async saveEngagementLetterValues(matterId, letterId, body) {

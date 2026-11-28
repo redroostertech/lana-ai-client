@@ -138,3 +138,17 @@ test('upload refusals read in plain words (413 and the wrong form field)', () =>
   expect(L.errorText(Object.assign(new Error('x'), { status: 413 }))).toBe('This file is too large to upload.');
   expect(L.errorText(apiError(400, 'LIMIT_UNEXPECTED_FILE'))).toContain("couldn't be uploaded");
 });
+
+test('picker: non-admins get only set-up templates; admins see the rest marked "Needs setup"', () => {
+  const rows = [
+    { id: 't-1', filename: 'Estate Plan Engagement.docx', is_template: true, has_field_map: true },
+    { id: 't-4', filename: 'Formation Engagement.docx', is_template: true, has_field_map: false },
+  ];
+  expect(L.templateOptions(rows, false).map((o) => o.label)).toEqual(['Estate Plan Engagement.docx']);
+  expect(L.templateOptions(rows, true).map((o) => o.label)).toEqual(['Estate Plan Engagement.docx', 'Formation Engagement.docx · Needs setup']);
+});
+
+test('the list asks the server for set-up templates only when the person is not an admin', async () => {
+  const { api } = await mount();
+  expect(api.getLetterTemplates).toHaveBeenCalledWith({ setUpOnly: true });
+});
