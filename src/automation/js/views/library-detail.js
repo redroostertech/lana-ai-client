@@ -114,6 +114,71 @@ function resolveRunScope(run) {
     : { type, label: 'Organization scope' };
 }
 
+// System admins and org admins (Lex.Auth.isAdmin, as Settings > Mappings);
+// the app's own user role when Lex.Auth has no user yet.
+function isAdminUser(context) {
+  if (typeof window !== 'undefined' && window.Lex && window.Lex.Auth && typeof window.Lex.Auth.isAdmin === 'function' && window.Lex.Auth.isAdmin()) return true;
+  const user = context.state.user;
+  return Boolean(user && ['org_admin', 'system_admin'].includes(user.role));
+}
+
+function letters() {
+  return (typeof window !== 'undefined' && window.LanaEngagementLetters) || null;
+}
+
+// The admin-only "Letter drafting" tab: automations with a
+// document.draftFromTemplate step (js/shared/letter-step-panel.js).
+function hasLetterTab(context, automation) {
+  return Boolean(letters() && window.LanaLetterStepPanel && isAdminUser(context) && letters().letterStep(automation));
+}
+
+function mountLetterPanel(context, automation) {
+  const host = document.querySelector('[data-letter-step-panel]');
+  if (!host || !window.LanaLetterStepPanel) return;
+  const { fetchJson, authHeaders } = context;
+  const id = encodeURIComponent(context.state.libraryDetail.automationId);
+  window.LanaLetterStepPanel.mount(host, {
+    api: window.api,
+    automation,
+    isAdmin: isAdminUser(context),
+    connectors: context.state.connectors || [],
+    // The step's config goes back through the builder's update route.
+    saveConfig: async (actionIndex, config) => {
+      const next = JSON.parse(JSON.stringify(automation.automation_config || {}));
+      next.actions[actionIndex] = { ...next.actions[actionIndex], config };
+      await fetchJson(`/api/automations/${id}`, {
+        method: 'PUT',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          automation_name: automation.automation_name,
+          automation_type: automation.automation_type || 'automation',
+          category: automation.category || 'Automation',
+          description: automation.automation_description || '',
+          config: next
+        })
+      });
+      automation.automation_config = next;
+    },
+    execute: (body) => fetchJson(`/api/v1/automations/${id}/execute`, {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    })
+  });
+}
+
+// A letter step's results in words (preview, past wins, or a won deal).
+function letterRunLines(step) {
+  const L = letters();
+  if (!L || (step.action_type || step.step_type) !== L.LETTER_STEP) return '';
+  const result = L.findRunResult(step);
+  if (!result) return '';
+  const lines = result.mode === 'preview' ? [L.previewText(result)]
+    : result.mode === 'backfill' ? [L.backfillText(result)]
+      : L.eventRunText(result);
+  return `<ul class="ld-letter-run">${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
+}
+
 function canToggleVisibility(context, automation) {
   const user = context.state.user;
   if (!user || !automation) return false;
@@ -594,6 +659,7 @@ function renderRunDetail(detail, lanaClientUrl = '') {
                 <strong>${escapeHtml(humanizeRunToken(s.action_id || s.step_id || 'Step'))}</strong>
                 <span class="muted">${escapeHtml(humanizeRunToken(s.action_type || s.step_type || 'Action'))}${s.duration_ms ? ` · ${escapeHtml(formatDuration(s.duration_ms))}` : ''}</span>
                 ${s.error_message || s.message ? `<span class="ld-run-step-error">${escapeHtml(s.error_message || s.message)}</span>` : ''}
+                ${letterRunLines(s)}
               </div>
               ${badge(formatLabel(s.status || 'unknown'), statusTone(s.status))}
             </div>
@@ -1878,7 +1944,10 @@ export function renderLibraryDetail(context) {
 
   const declaredTabs = stepTabs(context);
   const activeStepId = stepIdOfTab(activeTab);
-  const tabContent = activeTab === 'steps'
+  const letterTab = hasLetterTab(context, automation);
+  const tabContent = activeTab === 'letter' && letterTab
+    ? surface({ title: 'Letter drafting', body: '<div data-letter-step-panel></div>' })
+    : activeTab === 'steps'
     ? renderStepsTab(automation)
     : activeTab === 'runs'
       ? renderRunsTab(context)
@@ -1940,6 +2009,7 @@ export function renderLibraryDetail(context) {
         <button class="ld-tab ${activeTab === 'steps' ? 'ld-tab--active' : ''}" data-ld-tab="steps">Steps</button>
         <button class="ld-tab ${activeTab === 'runs' ? 'ld-tab--active' : ''}" data-ld-tab="runs">Runs</button>
         ${declaredTabs.map((tab) => `<button class="ld-tab ${activeTab === tab.id ? 'ld-tab--active' : ''}" data-ld-tab="${escapeAttribute(tab.id)}">${escapeHtml(tab.label)}</button>`).join('')}
+        ${letterTab ? `<button class="ld-tab ${activeTab === 'letter' ? 'ld-tab--active' : ''}" data-ld-tab="letter">${escapeHtml('Letter drafting')}</button>` : ''}
         <button class="ld-tab ${activeTab === 'settings' ? 'ld-tab--active' : ''}" data-ld-tab="settings">Settings</button>
       </div>
 
@@ -1958,6 +2028,7 @@ export function renderLibraryDetail(context) {
     ...stepModalSpecs(context)
   });
   if (activeStepId) afterStepTabRender(context, activeStepId);
+  if (activeTab === 'letter' && letterTab) mountLetterPanel(context, automation);
 }
 
 // ---------------------------------------------------------------------------
@@ -2210,23 +2281,16 @@ export async function handleLibraryDetailClick(context, event) {
     try {
       const automation = ld.automation;
       if (!automation) return true;
-      const dupeConfig = {
-        automation_name: `${automation.automation_name} (copy)`,
-        automation_description: automation.automation_description || '',
-        automation_type: automation.automation_type,
-        category: automation.category,
-        scope_type: automation.scope_type,
-        matter_id: automation.matter_id,
-        automation_config: automation.automation_config,
-        visibility: 'private'
-      };
-      await fetchJson('/api/automations', {
+      // The server copies it (inactive and private); copying one with a
+      // letter step needs an admin, and the server says so if not.
+      const name = window.LanaEngagementLetters.copyName(automation.automation_name);
+      await fetchJson(`/api/v1/automations/${encodeURIComponent(ld.automationId)}/duplicate`, {
         method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(dupeConfig)
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ automation_name: name })
       });
       await loadAutomations();
-      flash('Automation duplicated as private.');
+      flash(`Copied as "${name}". The copy is off and private.`);
       setView('library');
       await refreshCurrentView();
     } catch (err) {

@@ -14,7 +14,7 @@ import {
   surface,
   textCell
 } from '../shared/ui.js';
-import { escapeAttribute } from '../shared/utils.js';
+import { escapeAttribute, escapeHtml } from '../shared/utils.js';
 
 const TABLE_ID = 'libraryAutomationsTable';
 const TOOLBAR_PREFIX = 'libraryAutomations';
@@ -110,8 +110,41 @@ function cellRenderers() {
       ? runStatusMark({ lastRun: row.last_run, settled: Boolean(row._settled) })
       : relativeTimeCell(value)),
     created_at: dateTimeCell,
-    updated_at: relativeTimeCell
+    updated_at: relativeTimeCell,
+    // Copy: the server makes an inactive, private copy.
+    actions: (value, row) => `<lex-btn variant="ghost" size="sm" data-lib-duplicate="${escapeAttribute(row.automation_id)}" data-lib-name="${escapeAttribute(row.name)}">${escapeHtml('Duplicate')}</lex-btn>`
   };
+}
+
+// "Duplicate" on a row: POST /api/v1/automations/:id/duplicate, named
+// "<name> (copy)"; the copy is off and private. Bound once per table.
+function bindDuplicate(context) {
+  const table = document.getElementById(TABLE_ID);
+  if (!table || table._libDuplicateBound) return;
+  table._libDuplicateBound = true;
+  table.addEventListener('click', async (event) => {
+    const button = event.target && event.target.closest ? event.target.closest('[data-lib-duplicate]') : null;
+    if (!button) return;
+    // The row itself opens the automation; this button only copies it.
+    event.stopPropagation();
+    event.preventDefault();
+    const name = window.LanaEngagementLetters
+      ? window.LanaEngagementLetters.copyName(button.getAttribute('data-lib-name'))
+      : `${button.getAttribute('data-lib-name')} (copy)`;
+    try {
+      await context.fetchJson(`/api/v1/automations/${encodeURIComponent(button.getAttribute('data-lib-duplicate'))}/duplicate`, {
+        method: 'POST',
+        headers: { ...context.authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ automation_name: name })
+      });
+      invalidateLibraryTable(context);
+      await context.loadAutomations();
+      context.renderCurrentView();
+      context.flash(`Copied as "${name}". The copy is off and private.`);
+    } catch (error) {
+      context.flash(error.message || 'The automation could not be copied.', true);
+    }
+  }, true);
 }
 
 function filterOptions(context, store) {
@@ -307,8 +340,8 @@ export function renderLibrary(context) {
       filter: { label: 'State', key: 'state', options: Q.STATE_OPTIONS },
       table: {
         id: TABLE_ID,
-        columns: ['name', 'category', 'automation_type', 'scope', 'visibility', 'state', 'last_executed_at', 'created_at', 'updated_at'],
-        labels: ['Name', 'Category', 'Type', 'Scope', 'Visibility', 'State', 'Last run', 'Created', 'Updated'],
+        columns: ['name', 'category', 'automation_type', 'scope', 'visibility', 'state', 'last_executed_at', 'created_at', 'updated_at', 'actions'],
+        labels: ['Name', 'Category', 'Type', 'Scope', 'Visibility', 'State', 'Last run', 'Created', 'Updated', 'Actions'],
         sortableColumns: Object.keys(Q.LIBRARY_SORT_BY),
         sortBy: 'updated_at',
         sortDir: 'desc',
@@ -341,5 +374,6 @@ export function renderLibrary(context) {
     }
   });
   loadFacets(context, store);
+  bindDuplicate(context);
   keepServerTableLive({ id: TABLE_ID, store, isLive: () => store.anyLive, idleIntervalMs: 30000 });
 }
