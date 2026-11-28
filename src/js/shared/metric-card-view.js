@@ -573,7 +573,6 @@
       return typeof value === 'string' ? value.trim() : '';
     };
     return {
-    coverageCaveat: coverageCaveat,
       headline: clean(meta.headline),
       callouts: (Array.isArray(meta.callouts) ? meta.callouts : []).map(clean).filter(Boolean),
     };
@@ -601,6 +600,7 @@
   }
 
   return {
+    coverageCaveat: coverageCaveat,
     rowLabel: rowLabel,
     bucketSnapshots: bucketSnapshots,
     cardText: cardText,

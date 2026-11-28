@@ -153,9 +153,9 @@ describe('comparison_hidden: why there is no comparison', () => {
   });
 });
 
-test('not mapped: only admins and org admins get the Open Mappings action', () => {
+test('not mapped: only admins and org admins get the Open Data connectors action', () => {
   const item = { data_state: 'not_mapped', data_state_reason: '' };
   expect(load(false).view(item, { calm: true }).action).toBeNull();
-  expect(load(false).render(item, { calm: true })).not.toContain('settings-v2.html#mappings');
-  expect(load(true).view(item, { calm: true }).action).toEqual({ label: 'Open Mappings', href: 'settings-v2.html#mappings' });
+  expect(load(false).render(item, { calm: true })).not.toContain('data-connectors.html');
+  expect(load(true).view(item, { calm: true }).action).toEqual({ label: 'Open Data connectors', href: 'data-connectors.html' });
 });

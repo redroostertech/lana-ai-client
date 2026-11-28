@@ -175,7 +175,7 @@ test('shown by data, not switches: the app never hides letters, fees or Duplicat
   }
 });
 
-test('the Firm Handbook offers the kinds the server lists, and Mappings still follows value_mappings', () => {
+test('the Firm Handbook offers the kinds the server lists', () => {
   const fs = require('fs');
   const path = require('path');
   const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
@@ -185,7 +185,6 @@ test('the Firm Handbook offers the kinds the server lists, and Mappings still fo
   expect(M.typeChoices(types, [], { payment_schedules: true }).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
   expect(M.typeChoices(types, []).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
   expect(read('js/firm-handbook.js')).toContain('function featureSwitches() {\n    return {};');
-  expect(read('js/shared/setup-banner.js')).toContain("global.LanaFeatures.isOn('value_mappings') === false");
 });
 
 test('saving the letter step: PUT the whole automation config with the step inside actions[]', () => {

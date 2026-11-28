@@ -910,7 +910,7 @@ describe('not_mapped and metadata.mapping_coverage', () => {
     await p.exports.loadDashboardById('d1');
     const html = p.nodes.dashboardMetricGrid.innerHTML;
     expect(text(html)).toContain('42 matters are not mapped to a service yet');
-    expect(html).toContain('data-metric-detail-link="settings-v2.html#mappings"');
+    expect(html).toContain('data-metric-detail-link="data-connectors.html"');
     expect(text(html)).not.toContain('NaN');
   });
   test('only unlinked records: no caveat and nothing breaks', async () => {
@@ -1448,7 +1448,7 @@ describe('month bars on an average card', () => {
 
 describe('mappings links are for admins and org admins only', () => {
   const declared = require(path.join(__dirname, '../fixtures/dashboard/declared-layouts.json'));
-  test('someone else sees the caveat words, but no link into Mappings and no Open Mappings action', async () => {
+  test('someone else sees the caveat words, but no Data connectors link or action', async () => {
     const cards = declared.cards_synthetic.map((c) => (c.metric_key.endsWith('closed_cases_by_service_offering')
       ? Object.assign({}, c, { metadata: Object.assign({}, c.metadata, { mapping_coverage: { mapped: 8, not_mapped: 42, unlinked: 5 } }) }) : c));
     const layout = { cards: [{ id: 'b', kind: 'breakdown', metric_key: 'case_volume.closed_cases_by_service_offering' }] };
@@ -1456,8 +1456,8 @@ describe('mappings links are for admins and org admins only', () => {
     await p.exports.loadDashboardById('d1');
     const html = p.nodes.dashboardMetricGrid.innerHTML;
     expect(text(html)).toContain('42 matters are not mapped to a service yet');
-    expect(html).not.toContain('settings-v2.html#mappings');
-    expect(text(html)).not.toContain('Map them');
+    expect(html).not.toContain('data-connectors.html');
+    expect(text(html)).not.toContain('Open Data connectors');
   });
 });
 
