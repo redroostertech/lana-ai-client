@@ -2605,7 +2605,9 @@ class ApiClient {
    * @param {Function} onProgress - Progress callback (completed, total)
    * @returns {Promise<Object>} Upload result with stats and results array
    */
-  async uploadDocuments(files, matterId, onProgress = null) {
+  // options: { isTemplate, accessScope ('organization' admins only |
+  // 'workspace' | 'private') }. Each results[] entry reports its own outcome.
+  async uploadDocuments(files, matterId, onProgress = null, options = {}) {
     await this._readyPromise;
 
     const fileArray = Array.from(files);
@@ -2636,6 +2638,8 @@ class ApiClient {
       formData.append('files', file);
     });
     formData.append('matter_id', matterId);
+    if (options && options.isTemplate) formData.append('is_template', 'true');
+    if (options && options.accessScope) formData.append('access_scope', options.accessScope);
 
     const response = await fetch(`${this.baseUrl}/api/v1/storage/files/upload`, {
       method: 'POST',

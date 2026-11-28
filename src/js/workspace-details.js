@@ -2655,7 +2655,10 @@
               '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
               '<p class="text-xs text-gray-500 mt-0.5">Upload source files and review generated work product for this workspace.</p>' +
             '</div>' +
-            '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+            '<div class="flex items-center gap-2">' +
+              '<lex-btn id="workspaceUploadTemplatesBtn" variant="secondary" size="sm" leading-icon="upload">Upload templates</lex-btn>' +
+              '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+            '</div>' +
           '</div>' +
           '<div id="drawerEmptyDropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 hover:lex-border-accent transition-colors cursor-pointer mb-6">' +
             '<input type="file" id="drawerEmptyFileInput" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pptx,.ppt" class="hidden">' +
@@ -2691,7 +2694,10 @@
             '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
             '<p class="text-xs text-gray-500 mt-0.5">Manage uploaded files, templates, and generated work product.</p>' +
           '</div>' +
-          '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+          '<div class="flex items-center gap-2">' +
+            '<lex-btn id="workspaceUploadTemplatesBtn" variant="secondary" size="sm" leading-icon="upload">Upload templates</lex-btn>' +
+            '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+          '</div>' +
         '</div>' +
         '<div id="drawerDocDropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-4 hover:lex-border-accent transition-colors cursor-pointer">' +
           '<input type="file" id="drawerDocFileInput" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pptx,.ppt" class="hidden">' +
@@ -2774,7 +2780,24 @@
 
   // "New Document" opens the shared creation modal fixed to this workspace,
   // then hands the created file to the LANA File Editor.
+  // "Upload templates" (js/components/template-upload.js): several .docx
+  // templates at once; admins can share them with the whole firm.
+  function bindUploadTemplatesButton(matter) {
+    var button = document.getElementById('workspaceUploadTemplatesBtn');
+    if (!button) return;
+    if (!window.LanaTemplateUpload) { button.hidden = true; return; }
+    button.addEventListener('click', function () {
+      window.LanaTemplateUpload.open({
+        api: api,
+        matterId: matter && matter.matter_id,
+        isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+        onDone: function () { refreshDrawerDocuments(matter.matter_id); }
+      });
+    });
+  }
+
   function bindWorkspaceNewDocumentButton(matter) {
+    bindUploadTemplatesButton(matter);
     var button = document.getElementById('workspaceNewDocumentBtn');
     if (!button) return;
     button.addEventListener('click', function () {
