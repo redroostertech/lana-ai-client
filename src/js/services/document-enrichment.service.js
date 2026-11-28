@@ -62,6 +62,16 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // The summary is model-written and may use markdown (bold, lists). It is
+  // untrusted text: LanaSafeHtml renders it through the markdown allowlist
+  // (no raw HTML, links only through LanaSafeUrl). Without it, plain
+  // escaped text.
+  function summaryHtml(text) {
+    var safe = typeof LanaSafeHtml !== 'undefined' && LanaSafeHtml && typeof LanaSafeHtml.renderMarkdown === 'function' ? LanaSafeHtml : null;
+    if (safe) return '<div class="file-viewer-insights__summary file-viewer-insights__summary--md">' + safe.renderMarkdown(String(text)) + '</div>';
+    return '<p class="file-viewer-insights__summary">' + escapeHtml(text) + '</p>';
+  }
+
   function humanize(value) {
     var text = String(value || '').replace(/_/g, ' ').trim();
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
@@ -411,7 +421,7 @@
         (vm.classification.purpose ? '<p class="file-viewer-insights__purpose">' + escapeHtml(vm.classification.purpose) + '</p>' : '')));
     }
     if (vm.summary) {
-      parts.push(renderSection('Summary', '<p class="file-viewer-insights__summary">' + escapeHtml(vm.summary) + '</p>'));
+      parts.push(renderSection('Summary', summaryHtml(vm.summary)));
     }
     // Fees, payment steps and signing, each in its own section.
     Object.keys(REVIEW_GROUPS).forEach(function (kind) {

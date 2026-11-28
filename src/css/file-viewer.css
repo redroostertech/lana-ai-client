@@ -1587,6 +1587,26 @@ button.file-viewer-review-release:focus-visible {
   color: var(--lex-text-secondary);
   white-space: pre-line;
 }
+.file-viewer-insights__summary--md {
+  white-space: normal;
+}
+.file-viewer-insights__summary--md > :first-child { margin-top: 0; }
+.file-viewer-insights__summary--md > :last-child { margin-bottom: 0; }
+.file-viewer-insights__summary--md p,
+.file-viewer-insights__summary--md ul,
+.file-viewer-insights__summary--md ol { margin: 0 0 0.6em; }
+.file-viewer-insights__summary--md ul,
+.file-viewer-insights__summary--md ol { padding-left: 1.2em; }
+.file-viewer-insights__summary--md h1,
+.file-viewer-insights__summary--md h2,
+.file-viewer-insights__summary--md h3,
+.file-viewer-insights__summary--md h4 {
+  margin: 0.8em 0 0.3em;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+.file-viewer-insights__summary--md strong { color: var(--lex-text-primary); font-weight: 600; }
 
 .file-viewer-insights__list {
   list-style: none;
