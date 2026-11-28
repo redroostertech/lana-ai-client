@@ -259,3 +259,60 @@ test('a stale choice (404 CHOICE_NOT_FOUND) drops every answer and asks again fr
   const options = JSON.parse(host.querySelector('[data-el-draft-choice="choices.client_contact_id"]').getAttribute('options'));
   expect(options.map((o) => o.label)).toEqual(['Avery Stone', 'Riley Stone']);
 });
+
+describe('what to add so missing values fill (generated from each letter\'s field map)', () => {
+  const map = (fields) => ({ fields: fields.map(([key, namespace, p]) => ({ key, target: namespace ? { namespace, path: p } : null })) });
+  const missing = (...keys) => keys.map((key) => ({ key, label: key.split('_').join(' ') }));
+
+  test('one suggestion per source, listing the fields it fills, in the order they appear', () => {
+    const fieldMap = map([['client_full_name', 'participant', 'client.full_name'], ['client_email', 'contact', 'email'],
+      ['total_fee', 'fee', 'total_fee'], ['deposit_amount', 'payment', '1.amount'], ['final_amount', 'payment', '2.amount'],
+      ['attorney_name', 'matter', 'assigned_user_name'], ['spouse_full_name', 'participant', 'spouse.full_name'], ['note', null]]);
+    const letter = { missing_fields: missing('client_full_name', 'total_fee', 'deposit_amount', 'final_amount', 'client_email', 'attorney_name', 'spouse_full_name', 'note'), values: {} };
+    expect(L.fillSuggestions(letter, fieldMap)).toEqual([
+      { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter', fields: ['client full name', 'client email'] },
+      { id: 'fee', action: 'show_fees', text: 'Add the fee: link the signed letter or record the fee in Fees and payments', fields: ['total fee'] },
+      { id: 'payment', action: 'create_steps', text: 'Create payment steps for this matter', fields: ['deposit amount', 'final amount'] },
+      { id: 'matter:attorney', action: '', text: 'Assign a responsible attorney to this matter', fields: ['attorney name'] },
+      { id: 'contact:spouse', action: 'add_contact', text: 'Add the spouse as a contact on this matter', fields: ['spouse full name'] },
+    ]);
+  });
+
+  test('a different template gets different suggestions; nothing missing, nothing suggested', () => {
+    const fieldMap = map([['firm_phone', 'org', 'phone'], ['deal_name', 'deal', 'name']]);
+    expect(L.fillSuggestions({ missing_fields: missing('deal_name', 'firm_phone'), values: {} }, fieldMap).map((s) => s.id)).toEqual(['deal', 'org']);
+    expect(L.fillSuggestions({ missing_fields: [], values: {} }, fieldMap)).toEqual([]);
+  });
+
+  test('fields LANA could not choose for (several_*) are left to the form, not suggested', () => {
+    const fieldMap = map([['total_fee', 'fee', 'total_fee']]);
+    expect(L.fillSuggestions({ missing_fields: missing('total_fee'), values: { total_fee: { reason: 'several_fee_records' } } }, fieldMap)).toEqual([]);
+  });
+
+  test('on the card: suggestions show with buttons, and a button calls back with its action', async () => {
+    const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
+    const w = dom.window;
+    w.eval(read('js/shared/engagement-letters.js'));
+    w.eval(read('js/components/engagement-letters-section.js'));
+    const letter = { id: 'l-1', status: 'draft', template: { document_id: 't-1', filename: 'Estate Plan.docx' }, field_map: { version: 1 },
+      draft: { document_id: 'd-1', filename: 'Draft.docx' }, values: {}, instructions: [],
+      missing_fields: [{ key: 'client_full_name', label: 'Client name' }, { key: 'attorney_name', label: 'Responsible attorney' }] };
+    const api = {
+      getEngagementLetters: jest.fn(() => Promise.resolve({ data: { letters: [letter] } })),
+      getFieldMap: jest.fn(() => Promise.resolve({ data: { fields: [
+        { key: 'client_full_name', type: 'text', target: { namespace: 'participant', path: 'client.full_name' } },
+        { key: 'attorney_name', type: 'text', target: { namespace: 'matter', path: 'assigned_user_name' } }] } })),
+    };
+    const onSuggest = jest.fn();
+    const host = w.document.getElementById('host');
+    await w.LanaEngagementLettersSection.mount(host, { api, matterId: 'M-1', documents: [], onSuggest });
+    await settle();
+    expect(text(host)).toContain('To fill the missing values');
+    expect(text(host)).toContain('Add the client as a contact on this matterFills Client name');
+    expect(text(host)).toContain('Assign a responsible attorney to this matterFills Responsible attorney');
+    const buttons = host.querySelectorAll('[data-el-suggest]');
+    expect(buttons).toHaveLength(1);
+    buttons[0].click();
+    expect(onSuggest).toHaveBeenCalledWith('add_contact', { letterId: 'l-1' });
+  });
+});

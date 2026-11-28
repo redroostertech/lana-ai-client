@@ -15,12 +15,13 @@
  * js/shared/engagement-letters.js (window.LanaEngagementLetters).
  *
  *   LanaEngagementLettersSection.mount(host, { api, matterId, documents, isAdmin,
- *     onOpenDocument(documentId, { insights }) }) -> Promise<{ available, letters }>
+ *     onSuggest(action), onOpenDocument(documentId, { insights }) }) -> Promise<{ available, letters }>
  */
 (function (global) {
   'use strict';
 
   var INPUT_TYPES = { currency: 'number', number: 'number', date: 'date', text: 'text' };
+  var SUGGEST_BUTTON = { add_contact: 'Add contact', create_steps: 'Create payment steps', show_fees: 'Go to fees', edit_matter: 'Edit matter' };
 
   function L() { return global.LanaEngagementLetters; }
 
@@ -66,6 +67,17 @@
       ? '<p class="el-line"><span class="el-line__label">Signed copy</span><button type="button" class="el-doc-link" data-el-open="' + esc(model.signed.documentId) + '" data-el-insights="1">' + esc(model.signed.filename) + '</button>'
         + (model.signed.signedOn ? ' <span class="el-muted">Signed ' + esc(model.signed.signedOn) + '</span>' : '') + '</p>'
       : '';
+    var hints = model.editable ? L().fillSuggestions(view.raw[model.id], view.fieldMaps[fieldMapKey(view.raw[model.id])]) : [];
+    var suggest = hints.length
+      ? '<div class="el-block el-suggest"><h5 class="el-block__title">To fill the missing values</h5><ul class="el-suggest__list">'
+        + hints.map(function (h) {
+          var button = h.action && typeof view.onSuggest === 'function'
+            ? ' <lex-btn variant="secondary" size="sm" data-el-suggest="' + esc(h.action) + '" data-el-suggest-letter="' + esc(model.id) + '">' + esc(SUGGEST_BUTTON[h.action] || 'Open') + '</lex-btn>'
+            : '';
+          return '<li class="el-suggest__item"><div><span class="el-suggest__text">' + esc(h.text) + '</span>'
+            + '<span class="el-suggest__fields">Fills ' + esc(h.fields.join(', ')) + '</span></div>' + button + '</li>';
+        }).join('') + '</ul></div>'
+      : '';
     var form = model.editable && model.missing.length
       ? '<div class="el-block"><h5 class="el-block__title">Missing values</h5>'
         + '<div class="el-fields">' + model.missing.map(function (f) { return fieldHtml(model.id, f); }).join('') + '</div>'
@@ -82,7 +94,7 @@
     return '<article class="el-letter" data-el-letter-id="' + esc(model.id) + '">'
       + '<header class="el-letter__head"><span class="el-status el-status--' + esc(model.status) + '">' + esc(model.statusLabel) + '</span>'
       + '<span class="el-letter__template">' + esc(model.templateName) + (model.templateVersion ? ' <span class="el-muted">' + esc(model.templateVersion) + '</span>' : '') + '</span></header>'
-      + draft + signed + message + form + instructions + link
+      + draft + signed + message + suggest + form + instructions + link
       + '</article>';
   }
 
@@ -111,7 +123,7 @@
   function sectionHtml(view) {
     return '<section class="el-section" aria-labelledby="elSectionTitle">'
       + '<h4 id="elSectionTitle" class="el-section__title">Engagement letter</h4>'
-      + view.letters.map(function (letter) { return letterHtml(L().letterModel(letter, view.fieldMaps[fieldMapKey(letter)]), view); }).join('')
+      + view.letters.map(function (letter) { view.raw[letter.id] = letter; return letterHtml(L().letterModel(letter, view.fieldMaps[fieldMapKey(letter)]), view); }).join('')
       + draftHtml(view)
       + '</section>';
   }
@@ -135,7 +147,7 @@
   async function mount(host, opts) {
     var o = opts || {};
     if (!host || !o.api || typeof o.api.getEngagementLetters !== 'function' || !L()) return { available: false, letters: 0 };
-    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [],
+    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [], raw: {}, onSuggest: o.onSuggest,
       draft: { templates: [], choices: {}, template: '', busy: false, error: '', notice: '' } };
     var data;
     try {
@@ -287,6 +299,11 @@
         if (saveBtn) { save(saveBtn.getAttribute('data-el-save')); return; }
         var linkBtn = target.closest('[data-el-link]');
         if (linkBtn) { linkSigned(linkBtn.getAttribute('data-el-link')); return; }
+        var suggestBtn = target.closest('[data-el-suggest]');
+        if (suggestBtn && typeof o.onSuggest === 'function') {
+          o.onSuggest(suggestBtn.getAttribute('data-el-suggest'), { letterId: suggestBtn.getAttribute('data-el-suggest-letter') });
+          return;
+        }
         var draftBtn = target.closest('[data-el-draft]');
         if (draftBtn && !view.draft.busy) draftLetter(false);
       });

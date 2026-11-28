@@ -237,6 +237,57 @@
     several_fee_records: SEVERAL, several_payment_records: SEVERAL };
   var FIELD_TYPES = { text: true, currency: true, number: true, date: true };
 
+  // ── What to add so missing fields fill (generated per letter) ──
+  // Each missing field's field-map target says where its value comes from;
+  // one suggestion per source, listing the fields it would fill. Fields the
+  // server couldn't choose for (several_*) and person-typed fields are left
+  // to the form below.
+  function targetsOf(fieldMap) {
+    var out = {};
+    (fieldMap && Array.isArray(fieldMap.fields) ? fieldMap.fields : []).forEach(function (f) {
+      if (f && f.key && f.target && f.target.namespace) out[f.key] = f.target;
+    });
+    return out;
+  }
+
+  function suggestionFor(target) {
+    var ns = target.namespace;
+    var path = String(target.path || '');
+    if (ns === 'participant') {
+      var role = path.split('.')[0];
+      if (!role || role === 'client') return { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter' };
+      return { id: 'contact:' + role, action: 'add_contact', text: 'Add the ' + words(role) + ' as a contact on this matter' };
+    }
+    if (ns === 'contact') return { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter' };
+    if (ns === 'fee') return { id: 'fee', action: 'show_fees', text: 'Add the fee: link the signed letter or record the fee in Fees and payments' };
+    if (ns === 'payment') return { id: 'payment', action: 'create_steps', text: 'Create payment steps for this matter' };
+    if (ns === 'deal') return { id: 'deal', action: '', text: 'Link the won deal to this matter' };
+    if (ns === 'matter' && path === 'assigned_user_name') return { id: 'matter:attorney', action: '', text: 'Assign a responsible attorney to this matter' };
+    if (ns === 'matter' && path.indexOf('field.') === 0) return { id: 'matter:fields', action: 'edit_matter', text: "Fill in the matter's custom fields" };
+    if (ns === 'matter') return { id: 'matter', action: 'edit_matter', text: "Fill in the matter's details" };
+    if (ns === 'org') return { id: 'org', action: '', text: "Add your firm's details in Settings (an admin can do this)" };
+    return null;
+  }
+
+  /** [{ id, action, text, fields: [labels] }] for one letter's missing fields. */
+  function fillSuggestions(letter, fieldMap) {
+    var l = letter || {};
+    var values = l.values || {};
+    var targets = targetsOf(fieldMap);
+    var byId = {};
+    var order = [];
+    (Array.isArray(l.missing_fields) ? l.missing_fields : []).forEach(function (f) {
+      var held = values[f.key] || {};
+      if (/^several_/.test(String(held.reason || ''))) return;
+      var target = targets[f.key] || held.target || null;
+      var hint = target ? suggestionFor(target) : null;
+      if (!hint) return;
+      if (!byId[hint.id]) { byId[hint.id] = { id: hint.id, action: hint.action, text: hint.text, fields: [] }; order.push(hint.id); }
+      byId[hint.id].fields.push(f.label || humanize(f.key));
+    });
+    return order.map(function (id) { return byId[id]; });
+  }
+
   function typesOf(fieldMap) {
     var out = {};
     (fieldMap && Array.isArray(fieldMap.fields) ? fieldMap.fields : []).forEach(function (f) {
@@ -557,6 +608,7 @@
     eventRunText: eventRunText,
     findRunResult: findRunResult,
     dayText: dayText,
+    fillSuggestions: fillSuggestions,
     templateOptions: templateOptions,
     dealOptions: dealOptions,
     choiceFor: choiceFor,

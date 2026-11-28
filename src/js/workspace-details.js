@@ -2787,6 +2787,21 @@
     });
   }
 
+  function runLetterSuggestion(action, matter) {
+    var payments = document.getElementById('matterPaymentsHost');
+    if (action === 'add_contact') { openAddContactModal(matter.matter_id); return; }
+    if (action === 'edit_matter') { openEditMatterModal(matter); return; }
+    if (action === 'create_steps' || action === 'show_fees') {
+      if (!payments || payments.hidden) {
+        if (Lex.Toast && Lex.Toast.info) Lex.Toast.info('Fees and payments are not set up for this firm yet.');
+        return;
+      }
+      payments.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      var generate = action === 'create_steps' ? payments.querySelector('[data-mp-generate]') : null;
+      if (generate) generate.click();
+    }
+  }
+
   function mountEngagementLetters(matter, documents) {
     // Feature switches (GET /api/v1/config/features), read once per page.
     var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
@@ -2810,7 +2825,9 @@
       documents: (documents || []).map(function (doc) {
         return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
       }),
-      onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); }
+      onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
+      // "To fill the missing values" buttons, generated per letter from its field map.
+      onSuggest: function (action) { runLetterSuggestion(action, matter); }
     }).then(function (result) {
       var was = _engagementLettersAvailable;
       _engagementLettersAvailable = lettersOn === true || !!(result && result.available);
