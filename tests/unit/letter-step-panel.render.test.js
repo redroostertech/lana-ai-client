@@ -29,7 +29,12 @@ async function mount(over = {}) {
   w.eval(read('js/shared/letter-step-panel.js'));
   const api = Object.assign({
     get: jest.fn(() => Promise.resolve({ templates: [{ kind: 'fill', id: 't-1', display_filename: 'Estate Plan Engagement.docx', matter_name: 'Templates' }, { kind: 'fill', id: 't-2', display_filename: 'Trust Engagement.docx' }] })),
-    getVocabulary: jest.fn((v) => (v === 'matter_service' ? Promise.resolve({ data: [{ key: 'estate_plan', label: 'Estate plan' }, { key: 'trust', label: 'Trust' }] }) : Promise.reject(Object.assign(new Error('nope'), { status: 404 })))),
+    getVocabulary: jest.fn(() => Promise.reject(Object.assign(new Error('off'), { status: 422 }))),
+    getMatterTypes: jest.fn(() => Promise.resolve(over.matterTypes || { configured: true, matter_types: [
+      { key: 'will', label: 'Will', service_offering_key: 'estate_plan', connector_ids: ['actionstep'] },
+      { key: 'revocable_trust', label: 'Revocable trust', service_offering_key: 'trust', connector_ids: [] },
+      { key: 'trust_admin', label: 'Trust administration', service_offering_key: 'trust', connector_ids: [] },
+      { key: 'consult', label: 'Consult', service_offering_key: null, connector_ids: [] }] })),
     getFieldMapVersions: jest.fn(() => Promise.resolve({ data: { versions: [{ version: 1 }, { version: 2 }] } })),
   }, over.api || {});
   const deps = {
@@ -51,10 +56,10 @@ test('admins see the step settings filled from its config; others see nothing', 
   expect(host.querySelector('[data-lsp="template"]').getAttribute('value')).toBe('t-1');
   expect(JSON.parse(host.querySelector('[data-lsp="template"]').getAttribute('options')).map((o) => o.label)).toEqual(['Estate Plan Engagement.docx (Templates)', 'Trust Engagement.docx']);
   expect(JSON.parse(host.querySelector('[data-lsp="version"]').getAttribute('options'))).toEqual([{ value: 'latest', label: 'Latest' }, { value: '2', label: 'Version 2' }, { value: '1', label: 'Version 1' }]);
-  expect(JSON.parse(host.querySelector('[data-lsp="services"]').getAttribute('options')).map((o) => o.value)).toEqual(['estate_plan', 'trust']);
-  // No matter type vocabulary: free entry with chips.
-  expect(host.querySelector('[data-lsp="matter-types-input"]')).not.toBeNull();
-  expect(text(host.querySelector('[data-lsp-chips="matterTypes"]'))).toContain('will');
+  // Service offerings: the distinct service_offering_key of the matter types, never the vocabulary.
+  expect(JSON.parse(host.querySelector('[data-lsp="services"]').getAttribute('options'))).toEqual([{ value: 'estate_plan', label: 'Estate plan' }, { value: 'trust', label: 'Trust' }]);
+  expect(JSON.parse(host.querySelector('[data-lsp="matter-types"]').getAttribute('options')).map((o) => o.value)).toEqual(['will', 'revocable_trust', 'trust_admin', 'consult']);
+  expect(host.querySelector('[data-lsp="matter-types-input"]')).toBeNull();
   const none = await mount({ isAdmin: false });
   expect(none.host.innerHTML).toBe('');
 });
@@ -64,9 +69,8 @@ test('saving writes the step config', async () => {
   const services = host.querySelector('[data-lsp="services"]');
   services.value = ['estate_plan', 'trust'];
   services.dispatchEvent(new w.CustomEvent('lex-change', { bubbles: true, detail: { value: ['estate_plan', 'trust'] } }));
-  const input = host.querySelector('[data-lsp="matter-types-input"]');
-  input.value = 'trust_admin';
-  host.querySelector('[data-lsp-add="matterTypes"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const types = host.querySelector('[data-lsp="matter-types"]');
+  types.dispatchEvent(new w.CustomEvent('lex-change', { bubbles: true, detail: { value: ['will', 'trust_admin'] } }));
   host.querySelector('[data-lsp-save]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(deps.saveConfig).toHaveBeenCalledWith(0, { template_document_id: 't-1', field_map_version: 'latest',
@@ -127,4 +131,16 @@ describe('the automations app', () => {
     expect(html).toContain('../js/shared/letter-step-panel.js');
     expect(html).toContain('../js/lex/lex.auth.js');
   });
+});
+
+test('no matter types set up yet: says so, and keys can still be typed in', async () => {
+  const { host, deps } = await mount({ matterTypes: { configured: false, matter_types: [] } });
+  expect(text(host)).toContain('No matter types are set up yet');
+  expect(host.querySelector('[data-lsp="matter-types-input"]')).not.toBeNull();
+  expect(text(host.querySelector('[data-lsp-chips="matterTypes"]'))).toContain('will');
+  expect(deps.api.getVocabulary).not.toHaveBeenCalled();
+});
+
+test('api.getMatterTypes reads the matter intake list', () => {
+  expect(read('js/api.js')).toContain("return this.get('/api/v1/matter-intake/matter-types', options || {});");
 });

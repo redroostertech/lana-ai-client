@@ -3965,6 +3965,12 @@ class ApiClient {
     return this.get('/api/v1/mappings/summary', options || {});
   }
 
+  // The firm's matter types: { configured, matter_types: [{ key, label,
+  // service_offering_key, connector_ids }] } (matters:read).
+  async getMatterTypes(options) {
+    return this.get('/api/v1/matter-intake/matter-types', options || {});
+  }
+
   // Feature switches for this firm (js/shared/feature-flags.js caches them).
   async getFeatures(options) {
     return this.get('/api/v1/config/features', options || {});

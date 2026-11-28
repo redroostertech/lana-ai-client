@@ -4,9 +4,10 @@
  * offerings, matter types, connectors), "Preview" in words, and "Draft
  * for past wins" (with a limit and a since date) behind a confirm.
  *
- * Service offerings use the matter_service vocabulary; matter types use a
- * matter_type vocabulary when the server has one, else free entry with
- * chips; connectors come from the automations app's connector list.
+ * Matter types come from GET /api/v1/matter-intake/matter-types; the
+ * service offerings are the distinct service_offering_key values in that
+ * list. When no matter types are set up yet (configured false), keys can be
+ * typed in as chips. Connectors come from the automations app's list.
  * Words come from js/shared/engagement-letters.js. The server enforces
  * every permission; when the feature is off (404 FEATURE_DISABLED) the
  * panel empties itself.
@@ -35,10 +36,28 @@
     return response && response.data !== undefined ? response.data : response;
   }
 
-  function vocabOptions(response) {
-    var list = unwrap(response);
-    list = Array.isArray(list) ? list : (list && Array.isArray(list.values) ? list.values : []);
-    return list.filter(function (v) { return v && v.key; }).map(function (v) { return { value: String(v.key), label: String(v.label || v.key) }; });
+  function humanize(key) {
+    var words = String(key || '').split('_').join(' ').trim();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
+  }
+
+  /** { configured, matterTypes: [{ value, label }], services: [{ value, label }] }. */
+  function matterTypeOptions(response) {
+    var body = unwrap(response) || {};
+    var list = Array.isArray(body.matter_types) ? body.matter_types : [];
+    var byKey = {};
+    list.forEach(function (t) { if (t && t.key) byKey[t.key] = t; });
+    var services = [];
+    list.forEach(function (t) {
+      var key = t && t.service_offering_key;
+      if (!key || services.some(function (s) { return s.value === key; })) return;
+      services.push({ value: String(key), label: byKey[key] && byKey[key].label ? String(byKey[key].label) : humanize(key) });
+    });
+    return {
+      configured: body.configured !== false,
+      matterTypes: list.filter(function (t) { return t && t.key; }).map(function (t) { return { value: String(t.key), label: String(t.label || humanize(t.key)) }; }),
+      services: services,
+    };
   }
 
   function chipsHtml(name, values) {
@@ -80,8 +99,7 @@
     try {
       var loaded = await Promise.all([
         d.api.get(TEMPLATES_URL).catch(function () { return { templates: [] }; }),
-        typeof d.api.getVocabulary === 'function' ? d.api.getVocabulary('matter_service').catch(function () { return []; }) : [],
-        typeof d.api.getVocabulary === 'function' ? d.api.getVocabulary('matter_type').catch(function () { return null; }) : null,
+        typeof d.api.getMatterTypes === 'function' ? d.api.getMatterTypes().catch(function () { return null; }) : null,
       ]);
       var t = unwrap(loaded[0]);
       view.templates = (t && Array.isArray(t.templates) ? t.templates : []).filter(function (row) { return row && row.id && (!row.kind || row.kind === 'fill'); })
@@ -89,9 +107,11 @@
           var name = row.display_filename || row.original_filename || row.name || 'Template';
           return { value: String(row.id), label: name + (row.matter_name ? ' (' + row.matter_name + ')' : '') };
         });
-      view.services = vocabOptions(loaded[1]);
-      view.matterTypes = loaded[2] ? vocabOptions(loaded[2]) : null;
-      if (view.matterTypes && !view.matterTypes.length) view.matterTypes = null;
+      var types = matterTypeOptions(loaded[1]);
+      view.services = types.services;
+      // Not set up yet: keys typed in as chips.
+      view.matterTypes = types.configured && types.matterTypes.length ? types.matterTypes : null;
+      view.noMatterTypes = !types.configured || !types.matterTypes.length;
       await loadVersions();
     } catch (error) {
       if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
@@ -114,7 +134,7 @@
         + '<lex-select size="sm" label="Service offerings" multiple searchable placeholder="Any service offering" data-lsp="services" options="' + json(services) + '"></lex-select>'
         + (view.matterTypes
           ? '<lex-select size="sm" label="Matter types" multiple searchable placeholder="Any matter type" data-lsp="matter-types" options="' + json(view.matterTypes) + '"></lex-select>'
-          : '<div class="lsp-free"><div class="lsp-free__row"><lex-input size="sm" label="Matter types" placeholder="Type a matter type key" data-lsp="matter-types-input"></lex-input>'
+          : '<div class="lsp-free"><p class="lsp-intro">No matter types are set up yet.</p><div class="lsp-free__row"><lex-input size="sm" label="Matter types" placeholder="Type a matter type key" data-lsp="matter-types-input"></lex-input>'
             + '<lex-btn variant="secondary" size="sm" data-lsp-add="matterTypes">Add</lex-btn></div>' + chipsHtml('matterTypes', form.matterTypes) + '</div>')
         + '<lex-select size="sm" label="Connectors" multiple searchable placeholder="Any connector" data-lsp="connectors" options="' + json(connectors) + '"></lex-select>'
         + '</div>'
