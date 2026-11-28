@@ -125,7 +125,7 @@ describe('targets in plain words', () => {
     const all = [].concat(...groups.map((g) => g.options));
     expect(all.find((o) => o.value === 'deal.amount').label).toBe('Deal: amount');
     expect(all.find((o) => o.value === 'fee.total_fee').label).toBe('Fee: total fee');
-    expect(all.find((o) => o.value === 'payment.deposit.amount').label).toBe('Payment step: deposit amount');
+    expect(all.find((o) => o.value === 'payment.1.amount').label).toBe('Payment step 1: amount');
     expect(all.find((o) => o.value === 'date.today_long').label).toBe("Today's date (long)");
   });
   test('a target reads and parses both ways', () => {

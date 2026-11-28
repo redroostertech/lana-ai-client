@@ -212,12 +212,16 @@
 
   // ── Targets ───────────────────────────────────────────────────
   var NAMESPACE_LABELS = { deal: 'Deal', contact: 'Contact', participant: 'Participant', fee: 'Fee', payment: 'Payment step', matter: 'Matter', org: 'Firm', date: 'Date' };
-  var PAYMENT_STEPS = ['deposit', 'payment_2', 'payment_3', 'final'];
+  // Payment steps are numbered in schedule order (1 = first, often the
+  // deposit), so a firm's schedule can have any number of steps.
+  var PAYMENT_STEPS = ['1', '2', '3', '4', '5', '6'];
   var PAYMENT_PARTS = { amount: 'amount', due_date: 'due date', step_name: 'name' };
   var DATE_LABELS = { today: "Today's date", today_long: "Today's date (long)", year: 'This year', month: 'This month', day: "Today's day" };
   var TARGETS = {
     deal: ['amount', 'name', 'stage', 'close_date', 'owner_name'],
-    contact: ['full_name', 'first_name', 'last_name', 'email', 'phone', 'address'],
+    contact: ['full_name', 'first_name', 'last_name', 'display_name', 'email', 'phone_mobile', 'phone_work', 'phone_home', 'phone_fax',
+      'company_name', 'title', 'address_full', 'address_street', 'address_city', 'address_state', 'address_zip', 'address_country',
+      'role', 'participant_type'],
     participant: ['client.full_name', 'spouse.full_name'],
     fee: ['total_fee', 'co_counsel_fee', 'maintenance_fee', 'initial_maintenance_year', 'plan_type'],
     payment: [],
@@ -233,7 +237,7 @@
     return String(text || '').split('_').join(' ').trim();
   }
 
-  /** "Fee: total fee", "Payment step: deposit amount", "Today's date (long)". */
+  /** "Fee: total fee", "Payment step 1: amount", "Today's date (long)". */
   function targetLabel(target) {
     if (!target || !target.namespace) return 'Not linked';
     var ns = target.namespace;
@@ -243,7 +247,7 @@
       var dot = path.indexOf('.');
       var step = dot === -1 ? path : path.slice(0, dot);
       var part = dot === -1 ? '' : path.slice(dot + 1);
-      return 'Payment step: ' + words(step) + (part ? ' ' + (PAYMENT_PARTS[part] || words(part)) : '');
+      return 'Payment step ' + words(step) + (part ? ': ' + (PAYMENT_PARTS[part] || words(part)) : '');
     }
     if (ns === 'participant') return 'Participant: ' + path.split('.').map(words).join(' ');
     if (ns === 'matter' && path.indexOf('field.') === 0) return 'Matter field: ' + words(path.slice(6));

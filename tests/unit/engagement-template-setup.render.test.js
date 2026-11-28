@@ -65,7 +65,9 @@ test('each field: label, kind, type, a grouped target picker, person fills and r
   const target = fee.querySelector('[data-ts-prop="target"]');
   expect(target.getAttribute('value')).toBe('fee.total_fee');
   const options = JSON.parse(target.getAttribute('options'));
-  expect(options.find((o) => o.value === 'payment.deposit.amount')).toEqual({ value: 'payment.deposit.amount', label: 'Payment step: deposit amount', group: 'Payment step' });
+  expect(options.find((o) => o.value === 'payment.1.amount')).toEqual({ value: 'payment.1.amount', label: 'Payment step 1: amount', group: 'Payment step' });
+  expect(options.find((o) => o.value === 'contact.address')).toBeUndefined();
+  expect(options.find((o) => o.value === 'contact.address_full')).toBeTruthy();
   expect(fee.querySelector('[data-ts-prop="required"]').hasAttribute('checked')).toBe(true);
   // A bracketed sentence starts as an instruction for a person, with no target.
   const married = body.querySelector('[data-ts-field="IF_MARRIED"]');
