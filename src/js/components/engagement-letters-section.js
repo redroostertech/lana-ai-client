@@ -198,7 +198,10 @@
         var result = unwrap(await o.api.createEngagementLetter(o.matterId, L().draftRequest(d.template, picked)));
         var fresh = unwrap(await o.api.getEngagementLetters(o.matterId, { quietStatuses: [404] }));
         if (fresh && Array.isArray(fresh.letters)) view.letters = fresh.letters;
-        else if (result && result.id && !view.letters.some(function (l) { return l.id === result.id; })) view.letters = view.letters.concat([result]);
+        else {
+          var made = result && result.letter ? result.letter : result;
+          if (made && made.id && !view.letters.some(function (l) { return l.id === made.id; })) view.letters = view.letters.concat([made]);
+        }
         await loadFieldMaps();
         d.choices = {};
         d.notice = L().draftResultText(result);

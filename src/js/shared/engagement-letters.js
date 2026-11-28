@@ -193,8 +193,9 @@
   }
 
   /** What happened, in plain words, after a draft request. */
+  // POST answers { data: { letter: { ..., created, missing_count } } }.
   function draftResultText(data) {
-    var d = data || {};
+    var d = data && data.letter ? data.letter : (data || {});
     var missing = Number(d.missing_count) || 0;
     var head = d.created === false ? 'This letter was already drafted.' : 'Letter drafted.';
     return missing > 0 ? head + ' ' + missing + (missing === 1 ? ' field needs' : ' fields need') + ' filling.' : head;

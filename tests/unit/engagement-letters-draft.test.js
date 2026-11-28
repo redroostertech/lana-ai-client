@@ -37,7 +37,7 @@ async function mount({ letters = [], create, files = templates } = {}) {
     getEngagementLetters: jest.fn(() => Promise.resolve({ success: true, data: { letters: current } })),
     getFieldMap: jest.fn(() => Promise.resolve({ data: { fields: [] } })),
     getLetterTemplates: jest.fn(() => Promise.resolve({ files })),
-    createEngagementLetter: create || jest.fn(() => { current = [drafted]; return Promise.resolve({ success: true, data: Object.assign({}, drafted, { created: true, missing_count: 3 }) }); }),
+    createEngagementLetter: create || jest.fn(() => { current = [drafted]; return Promise.resolve({ success: true, data: { letter: Object.assign({}, drafted, { created: true, missing_count: 3 }) } }); }),
   };
   const host = w.document.getElementById('host');
   const result = await w.LanaEngagementLettersSection.mount(host, { api, matterId: 'M-1', documents: [] });
@@ -84,6 +84,7 @@ test('no template chosen: says so and sends nothing', async () => {
 test('a repeat (200, created false) says the letter was already drafted', () => {
   expect(L.draftResultText({ created: false, missing_count: 0 })).toBe('This letter was already drafted.');
   expect(L.draftResultText({ created: true, missing_count: 1 })).toBe('Letter drafted. 1 field needs filling.');
+  expect(L.draftResultText({ letter: { created: false, missing_count: 7 } })).toBe('This letter was already drafted. 7 fields need filling.');
 });
 
 test('409 NO_FIELD_MAP sends the person to template setup in plain words', async () => {
