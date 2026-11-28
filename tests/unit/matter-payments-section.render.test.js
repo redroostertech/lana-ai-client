@@ -51,7 +51,13 @@ test('both list payments: one "Fees and payments" card, steps listed once', asyn
   expect(text(host)).toContain('Signed Nov 20, 2026');
   expect(host.querySelector('.mp-fees').textContent).toContain('Total fee$4,500');
   expect(text(host)).toContain('Updated by Jordan Reese on Nov 21, 2026');
-  expect(text(host)).toContain('Still to collect: $3,000');
+  // Calm top: still to collect of the total, then the next unpaid step.
+  expect(text(host.querySelector('.mp-collect-top'))).toBe('Still to collect $3,000 of $4,500');
+  expect(host.querySelector('.mp-bar > span').getAttribute('style')).toBe('width:33%');
+  expect(host.querySelector('.mp-next__line').textContent).toContain('Design payment');
+  // The steps, fee details and milestones are folded.
+  expect([...host.querySelectorAll('details')].map((d) => d.open)).toEqual([false, false, false]);
+  expect(text(host.querySelector('[data-mp-fold="steps"] > summary'))).toBe('Payment steps 2 steps · 1 paid');
   expect(host.querySelectorAll('[data-mp-step]').length).toBe(2);
   const design = host.querySelector('[data-mp-step="p2"]');
   expect(text(design)).toContain('Design payment');

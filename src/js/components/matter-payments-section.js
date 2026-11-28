@@ -78,8 +78,8 @@
   function milestonesHtml(rows, open) {
     if (!rows.length) return '';
     var done = rows.filter(function (m) { return m.done; }).length;
-    return '<details class="mp-block mp-milestones-fold" data-mp-milestones-fold' + (open ? ' open' : '') + '>'
-      + '<summary class="mp-block__title">Milestones <span class="mp-muted">' + done + ' of ' + rows.length + ' done</span></summary>'
+    return '<details class="mp-fold mp-milestones-fold" data-mp-milestones-fold' + (open ? ' open' : '') + '>'
+      + '<summary class="mp-fold__summary">Milestones <span class="mp-muted">' + done + ' of ' + rows.length + ' done</span></summary>'
       + '<ul class="mp-milestones">' + rows.map(function (m) {
       return '<li class="mp-milestone" data-mp-milestone="' + esc(m.trigger) + '">'
         + '<span class="mp-milestone__label">' + esc(m.label) + '</span>'
@@ -90,6 +90,58 @@
             + '<lex-btn variant="secondary" size="sm" data-mp-mark>Mark done</lex-btn></span>')
         + '</li>';
     }).join('') + '</ul></details>';
+  }
+
+  // A fold (details) that stays open across redraws (state on the host).
+  function fold(open, id, summary, body) {
+    return '<details class="mp-fold" data-mp-fold="' + esc(id) + '"' + (open[id] ? ' open' : '') + '>'
+      + '<summary class="mp-fold__summary">' + summary + '</summary><div class="mp-fold__body">' + body + '</div></details>';
+  }
+
+  // Calm top: what's left to collect, a bar, and the next payment.
+  function topHtml(fees, steps) {
+    var o = P().overview(fees && fees.fee, fees && fees.expected_open_total, steps, money);
+    var engagement = fees ? '<p class="mp-sub">' + esc(P().engagementText(fees.engagement)) + '</p>' : '';
+    var collect = o.open
+      ? '<div class="mp-collect-top"><p class="mp-collect-top__line"><span class="mp-collect-top__label">Still to collect</span> '
+        + '<strong class="mp-collect-top__amount">' + esc(o.open) + '</strong>' + (o.ofTotal ? ' <span class="mp-muted">' + esc(o.ofTotal) + '</span>' : '') + '</p>'
+        + (o.collectedPct !== null ? '<div class="mp-bar" role="presentation"><span style="width:' + o.collectedPct + '%"></span></div>' : '') + '</div>'
+      : '';
+    var next = o.next
+      ? '<div class="mp-next"><span class="mp-next__eyebrow">Next payment</span>'
+        + '<span class="mp-next__line"><strong>' + esc(o.next.name) + '</strong> <span>' + esc(o.next.amount) + '</span></span>'
+        + '<span class="mp-next__due">' + esc(o.next.due) + (o.next.tag ? ' <span class="mp-tag">' + esc(o.next.tag) + '</span>' : '') + '</span></div>'
+      : (o.allPaid ? '<p class="mp-sub mp-sub--done">Every payment step is paid.</p>' : '');
+    return { html: engagement + collect + next, stepsSummary: o.stepsSummary };
+  }
+
+  function feeDetailsHtml(fees) {
+    var rows = P().feeRows(fees.fee, money);
+    var updated = P().feeUpdatedText(fees.fee);
+    return (rows.length ? '<dl class="mp-fees">' + rows.map(function (r) { return '<div><dt>' + esc(r.label) + '</dt><dd>' + esc(r.value) + '</dd></div>'; }).join('') + '</dl>' : '<p class="mp-muted">No fees recorded yet.</p>')
+      + (updated ? '<p class="mp-muted">' + esc(updated) + '</p>' : '');
+  }
+
+  function calmHtml(view, open) {
+    var steps = view.schedule ? P().stepsOf(view.schedule) : (view.fees && view.fees.payments || []).slice().sort(function (a, b) { return (a.step_index || 0) - (b.step_index || 0); });
+    var top = topHtml(view.fees, steps);
+    var data = view.schedule;
+    var label = data && data.schedule ? data.schedule.label + (data.schedule.version ? ' (version ' + data.schedule.version + ')' : '') : '';
+    var outcome = view.outcome
+      ? '<p class="mp-message" role="status">' + esc(view.outcome.text)
+        + (view.outcome.link ? ' <a href="' + esc(view.outcome.link.href) + '" data-mp-handbook>' + esc(view.outcome.link.label) + '</a>' : '') + '</p>'
+      : '';
+    var noSteps = !steps.length && view.schedule !== null && view.schedule !== undefined;
+    var create = noSteps
+      ? '<div class="mp-next"><span class="mp-next__eyebrow">Next step</span><span class="mp-next__line">No payment steps on this matter yet.</span>'
+        + '<lex-btn variant="primary" size="sm" data-mp-generate>Create payment steps</lex-btn></div>'
+      : '';
+    var folds = (steps.length
+        ? fold(open, 'steps', 'Payment steps <span class="mp-muted">' + esc(top.stepsSummary) + '</span>', (label ? '<p class="mp-muted">' + esc(label) + '</p>' : '') + stepsHtml(steps))
+        : '')
+      + (view.fees ? fold(open, 'fee', 'Fee details', feeDetailsHtml(view.fees)) : '')
+      + milestonesHtml(P().milestoneRows(steps, view.milestones), !!view.milestonesOpen);
+    return top.html + create + outcome + '<div class="mp-folds">' + folds + '</div>';
   }
 
   function feesHtml(fees, withPayments) {
@@ -161,13 +213,10 @@
       var message = view.error
         ? '<p class="mp-message mp-message--error" role="alert">' + esc(view.error) + '</p>'
         : (view.message ? '<p class="mp-message" role="status">' + esc(view.message) + '</p>' : '');
-      var html;
-      if (plan.merged) {
-        html = cardHtml(plan.title, feesHtml(view.fees, false) + message + scheduleHtml(view));
-      } else {
-        html = (view.fees ? cardHtml('Fees', feesHtml(view.fees, true)) : '')
-          + (view.schedule ? cardHtml('Payment schedule', message + scheduleHtml(view)) : '');
-      }
+      // One calm card: still to collect, the next payment, then folds for
+      // the steps, fee details and milestones.
+      var title = view.fees && (view.schedule || (view.fees.payments || []).length) ? 'Fees and payments' : (view.fees ? 'Fees' : 'Payment schedule');
+      var html = cardHtml(title, message + calmHtml(view, host._mpOpen));
       host.innerHTML = '<div class="mp">' + html + '</div>';
       host.hidden = false;
     }
@@ -184,8 +233,13 @@
       draw();
     }
 
+    host._mpOpen = host._mpOpen || {};
     if (!host._mpBound) {
       host._mpBound = true;
+      host.addEventListener('toggle', function (event) {
+        var f = event.target;
+        if (f && f.getAttribute && f.getAttribute('data-mp-fold')) host._mpOpen[f.getAttribute('data-mp-fold')] = f.open;
+      }, true);
       host.addEventListener('toggle', function (event) {
         var fold = event.target;
         if (fold && fold.hasAttribute && fold.hasAttribute('data-mp-milestones-fold')) host._mpMilestonesOpen = fold.open;

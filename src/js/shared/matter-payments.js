@@ -155,6 +155,29 @@
     return 'Still to collect: ' + format(Number(total));
   }
 
+  /**
+   * The card's calm top: what's left to collect (of the total fee), how much
+   * is collected (0-100), the next unpaid step and a steps summary.
+   */
+  function overview(fee, openTotal, steps, money) {
+    var format = typeof money === 'function' ? money : String;
+    var total = fee && present(fee.total_fee) && isFinite(Number(fee.total_fee)) ? Number(fee.total_fee) : null;
+    var open = present(openTotal) && isFinite(Number(openTotal)) ? Number(openTotal) : null;
+    var list = Array.isArray(steps) ? steps : [];
+    var paid = list.filter(function (st) { return st && st.status === 'paid'; }).length;
+    var live = list.filter(function (st) { return st && st.status !== 'cancelled'; });
+    var nextStep = live.filter(function (st) { return st.status !== 'paid'; })[0] || null;
+    var next = nextStep ? stepRow(nextStep, format) : null;
+    return {
+      open: open === null ? '' : format(open),
+      ofTotal: total === null ? '' : 'of ' + format(total),
+      collectedPct: total && open !== null ? Math.max(0, Math.min(100, Math.round(100 * (total - open) / total))) : null,
+      next: next,
+      stepsSummary: list.length ? (list.length + (list.length === 1 ? ' step' : ' steps')) + (paid ? ' · ' + paid + ' paid' : '') : '',
+      allPaid: !!list.length && !nextStep,
+    };
+  }
+
   /** Both the schedule and the fees list payments: one "Fees and payments" card. */
   function cardPlan(state) {
     var s = state || {};
@@ -163,6 +186,7 @@
   }
 
   return {
+    overview: overview,
     DATE_TRIGGER: DATE_TRIGGER,
     dayText: dayText,
     stepRow: stepRow,
