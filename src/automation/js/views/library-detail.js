@@ -164,7 +164,7 @@ function mountLetterPanel(context, automation) {
       start: (stepId, op, body) => fetchJson(`/api/v1/automations/${id}/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}`, {
         method: 'POST',
         headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-        body: JSON.stringify(body || {})
+        ...(body === undefined ? {} : { body: JSON.stringify(body) })
       }),
       result: (stepId, op, enqueuedAt) => fetchJson(`/api/v1/automations/${id}/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}/result?enqueued_at=${encodeURIComponent(enqueuedAt || '')}`, { headers: authHeaders() })
     }

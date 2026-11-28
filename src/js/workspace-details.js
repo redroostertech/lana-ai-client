@@ -2728,13 +2728,14 @@
     if (!host || !window.LanaMatterPaymentsSection || !matter) return;
     var schedules = window.LanaFeatures ? window.LanaFeatures.isOn('payment_schedules') : null;
     var letters = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-    // Both switches off: nothing to ask for.
-    if (schedules === false && letters === false) return;
+    // The fees show while either switch is on, or whenever the server
+    // returns a fee record or payments.
     window.LanaMatterPaymentsSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
       isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
-      schedule: schedules !== false
+      schedule: schedules !== false,
+      feesSwitchOn: schedules !== false || letters !== false
     });
   }
 

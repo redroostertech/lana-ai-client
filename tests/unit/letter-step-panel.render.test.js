@@ -133,7 +133,11 @@ test('"Draft for past wins" asks first, sends the limit and date, and says how m
   host.querySelector('[data-lsp-backfill]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(w.Lex.Modal.confirmAsync).toHaveBeenCalled();
-  expect(deps.operations.start).toHaveBeenCalledWith('draft-letter', 'backfill', { limit: 25, since: '2026-01-01' });
+  // Limit and since live in the step config: saved first, then the operation runs with no body.
+  expect(deps.saveConfig).toHaveBeenCalledWith(0, expect.objectContaining({ template_document_id: 't-1', backfill_limit: 25, backfill_since: '2026-01-01' }));
+  expect(deps.saveConfig.mock.invocationCallOrder[0]).toBeLessThan(deps.operations.start.mock.invocationCallOrder[0]);
+  expect(deps.operations.start).toHaveBeenCalledWith('draft-letter', 'backfill');
+  expect(deps.operations.start.mock.calls[0].length).toBe(2);
   expect(text(host)).toContain('Drafted 2 letters. 4 more past wins are waiting; run it again to draft them.');
 });
 
@@ -199,4 +203,18 @@ test('the template picker offers Word templates only (fill rows), and keeps each
   const options = JSON.parse(host.querySelector('[data-lsp="template"]').getAttribute('options'));
   expect(options.map((o) => o.value)).toEqual(['t-1', 't-2']);
   expect(options[0]).toMatchObject({ value: 't-1', sourceMatterId: 'MAT-1' });
+});
+
+test('unchanged limit and since are not saved again before drafting', async () => {
+  const { w, host, deps } = await mount();
+  host.querySelector('[data-lsp-backfill]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(deps.saveConfig).not.toHaveBeenCalled();
+  expect(deps.operations.start).toHaveBeenCalledWith('draft-letter', 'backfill');
+});
+
+test('the backfill operation is posted with no body', () => {
+  const detail = read('automation/js/views/library-detail.js');
+  const block = detail.slice(detail.indexOf('function mountLetterPanel'), detail.indexOf('function letterRunLines'));
+  expect(block).toContain('...(body === undefined ? {} : { body: JSON.stringify(body) })');
 });

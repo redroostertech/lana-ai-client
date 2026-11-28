@@ -218,7 +218,8 @@
       view.running = true;
       draw();
       try {
-        var started = unwrap(await d.operations.start(view.stepId, op, body || {}));
+        // No body unless one is given (the backfill operation takes none).
+        var started = unwrap(await (body === undefined ? d.operations.start(view.stepId, op) : d.operations.start(view.stepId, op, body)));
         var enqueuedAt = started && started.enqueued_at;
         var outcome = null;
         for (var i = 0; i < POLL_LIMIT; i += 1) {
@@ -294,17 +295,39 @@
         }
         if (t.closest('[data-lsp-preview]')) { if (!view.running) run('preview', {}); return; }
         if (t.closest('[data-lsp-backfill]')) {
-          var limitEl = host.querySelector('[data-lsp="limit"]');
-          var sinceEl = host.querySelector('[data-lsp="since"]');
-          // The backfill operation takes limit and since.
-          var backfill = {};
-          var limit = limitEl ? Number(limitEl.value) : NaN;
-          if (limitEl && String(limitEl.value).trim() !== '' && isFinite(limit) && limit > 0) backfill.limit = limit;
-          if (sinceEl && sinceEl.value) backfill.since = String(sinceEl.value).slice(0, 10);
+          // Limit and since live in the step config (backfill_limit,
+          // backfill_since): saved first when changed; the operation takes no body.
+          var read = function (name) {
+            var node = host.querySelector('[data-lsp="' + name + '"]');
+            if (!node) return '';
+            return String(node.value !== undefined && node.value !== null ? node.value : (node.getAttribute('value') || '')).trim();
+          };
+          var limitText = read('limit');
+          var limit = limitText !== '' && isFinite(Number(limitText)) && Number(limitText) > 0 ? Number(limitText) : null;
+          var since = read('since') ? read('since').slice(0, 10) : null;
           var ok = global.Lex && global.Lex.Modal && global.Lex.Modal.confirmAsync
             ? await global.Lex.Modal.confirmAsync('Draft for past wins', 'Draft engagement letters for past won deals that have a matter and no letter yet? Each one creates a draft document on its matter.', { confirmText: 'Draft letters' })
             : false;
-          if (ok && !view.running) run('backfill', backfill);
+          if (!ok || view.running) return;
+          var savedLimit = config.backfill_limit === undefined || config.backfill_limit === null || config.backfill_limit === '' ? null : Number(config.backfill_limit);
+          var savedSince = config.backfill_since ? String(config.backfill_since).slice(0, 10) : null;
+          if (limit !== savedLimit || since !== savedSince) {
+            var next = Object.assign({}, config, L().stepConfig(form));
+            delete next.backfill_limit;
+            delete next.backfill_since;
+            if (limit !== null) next.backfill_limit = limit;
+            if (since !== null) next.backfill_since = since;
+            try {
+              await d.saveConfig(step.index, next);
+              config = next;
+            } catch (error) {
+              if (L().isFeatureOff(error)) { host.innerHTML = ''; return; }
+              view.error = L().errorText(error);
+              draw();
+              return;
+            }
+          }
+          run('backfill');
         }
       });
     }

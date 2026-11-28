@@ -138,6 +138,12 @@
       view.schedule = results[0].ok ? results[0].data : null;
       view.milestones = results[1].ok ? results[1].data : null;
       view.fees = results[2].ok ? results[2].data : null;
+      // With both switches off, the fees still show when the server returns
+      // a fee record or any payments; never an empty card.
+      if (view.fees && o.feesSwitchOn === false) {
+        var hasPayments = Array.isArray(view.fees.payments) && view.fees.payments.length > 0;
+        if (!view.fees.fee && !hasPayments) view.fees = null;
+      }
     }
 
     function draw() {

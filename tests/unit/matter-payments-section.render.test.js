@@ -114,3 +114,24 @@ test('payment schedules switched off: only the fees are asked for', async () => 
   expect(api.getMilestones).not.toHaveBeenCalled();
   expect(text(w.document.getElementById('host'))).toContain('Fees');
 });
+
+test('both switches off: the fees still show when the server returns a fee record or payments, never an empty card', async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(read('js/shared/matter-payments.js'));
+  w.eval(read('js/components/matter-payments-section.js'));
+  const host = w.document.getElementById('host');
+  const api = { getMatterFees: jest.fn(() => Promise.resolve({ data: fees })) };
+  await w.LanaMatterPaymentsSection.mount(host, { api, matterId: 'M-1', schedule: false, feesSwitchOn: false });
+  await settle();
+  expect(text(host)).toContain('Total fee');
+  const empty = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' }).window;
+  empty.eval(read('js/shared/matter-payments.js'));
+  empty.eval(read('js/components/matter-payments-section.js'));
+  const none = empty.document.getElementById('host');
+  await empty.LanaMatterPaymentsSection.mount(none, { api: { getMatterFees: jest.fn(() => Promise.resolve({ data: { engagement: { status: 'none' }, fee: null, payments: [], expected_open_total: null } })) }, matterId: 'M-1', schedule: false, feesSwitchOn: false });
+  await settle();
+  expect(none.hidden).toBe(true);
+  const page = read('js/workspace-details.js');
+  expect(page).toContain('feesSwitchOn: schedules !== false || letters !== false');
+});
