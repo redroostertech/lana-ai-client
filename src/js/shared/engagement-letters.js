@@ -94,25 +94,46 @@
     });
   }
 
-  /** The deals a 409 DEAL_REF_REQUIRED lists, as picker options. */
-  function dealOptions(error) {
-    var deals = (errorBody(error).details || {}).deals;
-    return (Array.isArray(deals) ? deals : []).filter(function (d) { return d && d.external_id; }).map(function (d, i) {
-      var name = d.name || d.title || d.label || d.deal_name || ('Deal ' + (i + 1));
-      var extra = [d.stage, d.amount !== undefined && d.amount !== null ? '$' + Number(d.amount).toLocaleString('en-US') : '']
+  // LANA never picks silently between linked records (deals, fee records,
+  // people in a role...): the server answers 409 with a list and the person
+  // chooses. Each code names its list and the request field the choice
+  // goes back in. New cases are added here.
+  var CHOICES = {
+    DEAL_REF_REQUIRED: { list: 'deals', field: 'deal_ref', noun: 'Deal', ask: 'Choose the deal this letter is for.',
+      ref: function (d) { return d.external_id ? { connector_id: d.connector_id, entity_type: d.entity_type, external_id: d.external_id } : null; } },
+  };
+
+  /** The choice a 409 asks for: { code, field, noun, ask, options }, or null. */
+  function choiceFor(error) {
+    var code = codeOf(error);
+    var spec = CHOICES[code];
+    if (!spec) return null;
+    var rows = (errorBody(error).details || {})[spec.list];
+    var options = (Array.isArray(rows) ? rows : []).map(function (row, i) {
+      var ref = row ? spec.ref(row) : null;
+      if (!ref) return null;
+      var name = row.name || row.title || row.label || row.display_name || (spec.noun + ' ' + (i + 1));
+      var extra = [row.stage_name || row.stage, row.amount !== undefined && row.amount !== null && row.amount !== '' ? '$' + Number(row.amount).toLocaleString('en-US') : '']
         .filter(Boolean).join(DOT);
-      return {
-        value: JSON.stringify({ connector_id: d.connector_id, entity_type: d.entity_type, external_id: d.external_id }),
-        label: extra ? name + DOT + extra : name
-      };
-    });
+      return { value: JSON.stringify(ref), label: extra ? name + DOT + extra : name };
+    }).filter(Boolean);
+    return { code: code, field: spec.field, noun: spec.noun, ask: spec.ask, options: options };
   }
 
-  function draftRequest(templateId, dealValue) {
+  /** Back-compat: the deals a 409 DEAL_REF_REQUIRED lists, as picker options. */
+  function dealOptions(error) {
+    var choice = choiceFor(error);
+    return choice && choice.code === 'DEAL_REF_REQUIRED' ? choice.options : [];
+  }
+
+  /** choices: { deal_ref: '<option value>', ... } from the record pickers. */
+  function draftRequest(templateId, choices) {
     var body = { template_document_id: templateId };
-    if (dealValue) {
-      try { body.deal_ref = JSON.parse(dealValue); } catch (e) { /* not a deal choice */ }
-    }
+    var picked = typeof choices === 'string' ? { deal_ref: choices } : (choices || {});
+    Object.keys(picked).forEach(function (field) {
+      if (!picked[field]) return;
+      try { body[field] = JSON.parse(picked[field]); } catch (e) { /* not a record choice */ }
+    });
     return body;
   }
 
@@ -218,15 +239,17 @@
   var PAYMENT_PARTS = { amount: 'amount', due_date: 'due date', step_name: 'name' };
   var DATE_LABELS = { today: "Today's date", today_long: "Today's date (long)", year: 'This year', month: 'This month', day: "Today's day" };
   var TARGETS = {
-    deal: ['amount', 'name', 'stage', 'close_date', 'owner_name'],
+    // Any field the deal's connector produces; these are the common ones
+    // (a field a connector doesn't send reads as missing on the letter).
+    deal: ['amount', 'status', 'stage_name', 'client_name', 'name'],
     contact: ['full_name', 'first_name', 'last_name', 'display_name', 'email', 'phone_mobile', 'phone_work', 'phone_home', 'phone_fax',
       'company_name', 'title', 'address_full', 'address_street', 'address_city', 'address_state', 'address_zip', 'address_country',
       'role', 'participant_type'],
     participant: ['client.full_name', 'spouse.full_name'],
     fee: ['total_fee', 'co_counsel_fee', 'maintenance_fee', 'initial_maintenance_year', 'plan_type'],
     payment: [],
-    matter: ['name', 'matter_number', 'assigned_user_name'],
-    org: ['name', 'address', 'phone', 'email'],
+    matter: ['name', 'matter_number', 'status', 'client_name', 'created_at', 'description', 'assigned_user_name'],
+    org: ['name', 'signer_name', 'signer_title', 'address', 'city', 'state', 'zip', 'phone', 'fax', 'email'],
     date: ['today', 'today_long', 'year', 'month', 'day'],
   };
   PAYMENT_STEPS.forEach(function (step) {
@@ -476,6 +499,7 @@
     dayText: dayText,
     templateOptions: templateOptions,
     dealOptions: dealOptions,
+    choiceFor: choiceFor,
     draftRequest: draftRequest,
     draftResultText: draftResultText,
     contactFillNotice: contactFillNotice,

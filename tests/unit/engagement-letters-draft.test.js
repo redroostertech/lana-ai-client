@@ -98,7 +98,7 @@ test('409 NO_FIELD_MAP sends the person to template setup in plain words', async
 
 test('409 DEAL_REF_REQUIRED lists the deals; the person picks one and the resend carries deal_ref', async () => {
   const deals = [
-    { connector_id: 'c-1', entity_type: 'opportunity', external_id: 'op-7', name: 'Avery Stone estate plan', stage: 'Won' },
+    { connector_id: 'c-1', entity_type: 'opportunity', external_id: 'op-7', name: 'Avery Stone estate plan', stage_name: 'Won' },
     { connector_id: 'c-1', entity_type: 'opportunity', external_id: 'op-9', name: 'Avery Stone trust update' },
   ];
   const create = jest.fn()
@@ -109,7 +109,7 @@ test('409 DEAL_REF_REQUIRED lists the deals; the person picks one and the resend
   host.querySelector('[data-el-draft]').click();
   await settle();
   expect(text(host)).toContain('Choose the deal this letter is for.');
-  const dealSelect = host.querySelector('[data-el-draft-deal]');
+  const dealSelect = host.querySelector('[data-el-draft-choice="deal_ref"]');
   const options = JSON.parse(dealSelect.getAttribute('options'));
   expect(options.map((o) => o.label)).toEqual(['Avery Stone estate plan · Won', 'Avery Stone trust update']);
   pick(host, '[data-el-draft-template]', 't-1');
@@ -118,7 +118,7 @@ test('409 DEAL_REF_REQUIRED lists the deals; the person picks one and the resend
   await settle();
   expect(create.mock.calls[1][1]).toEqual({ template_document_id: 't-1', deal_ref: { connector_id: 'c-1', entity_type: 'opportunity', external_id: 'op-9' } });
   expect(text(host)).toContain('Letter drafted.');
-  expect(host.querySelector('[data-el-draft-deal]')).toBeNull();
+  expect(host.querySelector('[data-el-draft-choice="deal_ref"]')).toBeNull();
 });
 
 test('a template whose {{ }} tags cannot be read names the tags and says to fix them in Word', () => {
@@ -151,4 +151,16 @@ test('picker: non-admins get only set-up templates; admins see the rest marked "
 test('the list asks the server for set-up templates only when the person is not an admin', async () => {
   const { api } = await mount();
   expect(api.getLetterTemplates).toHaveBeenCalledWith({ setUpOnly: true });
+});
+
+test('target lists match what the backend accepts (no close_date / owner_name; full org list)', () => {
+  const values = L.targetGroups().flatMap((g) => g.options.map((o) => o.value));
+  expect(values).toEqual(expect.arrayContaining(['deal.stage_name', 'deal.status', 'deal.client_name', 'org.signer_name', 'org.zip', 'matter.description', 'payment.6.due_date']));
+  expect(values).not.toEqual(expect.arrayContaining(['deal.close_date']));
+  expect(values).not.toContain('deal.owner_name');
+  expect(values).not.toContain('deal.assigned_to');
+});
+
+test('an unknown 409 is not treated as a record choice', () => {
+  expect(L.choiceFor(apiError(409, 'NO_FIELD_MAP'))).toBeNull();
 });

@@ -6,7 +6,8 @@
  * signed copy", which then opens that document with its Insights panel.
  * "Draft letter" picks one of the firm's Word templates and drafts it for
  * this matter (POST; a repeat returns the existing letter). When the matter
- * has several deals the server lists them and the person picks one.
+ * has several linked records of a kind (deals, fee records, people in a
+ * role), the server lists them and the person picks; LANA never picks.
  *
  * Hidden when the feature is off (404 FEATURE_DISABLED), or when the
  * matter has no letters and the firm has no Word templates. The server enforces who may change what (matter write); a
@@ -88,10 +89,12 @@
   function draftHtml(view) {
     var d = view.draft;
     if (!d.templates.length) return '';
-    var deal = d.deals.length
-      ? '<lex-select size="sm" label="Deal" placeholder="Choose the deal" data-el-draft-deal options="' + esc(JSON.stringify(d.deals)) + '"'
-        + (d.deal ? ' value="' + esc(d.deal) + '"' : '') + '></lex-select>'
-      : '';
+    // One picker per linked record the server asked about (never picked silently).
+    var pickers = Object.keys(d.choices).map(function (field) {
+      var c = d.choices[field];
+      return '<lex-select size="sm" label="' + esc(c.noun) + '" placeholder="' + esc(c.ask) + '" data-el-draft-choice="' + esc(field) + '"'
+        + ' options="' + esc(JSON.stringify(c.options)) + '"' + (c.value ? ' value="' + esc(c.value) + '"' : '') + '></lex-select>';
+    }).join('');
     var message = d.error
       ? '<p class="el-message el-message--error" role="alert">' + esc(d.error) + '</p>'
       : (d.notice ? '<p class="el-message" role="status">' + esc(d.notice) + '</p>' : '');
@@ -100,7 +103,7 @@
       + '<div class="el-link">'
       + '<lex-select size="sm" label="Template" placeholder="Choose a letter template" searchable data-el-draft-template options="' + esc(JSON.stringify(d.templates)) + '"'
       + (d.template ? ' value="' + esc(d.template) + '"' : '') + '></lex-select>'
-      + deal
+      + pickers
       + '<lex-btn variant="' + (view.letters.length ? 'secondary' : 'primary') + '" size="sm" data-el-draft' + (d.busy ? ' disabled loading' : '') + '>Draft letter</lex-btn>'
       + '</div>' + message + '</div>';
   }
@@ -133,7 +136,7 @@
     var o = opts || {};
     if (!host || !o.api || typeof o.api.getEngagementLetters !== 'function' || !L()) return { available: false, letters: 0 };
     var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [],
-      draft: { templates: [], deals: [], template: '', deal: '', busy: false, error: '', notice: '' } };
+      draft: { templates: [], choices: {}, template: '', busy: false, error: '', notice: '' } };
     var data;
     try {
       data = unwrap(await o.api.getEngagementLetters(o.matterId, { quietStatuses: [404] }));
@@ -179,22 +182,29 @@
     async function draftLetter() {
       var d = view.draft;
       d.template = pickValue('[data-el-draft-template]');
-      d.deal = d.deals.length ? pickValue('[data-el-draft-deal]') : '';
+      var picked = {};
+      var unanswered = '';
+      Object.keys(d.choices).forEach(function (field) {
+        d.choices[field].value = pickValue('[data-el-draft-choice="' + field + '"]');
+        picked[field] = d.choices[field].value;
+        if (!picked[field] && !unanswered) unanswered = d.choices[field].ask;
+      });
       d.notice = ''; d.error = '';
       if (!d.template) { d.error = 'Choose a template first.'; draw(); return; }
-      if (d.deals.length && !d.deal) { d.error = 'Choose the deal this letter is for.'; draw(); return; }
+      if (unanswered) { d.error = unanswered; draw(); return; }
       d.busy = true;
       draw();
       try {
-        var result = unwrap(await o.api.createEngagementLetter(o.matterId, L().draftRequest(d.template, d.deal)));
+        var result = unwrap(await o.api.createEngagementLetter(o.matterId, L().draftRequest(d.template, picked)));
         var fresh = unwrap(await o.api.getEngagementLetters(o.matterId, { quietStatuses: [404] }));
         if (fresh && Array.isArray(fresh.letters)) view.letters = fresh.letters;
         else if (result && result.id && !view.letters.some(function (l) { return l.id === result.id; })) view.letters = view.letters.concat([result]);
         await loadFieldMaps();
-        d.deals = []; d.deal = '';
+        d.choices = {};
         d.notice = L().draftResultText(result);
       } catch (error) {
-        if (L().codeOf(error) === 'DEAL_REF_REQUIRED') d.deals = L().dealOptions(error);
+        var choice = L().choiceFor(error);
+        if (choice) d.choices[choice.field] = { noun: choice.noun, ask: choice.ask, options: choice.options, value: '' };
         d.error = L().errorText(error);
       }
       d.busy = false;
