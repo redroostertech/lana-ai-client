@@ -146,22 +146,16 @@ function mountLetterPanel(context, automation) {
     automation,
     isAdmin: isAdminUser(context),
     connectors: context.state.connectors || [],
-    // The step's config goes back through the builder's update route.
+    // PUT /api/v1/automations/:id { config }: the whole config with the
+    // step inside actions[]. A non-admin gets the server's 403 message.
     saveConfig: async (actionIndex, config) => {
-      const next = JSON.parse(JSON.stringify(automation.automation_config || {}));
-      next.actions[actionIndex] = { ...next.actions[actionIndex], config };
-      await fetchJson(`/api/automations/${id}`, {
+      const request = letters().stepSaveRequest(context.state.libraryDetail.automationId, automation, actionIndex, config);
+      await fetchJson(request.url, {
         method: 'PUT',
-        headers: authHeaders(),
-        body: JSON.stringify({
-          automation_name: automation.automation_name,
-          automation_type: automation.automation_type || 'automation',
-          category: automation.category || 'Automation',
-          description: automation.automation_description || '',
-          config: next
-        })
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(request.body)
       });
-      automation.automation_config = next;
+      automation.automation_config = request.body.config;
     },
     execute: (body) => fetchJson(`/api/v1/automations/${id}/execute`, {
       method: 'POST',

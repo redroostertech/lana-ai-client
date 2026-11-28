@@ -191,3 +191,28 @@ test('the Firm Handbook leaves out payment schedules while that switch is off, a
   expect(read('js/firm-handbook.js')).toContain("window.LanaFeatures.isOn('payment_schedules')");
   expect(read('js/shared/setup-banner.js')).toContain("global.LanaFeatures.isOn('value_mappings') === false");
 });
+
+test('saving the letter step: PUT the whole automation config with the step inside actions[]', () => {
+  const automation = { automation_config: { trigger: { event_type: 'matter_intake.record_resolved' }, actions: [{ action_id: 'notify', action_type: 'notify', config: {} }, { action_id: 'draft-letter', action_type: 'document.draftFromTemplate', config: { template_document_id: 't-0' } }] } };
+  const request = L.stepSaveRequest('a 1', automation, 1, { template_document_id: 't-1', field_map_version: 'latest' });
+  expect(request.url).toBe('/api/v1/automations/a%201');
+  expect(request.body).toEqual({ config: { trigger: { event_type: 'matter_intake.record_resolved' }, actions: [{ action_id: 'notify', action_type: 'notify', config: {} },
+    { action_id: 'draft-letter', action_type: 'document.draftFromTemplate', config: { template_document_id: 't-1', field_map_version: 'latest' } }] } });
+  // The automation itself is not changed until the save works.
+  expect(automation.automation_config.actions[1].config.template_document_id).toBe('t-0');
+  const detail = require('fs').readFileSync(require('path').join(__dirname, '../../src/automation/js/views/library-detail.js'), 'utf8');
+  expect(detail).toContain('letters().stepSaveRequest(');
+  expect(detail).not.toContain('automation_name: automation.automation_name,\n          automation_type');
+});
+
+test("a 403 on save shows the server's own words", () => {
+  const forbidden = Object.assign(new Error('Forbidden'), { status: 403, code: 'FORBIDDEN', data: { error: { code: 'FORBIDDEN', message: 'Only system admins and org admins can change which letter an automation drafts.' } } });
+  expect(L.errorText(forbidden)).toBe('Only system admins and org admins can change which letter an automation drafts.');
+});
+
+test("the automations app's errors (error.payload) read the same way", () => {
+  const appError = Object.assign(new Error('Request failed'), { status: 403, payload: { error: { code: 'FORBIDDEN', message: 'Only system admins and org admins can change which letter an automation drafts.' } } });
+  expect(L.errorText(appError)).toBe('Only system admins and org admins can change which letter an automation drafts.');
+  const off = Object.assign(new Error('x'), { status: 404, payload: { error: { code: 'FEATURE_DISABLED' } } });
+  expect(L.isFeatureOff(off)).toBe(true);
+});

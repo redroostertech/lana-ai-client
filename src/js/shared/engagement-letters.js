@@ -19,8 +19,10 @@
   var DOT = ' · ';
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+  // api.js errors carry data; the automations app's fetchJson errors carry payload.
   function errorBody(error) {
-    var data = error && error.data && typeof error.data === 'object' ? error.data : {};
+    var raw = error && (error.data || error.payload);
+    var data = raw && typeof raw === 'object' ? raw : {};
     return data.error && typeof data.error === 'object' ? data.error : data;
   }
 
@@ -272,6 +274,14 @@
     return null;
   }
 
+  /** PUT /api/v1/automations/:id { config }: the whole config, the step's new config inside actions[]. */
+  function stepSaveRequest(automationId, automation, actionIndex, stepConfig) {
+    var config = JSON.parse(JSON.stringify((automation && automation.automation_config) || {}));
+    config.actions = Array.isArray(config.actions) ? config.actions : [];
+    config.actions[actionIndex] = Object.assign({}, config.actions[actionIndex] || {}, { config: stepConfig });
+    return { url: '/api/v1/automations/' + encodeURIComponent(automationId), body: { config: config } };
+  }
+
   function copyName(name) {
     return String(name || 'Automation') + ' (copy)';
   }
@@ -369,6 +379,7 @@
     versionRows: versionRows,
     LETTER_STEP: LETTER_STEP,
     letterStep: letterStep,
+    stepSaveRequest: stepSaveRequest,
     copyName: copyName,
     stepConfig: stepConfig,
     previewText: previewText,
