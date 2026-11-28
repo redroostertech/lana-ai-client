@@ -94,3 +94,12 @@ describe('fees', () => {
     expect(P.cardPlan({ schedule: null, fees })).toEqual({ merged: false, title: '' });
   });
 });
+
+describe('amount labels from the server', () => {
+  test('an amount shows; with none, the server\'s amount_label; "From the signed letter" only when both are missing', () => {
+    expect(P.stepRow(step({ amount: 1500, amount_label: null, amount_rule: { kind: 'fixed', value: 1500 } }), money).amount).toBe('$1,500');
+    expect(P.stepRow(step({ amount: null, amount_label: '40% of the total fee', amount_rule: { kind: 'percent', value: 40 } }), money).amount).toBe('40% of the total fee');
+    expect(P.stepRow(step({ amount: null, amount_label: 'The rest of the fee', amount_rule: { kind: 'remainder' } }), money).amount).toBe('The rest of the fee');
+    expect(P.stepRow(step({ amount: null }), money).amount).toBe('From the signed letter');
+  });
+});

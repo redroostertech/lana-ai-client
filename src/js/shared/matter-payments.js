@@ -49,7 +49,9 @@
       id: s.record_id,
       // The server's step name; the payment type in words only when it is missing.
       name: present(s.step_name) ? String(s.step_name) : words(s.payment_type) || 'Payment',
-      amount: present(s.amount) ? format(Number(s.amount)) : 'From the signed letter',
+      // The amount; else the server's amount_label; "From the signed letter"
+      // only for older steps that carry neither.
+      amount: present(s.amount) ? format(Number(s.amount)) : (present(s.amount_label) ? String(s.amount_label) : 'From the signed letter'),
       due: present(s.due_date) ? 'Due ' + dayText(s.due_date) : (s.due_date_basis_label ? String(s.due_date_basis_label) : 'No due date yet'),
       tag: tag,
       status: status,
