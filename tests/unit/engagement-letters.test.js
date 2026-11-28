@@ -161,3 +161,28 @@ describe('letter automation', () => {
     expect(L.findRunResult({ output: { steps: [{ output: { mode: 'event', drafted: [] } }] } })).toMatchObject({ mode: 'event' });
   });
 });
+
+describe('feature probe (pages with no matter to ask about)', () => {
+  const fresh = () => { jest.resetModules(); return require('../../src/js/shared/engagement-letters.js'); };
+  test('asks once; FEATURE_DISABLED means off, any other answer means on', async () => {
+    const M = fresh();
+    const api = { getEngagementLetters: jest.fn(() => Promise.reject(Object.assign(new Error('off'), { status: 404, code: 'FEATURE_DISABLED' }))) };
+    expect(M.featureKnownOff()).toBe(false);
+    expect(await M.probeFeature(api)).toBe(false);
+    expect(await M.probeFeature(api)).toBe(false);
+    expect(api.getEngagementLetters).toHaveBeenCalledTimes(1);
+    expect(M.featureKnownOff()).toBe(true);
+    const on = fresh();
+    expect(await on.probeFeature({ getEngagementLetters: jest.fn(() => Promise.reject(Object.assign(new Error('nf'), { status: 404, code: 'NOT_FOUND' }))) })).toBe(true);
+    expect(on.featureKnownOff()).toBe(false);
+  });
+});
+
+test('the automations app hides Duplicate while the feature is off', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const detail = fs.readFileSync(path.join(__dirname, '../../src/automation/js/views/library-detail.js'), 'utf8');
+  const list = fs.readFileSync(path.join(__dirname, '../../src/automation/js/views/library.js'), 'utf8');
+  expect(detail).toContain('featureKnownOff()');
+  expect(list).toContain('featureKnownOff()');
+});

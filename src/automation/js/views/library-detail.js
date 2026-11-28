@@ -1988,7 +1988,7 @@ export function renderLibraryDetail(context) {
             <lex-btn variant="primary" size="sm" data-ld-run-now>Run Now</lex-btn>
             <lex-btn variant="secondary" size="sm" data-ld-edit data-ld-edit-automation="${escapeAttribute(ld.automationId || '')}">Edit</lex-btn>
             <lex-btn variant="ghost" size="sm" data-ld-attach-to-matter title="Attach this automation to a matter">Attach to Matter</lex-btn>
-            <lex-btn variant="ghost" size="sm" data-ld-duplicate>Duplicate</lex-btn>
+            ${letters() && letters().featureKnownOff() ? '' : '<lex-btn variant="ghost" size="sm" data-ld-duplicate>Duplicate</lex-btn>'}
             <lex-btn variant="ghost" size="sm" data-ld-toggle-activation>
               ${isEnabled ? 'Deactivate' : 'Activate'}
             </lex-btn>
@@ -2029,6 +2029,11 @@ export function renderLibraryDetail(context) {
   });
   if (activeStepId) afterStepTabRender(context, activeStepId);
   if (activeTab === 'letter' && letterTab) mountLetterPanel(context, automation);
+  // Copying and letter drafting are part of engagement letters: when the
+  // feature is off, Duplicate goes away (one probe per page).
+  if (letters() && window.api && !letters().featureKnownOff()) {
+    letters().probeFeature(window.api).then((on) => { if (!on) context.renderCurrentView(); });
+  }
 }
 
 // ---------------------------------------------------------------------------
