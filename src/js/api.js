@@ -122,6 +122,22 @@ function isFramedWindow() {
   try { return !!window.top && window.top !== window; } catch (_e) { return true; }
 }
 
+// An upload refusal in plain words: 413 = too large; LIMIT_UNEXPECTED_FILE =
+// the file went under the wrong form field (an app bug, not the person's).
+// Error bodies are { error: { code, message } } or { detail }.
+function uploadFailure(status, body, fallback) {
+  const err = body && typeof body.error === 'object' && body.error ? body.error : {};
+  const code = err.code || (body && body.code) || '';
+  let message = (body && body.detail) || err.message || (body && typeof body.error === 'string' ? body.error : '') || fallback;
+  if (status === 413) message = 'This file is too large to upload.';
+  else if (code === 'LIMIT_UNEXPECTED_FILE') message = "The file couldn't be uploaded. Try again; if it keeps happening, tell support.";
+  const failure = new Error(message);
+  failure.status = status;
+  failure.code = code;
+  failure.data = body;
+  return failure;
+}
+
 class ApiClient {
   constructor() {
     // In a frame, read the token from the top window's bridge on every use
@@ -2543,8 +2559,8 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || error.error || 'Upload failed');
+      const error = await response.json().catch(() => ({}));
+      throw uploadFailure(response.status, error, 'Upload failed');
     }
 
     const data = await response.json();
@@ -2630,8 +2646,8 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Batch upload failed' }));
-      throw new Error(error.detail || error.error || 'Failed to upload documents');
+      const error = await response.json().catch(() => ({}));
+      throw uploadFailure(response.status, error, 'Failed to upload documents');
     }
 
     const result = await response.json();
@@ -3997,6 +4013,16 @@ class ApiClient {
 
   async getEngagementLetters(matterId, options) {
     return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', options || {});
+  }
+
+  // 201 new draft / 200 already drafted ({ success, data: { ...letter, created, missing_count } }).
+  async createEngagementLetter(matterId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', body);
+  }
+
+  // Firm Word templates (rows carry is_template) for the draft picker.
+  async getLetterTemplates() {
+    return this.get('/api/v1/storage/library/files?is_template=true&extensions=docx&page=1&page_size=100&sort_by=updated_at&sort_order=desc');
   }
 
   async saveEngagementLetterValues(matterId, letterId, body) {

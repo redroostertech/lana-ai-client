@@ -40,6 +40,10 @@
     DRAFT_EDITED: 'Someone edited the draft file. Open it to check, then try again.',
     LETTER_SIGNED: "This letter is signed; it can't be changed.",
     DRAFT_MISSING: 'The draft file is missing, so the values could not be saved into it.',
+    TEMPLATE_NOT_DOCX: 'Letters can only be drafted from a Word (.docx) template.',
+    NO_FIELD_MAP: "This template isn't set up yet. An admin can set it up from the file's menu: Set up as engagement letter.",
+    DEAL_REF_REQUIRED: 'This matter has more than one deal. Choose the deal this letter is for.',
+    LIMIT_UNEXPECTED_FILE: "The file couldn't be uploaded. Try again; if it keeps happening, tell support.",
   };
 
   /** An error in plain words. */
@@ -50,9 +54,76 @@
       return 'Someone saved version ' + d.latest_version + ' while you were editing version ' + d.base_version
         + '. Load the latest version, then make your changes again.';
     }
+    if (code === 'TEMPLATE_TAGS_UNREADABLE') {
+      var tags = tagList(errorBody(error).details);
+      return "LANA couldn't read some {{ }} tags in this template" + (tags ? ': ' + tags : '')
+        + '. Fix them in Word (each tag needs matching {{ and }} and no line breaks inside), then upload the template again.';
+    }
     if (ERROR_TEXT[code]) return ERROR_TEXT[code];
+    if (error && error.status === 413) return 'This file is too large to upload.';
     var message = errorBody(error).message || (error && error.message) || '';
+    if (error && error.status === 403 && !errorBody(error).message) return "You don't have access to change this matter.";
     return message ? String(message) : 'Something went wrong. Try again.';
+  }
+
+  function tagList(details) {
+    var tags = details && Array.isArray(details.tags) ? details.tags : [];
+    return tags.map(function (t) { return String(t && typeof t === 'object' ? (t.raw || t.tag || t.name || '') : t); })
+      .filter(Boolean).slice(0, 8).join(', ');
+  }
+
+  // ── Drafting a letter (POST /matters/:id/engagement-letters) ──
+
+  /** Word templates (is_template rows) as picker options, newest first as sent. */
+  function templateOptions(files) {
+    var seen = {};
+    return (files || []).filter(function (f) {
+      var id = f && (f.id || f.document_id);
+      var name = f && (f.filename || f.original_filename || f.name || f.title || '');
+      if (!id || !f.is_template || seen[id] || !/\.docx$/i.test(String(name))) return false;
+      seen[id] = true;
+      return true;
+    }).map(function (f) {
+      return { value: String(f.id || f.document_id), label: f.filename || f.original_filename || f.name || f.title };
+    });
+  }
+
+  /** The deals a 409 DEAL_REF_REQUIRED lists, as picker options. */
+  function dealOptions(error) {
+    var deals = (errorBody(error).details || {}).deals;
+    return (Array.isArray(deals) ? deals : []).filter(function (d) { return d && d.external_id; }).map(function (d, i) {
+      var name = d.name || d.title || d.label || d.deal_name || ('Deal ' + (i + 1));
+      var extra = [d.stage, d.amount !== undefined && d.amount !== null ? '$' + Number(d.amount).toLocaleString('en-US') : '']
+        .filter(Boolean).join(DOT);
+      return {
+        value: JSON.stringify({ connector_id: d.connector_id, entity_type: d.entity_type, external_id: d.external_id }),
+        label: extra ? name + DOT + extra : name
+      };
+    });
+  }
+
+  function draftRequest(templateId, dealValue) {
+    var body = { template_document_id: templateId };
+    if (dealValue) {
+      try { body.deal_ref = JSON.parse(dealValue); } catch (e) { /* not a deal choice */ }
+    }
+    return body;
+  }
+
+  /** What happened, in plain words, after a draft request. */
+  function draftResultText(data) {
+    var d = data || {};
+    var missing = Number(d.missing_count) || 0;
+    var head = d.created === false ? 'This letter was already drafted.' : 'Letter drafted.';
+    return missing > 0 ? head + ' ' + missing + (missing === 1 ? ' field needs' : ' fields need') + ' filling.' : head;
+  }
+
+  /** Mark-as-template success that can't use some tags for contact fill. */
+  function contactFillNotice(data) {
+    var fill = data && data.contact_fill;
+    if (!fill || fill.readable !== false) return '';
+    var tags = tagList({ tags: fill.unreadable_tags });
+    return String(fill.message || 'The template was saved, but contact fill cannot use some of its tags.') + (tags && String(fill.message || '').indexOf(tags) === -1 ? ' (' + tags + ')' : '');
   }
 
   // A plain date reads as written; a timestamp reads as the viewer's local day.
@@ -393,5 +464,10 @@
     eventRunText: eventRunText,
     findRunResult: findRunResult,
     dayText: dayText,
+    templateOptions: templateOptions,
+    dealOptions: dealOptions,
+    draftRequest: draftRequest,
+    draftResultText: draftResultText,
+    contactFillNotice: contactFillNotice,
   };
 });

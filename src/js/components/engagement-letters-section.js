@@ -4,9 +4,12 @@
  * Viewer), the missing values form (saved with PUT; person values win and
  * the draft gets a new version), instructions for a person, and "Link
  * signed copy", which then opens that document with its Insights panel.
+ * "Draft letter" picks one of the firm's Word templates and drafts it for
+ * this matter (POST; a repeat returns the existing letter). When the matter
+ * has several deals the server lists them and the person picks one.
  *
- * Hidden when the feature is off (404 FEATURE_DISABLED) or the matter has
- * no letters. The server enforces who may change what (matter write); a
+ * Hidden when the feature is off (404 FEATURE_DISABLED), or when the
+ * matter has no letters and the firm has no Word templates. The server enforces who may change what (matter write); a
  * refusal shows in plain words. Words and request bodies come from
  * js/shared/engagement-letters.js (window.LanaEngagementLetters).
  *
@@ -82,10 +85,31 @@
       + '</article>';
   }
 
+  function draftHtml(view) {
+    var d = view.draft;
+    if (!d.templates.length) return '';
+    var deal = d.deals.length
+      ? '<lex-select size="sm" label="Deal" placeholder="Choose the deal" data-el-draft-deal options="' + esc(JSON.stringify(d.deals)) + '"'
+        + (d.deal ? ' value="' + esc(d.deal) + '"' : '') + '></lex-select>'
+      : '';
+    var message = d.error
+      ? '<p class="el-message el-message--error" role="alert">' + esc(d.error) + '</p>'
+      : (d.notice ? '<p class="el-message" role="status">' + esc(d.notice) + '</p>' : '');
+    return '<div class="el-draft">'
+      + (view.letters.length ? '' : '<p class="el-muted">No engagement letter yet.</p>')
+      + '<div class="el-link">'
+      + '<lex-select size="sm" label="Template" placeholder="Choose a letter template" searchable data-el-draft-template options="' + esc(JSON.stringify(d.templates)) + '"'
+      + (d.template ? ' value="' + esc(d.template) + '"' : '') + '></lex-select>'
+      + deal
+      + '<lex-btn variant="' + (view.letters.length ? 'secondary' : 'primary') + '" size="sm" data-el-draft' + (d.busy ? ' disabled loading' : '') + '>Draft letter</lex-btn>'
+      + '</div>' + message + '</div>';
+  }
+
   function sectionHtml(view) {
     return '<section class="el-section" aria-labelledby="elSectionTitle">'
       + '<h4 id="elSectionTitle" class="el-section__title">Engagement letter</h4>'
       + view.letters.map(function (letter) { return letterHtml(L().letterModel(letter, view.fieldMaps[fieldMapKey(letter)]), view); }).join('')
+      + draftHtml(view)
       + '</section>';
   }
 
@@ -108,7 +132,8 @@
   async function mount(host, opts) {
     var o = opts || {};
     if (!host || !o.api || typeof o.api.getEngagementLetters !== 'function' || !L()) return { available: false, letters: 0 };
-    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [] };
+    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [],
+      draft: { templates: [], deals: [], template: '', deal: '', busy: false, error: '', notice: '' } };
     var data;
     try {
       data = unwrap(await o.api.getEngagementLetters(o.matterId, { quietStatuses: [404] }));
@@ -119,19 +144,62 @@
       return { available: !L().isFeatureOff(error), letters: 0 };
     }
     view.letters = data && Array.isArray(data.letters) ? data.letters : [];
-    if (!view.letters.length) {
+    if (typeof o.api.createEngagementLetter === 'function' && typeof o.api.getLetterTemplates === 'function') {
+      try {
+        var files = await o.api.getLetterTemplates();
+        var rows = files && (files.files || files.documents || (files.data && files.data.files)) || [];
+        view.draft.templates = L().templateOptions(rows);
+      } catch (e) { view.draft.templates = []; }
+    }
+    if (!view.letters.length && !view.draft.templates.length) {
       host.hidden = true;
       host.innerHTML = '';
       return { available: true, letters: 0 };
     }
+    await loadFieldMaps();
+
+    function loadFieldMaps() {
+      return Promise.all(view.letters.map(fieldMapFor));
+    }
+
     // Input types come from each letter's field map version.
-    await Promise.all(view.letters.map(function (letter) {
+    function fieldMapFor(letter) {
       var key = fieldMapKey(letter);
       if (view.fieldMaps[key] !== undefined || typeof o.api.getFieldMap !== 'function' || !letter.template) return null;
       view.fieldMaps[key] = null;
       return o.api.getFieldMap(letter.template.document_id, letter.field_map ? letter.field_map.version : 'latest')
         .then(function (r) { view.fieldMaps[key] = unwrap(r); }, function () { view.fieldMaps[key] = null; });
-    }));
+    }
+
+    function pickValue(selector) {
+      var el = host.querySelector(selector);
+      return el ? String(el.value || '') : '';
+    }
+
+    async function draftLetter() {
+      var d = view.draft;
+      d.template = pickValue('[data-el-draft-template]');
+      d.deal = d.deals.length ? pickValue('[data-el-draft-deal]') : '';
+      d.notice = ''; d.error = '';
+      if (!d.template) { d.error = 'Choose a template first.'; draw(); return; }
+      if (d.deals.length && !d.deal) { d.error = 'Choose the deal this letter is for.'; draw(); return; }
+      d.busy = true;
+      draw();
+      try {
+        var result = unwrap(await o.api.createEngagementLetter(o.matterId, L().draftRequest(d.template, d.deal)));
+        var fresh = unwrap(await o.api.getEngagementLetters(o.matterId, { quietStatuses: [404] }));
+        if (fresh && Array.isArray(fresh.letters)) view.letters = fresh.letters;
+        else if (result && result.id && !view.letters.some(function (l) { return l.id === result.id; })) view.letters = view.letters.concat([result]);
+        await loadFieldMaps();
+        d.deals = []; d.deal = '';
+        d.notice = L().draftResultText(result);
+      } catch (error) {
+        if (L().codeOf(error) === 'DEAL_REF_REQUIRED') d.deals = L().dealOptions(error);
+        d.error = L().errorText(error);
+      }
+      d.busy = false;
+      draw();
+    }
 
     function draw() {
       host.innerHTML = sectionHtml(view);
@@ -194,7 +262,9 @@
         var saveBtn = target.closest('[data-el-save]');
         if (saveBtn) { save(saveBtn.getAttribute('data-el-save')); return; }
         var linkBtn = target.closest('[data-el-link]');
-        if (linkBtn) linkSigned(linkBtn.getAttribute('data-el-link'));
+        if (linkBtn) { linkSigned(linkBtn.getAttribute('data-el-link')); return; }
+        var draftBtn = target.closest('[data-el-draft]');
+        if (draftBtn && !view.draft.busy) draftLetter();
       });
     }
     draw();
