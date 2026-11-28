@@ -49,6 +49,15 @@
 
   async function draw(node) {
     if (!node) return;
+    // Value mappings switched off for this firm: no banner, no request.
+    if (global.LanaFeatures) {
+      await global.LanaFeatures.load(global.api);
+      if (global.LanaFeatures.isOn('value_mappings') === false) {
+        node.hidden = true;
+        node.innerHTML = '';
+        return;
+      }
+    }
     // Nobody else sees the banner, and the summary is not asked for.
     if (!canManageMappings()) {
       node.hidden = true;

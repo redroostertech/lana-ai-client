@@ -2181,6 +2181,7 @@
         '</div>' +
         '<div class="wsum-col">' +
           buildInformationCardHtml(matter) +
+          '<div id="wsumEngagementSlot"></div>' +
           activityCardHtml +
           '<lex-card heading="Types of work" subtitle="Distribution of work items by type"' + wsumLanaCardAttrs('types_of_work', 'Types of work', {
             type_counts: typeCounts,
@@ -2193,6 +2194,7 @@
       '</div>';
 
     container.innerHTML = kpiHtml + chipsHtml + gridHtml;
+    placeEngagementSection(matter);
 
     // Fill the Details/Context placeholders so their cards (Shared With,
     // Custom Fields, Linked Matters, Connected Data) flow into the columns.
@@ -2653,7 +2655,10 @@
               '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
               '<p class="text-xs text-gray-500 mt-0.5">Upload source files and review generated work product for this workspace.</p>' +
             '</div>' +
-            '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+            '<div class="flex items-center gap-2">' +
+              '<lex-btn id="workspaceUploadTemplatesBtn" variant="secondary" size="sm" leading-icon="upload">Upload templates</lex-btn>' +
+              '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+            '</div>' +
           '</div>' +
           '<div id="drawerEmptyDropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 hover:lex-border-accent transition-colors cursor-pointer mb-6">' +
             '<input type="file" id="drawerEmptyFileInput" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pptx,.ppt" class="hidden">' +
@@ -2672,6 +2677,7 @@
       setupDrawerUpload(matter, 'drawerEmptyDropZone', 'drawerEmptyFileInput');
       bindWorkspaceNewDocumentButton(matter);
       mountMatterDocumentsView(matter, documents, orphanedFiles);
+      checkLettersAvailable();
       return;
     }
 
@@ -2686,7 +2692,10 @@
             '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
             '<p class="text-xs text-gray-500 mt-0.5">Manage uploaded files, templates, and generated work product.</p>' +
           '</div>' +
-          '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+          '<div class="flex items-center gap-2">' +
+            '<lex-btn id="workspaceUploadTemplatesBtn" variant="secondary" size="sm" leading-icon="upload">Upload templates</lex-btn>' +
+            '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+          '</div>' +
         '</div>' +
         '<div id="drawerDocDropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-4 hover:lex-border-accent transition-colors cursor-pointer">' +
           '<input type="file" id="drawerDocFileInput" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pptx,.ppt" class="hidden">' +
@@ -2707,11 +2716,147 @@
     setupDrawerUpload(matter, 'drawerDocDropZone', 'drawerDocFileInput');
     bindWorkspaceNewDocumentButton(matter);
     mountMatterDocumentsView(matter, documents, orphanedFiles);
+    checkLettersAvailable();
+  }
+
+  // Engagement letters on this matter (js/components/engagement-letters-
+  // section.js): hidden when the feature is off or there are none. Whether
+  // the feature is on also decides "Set up as engagement letter" on
+  // template documents (admins only).
+  var _engagementLettersAvailable = false;
+
+  // Fees and payment steps (js/components/matter-payments-section.js),
+  // beside the engagement letters; hidden when the routes answer 404.
+  function mountMatterPayments(matter) {
+    var host = document.getElementById('matterPaymentsHost');
+    if (!host || !window.LanaMatterPaymentsSection || !matter) return;
+    var schedules = window.LanaFeatures ? window.LanaFeatures.isOn('payment_schedules') : null;
+    var letters = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
+    // The fees show while either switch is on, or whenever the server
+    // returns a fee record or payments.
+    window.LanaMatterPaymentsSection.mount(host, {
+      api: api,
+      matterId: matter.matter_id,
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+      schedule: schedules !== false,
+      feesSwitchOn: schedules !== false || letters !== false
+    });
+  }
+
+  // The engagement letter and "Fees and payments" live on the Summary tab
+  // (right column, under Information). The section's node is kept across
+  // Summary redraws and mounted once per matter; a documents refresh remounts
+  // it so "Link signed copy" lists the new files. Each part hides itself when
+  // its feature is off or there is nothing to show.
+  var _engagementNode = null;
+  var _engagementMatterId = null;
+
+  function placeEngagementSection(matter) {
+    var slot = document.getElementById('wsumEngagementSlot');
+    if (!slot || !matter) return;
+    var fresh = !_engagementNode || _engagementMatterId !== matter.matter_id;
+    if (fresh) {
+      _engagementNode = document.createElement('div');
+      _engagementNode.className = 'wsum-engagement';
+      _engagementNode.setAttribute('data-testid', 'workspace-summary-engagement');
+      _engagementNode.innerHTML = '<div id="engagementLettersHost" class="el-host" hidden></div>'
+        + '<div id="matterPaymentsHost" class="mp-host" hidden></div>';
+      _engagementMatterId = matter.matter_id;
+    }
+    slot.replaceWith(_engagementNode);
+    if (fresh) mountEngagementLetters(matter, (currentMatterData && currentMatterData.documents) || []);
+  }
+
+  // The Documents tab only needs to know whether letters are on (for "Set up
+  // as engagement letter" on template files).
+  function checkLettersAvailable() {
+    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
+    features.then(function () {
+      var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
+      if (lettersOn !== null || typeof api.getEngagementLetters !== 'function' || !currentMatterData || !currentMatterData.matter) return lettersOn === true;
+      return api.getEngagementLetters(currentMatterData.matter.matter_id, { quietStatuses: [404] })
+        .then(function () { return true; }, function (error) {
+          return !(window.LanaEngagementLetters && window.LanaEngagementLetters.isFeatureOff(error));
+        });
+    }).then(function (available) {
+      var was = _engagementLettersAvailable;
+      _engagementLettersAvailable = !!available;
+      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
+        _matterDocsViewInstance.render();
+      }
+    });
+  }
+
+  function runLetterSuggestion(action, matter) {
+    var payments = document.getElementById('matterPaymentsHost');
+    if (action === 'add_contact') { openAddContactModal(matter.matter_id); return; }
+    if (action === 'edit_matter') { openEditMatterModal(matter); return; }
+    if (action === 'create_steps' || action === 'show_fees') {
+      if (!payments || payments.hidden) {
+        if (Lex.Toast && Lex.Toast.info) Lex.Toast.info('Fees and payments are not set up for this firm yet.');
+        return;
+      }
+      payments.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      var generate = action === 'create_steps' ? payments.querySelector('[data-mp-generate]') : null;
+      if (generate) generate.click();
+    }
+  }
+
+  function mountEngagementLetters(matter, documents) {
+    // Feature switches (GET /api/v1/config/features), read once per page.
+    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
+    features.then(function () { mountLetterSections(matter, documents); });
+  }
+
+  function mountLetterSections(matter, documents) {
+    mountMatterPayments(matter);
+    var host = document.getElementById('engagementLettersHost');
+    if (!host || !window.LanaEngagementLettersSection || !matter) return;
+    var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
+    if (lettersOn === false) {
+      _engagementLettersAvailable = false;
+      return;
+    }
+    window.LanaEngagementLettersSection.mount(host, {
+      api: api,
+      matterId: matter.matter_id,
+      // Admins (system and org) also see templates that still need setup.
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+      documents: (documents || []).map(function (doc) {
+        return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
+      }),
+      onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
+      // "To fill the missing values" buttons, generated per letter from its field map.
+      onSuggest: function (action) { runLetterSuggestion(action, matter); }
+    }).then(function (result) {
+      var was = _engagementLettersAvailable;
+      _engagementLettersAvailable = lettersOn === true || !!(result && result.available);
+      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
+        _matterDocsViewInstance.render();
+      }
+    });
   }
 
   // "New Document" opens the shared creation modal fixed to this workspace,
   // then hands the created file to the LANA File Editor.
+  // "Upload templates" (js/components/template-upload.js): several .docx
+  // templates at once; admins can share them with the whole firm.
+  function bindUploadTemplatesButton(matter) {
+    var button = document.getElementById('workspaceUploadTemplatesBtn');
+    if (!button) return;
+    if (!window.LanaTemplateUpload) { button.hidden = true; return; }
+    button.addEventListener('click', function () {
+      window.LanaTemplateUpload.open({
+        api: api,
+        matterId: matter && matter.matter_id,
+        isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+        onDone: function () { refreshDrawerDocuments(matter.matter_id); }
+      });
+    });
+  }
+
   function bindWorkspaceNewDocumentButton(matter) {
+    bindUploadTemplatesButton(matter);
     var button = document.getElementById('workspaceNewDocumentBtn');
     if (!button) return;
     button.addEventListener('click', function () {
@@ -2765,7 +2910,17 @@
       },
       // The Matter documents header already renders its own "Create with Doc
       // Studio" button, so suppress the component's duplicate one here.
-      enableDocStudio: false
+      enableDocStudio: false,
+      // Admins (Lex.Auth.isAdmin, as Mappings) set up template documents as
+      // engagement letters, only while the feature is on.
+      engagementSetup: {
+        available: function () { return !!(_engagementLettersAvailable && Lex.Auth && Lex.Auth.isAdmin()); },
+        open: function (fileId, file) {
+          if (!window.LanaEngagementTemplateSetup) return;
+          window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,
+            filename: file ? (file.filename || file.original_filename || file.name || '') : '' });
+        }
+      }
     });
     openPendingArtifactDeepLink();
   }
@@ -2918,6 +3073,10 @@
         currentMatterData.documents = documents;
         currentMatterData.docPagination = pagination;
         currentMatterData.orphanedFiles = orphanedFiles;
+      }
+      if (_engagementNode && currentMatterData && currentMatterData.matter && _engagementMatterId === currentMatterData.matter.matter_id
+          && _engagementNode.isConnected) {
+        mountEngagementLetters(currentMatterData.matter, documents);
       }
 
       if (currentMatterData && currentMatterData.matter && getCurrentActiveTab() === 'documents') {
@@ -9582,14 +9741,15 @@
    * Navigate to the dedicated file viewer page with referrer context.
    * @param {string} fileId
    */
-  function _navToFileViewer(fileId, uploads) {
+  // extraParams: { review: 'insights' } opens the document's Insights panel.
+  function _navToFileViewer(fileId, uploads, extraParams) {
     var params = Lex.Nav.getParams();
     var matterId = params.get('id') || '';
     var referrer = 'workspace-details.html?id=' + encodeURIComponent(matterId);
     var context = { referrer: referrer };
     if (uploads && uploads.length > 1) context.uploads = uploads;
     Lex.Nav.go('file-viewer.html', {
-      params: { id: fileId },
+      params: Object.assign({ id: fileId }, extraParams || {}),
       context: context
     });
   }

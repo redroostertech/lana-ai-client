@@ -122,6 +122,22 @@ function isFramedWindow() {
   try { return !!window.top && window.top !== window; } catch (_e) { return true; }
 }
 
+// An upload refusal in plain words: 413 = too large; LIMIT_UNEXPECTED_FILE =
+// the file went under the wrong form field (an app bug, not the person's).
+// Error bodies are { error: { code, message } } or { detail }.
+function uploadFailure(status, body, fallback) {
+  const err = body && typeof body.error === 'object' && body.error ? body.error : {};
+  const code = err.code || (body && body.code) || '';
+  let message = (body && body.detail) || err.message || (body && typeof body.error === 'string' ? body.error : '') || fallback;
+  if (status === 413) message = 'This file is too large to upload.';
+  else if (code === 'LIMIT_UNEXPECTED_FILE') message = "The file couldn't be uploaded. Try again; if it keeps happening, tell support.";
+  const failure = new Error(message);
+  failure.status = status;
+  failure.code = code;
+  failure.data = body;
+  return failure;
+}
+
 class ApiClient {
   constructor() {
     // In a frame, read the token from the top window's bridge on every use
@@ -2543,8 +2559,8 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || error.error || 'Upload failed');
+      const error = await response.json().catch(() => ({}));
+      throw uploadFailure(response.status, error, 'Upload failed');
     }
 
     const data = await response.json();
@@ -2589,7 +2605,9 @@ class ApiClient {
    * @param {Function} onProgress - Progress callback (completed, total)
    * @returns {Promise<Object>} Upload result with stats and results array
    */
-  async uploadDocuments(files, matterId, onProgress = null) {
+  // options: { isTemplate, accessScope ('organization' admins only |
+  // 'workspace' | 'private') }. Each results[] entry reports its own outcome.
+  async uploadDocuments(files, matterId, onProgress = null, options = {}) {
     await this._readyPromise;
 
     const fileArray = Array.from(files);
@@ -2620,6 +2638,8 @@ class ApiClient {
       formData.append('files', file);
     });
     formData.append('matter_id', matterId);
+    if (options && options.isTemplate) formData.append('is_template', 'true');
+    if (options && options.accessScope) formData.append('access_scope', options.accessScope);
 
     const response = await fetch(`${this.baseUrl}/api/v1/storage/files/upload`, {
       method: 'POST',
@@ -2630,8 +2650,8 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Batch upload failed' }));
-      throw new Error(error.detail || error.error || 'Failed to upload documents');
+      const error = await response.json().catch(() => ({}));
+      throw uploadFailure(response.status, error, 'Failed to upload documents');
     }
 
     const result = await response.json();
@@ -3963,6 +3983,93 @@ class ApiClient {
   // options.quietStatuses: statuses the caller handles itself (setup-banner.js).
   async getMappingSummary(options) {
     return this.get('/api/v1/mappings/summary', options || {});
+  }
+
+  // The firm's matter types: { configured, matter_types: [{ key, label,
+  // service_offering_key, connector_ids }] } (matters:read).
+  async getMatterTypes(options) {
+    return this.get('/api/v1/matter-intake/matter-types', options || {});
+  }
+
+  // Feature switches for this firm (js/shared/feature-flags.js caches them).
+  async getFeatures(options) {
+    return this.get('/api/v1/config/features', options || {});
+  }
+
+  // ── Engagement letters (behind FEATURE_ENGAGEMENT_LETTERS; off answers
+  // 404 FEATURE_DISABLED). Views: js/shared/engagement-letters.js.
+  async scanTemplate(matterId, documentId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/documents/' + encodeURIComponent(documentId) + '/template/scan', body || {});
+  }
+
+  async getFieldMapVersions(templateId) {
+    return this.get('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps');
+  }
+
+  // version: a number or 'latest'.
+  async getFieldMap(templateId, version) {
+    return this.get('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps/' + encodeURIComponent(version === undefined ? 'latest' : version));
+  }
+
+  async saveFieldMap(templateId, body) {
+    return this.post('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps', body);
+  }
+
+  async getEngagementLetters(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', options || {});
+  }
+
+  // 201 new draft / 200 already drafted ({ success, data: { ...letter, created, missing_count } }).
+  async createEngagementLetter(matterId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', body);
+  }
+
+  // Firm Word templates (rows carry is_template) for the draft picker.
+  // { setUpOnly: true } lists only templates with a field map (non-admins).
+  async getLetterTemplates(options) {
+    const setUpOnly = options && options.setUpOnly ? '&has_field_map=true' : '';
+    return this.get('/api/v1/storage/library/files?is_template=true&extensions=docx' + setUpOnly + '&page=1&page_size=100&sort_by=updated_at&sort_order=desc');
+  }
+
+  async saveEngagementLetterValues(matterId, letterId, body) {
+    return this.put('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/values', body);
+  }
+
+  async linkSignedEngagementLetter(matterId, letterId, documentId) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/signed', { document_id: documentId });
+  }
+
+  // The copy is inactive and private; copying a letter step needs an admin.
+  async duplicateAutomation(automationId, automationName) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});
+  }
+
+  // ── Payment schedules, milestones and fees on a matter (behind
+  // FEATURE_PAYMENT_SCHEDULES; a hidden matter or the feature off answers
+  // 404). Views: js/shared/matter-payments.js.
+  async getPaymentSchedule(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/payment-schedule', options || {});
+  }
+
+  // Idempotent: { outcome: ok | no_product | no_schedule | type_missing | type_not_attached | has_payments | disabled }.
+  async generatePaymentSchedule(matterId) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/payment-schedule/generate', {});
+  }
+
+  async getMilestones(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones', options || {});
+  }
+
+  async markMilestone(matterId, trigger, occurredOn) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones/' + encodeURIComponent(trigger), { occurred_on: occurredOn });
+  }
+
+  async undoMilestone(matterId, trigger) {
+    return this.delete('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones/' + encodeURIComponent(trigger));
+  }
+
+  async getMatterFees(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/fees', options || {});
   }
 
   // GET /api/v1/vocabularies/:vocabulary -> [{ key, label, parent, description }]

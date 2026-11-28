@@ -1766,7 +1766,7 @@ function openCheckDataModal(templateId) {
     <span class="template-modal-app">${escapeHtml(hint)}</span>
   `).join('');
   els.checkDataModalSteps.innerHTML = [
-    `Verify connectors for ${template.trigger || template.defaults?.triggerEvent || 'the template trigger'}.`,
+    'Check that the apps this automation reads from and writes to are connected.',
     'Confirm auth and runtime readiness for each source.',
     'Return to the template library and continue to Builder.'
   ].map((step, index) => `
@@ -1788,12 +1788,14 @@ function buildTemplateSteps(template) {
     return template.workflowSteps;
   }
 
-  const trigger = template.trigger || template.defaults?.triggerEvent || 'an event';
+  const trigger = template.trigger || template.defaults?.triggerEvent || '';
   const message = template.defaults?.message || template.description || 'Run the configured automation action.';
   const scopeHint = template.scopeHint || 'Choose matter or organization scope and publish.';
+  const sentences = window.AutomationTriggerSentences;
+  const first = sentences ? sentences.triggerSentence(trigger) : 'When the chosen event happens.';
 
   return [
-    `Listen for ${trigger}.`,
+    first,
     message,
     scopeHint
   ];

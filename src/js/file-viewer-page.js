@@ -6074,7 +6074,8 @@
     var service = enrichmentService();
     if (!body || !service) return;
     var vm = service.viewModel(payload);
-    body.innerHTML = service.renderPanelHtml(vm, { conflicts: conflictTexts() });
+    // Fees, payment steps and signing are confirmed by system admins and org admins.
+    body.innerHTML = service.renderPanelHtml(vm, { conflicts: conflictTexts(), canConfirmFees: !!(window.Lex && Lex.Auth && Lex.Auth.isAdmin()) });
     state.enrichment = payload || null;
     // A document that cannot be reviewed (a PDF, an image) still has insights:
     // show the rail with this tab and keep the review workflow out of it.
@@ -6083,7 +6084,11 @@
       rail.classList.add('file-viewer-review-rail--insights-only');
       setReviewRailVisible(true);
       setReviewTab('insights');
+    } else if (state.openInsights && vm.enabled) {
+      setReviewRailVisible(true);
+      setReviewTab('insights');
     }
+    state.openInsights = false;
   }
 
   async function loadEnrichmentPanel(file) {
@@ -6184,6 +6189,8 @@
     // Read file ID from URL params
     var params = Lex.Nav.getParams();
     state.fileId = params.get('id');
+    // ?review=insights (a signed letter just linked): open the Insights panel.
+    state.openInsights = params.get('review') === 'insights';
     var requestedPage = Number(params.get('page'));
     state.citationPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     state.explicitVersionView = params.get('version_view') === '1';

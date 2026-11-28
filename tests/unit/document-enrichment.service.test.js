@@ -291,3 +291,32 @@ describe('fee and payment amounts use the firm currency, with cents only when th
     expect(fee(4500.5)).toBe('$4,500.50');
   });
 });
+
+describe('final fee contract: step names and who confirms', () => {
+  const base = { enabled: true, enrichment: { id: 'e', status: 'completed' } };
+  const pay = (proposed) => ({ id: 'p', target_kind: 'payment', status: 'suggested', proposed, source: { kind: 'read_from_document', confidence: 0.9 }, evidence: { quote: 'Deposit due at signing.' } });
+  test('a payment step reads by its step_name; the payment type label only when the name is missing', () => {
+    const named = enrichment.viewModel(Object.assign({}, base, { suggestions: [pay({ payment_type: 'payment_2', step_index: 1, step_name: 'Design payment', trigger: 'design_meeting', amount: 800, due_date: null, due_date_basis_label: '7 days after the design meeting', estimated: true })] }));
+    expect(named.suggestions.open[0].title).toBe('Design payment');
+    const unnamed = enrichment.viewModel(Object.assign({}, base, { suggestions: [pay({ payment_type: 'final', amount: 800, due_date: null })] }));
+    expect(unnamed.suggestions.open[0].title).toBe('Final payment');
+  });
+  test('only admins confirm fees: others see the values and evidence, with a note instead of Save and Dismiss', () => {
+    const vm = enrichment.viewModel(Object.assign({}, base, { suggestions: [pay({ payment_type: 'deposit', step_name: 'Deposit', amount: 1500, due_date: '2026-12-01' })] }));
+    const viewer = enrichment.renderPanelHtml(vm, { canConfirmFees: false });
+    expect(viewer).toContain('Deposit');
+    expect(viewer).toContain('Deposit due at signing.');
+    expect(viewer).toContain('An admin confirms fees');
+    expect(viewer).not.toContain('data-enrichment-action="accept"');
+    expect(viewer).not.toContain('data-enrichment-action="dismiss"');
+    expect(viewer).not.toContain('data-enrichment-override');
+    const admin = enrichment.renderPanelHtml(vm, { canConfirmFees: true });
+    expect(admin).toContain('data-enrichment-action="accept"');
+    expect(admin).not.toContain('An admin confirms fees');
+  });
+  test('the page passes who may confirm (Lex.Auth.isAdmin)', () => {
+    const fs = require('fs');
+    const page = fs.readFileSync(require('path').join(__dirname, '../../src/js/file-viewer-page.js'), 'utf8');
+    expect(page).toContain('canConfirmFees: !!(window.Lex && Lex.Auth && Lex.Auth.isAdmin())');
+  });
+});

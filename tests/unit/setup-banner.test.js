@@ -80,3 +80,11 @@ test('only admins and org admins see the banner; others get no banner and no req
   expect(node.innerHTML).toBe('');
   expect(window.api.getMappingSummary).not.toHaveBeenCalled();
 });
+
+test('value mappings switched off: no banner and no summary request', async () => {
+  const { window, node } = load(Promise.resolve({ data: sample.summary }));
+  window.LanaFeatures = { load: jest.fn(() => Promise.resolve({})), isOn: (name) => (name === 'value_mappings' ? false : null) };
+  await window.LanaSetupBanner.mount('lanaSetupBanner');
+  expect(node.hidden).toBe(true);
+  expect(window.api.getMappingSummary).not.toHaveBeenCalled();
+});

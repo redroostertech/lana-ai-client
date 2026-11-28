@@ -467,3 +467,51 @@
   font-size: 0.8125rem;
   color: var(--lex-text-secondary);
 }
+
+/* Payment schedule form (firm-handbook-structured-forms.js, fh-ps-*). */
+.fh-ps-grid,
+.fh-ps-step__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.75rem;
+}
+
+.fh-ps-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 1rem 0 0.75rem;
+}
+
+.fh-ps-step {
+  padding: 0.75rem;
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: 10px;
+  background: var(--lex-bg-secondary);
+}
+
+.fh-ps-step__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.fh-ps-step__index {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lex-text-secondary);
+}
+
+.fh-ps-step__tools {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.fh-ps-summary {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}

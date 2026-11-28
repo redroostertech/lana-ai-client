@@ -1845,12 +1845,23 @@
         body: JSON.stringify({ is_template: isTemplate })
       });
 
-      var result = await response.json();
+      var result = await response.json().catch(function () { return {}; });
       if (!response.ok) {
-        throw new Error(result.error || result.message || 'Failed to update template flag');
+        // Error bodies are { error: { code, message, details } }; words come
+        // from js/shared/engagement-letters.js when it is loaded.
+        var failure = new Error((result.error && result.error.message) || result.message
+          || (typeof result.error === 'string' ? result.error : '') || 'Failed to update template flag');
+        failure.status = response.status;
+        failure.data = result;
+        failure.code = result.error && result.error.code;
+        if (window.LanaEngagementLetters) failure.message = window.LanaEngagementLetters.errorText(failure);
+        throw failure;
       }
 
       var data = result.data || result;
+      // Saved, but contact fill can't use some {{ }} tags: say so.
+      var fillNotice = isTemplate && window.LanaEngagementLetters ? window.LanaEngagementLetters.contactFillNotice(data) : '';
+      if (fillNotice && callbacks.onNotice) callbacks.onNotice(fillNotice);
 
       if (isTemplate) {
         var phCount = (data.placeholders || []).length;
@@ -1859,14 +1870,14 @@
         if (phCount > 0) parts.push(phCount + ' placeholder' + (phCount !== 1 ? 's' : ''));
         if (blankCount > 0) parts.push(blankCount + ' blank field' + (blankCount !== 1 ? 's' : ''));
         var msg = parts.length > 0 ? 'Marked as template (' + parts.join(', ') + ' found)' : 'Marked as template (no fields detected)';
-        onSuccess(msg);
+        onSuccess(fillNotice && !callbacks.onNotice ? msg + '. ' + fillNotice : msg);
       } else {
         onSuccess('Template flag removed');
       }
 
       return data;
     } catch (error) {
-      onError('Template update failed: ' + error.message);
+      onError(error && error.code ? error.message : 'Template update failed: ' + error.message);
       throw error;
     }
   };

@@ -65,7 +65,7 @@ describe('signed letter review in the Insights panel', () => {
     expect(pageJs).toContain("action === 'overwrite'");
     expect(pageJs).toContain('{ overwrite: true }');
     expect(pageJs).toContain("action === 'keep'");
-    expect(pageJs).toContain('service.renderPanelHtml(vm, { conflicts: conflictTexts() })');
+    expect(pageJs).toContain('service.renderPanelHtml(vm, { conflicts: conflictTexts(), canConfirmFees:');
     expect(pageJs).toContain('state.enrichmentConflicts = {};');
   });
   test('review styles exist', () => {
