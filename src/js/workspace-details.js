@@ -2648,6 +2648,7 @@
     if (documents.length === 0 && orphanedFiles.length === 0) {
       container.innerHTML =
         '<div class="workspace-documents-panel space-y-4">' +
+          '<div id="engagementLettersHost" class="el-host" hidden></div>' +
           '<div class="workspace-docs-header flex items-center justify-between gap-4 mb-4">' +
             '<div>' +
               '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
@@ -2672,6 +2673,7 @@
       setupDrawerUpload(matter, 'drawerEmptyDropZone', 'drawerEmptyFileInput');
       bindWorkspaceNewDocumentButton(matter);
       mountMatterDocumentsView(matter, documents, orphanedFiles);
+      mountEngagementLetters(matter, documents);
       return;
     }
 
@@ -2681,6 +2683,7 @@
     // per-row / batch / orphan / workflow action via the injected api.
     container.innerHTML =
       '<div class="workspace-documents-panel space-y-4">' +
+        '<div id="engagementLettersHost" class="el-host" hidden></div>' +
         '<div class="workspace-docs-header flex items-center justify-between gap-4">' +
           '<div>' +
             '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
@@ -2707,6 +2710,32 @@
     setupDrawerUpload(matter, 'drawerDocDropZone', 'drawerDocFileInput');
     bindWorkspaceNewDocumentButton(matter);
     mountMatterDocumentsView(matter, documents, orphanedFiles);
+    mountEngagementLetters(matter, documents);
+  }
+
+  // Engagement letters on this matter (js/components/engagement-letters-
+  // section.js): hidden when the feature is off or there are none. Whether
+  // the feature is on also decides "Set up as engagement letter" on
+  // template documents (admins only).
+  var _engagementLettersAvailable = false;
+
+  function mountEngagementLetters(matter, documents) {
+    var host = document.getElementById('engagementLettersHost');
+    if (!host || !window.LanaEngagementLettersSection || !matter) return;
+    window.LanaEngagementLettersSection.mount(host, {
+      api: api,
+      matterId: matter.matter_id,
+      documents: (documents || []).map(function (doc) {
+        return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
+      }),
+      onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); }
+    }).then(function (result) {
+      var was = _engagementLettersAvailable;
+      _engagementLettersAvailable = !!(result && result.available);
+      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
+        _matterDocsViewInstance.render();
+      }
+    });
   }
 
   // "New Document" opens the shared creation modal fixed to this workspace,
@@ -9582,14 +9611,15 @@
    * Navigate to the dedicated file viewer page with referrer context.
    * @param {string} fileId
    */
-  function _navToFileViewer(fileId, uploads) {
+  // extraParams: { review: 'insights' } opens the document's Insights panel.
+  function _navToFileViewer(fileId, uploads, extraParams) {
     var params = Lex.Nav.getParams();
     var matterId = params.get('id') || '';
     var referrer = 'workspace-details.html?id=' + encodeURIComponent(matterId);
     var context = { referrer: referrer };
     if (uploads && uploads.length > 1) context.uploads = uploads;
     Lex.Nav.go('file-viewer.html', {
-      params: { id: fileId },
+      params: Object.assign({ id: fileId }, extraParams || {}),
       context: context
     });
   }

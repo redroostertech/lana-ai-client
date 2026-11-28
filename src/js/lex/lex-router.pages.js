@@ -106,9 +106,12 @@
         'js/shared/library-column-filters.js',
         'js/admin/admin-table-kit.js',
         'js/shared/workspace-details-tables.js',
+        'js/shared/engagement-letters.js',
+        'js/components/engagement-letters-section.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
+        'css/components/engagement-letters.css',
         'css/components/document-metadata.css',
         'css/document-create-modal.css',
         'css/docx-template-modal.css',

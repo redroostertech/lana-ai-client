@@ -1,0 +1,141 @@
+'use strict';
+
+/**
+ * The matter's "Engagement letter" section (real component in jsdom): each
+ * letter's status, template, draft link, missing values form (typed inputs,
+ * "No fee records yet"), instructions, the 409s in plain words, and linking
+ * the signed copy, which then opens it in the File Viewer with Insights.
+ * Hidden when the feature is off. Fictional names only.
+ */
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+
+const SRC = path.join(__dirname, '..', '..', 'src');
+const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8');
+const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
+
+const letter = (over) => Object.assign({
+  id: 'l-1', status: 'draft',
+  template: { document_id: 't-1', filename: 'Estate Plan Engagement.docx', release_id: 'r-3', release_number: 3 },
+  field_map: { id: 'fm-2', version: 2 },
+  draft: { document_id: 'd-1', filename: 'Engagement - Avery Stone.docx', version_number: 2 },
+  values: { TOTAL_FEE: { value: null, source: 'fee', reason: 'no_fee_records' } },
+  missing_fields: [{ key: 'TOTAL_FEE', label: 'Total fee', required: true }, { key: 'SIGN_DATE', label: 'Signing date', required: false }],
+  instructions: [{ key: 'IF_MARRIED', text: 'IF MARRIED, ADD SPOUSE SIGNATURE:', occurrences: 1 }],
+  signed: null,
+}, over);
+
+const apiError = (status, code, details) => Object.assign(new Error(code), { status, code, data: { error: { code, message: code, details } } });
+
+async function mount({ letters = [letter()], getLetters, put, link } = {}) {
+  const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(read('js/shared/engagement-letters.js'));
+  w.eval(read('js/components/engagement-letters-section.js'));
+  const api = {
+    getEngagementLetters: getLetters || jest.fn(() => Promise.resolve({ data: { letters } })),
+    getFieldMap: jest.fn(() => Promise.resolve({ data: { fields: [{ key: 'TOTAL_FEE', type: 'currency' }, { key: 'SIGN_DATE', type: 'date' }] } })),
+    saveEngagementLetterValues: put || jest.fn(() => Promise.resolve({ data: { letter: letter({ missing_fields: [], values: {} }), missing_fields: [], instructions: [] } })),
+    linkSignedEngagementLetter: link || jest.fn(() => Promise.resolve({ data: { letter: letter({ status: 'signed_uploaded', signed: { document_id: 'd-9', filename: 'Signed.pdf' } }) } })),
+  };
+  const onOpenDocument = jest.fn();
+  const host = w.document.getElementById('host');
+  const result = await w.LanaEngagementLettersSection.mount(host, { api, matterId: 'M-1', documents: [{ id: 'd-1', filename: 'Engagement - Avery Stone.docx' }, { id: 'd-9', filename: 'Signed.pdf' }], onOpenDocument });
+  await settle();
+  return { w, host, api, onOpenDocument, result };
+}
+
+const text = (node) => node.textContent.split(/\s+/).join(' ').trim();
+
+test('a letter shows its status, template and version, the draft link and its version', async () => {
+  const { host, onOpenDocument, w } = await mount();
+  expect(host.hidden).toBe(false);
+  expect(text(host)).toContain('Engagement letter');
+  expect(text(host)).toContain('Draft');
+  expect(text(host)).toContain('Estate Plan Engagement.docx');
+  expect(text(host)).toContain('Version 3');
+  const open = host.querySelector('[data-el-open="d-1"]');
+  expect(text(open)).toContain('Engagement - Avery Stone.docx');
+  expect(text(host)).toContain('Version 2');
+  open.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  expect(onOpenDocument).toHaveBeenCalledWith('d-1', { insights: false });
+});
+
+test('missing values: one typed input each, "No fee records yet", and the instructions for a person', async () => {
+  const { host } = await mount();
+  const fee = host.querySelector('[data-el-value="TOTAL_FEE"]');
+  expect(fee.getAttribute('type')).toBe('number');
+  expect(fee.hasAttribute('required')).toBe(true);
+  expect(host.querySelector('[data-el-value="SIGN_DATE"]').getAttribute('type')).toBe('date');
+  expect(text(host)).toContain('No fee records yet');
+  expect(text(host)).toContain('For a person to do: [IF MARRIED, ADD SPOUSE SIGNATURE:]');
+});
+
+test('saving sends typed values through PUT and redraws the letter', async () => {
+  const { host, api, w } = await mount();
+  host.querySelector('[data-el-value="TOTAL_FEE"]').value = '$4,500';
+  host.querySelector('[data-el-value="SIGN_DATE"]').value = '';
+  host.querySelector('[data-el-save="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(api.saveEngagementLetterValues).toHaveBeenCalledWith('M-1', 'l-1', { values: { TOTAL_FEE: 4500, SIGN_DATE: null } });
+  expect(host.querySelector('[data-el-value="TOTAL_FEE"]')).toBeNull();
+  expect(text(host)).toContain('Saved. The draft has a new version.');
+});
+
+test.each([
+  ['DRAFT_EDITED', 'Someone edited the draft file. Open it to check, then try again.'],
+  ['LETTER_SIGNED', "This letter is signed; it can't be changed."],
+])('a 409 %s reads in plain words', async (code, words) => {
+  const put = jest.fn(() => Promise.reject(apiError(409, code, { draft_document_id: 'd-1' })));
+  const { host, w } = await mount({ put });
+  host.querySelector('[data-el-save="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(text(host.querySelector('[role="alert"]'))).toContain(words);
+});
+
+test('linking the signed copy: pick a document on this matter, then it opens with Insights', async () => {
+  const { host, api, onOpenDocument, w } = await mount();
+  const picker = host.querySelector('[data-el-signed-pick="l-1"]');
+  // The draft itself is not offered.
+  expect(JSON.parse(picker.getAttribute('options')).map((o) => o.value)).toEqual(['d-9']);
+  picker.value = 'd-9';
+  host.querySelector('[data-el-link="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(api.linkSignedEngagementLetter).toHaveBeenCalledWith('M-1', 'l-1', 'd-9');
+  expect(onOpenDocument).toHaveBeenCalledWith('d-9', { insights: true });
+  expect(text(host)).toContain('Signed copy uploaded');
+});
+
+test('a signed letter has no form and no link control', async () => {
+  const { host } = await mount({ letters: [letter({ status: 'signed', signed: { document_id: 'd-9', filename: 'Signed.pdf', signed_on: '2026-11-20' } })] });
+  expect(host.querySelector('[data-el-value]')).toBeNull();
+  expect(host.querySelector('[data-el-link]')).toBeNull();
+  expect(text(host)).toContain('Signed Nov 20, 2026');
+});
+
+test('feature off (404 FEATURE_DISABLED): the section stays hidden and says so to the page', async () => {
+  const { host, result } = await mount({ getLetters: jest.fn(() => Promise.reject(apiError(404, 'FEATURE_DISABLED'))) });
+  expect(host.hidden).toBe(true);
+  expect(host.innerHTML).toBe('');
+  expect(result).toEqual({ available: false, letters: 0 });
+});
+
+test('no letters yet: nothing shows, but the feature is on', async () => {
+  const { host, result } = await mount({ letters: [] });
+  expect(host.hidden).toBe(true);
+  expect(result).toEqual({ available: true, letters: 0 });
+});
+
+test('the matter page mounts the section on Documents and opens a linked signed copy with Insights', () => {
+  const page = read('js/workspace-details.js');
+  expect(page).toContain("'<div id=\"engagementLettersHost\" class=\"el-host\" hidden></div>'");
+  expect(page).toContain('mountEngagementLetters(matter, documents);');
+  expect(page).toContain("how && how.insights ? { review: 'insights' } : null");
+  const viewer = read('js/file-viewer-page.js');
+  expect(viewer).toContain("state.openInsights = params.get('review') === 'insights';");
+  const html = read('workspace-details.html');
+  expect(html).toContain('js/components/engagement-letters-section.js');
+  const router = read('js/lex/lex-router.pages.js');
+  expect(router).toContain("'js/components/engagement-letters-section.js'");
+});

@@ -1,0 +1,161 @@
+/* Engagement letters: the matter section (engagement-letters-section.js),
+   the template setup drawer (engagement-template-setup.js). */
+.el-host[hidden] {
+  display: none;
+}
+
+.el-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: 12px;
+  background: var(--lex-bg-card, var(--lex-bg-primary));
+}
+
+.el-section__title,
+.el-block__title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.el-block__title {
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.el-letter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.el-letter:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.el-letter__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.el-letter__template {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.el-status {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--lex-bg-tertiary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--lex-text-secondary);
+}
+
+.el-status--signed_uploaded {
+  background: var(--lex-color-info-50, #eff6ff);
+  color: var(--lex-color-info-700, #1d4ed8);
+}
+
+.el-status--signed {
+  background: var(--lex-color-success-50, #ecfdf5);
+  color: var(--lex-color-success-700, #047857);
+}
+
+.el-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.el-line__label {
+  min-width: 6rem;
+  color: var(--lex-text-tertiary);
+}
+
+.el-doc-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--lex-text-accent, var(--lex-chart-evergreen));
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.el-doc-link:hover,
+.el-doc-link:focus-visible {
+  text-decoration: underline;
+}
+
+.el-muted {
+  font-size: 0.75rem;
+  color: var(--lex-text-tertiary);
+}
+
+.el-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.el-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+
+.el-field__note {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  color: var(--lex-color-warning-700, #b45309);
+}
+
+.el-instructions {
+  margin: 0;
+  padding-left: 1.125rem;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.el-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.el-link lex-select {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.el-message {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.el-message--error {
+  padding: 0.5rem 0.625rem;
+  border-radius: 8px;
+  background: var(--lex-color-warning-50, #fffbeb);
+  color: var(--lex-color-warning-700, #b45309);
+  font-weight: 600;
+}
