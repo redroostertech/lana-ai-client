@@ -705,3 +705,25 @@ describe('chat view detachment versus explicit Stop', () => {
     expect(controller.signal.aborted).toBe(false);
   });
 });
+
+
+test('continuation offers survive live and history adapters and the bound resume context reaches transport', async () => {
+  const continuation = { schema_version: 'lana_chat_continuation.v1', can_continue: true,
+    status: 'incomplete', continuation_id: 'cont_saved', next_turn: { suggested_message: 'continue' } };
+  const fetchMock = jest.fn().mockResolvedValue(responseFromChunks([
+    'event: done\ndata: ' + JSON.stringify({ message_id: 'answer-2', continuation }) + '\n\n'
+  ]));
+  const api = canonicalApi({ get: jest.fn().mockResolvedValue({ messages: [
+    { id: 'answer-1', role: 'assistant', content: 'Partial.', metadata: { continuation } }
+  ] }) });
+  const { Source } = loadSource(fetchMock, { api }); const source = new Source({ api });
+  await source.connect('thread-1');
+  expect((await source.loadHistory(1, 20)).messages[0].metadata.continuation).toEqual(continuation);
+  const reply = { interaction_id: 'interaction-1', value: { decision: 'approve' } };
+  const events = [];
+  for await (const event of source.send('continue', { continuation: { resume: true, continuation_id: 'cont_saved', ignored: 'drop' },
+    runtimeTaskId: 'task-1', runtimeReply: reply })) events.push(event);
+  expect(events).toContainEqual(expect.objectContaining({ type: 'done', continuation }));
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).context).toEqual({ task_id: 'task-1', reply,
+    continuation: { resume: true, continuation_id: 'cont_saved' } });
+});
