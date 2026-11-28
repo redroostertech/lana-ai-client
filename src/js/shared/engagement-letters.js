@@ -258,7 +258,7 @@
     if (ns === 'fee') return { id: 'fee', action: 'show_fees', text: 'Add the fee: link the signed letter or record the fee in Fees and payments' };
     if (ns === 'payment') return { id: 'payment', action: 'create_steps', text: 'Create payment steps for this matter' };
     if (ns === 'deal') return { id: 'deal', action: '', text: 'Link the won deal to this matter' };
-    if (ns === 'matter' && path === 'assigned_user_name') return { id: 'matter:attorney', action: '', text: 'Assign a responsible attorney to this matter' };
+    if (ns === 'matter' && path === 'assigned_user_name') return { id: 'matter:assignee', action: 'assign_matter', text: 'Assign this matter to someone' };
     if (ns === 'matter' && path.indexOf('field.') === 0) return { id: 'matter:fields', action: 'edit_matter', text: "Fill in the matter's custom fields" };
     if (ns === 'matter') return { id: 'matter', action: 'edit_matter', text: "Fill in the matter's details" };
     if (ns === 'org') return { id: 'org', action: '', text: "Add your firm's details in Settings (an admin can do this)" };

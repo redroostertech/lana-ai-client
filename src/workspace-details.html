@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/components/document-metadata.css">
   <link rel="stylesheet" href="css/components/matter-documents-view.css">
   <link rel="stylesheet" href="css/components/engagement-letters.css">
+  <link rel="stylesheet" href="css/components/matter-assignee.css">
   <link rel="stylesheet" href="css/document-create-modal.css">
   <link rel="stylesheet" href="css/matter-notes.css">
   <link rel="stylesheet" href="css/server-form.css">
@@ -571,7 +572,7 @@
   </lex-modal>
 
   <!-- Shared With Drawer -->
-  <lex-drawer id="sharedWithDrawer" heading="Shared With" subtitle="People with access to this matter" width="sm">
+  <lex-drawer id="sharedWithDrawer" heading="Watchers" subtitle="People this matter is shared with, besides the person it is assigned to" width="sm">
     <div>
         <div data-slot="header-actions" class="flex items-center gap-1">
           <button onclick="openManageShareModal(currentMatterData && currentMatterData.matter && currentMatterData.matter.matter_id)" class="p-1.5 rounded transition-colors" style="color: var(--lex-text-secondary)" title="Add people" onmouseover="this.style.color='var(--lex-text-accent)'" onmouseout="this.style.color='var(--lex-text-secondary)'">
@@ -741,6 +742,17 @@
           options='[{"value":"active","label":"Active"},{"value":"pending","label":"Pending"},{"value":"closed","label":"Closed"},{"value":"archived","label":"Archived"}]'>
         </lex-select>
         <lex-input id="detailPracticeArea" label="Practice Area" placeholder="e.g., Corporate Law"></lex-input>
+      </div>
+      <!-- Assigned to (js/shared/matter-assignee.js): shown when the server sends the assignee. -->
+      <div id="detailAssigneeRow" class="ma-field" hidden>
+        <input type="hidden" id="detailAssigneeId">
+        <span class="ma-field__label">Assigned to</span>
+        <div class="ma-field__row">
+          <span id="detailAssigneeName" class="ma-field__name">Nobody yet</span>
+          <lex-btn type="button" id="detailAssigneeMe" variant="ghost" size="sm" hidden>Assign to me</lex-btn>
+          <lex-btn type="button" id="detailAssigneeChange" variant="secondary" size="sm">Change</lex-btn>
+        </div>
+        <p class="ma-field__hint">They get access to this matter and a notification.</p>
       </div>
     </form>
   </lex-modal>
@@ -1038,6 +1050,8 @@
   <script src="js/components/engagement-letters-section.js"></script>
   <script src="js/components/engagement-template-setup.js"></script>
   <script src="js/components/template-upload.js"></script>
+  <script src="js/shared/matter-assignee.js"></script>
+  <script src="js/user-picker-modal.js"></script>
   <script src="js/shared/matter-payments.js"></script>
   <script src="js/components/matter-payments-section.js"></script>
   <script src="js/components/workspace-artifacts-view.js"></script>

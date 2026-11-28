@@ -1,0 +1,23 @@
+/* Assigned to (js/shared/matter-assignee.js): the Edit Matter field, the
+   Information card line and the share list tag. */
+.ma-field[hidden] { display: none; }
+.ma-field { display: flex; flex-direction: column; gap: 6px; }
+.ma-field__label { font-size: var(--lex-body-sm-size, 0.8125rem); font-weight: 500; color: var(--lex-text-primary, inherit); }
+.ma-field__row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ma-field__name { flex: 1 1 auto; min-width: 0; color: var(--lex-text-primary, inherit); overflow-wrap: anywhere; }
+.ma-field__hint { margin: 0; font-size: var(--lex-body-sm-size, 0.8125rem); color: var(--lex-text-secondary, inherit); }
+
+.ma-line { display: inline-flex; align-items: center; gap: 8px; min-width: 0; text-align: right; }
+.ma-line__change {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; font-size: var(--lex-body-sm-size, 0.8125rem);
+  color: var(--lex-text-accent, currentColor);
+}
+.ma-line__change:hover { text-decoration: underline; }
+.ma-line__change:focus-visible { outline: 2px solid var(--lex-border-focus, currentColor); outline-offset: 2px; border-radius: 2px; }
+
+.ma-tag {
+  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px;
+  font-size: 0.6875rem; font-weight: 500; line-height: 1.4;
+  background: var(--lex-bg-accent-soft, transparent); color: var(--lex-text-accent, currentColor);
+}

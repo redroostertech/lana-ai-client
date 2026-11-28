@@ -1155,6 +1155,15 @@
 
     // Visibility from the sharing block: "Private", "Organization-wide",
     // or just title-cased fallback if the backend ever adds new values.
+    // Assigned to: shown only when the server sends the assignee fields.
+    var MAi = window.LanaMatterAssignee;
+    var assigneeKnown = !!(MAi && MAi.known(matter));
+    var assigneeLine = assigneeKnown ? MAi.assigneeOf(matter) : null;
+    var assigneeHtml = assigneeKnown
+      ? '<div class="flex justify-between items-center gap-2" data-ma-line><span class="text-gray-500">Assigned to</span><span class="ma-line"><span class="text-gray-900">' + escapeHtml(assigneeLine ? assigneeLine.name : 'Nobody yet') + '</span>' +
+        '<button type="button" class="ma-line__change"' + window.LanaDomActions.on('click', 'changeMatterAssignee', []) + '>' + (assigneeLine ? 'Change' : 'Assign') + '</button></span></div>'
+      : '';
+
     var sharing = matter.sharing || {};
     var rawVisibility = String(sharing.visibility || (matter.visibility || '')).toLowerCase();
     var visibilityLabel;
@@ -1171,6 +1180,7 @@
       visibility: visibilityLabel,
       created: matter.created_at || '',
       created_by: creatorName,
+      assigned_to: assigneeLine ? assigneeLine.name : '',
       last_updated: matter.updated_at || ''
     }) + '>' +
       '<div class="space-y-2.5 text-sm">' +
@@ -1181,6 +1191,7 @@
         '<div class="flex justify-between"><span class="text-gray-500">Visibility</span><span class="text-gray-900">' + escapeHtml(visibilityLabel) + '</span></div>' +
         '<div class="flex justify-between"><span class="text-gray-500">Created</span><span class="text-gray-900">' + formatDate(matter.created_at) + '</span></div>' +
         '<div class="flex justify-between"><span class="text-gray-500">Created By</span><span class="text-gray-900">' + escapeHtml(creatorName) + '</span></div>' +
+        assigneeHtml +
         '<div class="flex justify-between"><span class="text-gray-500">Last Updated</span><span class="text-gray-900">' + formatDate(matter.updated_at) + '</span></div>' +
       '</div>' +
     '</lex-card>';
@@ -1193,26 +1204,30 @@
 
     var html = '<div class="flex flex-col gap-4">';
 
-    // Shared With card (the Information card lives in the Summary overview grid)
-    var shareActions = JSON.stringify([{icon:'plus',label:'Manage sharing'}]).split('"').join('&quot;');
-    html += '<lex-card id="sharedWithCard" heading="Shared With" variant="flat" padding="compact" actions=\'' + shareActions + '\'' + wsumLanaCardAttrs('shared_with', 'Shared With', {
+    // Watchers card: everyone the matter is shared with besides the person it
+    // is assigned to (the Information card lives in the Summary overview grid).
+    var MAw = window.LanaMatterAssignee;
+    var watcherRows = (Array.isArray(permissions) ? permissions : []).map(function (p, i) { return { p: p, i: i }; })
+      .filter(function (row) { return !(MAw && MAw.isAssignee(matter, row.p && (row.p.user_id || row.p.id))); });
+    var shareActions = JSON.stringify([{icon:'plus',label:'Manage watchers'}]).split('"').join('&quot;');
+    html += '<lex-card id="sharedWithCard" heading="Watchers" variant="flat" padding="compact" actions=\'' + shareActions + '\'' + wsumLanaCardAttrs('shared_with', 'Watchers', {
       visibility: matter.visibility || '',
       permission_count: Array.isArray(permissions) ? permissions.length : 0
     }) + '>';
     if (matter.visibility === 'organization') {
       html += '<p class="text-sm text-gray-500">Visible to entire organization</p>';
-    } else if (permissions && permissions.length > 0) {
+    } else if (watcherRows.length > 0) {
       html += '<div class="flex items-center flex-wrap gap-2">';
-      var showCount = Math.min(permissions.length, 3);
+      var showCount = Math.min(watcherRows.length, 3);
       for (var si = 0; si < showCount; si++) {
-        html += buildUserChip(permissions[si], si);
+        html += buildUserChip(watcherRows[si].p, watcherRows[si].i);
       }
-      if (permissions.length > 3) {
-        html += '<button' + window.LanaDomActions.on('click', 'openSharedWithDrawer', []) + ' class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (permissions.length - 3) + ' more</button>';
+      if (watcherRows.length > 3) {
+        html += '<button' + window.LanaDomActions.on('click', 'openSharedWithDrawer', []) + ' class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (watcherRows.length - 3) + ' more</button>';
       }
       html += '</div>';
     } else {
-      html += '<p class="text-sm text-gray-500">Private — only you have access</p>';
+      html += '<p class="text-sm text-gray-500">No watchers yet. This matter is private.</p>';
     }
     html += '</lex-card>';
 
@@ -2764,6 +2779,11 @@
     var payments = document.getElementById('matterPaymentsHost');
     if (action === 'add_contact') { openAddContactModal(matter.matter_id); return; }
     if (action === 'edit_matter') { openEditMatterModal(matter); return; }
+    if (action === 'assign_matter') {
+      var current = (currentMatterData && currentMatterData.matter) || matter;
+      pickMatterAssignee(current, function (userId) { assignMatterTo(current, userId); });
+      return;
+    }
     if (action === 'create_steps' || action === 'show_fees') {
       if (!payments || payments.hidden) {
         if (Lex.Toast && Lex.Toast.info) Lex.Toast.info('Fees and payments are not set up for this firm yet.');
@@ -7735,13 +7755,16 @@
     var listEl = document.getElementById('sharedWithDrawerList');
     if (!listEl) return;
 
+    var MAd = window.LanaMatterAssignee;
     var html = '';
-    if (permissions.length === 0) {
-      html = '<p class="text-sm text-gray-500 text-center py-4">No one has been shared access yet.</p>';
+    var drawerRows = permissions.map(function (p, i) { return { p: p, i: i }; })
+      .filter(function (row) { return !(MAd && MAd.isAssignee(currentMatterData.matter, row.p && (row.p.user_id || row.p.id))); });
+    if (drawerRows.length === 0) {
+      html = '<p class="text-sm text-gray-500 text-center py-4">No watchers yet.</p>';
     } else {
       html = '<div class="flex items-center flex-wrap gap-2">';
-      for (var di = 0; di < permissions.length; di++) {
-        html += buildUserChip(permissions[di], di);
+      for (var di = 0; di < drawerRows.length; di++) {
+        html += buildUserChip(drawerRows[di].p, drawerRows[di].i);
       }
       html += '</div>';
     }
@@ -7835,7 +7858,8 @@
         var rows = '';
         for (var ri = 0; ri < filteredUsers.length; ri++) {
           var usr = filteredUsers[ri];
-          var isChecked = sharedUserIds.indexOf(usr.id) !== -1;
+          var isAssignedUser = !!(window.LanaMatterAssignee && window.LanaMatterAssignee.isAssignee((currentMatterData && currentMatterData.matter) || matter, usr.id));
+          var isChecked = isAssignedUser || sharedUserIds.indexOf(usr.id) !== -1;
           var fullName = ((usr.first_name || '') + ' ' + (usr.last_name || '')).trim();
           var displayName = fullName || usr.email || '';
           var initials = ((usr.first_name ? usr.first_name[0] : '') + (usr.last_name ? usr.last_name[0] : '')).toUpperCase() || (usr.email ? usr.email[0].toUpperCase() : 'U');
@@ -7853,7 +7877,7 @@
 
           rows +=
             '<label class="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 cursor-pointer border-b border-gray-100 last:border-b-0">' +
-              '<input type="checkbox" name="shareUser" value="' + escapeHtml(usr.id) + '"' + (isChecked ? ' checked' : '') +
+              '<input type="checkbox" name="shareUser" value="' + escapeHtml(usr.id) + '"' + (isChecked ? ' checked' : '') + (isAssignedUser ? ' disabled data-ma-assignee title="Assigned to this matter, so they keep access"' : '') +
                 ' class="w-4 h-4 lex-text-accent border-gray-300 rounded lex-ring-focus focus:ring-2"/>' +
               '<div class="flex-1 min-w-0">' +
                 '<div class="flex items-center gap-2">' +
@@ -7861,7 +7885,7 @@
                     '<span class="text-xs font-medium lex-text-accent">' + escapeHtml(initials) + '</span>' +
                   '</div>' +
                   '<div class="min-w-0 flex-1">' +
-                    '<p class="text-sm font-medium text-gray-900 truncate">' + escapeHtml(displayName) + '</p>' +
+                    '<p class="text-sm font-medium text-gray-900 truncate">' + escapeHtml(displayName) + (isAssignedUser ? ' <span class="ma-tag">Assigned</span>' : '') + '</p>' +
                     '<p class="text-xs text-gray-500 truncate">' + escapeHtml(usr.email || '') + '</p>' +
                   '</div>' +
                 '</div>' +
@@ -7882,7 +7906,7 @@
             shareSection.style.opacity = '0.5';
             shareSection.style.pointerEvents = 'none';
             var cbs = document.querySelectorAll('input[name="shareUser"]');
-            for (var ci = 0; ci < cbs.length; ci++) cbs[ci].checked = false;
+            for (var ci = 0; ci < cbs.length; ci++) { if (!cbs[ci].hasAttribute('data-ma-assignee')) cbs[ci].checked = false; }
           } else {
             shareSection.style.opacity = '1';
             shareSection.style.pointerEvents = 'auto';
@@ -8011,8 +8035,11 @@
       // Step 3: Reconcile user sharing
       var newUserIds = visibility === 'organization' ? [] : selectedUsers;
 
+      // The assigned person keeps access (the server refuses to unshare them).
+      var shareMatter = currentMatterData && currentMatterData.matter;
       for (var ri = 0; ri < currentUserIds.length; ri++) {
         var uid = currentUserIds[ri];
+        if (window.LanaMatterAssignee && window.LanaMatterAssignee.isAssignee(shareMatter, uid)) continue;
         if (newUserIds.indexOf(uid) === -1) {
           await api.removeMatterShare(matterId, uid).catch(function (err) {
             console.warn('Failed to remove share for user', uid, err);
@@ -9759,8 +9786,67 @@
     var practiceEl = document.getElementById('detailPracticeArea');
     if (practiceEl) practiceEl.value = matter.practice_area || '';
 
+    // Assigned to: shown only when the server sends the assignee fields.
+    var assigneeRow = document.getElementById('detailAssigneeRow');
+    if (assigneeRow) {
+      var MA = window.LanaMatterAssignee;
+      var showsAssignee = !!(MA && MA.known(matter));
+      assigneeRow.hidden = !showsAssignee;
+      var assignee = showsAssignee ? MA.assigneeOf(matter) : null;
+      setEditAssignee(assignee ? assignee.id : '', assignee ? assignee.name : '');
+    }
+
     modal.open = true;
   }
+
+  // ── Assigned to (js/shared/matter-assignee.js) ──
+  // One person is assigned; the server shares the matter with them and
+  // sends them a notification. The picker lists people the matter is
+  // shared with first.
+  function setEditAssignee(userId, name) {
+    var idEl = document.getElementById('detailAssigneeId');
+    var nameEl = document.getElementById('detailAssigneeName');
+    var meBtn = document.getElementById('detailAssigneeMe');
+    var me = api.user && api.user.id ? String(api.user.id) : '';
+    if (idEl) idEl.value = userId || '';
+    if (nameEl) nameEl.textContent = userId ? (name || 'Someone at your firm') : 'Nobody yet';
+    if (meBtn) meBtn.hidden = !me || String(userId || '') === me;
+  }
+
+  function pickMatterAssignee(matter, onPick) {
+    if (!window.UserPickerModal || typeof window.UserPickerModal.open !== 'function') {
+      Lex.Toast.error('The list of people could not be opened. Reload the page and try again.');
+      return;
+    }
+    window.UserPickerModal.open({
+      heading: 'Assign this matter',
+      footerHint: 'They get access to this matter and a notification.',
+      matterId: matter && matter.matter_id,
+      onSelect: function (userId, label) { onPick(userId, label); }
+    });
+  }
+
+  // Assign straight from the page (Information card, letter suggestion).
+  async function assignMatterTo(matter, userId) {
+    var MA = window.LanaMatterAssignee;
+    var body = MA ? MA.changeBody(matter, userId) : null;
+    if (!body || !matter || !matter.matter_id) return;
+    try {
+      await api.updateMatter(matter.matter_id, body);
+      Lex.Toast.success(body.assigned_to_user_id ? 'Matter assigned' : 'Matter unassigned');
+      await refreshCurrentMatter();
+    } catch (error) {
+      console.error('[assignMatterTo] Error:', error);
+      Lex.Toast.error(MA.errorText(error));
+    }
+  }
+
+  function changeMatterAssignee() {
+    var matter = currentMatterData && currentMatterData.matter;
+    if (!matter) return;
+    pickMatterAssignee(matter, function (userId) { assignMatterTo(matter, userId); });
+  }
+  window.changeMatterAssignee = changeMatterAssignee;
 
   function openMatterDescriptionEditor() {
     if (!currentMatterData || !currentMatterData.matter) {
@@ -9825,6 +9911,12 @@
       if (practiceArea) {
         payload.metadata = { practice_area: practiceArea };
       }
+      var assigneeRowEl = document.getElementById('detailAssigneeRow');
+      var assigneeIdEl = document.getElementById('detailAssigneeId');
+      if (window.LanaMatterAssignee && assigneeRowEl && !assigneeRowEl.hidden && assigneeIdEl) {
+        var assigneeChange = window.LanaMatterAssignee.changeBody(currentMatterData && currentMatterData.matter, assigneeIdEl.value);
+        if (assigneeChange) Object.assign(payload, assigneeChange);
+      }
 
       await api.updateMatter(matterId, payload);
 
@@ -9836,7 +9928,8 @@
       await refreshCurrentMatter();
     } catch (error) {
       console.error('[saveEditMatter] Error:', error);
-      Lex.Toast.error(error.message || 'Failed to update matter');
+      var MAe = window.LanaMatterAssignee;
+      Lex.Toast.error(MAe && MAe.ERROR_TEXT[MAe.errorCode(error)] ? MAe.errorText(error) : (error.message || 'Failed to update matter'));
     }
   }
 
@@ -9852,6 +9945,18 @@
       cancelBtn.onclick = function () {
         var modal = document.getElementById('detailMatterModal');
         if (modal) modal.open = false;
+      };
+    }
+    var changeBtn = document.getElementById('detailAssigneeChange');
+    if (changeBtn) {
+      changeBtn.onclick = function () {
+        pickMatterAssignee(currentMatterData && currentMatterData.matter, function (userId, label) { setEditAssignee(userId, label); });
+      };
+    }
+    var meBtn = document.getElementById('detailAssigneeMe');
+    if (meBtn) {
+      meBtn.onclick = function () {
+        if (api.user && api.user.id) setEditAssignee(String(api.user.id), 'You (' + userDisplayLabel(api.user) + ')');
       };
     }
   }
@@ -11786,6 +11891,7 @@ window.LanaDomActions.registerGlobals([
   'analyzeDocumentStructure',
   'analyzeTemplateSet',
   'changeKanbanPage',
+  'changeMatterAssignee',
   'closeDeclineMatchModal',
   'closeTaskReadonlyModal',
   'confirmDeclinePendingMatch',

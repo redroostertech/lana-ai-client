@@ -111,12 +111,15 @@
         'js/components/engagement-letters-section.js',
         'js/components/engagement-template-setup.js',
         'js/components/template-upload.js',
+        'js/shared/matter-assignee.js',
+        'js/user-picker-modal.js',
         'js/shared/matter-payments.js',
         'js/components/matter-payments-section.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
         'css/components/engagement-letters.css',
+        'css/components/matter-assignee.css',
         'css/components/document-metadata.css',
         'css/document-create-modal.css',
         'css/docx-template-modal.css',

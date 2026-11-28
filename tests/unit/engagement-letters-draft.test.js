@@ -273,7 +273,7 @@ describe('what to add so missing values fill (generated from each letter\'s fiel
       { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter', fields: ['client full name', 'client email'] },
       { id: 'fee', action: 'show_fees', text: 'Add the fee: link the signed letter or record the fee in Fees and payments', fields: ['total fee'] },
       { id: 'payment', action: 'create_steps', text: 'Create payment steps for this matter', fields: ['deposit amount', 'final amount'] },
-      { id: 'matter:attorney', action: '', text: 'Assign a responsible attorney to this matter', fields: ['attorney name'] },
+      { id: 'matter:assignee', action: 'assign_matter', text: 'Assign this matter to someone', fields: ['attorney name'] },
       { id: 'contact:spouse', action: 'add_contact', text: 'Add the spouse as a contact on this matter', fields: ['spouse full name'] },
     ]);
   });
@@ -312,9 +312,10 @@ describe('what to add so missing values fill (generated from each letter\'s fiel
     expect(text(host)).toContain('1 more way to fill it');
     expect(host.querySelector('[data-el-fold="l-1:more"]').open).toBe(false);
     expect(host.querySelector('[data-el-fold="l-1:form"]').open).toBe(false);
-    expect(text(host)).toContain('Assign a responsible attorney to this matter');
+    expect(text(host)).toContain('Assign this matter to someone');
     const buttons = host.querySelectorAll('[data-el-suggest]');
-    expect(buttons).toHaveLength(1);
+    // Adding the contact and assigning the matter both have a button.
+    expect(buttons).toHaveLength(2);
     buttons[0].click();
     expect(onSuggest).toHaveBeenCalledWith('add_contact', { letterId: 'l-1' });
   });
