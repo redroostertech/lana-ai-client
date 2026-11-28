@@ -9,8 +9,7 @@
  * has several linked records of a kind (deals, fee records, people in a
  * role), the server lists them and the person picks; LANA never picks.
  *
- * Hidden when the feature is off (404 FEATURE_DISABLED), or when the
- * matter has no letters and the firm has no Word templates. The server enforces who may change what (matter write); a
+ * Hidden when the matter has no letters and the firm has no Word templates. The server enforces who may change what (matter write); a
  * refusal shows in plain words. Words and request bodies come from
  * js/shared/engagement-letters.js (window.LanaEngagementLetters).
  *
@@ -199,8 +198,8 @@
     } catch (error) {
       host.hidden = true;
       host.innerHTML = '';
-      if (!L().isFeatureOff(error) && global.console) global.console.warn('[EngagementLetters] Could not load the letters:', error && error.message);
-      return { available: !L().isFeatureOff(error), letters: 0 };
+      if (global.console) global.console.warn('[EngagementLetters] Could not load the letters:', error && error.message);
+      return { available: true, letters: 0 };
     }
     view.letters = data && Array.isArray(data.letters) ? data.letters : [];
     if (typeof o.api.createEngagementLetter === 'function' && typeof o.api.getLetterTemplates === 'function') {

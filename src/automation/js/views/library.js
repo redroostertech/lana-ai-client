@@ -112,7 +112,7 @@ function cellRenderers() {
     created_at: dateTimeCell,
     updated_at: relativeTimeCell,
     // Copy: the server makes an inactive, private copy.
-    actions: (value, row) => (window.LanaFeatures && window.LanaFeatures.isOn('engagement_letters') === false ? mutedCell() : `<lex-btn variant="ghost" size="sm" data-lib-duplicate="${escapeAttribute(row.automation_id)}" data-lib-name="${escapeAttribute(row.name)}">${escapeHtml('Duplicate')}</lex-btn>`)
+    actions: (value, row) => `<lex-btn variant="ghost" size="sm" data-lib-duplicate="${escapeAttribute(row.automation_id)}" data-lib-name="${escapeAttribute(row.name)}">${escapeHtml('Duplicate')}</lex-btn>`
   };
 }
 
@@ -375,11 +375,6 @@ export function renderLibrary(context) {
   });
   loadFacets(context, store);
   bindDuplicate(context);
-  // Duplicate is part of engagement letters: hidden once the feature is known off.
-  if (window.LanaFeatures && window.api && window.LanaFeatures.isOn('engagement_letters') === null) {
-    window.LanaFeatures.load(window.api).then(() => {
-      if (window.LanaFeatures.isOn('engagement_letters') === false) { invalidateLibraryTable(context); context.renderCurrentView(); }
-    });
-  }
+  // Duplicate works for any automation (the server makes an inactive, private copy).
   keepServerTableLive({ id: TABLE_ID, store, isLive: () => store.anyLive, idleIntervalMs: 30000 });
 }

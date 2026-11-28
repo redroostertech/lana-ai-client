@@ -11,11 +11,8 @@ const L = require('../../src/js/shared/engagement-letters.js');
 const err = (status, code, details, message) => Object.assign(new Error(message || code), { status, code, data: { error: { code, message: message || code, details } } });
 
 describe('feature switch and errors', () => {
-  test('404 FEATURE_DISABLED means the feature is off; any other error does not', () => {
-    expect(L.isFeatureOff(err(404, 'FEATURE_DISABLED'))).toBe(true);
-    expect(L.isFeatureOff(err(404, 'NOT_FOUND'))).toBe(false);
-    expect(L.isFeatureOff(err(500, 'FEATURE_DISABLED'))).toBe(false);
-    expect(L.isFeatureOff(null)).toBe(false);
+  test('there is no feature-off state any more: no isFeatureOff helper', () => {
+    expect(L.isFeatureOff).toBeUndefined();
   });
 
   test('the 409s and other errors read in plain words', () => {
@@ -162,24 +159,23 @@ describe('letter automation', () => {
   });
 });
 
-test('no matter probe: the feature switch list (LanaFeatures) decides instead', () => {
+test('shown by data, not switches: the app never hides letters, fees or Duplicate on a feature switch', () => {
   expect(L.probeFeature).toBeUndefined();
   const fs = require('fs');
   const path = require('path');
   const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
-  const detail = read('automation/js/views/library-detail.js');
-  const list = read('automation/js/views/library.js');
-  expect(detail).toContain("window.LanaFeatures.isOn('engagement_letters') === false");
-  expect(list).toContain("window.LanaFeatures.isOn('engagement_letters') === false");
-  expect(read('automation/index.html')).toContain('../js/shared/feature-flags.js');
-  const page = read('js/workspace-details.js');
-  expect(page).toContain("window.LanaFeatures.isOn('engagement_letters')");
-  expect(page).toContain("window.LanaFeatures.isOn('payment_schedules')");
-  expect(read('workspace-details.html')).toContain('js/shared/feature-flags.js');
-  expect(read('js/lex/lex-router.pages.js')).toContain("'js/shared/feature-flags.js'");
+  for (const file of ['automation/js/views/library-detail.js', 'automation/js/views/library.js', 'js/workspace-details.js', 'js/firm-handbook.js']) {
+    expect(read(file)).not.toContain("isOn('engagement_letters')");
+    expect(read(file)).not.toContain("isOn('payment_schedules')");
+  }
+  // No feature-off handling at all: every firm has letters and payments.
+  for (const file of ['js/workspace-details.js', 'js/shared/letter-step-panel.js', 'js/components/engagement-letters-section.js']) {
+    expect(read(file)).not.toContain('FEATURE_DISABLED');
+    expect(read(file)).not.toContain('isFeatureOff');
+  }
 });
 
-test('the Firm Handbook leaves out payment schedules while that switch is off, and Mappings follows value_mappings', () => {
+test('the Firm Handbook offers the kinds the server lists, and Mappings still follows value_mappings', () => {
   const fs = require('fs');
   const path = require('path');
   const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8');
@@ -188,7 +184,7 @@ test('the Firm Handbook leaves out payment schedules while that switch is off, a
   expect(M.typeChoices(types, [], { payment_schedules: false }).map((c) => c.value)).toEqual(['text']);
   expect(M.typeChoices(types, [], { payment_schedules: true }).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
   expect(M.typeChoices(types, []).map((c) => c.value)).toEqual(['text', 'payment_schedules']);
-  expect(read('js/firm-handbook.js')).toContain("window.LanaFeatures.isOn('payment_schedules')");
+  expect(read('js/firm-handbook.js')).toContain('function featureSwitches() {\n    return {};');
   expect(read('js/shared/setup-banner.js')).toContain("global.LanaFeatures.isOn('value_mappings') === false");
 });
 
@@ -213,6 +209,4 @@ test("a 403 on save shows the server's own words", () => {
 test("the automations app's errors (error.payload) read the same way", () => {
   const appError = Object.assign(new Error('Request failed'), { status: 403, payload: { error: { code: 'FORBIDDEN', message: 'Only system admins and org admins can change which letter an automation drafts.' } } });
   expect(L.errorText(appError)).toBe('Only system admins and org admins can change which letter an automation drafts.');
-  const off = Object.assign(new Error('x'), { status: 404, payload: { error: { code: 'FEATURE_DISABLED' } } });
-  expect(L.isFeatureOff(off)).toBe(true);
 });

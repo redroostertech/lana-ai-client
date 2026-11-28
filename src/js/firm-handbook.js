@@ -101,10 +101,10 @@
     return type ? type.label : (kind === Structured.KIND_WORK_HOURS ? 'Work hours' : 'Follow-up rule');
   }
 
-  // Feature switches (js/shared/feature-flags.js): payment schedules only
-  // while that switch is on.
+  // Which kinds a firm can add comes from the server's type list
+  // (Handbook.listTypes), not from a client-side switch.
   function featureSwitches() {
-    return { payment_schedules: window.LanaFeatures ? window.LanaFeatures.isOn('payment_schedules') : null };
+    return {};
   }
 
   function loadTypes() {

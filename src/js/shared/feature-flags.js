@@ -1,7 +1,8 @@
 /**
  * Feature switches for the signed-in user's firm (GET /api/v1/config/features
- * -> { status, features: { engagement_letters, payment_schedules,
- * value_mappings } }), read once per page and cached. isOn(name) is true,
+ * -> { status, features: { value_mappings, ... } }), read once per page and
+ * cached. Engagement letters and payment schedules are not switches: every
+ * firm has them. isOn(name) is true,
  * false, or null when unknown (the list could not be read, or not yet), so a
  * screen can fall back to its own route answering 404.
  *

@@ -2677,7 +2677,6 @@
       setupDrawerUpload(matter, 'drawerEmptyDropZone', 'drawerEmptyFileInput');
       bindWorkspaceNewDocumentButton(matter);
       mountMatterDocumentsView(matter, documents, orphanedFiles);
-      checkLettersAvailable();
       return;
     }
 
@@ -2716,30 +2715,23 @@
     setupDrawerUpload(matter, 'drawerDocDropZone', 'drawerDocFileInput');
     bindWorkspaceNewDocumentButton(matter);
     mountMatterDocumentsView(matter, documents, orphanedFiles);
-    checkLettersAvailable();
   }
 
   // Engagement letters on this matter (js/components/engagement-letters-
-  // section.js): hidden when the feature is off or there are none. Whether
-  // the feature is on also decides "Set up as engagement letter" on
-  // template documents (admins only).
-  var _engagementLettersAvailable = false;
+  // section.js) show by data; every firm has them.
 
   // Fees and payment steps (js/components/matter-payments-section.js),
   // beside the engagement letters; hidden when the routes answer 404.
   function mountMatterPayments(matter) {
     var host = document.getElementById('matterPaymentsHost');
     if (!host || !window.LanaMatterPaymentsSection || !matter) return;
-    var schedules = window.LanaFeatures ? window.LanaFeatures.isOn('payment_schedules') : null;
-    var letters = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-    // The fees show while either switch is on, or whenever the server
-    // returns a fee record or payments.
+    // Shown by data, not by a switch: the card appears when the matter has a
+    // fee record, payments or payment steps (a route the server doesn't
+    // serve for this firm answers 404 and the card stays hidden).
     window.LanaMatterPaymentsSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
-      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
-      schedule: schedules !== false,
-      feesSwitchOn: schedules !== false || letters !== false
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin())
     });
   }
 
@@ -2767,25 +2759,6 @@
     if (fresh) mountEngagementLetters(matter, (currentMatterData && currentMatterData.documents) || []);
   }
 
-  // The Documents tab only needs to know whether letters are on (for "Set up
-  // as engagement letter" on template files).
-  function checkLettersAvailable() {
-    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
-    features.then(function () {
-      var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-      if (lettersOn !== null || typeof api.getEngagementLetters !== 'function' || !currentMatterData || !currentMatterData.matter) return lettersOn === true;
-      return api.getEngagementLetters(currentMatterData.matter.matter_id, { quietStatuses: [404] })
-        .then(function () { return true; }, function (error) {
-          return !(window.LanaEngagementLetters && window.LanaEngagementLetters.isFeatureOff(error));
-        });
-    }).then(function (available) {
-      var was = _engagementLettersAvailable;
-      _engagementLettersAvailable = !!available;
-      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
-        _matterDocsViewInstance.render();
-      }
-    });
-  }
 
   function runLetterSuggestion(action, matter) {
     var payments = document.getElementById('matterPaymentsHost');
@@ -2803,20 +2776,16 @@
   }
 
   function mountEngagementLetters(matter, documents) {
-    // Feature switches (GET /api/v1/config/features), read once per page.
-    var features = window.LanaFeatures ? window.LanaFeatures.load(api) : Promise.resolve(null);
-    features.then(function () { mountLetterSections(matter, documents); });
+    // No switch to wait for: each card asks its own routes and shows by data.
+    mountLetterSections(matter, documents);
   }
 
   function mountLetterSections(matter, documents) {
     mountMatterPayments(matter);
     var host = document.getElementById('engagementLettersHost');
     if (!host || !window.LanaEngagementLettersSection || !matter) return;
-    var lettersOn = window.LanaFeatures ? window.LanaFeatures.isOn('engagement_letters') : null;
-    if (lettersOn === false) {
-      _engagementLettersAvailable = false;
-      return;
-    }
+    // Shown by data: the card appears when the matter has a letter or the
+    // firm has a letter template.
     window.LanaEngagementLettersSection.mount(host, {
       api: api,
       matterId: matter.matter_id,
@@ -2828,12 +2797,6 @@
       onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
       // "To fill the missing values" buttons, generated per letter from its field map.
       onSuggest: function (action) { runLetterSuggestion(action, matter); }
-    }).then(function (result) {
-      var was = _engagementLettersAvailable;
-      _engagementLettersAvailable = lettersOn === true || !!(result && result.available);
-      if (was !== _engagementLettersAvailable && _matterDocsViewInstance && typeof _matterDocsViewInstance.render === 'function') {
-        _matterDocsViewInstance.render();
-      }
     });
   }
 
@@ -2911,10 +2874,9 @@
       // The Matter documents header already renders its own "Create with Doc
       // Studio" button, so suppress the component's duplicate one here.
       enableDocStudio: false,
-      // Admins (Lex.Auth.isAdmin, as Mappings) set up template documents as
-      // engagement letters, only while the feature is on.
+      // Admins (system and org) set up template documents as engagement letters.
       engagementSetup: {
-        available: function () { return !!(_engagementLettersAvailable && Lex.Auth && Lex.Auth.isAdmin()); },
+        available: function () { return !!(Lex.Auth && Lex.Auth.isAdmin()); },
         open: function (fileId, file) {
           if (!window.LanaEngagementTemplateSetup) return;
           window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,
