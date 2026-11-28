@@ -1,0 +1,380 @@
+/**
+ * Engagement letters: pure view models for the letters on a matter, the
+ * template field map review, and the letter automation step. The server
+ * decides everything (which template, which values, what is missing);
+ * this module arranges its answers in plain words for lawyers and builds
+ * the request bodies. Every read of the server's fields lives here, so a
+ * rename is one change. No DOM, no regex.
+ *
+ * Loaded as a plain script (window.LanaEngagementLetters) and required by
+ * Jest (module.exports).
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.LanaEngagementLetters = api;
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+
+  var DOT = ' · ';
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function errorBody(error) {
+    var data = error && error.data && typeof error.data === 'object' ? error.data : {};
+    return data.error && typeof data.error === 'object' ? data.error : data;
+  }
+
+  function codeOf(error) {
+    if (!error) return '';
+    return String(error.code || errorBody(error).code || '');
+  }
+
+  /** The feature is off: every route answers 404 FEATURE_DISABLED. */
+  function isFeatureOff(error) {
+    return !!error && error.status === 404 && codeOf(error) === 'FEATURE_DISABLED';
+  }
+
+  var ERROR_TEXT = {
+    DRAFT_EDITED: 'Someone edited the draft file. Open it to check, then try again.',
+    LETTER_SIGNED: "This letter is signed; it can't be changed.",
+    DRAFT_MISSING: 'The draft file is missing, so the values could not be saved into it.',
+  };
+
+  /** An error in plain words. */
+  function errorText(error) {
+    var code = codeOf(error);
+    if (code === 'FIELD_MAP_VERSION_CONFLICT') {
+      var d = errorBody(error).details || {};
+      return 'Someone saved version ' + d.latest_version + ' while you were editing version ' + d.base_version
+        + '. Load the latest version, then make your changes again.';
+    }
+    if (ERROR_TEXT[code]) return ERROR_TEXT[code];
+    var message = errorBody(error).message || (error && error.message) || '';
+    return message ? String(message) : 'Something went wrong. Try again.';
+  }
+
+  function dayText(value) {
+    var text = String(value || '').slice(0, 10);
+    var parts = text.split('-');
+    var m = Number(parts[1]);
+    if (parts.length !== 3 || !(m >= 1 && m <= 12)) return String(value || '');
+    return MONTHS[m - 1] + ' ' + Number(parts[2]) + ', ' + parts[0];
+  }
+
+  function humanize(key) {
+    var words = String(key || '').split('_').join(' ').split('.').join(' ').trim().toLowerCase();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
+  }
+
+  // ── Letters on a matter ─────────────────────────────────────────
+  var STATUS_LABELS = { draft: 'Draft', signed_uploaded: 'Signed copy uploaded', signed: 'Signed' };
+  var REASON_NOTES = { no_fee_records: 'No fee records yet' };
+  var FIELD_TYPES = { text: true, currency: true, number: true, date: true };
+
+  function typesOf(fieldMap) {
+    var out = {};
+    (fieldMap && Array.isArray(fieldMap.fields) ? fieldMap.fields : []).forEach(function (f) {
+      if (f && f.key) out[f.key] = FIELD_TYPES[f.type] ? f.type : 'text';
+    });
+    return out;
+  }
+
+  /** A letter for the matter section; fieldMap (optional) gives input types. */
+  function letterModel(letter, fieldMap) {
+    var l = letter || {};
+    var types = typesOf(fieldMap);
+    var values = l.values && typeof l.values === 'object' ? l.values : {};
+    var template = l.template || {};
+    var draft = l.draft || null;
+    return {
+      id: l.id,
+      status: l.status,
+      statusLabel: STATUS_LABELS[l.status] || humanize(l.status),
+      templateName: template.filename || 'Engagement letter',
+      templateVersion: template.release_number ? 'Version ' + template.release_number : '',
+      templateDocumentId: template.document_id || '',
+      fieldMapVersion: l.field_map ? l.field_map.version : null,
+      draft: draft ? { documentId: draft.document_id, filename: draft.filename || 'Draft letter', versionText: draft.version_number ? 'Version ' + draft.version_number : '' } : null,
+      editable: l.status === 'draft',
+      missing: (Array.isArray(l.missing_fields) ? l.missing_fields : []).map(function (f) {
+        var held = values[f.key] || {};
+        return { key: f.key, label: f.label || humanize(f.key), required: f.required === true, type: types[f.key] || 'text', note: REASON_NOTES[held.reason] || '' };
+      }),
+      instructions: (Array.isArray(l.instructions) ? l.instructions : []).map(function (i) {
+        return { key: i.key, text: 'For a person to do: [' + String(i.text || i.key) + ']', occurrences: i.occurrences || 0 };
+      }),
+      signed: l.signed && l.signed.document_id ? { documentId: l.signed.document_id, filename: l.signed.filename || 'Signed letter', signedOn: l.signed.signed_on ? dayText(l.signed.signed_on) : '' } : null,
+    };
+  }
+
+  function typedValue(type, raw) {
+    var text = String(raw === null || raw === undefined ? '' : raw).trim();
+    if (!text) return null;
+    if (type === 'currency' || type === 'number') {
+      var plain = text.split(',').join('').split('$').join('').split(' ').join('');
+      return plain !== '' && isFinite(Number(plain)) ? Number(plain) : null;
+    }
+    if (type === 'date') return text.slice(0, 10);
+    return text;
+  }
+
+  /** PUT .../values body from the form: [{ key, type, value }]. */
+  function valuesPayload(fields) {
+    var values = {};
+    (fields || []).forEach(function (f) { if (f && f.key) values[f.key] = typedValue(f.type, f.value); });
+    return { values: values };
+  }
+
+  // ── Targets ───────────────────────────────────────────────────
+  var NAMESPACE_LABELS = { deal: 'Deal', contact: 'Contact', participant: 'Participant', fee: 'Fee', payment: 'Payment step', matter: 'Matter', org: 'Firm', date: 'Date' };
+  var PAYMENT_STEPS = ['deposit', 'payment_2', 'payment_3', 'final'];
+  var PAYMENT_PARTS = { amount: 'amount', due_date: 'due date', step_name: 'name' };
+  var DATE_LABELS = { today: "Today's date", today_long: "Today's date (long)", year: 'This year', month: 'This month', day: "Today's day" };
+  var TARGETS = {
+    deal: ['amount', 'name', 'stage', 'close_date', 'owner_name'],
+    contact: ['full_name', 'first_name', 'last_name', 'email', 'phone', 'address'],
+    participant: ['client.full_name', 'spouse.full_name'],
+    fee: ['total_fee', 'co_counsel_fee', 'maintenance_fee', 'initial_maintenance_year', 'plan_type'],
+    payment: [],
+    matter: ['name', 'matter_number', 'assigned_user_name'],
+    org: ['name', 'address', 'phone', 'email'],
+    date: ['today', 'today_long', 'year', 'month', 'day'],
+  };
+  PAYMENT_STEPS.forEach(function (step) {
+    Object.keys(PAYMENT_PARTS).forEach(function (part) { TARGETS.payment.push(step + '.' + part); });
+  });
+
+  function words(text) {
+    return String(text || '').split('_').join(' ').trim();
+  }
+
+  /** "Fee: total fee", "Payment step: deposit amount", "Today's date (long)". */
+  function targetLabel(target) {
+    if (!target || !target.namespace) return 'Not linked';
+    var ns = target.namespace;
+    var path = String(target.path || '');
+    if (ns === 'date') return DATE_LABELS[path] || 'Date: ' + words(path);
+    if (ns === 'payment') {
+      var dot = path.indexOf('.');
+      var step = dot === -1 ? path : path.slice(0, dot);
+      var part = dot === -1 ? '' : path.slice(dot + 1);
+      return 'Payment step: ' + words(step) + (part ? ' ' + (PAYMENT_PARTS[part] || words(part)) : '');
+    }
+    if (ns === 'participant') return 'Participant: ' + path.split('.').map(words).join(' ');
+    if (ns === 'matter' && path.indexOf('field.') === 0) return 'Matter field: ' + words(path.slice(6));
+    return (NAMESPACE_LABELS[ns] || humanize(ns)) + ': ' + words(path);
+  }
+
+  function targetValue(target) {
+    return target && target.namespace ? target.namespace + '.' + (target.path || '') : '';
+  }
+
+  function parseTarget(value) {
+    var text = String(value || '').trim();
+    var dot = text.indexOf('.');
+    if (!text || dot <= 0) return null;
+    return { namespace: text.slice(0, dot), path: text.slice(dot + 1) };
+  }
+
+  /** The target picker: [{ namespace, label, options: [{ value, label }] }]. */
+  function targetGroups() {
+    return Object.keys(NAMESPACE_LABELS).map(function (ns) {
+      return { namespace: ns, label: NAMESPACE_LABELS[ns], options: TARGETS[ns].map(function (path) {
+        var target = { namespace: ns, path: path };
+        return { value: targetValue(target), label: targetLabel(target) };
+      }) };
+    });
+  }
+
+  // ── Template field map review ─────────────────────────────────
+  // A bracketed name with spaces ("[IF MARRIED, ADD SPOUSE SIGNATURE:]") is
+  // most likely an instruction for a person.
+  function looksLikeInstruction(candidate) {
+    return (candidate.raw_names || []).some(function (r) { return r && r.kind === 'bracket' && String(r.raw).indexOf(' ') !== -1; });
+  }
+
+  /** Scan result plus the saved map (optional) as editable fields. */
+  function reviewModel(scan, saved) {
+    var s = scan || {};
+    var byKey = {};
+    (saved && Array.isArray(saved.fields) ? saved.fields : []).forEach(function (f) { if (f && f.key) byKey[f.key] = f; });
+    var misses = {};
+    (Array.isArray(s.near_misses) ? s.near_misses : []).forEach(function (m) {
+      (misses[m.field_key] = misses[m.field_key] || []).push({ text: m.raw + ' is written like ' + m.field_key, occurrences: m.occurrences || 0, context: m.context || null });
+    });
+    var fields = (Array.isArray(s.candidates) ? s.candidates : []).map(function (c) {
+      var known = byKey[c.key];
+      var instruction = known ? known.kind === 'instruction' : looksLikeInstruction(c);
+      return {
+        key: c.key,
+        label: known && known.label ? known.label : humanize(c.key),
+        kind: instruction ? 'instruction' : 'field',
+        rawNames: (c.raw_names || []).map(function (r) { return r.raw; }),
+        type: known && FIELD_TYPES[known.type] ? known.type : 'text',
+        target: known && known.target ? { namespace: known.target.namespace, path: known.target.path } : null,
+        personFills: known ? known.person_fills === true : instruction,
+        required: known ? known.required === true : false,
+        occurrences: c.occurrences || 0,
+        parts: c.parts || [],
+        context: c.context || null,
+        nearMisses: misses[c.key] || [],
+      };
+    });
+    return {
+      templateDocumentId: s.template_document_id,
+      release: s.release || null,
+      baseVersion: saved && saved.version ? saved.version : (s.field_map_version || null),
+      syntax: s.syntax || {},
+      fields: fields,
+    };
+  }
+
+  function validateReview(review) {
+    return (review && review.fields ? review.fields : []).filter(function (f) { return !String(f.label || '').trim(); })
+      .map(function (f) { return 'Give ' + f.key + ' a label.'; });
+  }
+
+  /** POST .../field-maps body. */
+  function fieldMapPayload(review) {
+    return {
+      base_version: review.baseVersion || null,
+      syntax: review.syntax || {},
+      fields: review.fields.map(function (f) {
+        var instruction = f.kind === 'instruction';
+        return {
+          key: f.key, label: String(f.label || '').trim(), kind: instruction ? 'instruction' : 'field', raw_names: f.rawNames || [],
+          type: instruction ? 'text' : (FIELD_TYPES[f.type] ? f.type : 'text'),
+          target: instruction ? null : (f.target || null),
+          person_fills: instruction ? true : f.personFills === true,
+          required: f.required === true,
+        };
+      }),
+    };
+  }
+
+  /** Version list rows: "Version 2 · 12 fields · Jordan Reese · Nov 20, 2026". */
+  function versionRows(data) {
+    var list = data && Array.isArray(data.versions) ? data.versions : [];
+    return list.map(function (v) {
+      var who = v.created_by && v.created_by.name ? v.created_by.name : '';
+      return { id: v.id, version: v.version, text: ['Version ' + v.version, (v.field_count || 0) + (v.field_count === 1 ? ' field' : ' fields'), who, v.created_at ? dayText(v.created_at) : ''].filter(Boolean).join(DOT) };
+    });
+  }
+
+  // ── Letter automation (document.draftFromTemplate) ──────────────
+  var LETTER_STEP = 'document.draftFromTemplate';
+
+  function letterStep(automation) {
+    var actions = automation && automation.automation_config && Array.isArray(automation.automation_config.actions) ? automation.automation_config.actions : [];
+    for (var i = 0; i < actions.length; i += 1) {
+      if (actions[i] && (actions[i].action_type || actions[i].type) === LETTER_STEP) return { index: i, action: actions[i] };
+    }
+    return null;
+  }
+
+  function copyName(name) {
+    return String(name || 'Automation') + ' (copy)';
+  }
+
+  function list(values) {
+    return (Array.isArray(values) ? values : []).map(String).filter(Boolean);
+  }
+
+  /** The step's config from the settings form. */
+  function stepConfig(form) {
+    var f = form || {};
+    var version = f.version === 'latest' || f.version === undefined || f.version === '' ? 'latest' : Number(f.version);
+    var out = {
+      template_document_id: f.templateDocumentId || '',
+      field_map_version: version === 'latest' || !isFinite(version) ? 'latest' : version,
+      conditions: { service_offering_keys: list(f.serviceOfferings), matter_type_keys: list(f.matterTypes), connector_ids: list(f.connectors) },
+    };
+    if (f.backfillLimit !== undefined && f.backfillLimit !== '' && isFinite(Number(f.backfillLimit))) out.backfill_limit = Number(f.backfillLimit);
+    if (f.backfillSince) out.backfill_since = String(f.backfillSince).slice(0, 10);
+    return out;
+  }
+
+  function count(n, one, many) {
+    var value = Number(n) || 0;
+    return value + ' ' + (value === 1 ? one : many);
+  }
+
+  /** "12 won deals have a matter, 3 already have a letter, 9 would get a draft." */
+  function previewText(p) {
+    var r = p || {};
+    var deals = Number(r.won_deals_with_matter) || 0;
+    return count(deals, 'won deal', 'won deals') + (deals === 1 ? ' has' : ' have') + ' a matter, '
+      + (Number(r.already_drafted) || 0) + ' already have a letter, ' + (Number(r.would_draft) || 0) + ' would get a draft.';
+  }
+
+  function sizeOf(value) {
+    return Array.isArray(value) ? value.length : (Number(value) || 0);
+  }
+
+  function backfillText(r) {
+    var res = r || {};
+    var more = Number(res.more_remaining) || 0;
+    return 'Drafted ' + count(sizeOf(res.drafted), 'letter', 'letters') + '. '
+      + (more ? more + ' more past wins are waiting; run it again to draft them.' : 'No more past wins are waiting.');
+  }
+
+  /** An event run's results as lines. */
+  function eventRunText(r) {
+    var res = r || {};
+    var lines = [];
+    var drafted = sizeOf(res.drafted);
+    var existing = sizeOf(res.existing);
+    if (drafted) lines.push('Drafted ' + count(drafted, 'letter', 'letters') + '.');
+    if (existing) lines.push(count(existing, 'deal already had a letter', 'deals already had a letter') + '.');
+    var reasons = {};
+    (Array.isArray(res.skipped) ? res.skipped : []).forEach(function (s) { var key = s && s.reason ? s.reason : 'other'; reasons[key] = (reasons[key] || 0) + 1; });
+    Object.keys(reasons).forEach(function (reason) { lines.push('Skipped ' + reasons[reason] + ': ' + words(reason).toLowerCase() + '.'); });
+    var failed = sizeOf(res.failed);
+    if (failed) lines.push(failed + ' could not be drafted.');
+    if (!lines.length) lines.push('Nothing to draft this time.');
+    return lines;
+  }
+
+  /** The step's result ({ mode: preview | event | backfill }) somewhere in a run response. */
+  function findRunResult(response) {
+    var seen = 0;
+    function walk(node) {
+      if (!node || typeof node !== 'object' || seen > 200) return null;
+      seen += 1;
+      if (typeof node.mode === 'string' && (node.mode === 'preview' || node.mode === 'event' || node.mode === 'backfill')) return node;
+      var keys = Object.keys(node);
+      for (var i = 0; i < keys.length; i += 1) {
+        var found = walk(node[keys[i]]);
+        if (found) return found;
+      }
+      return null;
+    }
+    return walk(response);
+  }
+
+  return {
+    isFeatureOff: isFeatureOff,
+    errorText: errorText,
+    codeOf: codeOf,
+    STATUS_LABELS: STATUS_LABELS,
+    letterModel: letterModel,
+    valuesPayload: valuesPayload,
+    targetGroups: targetGroups,
+    targetLabel: targetLabel,
+    targetValue: targetValue,
+    parseTarget: parseTarget,
+    reviewModel: reviewModel,
+    validateReview: validateReview,
+    fieldMapPayload: fieldMapPayload,
+    versionRows: versionRows,
+    LETTER_STEP: LETTER_STEP,
+    letterStep: letterStep,
+    copyName: copyName,
+    stepConfig: stepConfig,
+    previewText: previewText,
+    backfillText: backfillText,
+    eventRunText: eventRunText,
+    findRunResult: findRunResult,
+    dayText: dayText,
+  };
+});

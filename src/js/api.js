@@ -3965,6 +3965,42 @@ class ApiClient {
     return this.get('/api/v1/mappings/summary', options || {});
   }
 
+  // ── Engagement letters (behind FEATURE_ENGAGEMENT_LETTERS; off answers
+  // 404 FEATURE_DISABLED). Views: js/shared/engagement-letters.js.
+  async scanTemplate(matterId, documentId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/documents/' + encodeURIComponent(documentId) + '/template/scan', body || {});
+  }
+
+  async getFieldMapVersions(templateId) {
+    return this.get('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps');
+  }
+
+  // version: a number or 'latest'.
+  async getFieldMap(templateId, version) {
+    return this.get('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps/' + encodeURIComponent(version === undefined ? 'latest' : version));
+  }
+
+  async saveFieldMap(templateId, body) {
+    return this.post('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps', body);
+  }
+
+  async getEngagementLetters(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', options || {});
+  }
+
+  async saveEngagementLetterValues(matterId, letterId, body) {
+    return this.put('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/values', body);
+  }
+
+  async linkSignedEngagementLetter(matterId, letterId, documentId) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/signed', { document_id: documentId });
+  }
+
+  // The copy is inactive and private; copying a letter step needs an admin.
+  async duplicateAutomation(automationId, automationName) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});
+  }
+
   // GET /api/v1/vocabularies/:vocabulary -> [{ key, label, parent, description }]
   async getVocabulary(vocabulary) {
     return this.get('/api/v1/vocabularies/' + encodeURIComponent(vocabulary));
