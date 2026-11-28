@@ -68,7 +68,7 @@ test('drafting sends the template, shows the new letter and how many fields need
   host.querySelector('[data-el-draft]').click();
   await settle();
   expect(api.createEngagementLetter).toHaveBeenCalledWith('M-1', { template_document_id: 't-1' });
-  expect(text(host)).toContain('Engagement - Avery Stone.docx');
+  expect(host.querySelector('[data-el-open="d-1"]')).not.toBeNull();
   expect(text(host)).toContain('Letter drafted. 3 fields need filling.');
   expect(text(host)).not.toContain('No engagement letter yet.');
 });
@@ -307,9 +307,12 @@ describe('what to add so missing values fill (generated from each letter\'s fiel
     const host = w.document.getElementById('host');
     await w.LanaEngagementLettersSection.mount(host, { api, matterId: 'M-1', documents: [], onSuggest });
     await settle();
-    expect(text(host)).toContain('To fill the missing values');
-    expect(text(host)).toContain('Add the client as a contact on this matterFills Client name');
-    expect(text(host)).toContain('Assign a responsible attorney to this matterFills Responsible attorney');
+    // One next step up front; the rest folded.
+    expect(host.querySelector('.el-step--next').textContent).toContain('Add the client as a contact on this matter');
+    expect(text(host)).toContain('1 more way to fill it');
+    expect(host.querySelector('[data-el-fold="l-1:more"]').open).toBe(false);
+    expect(host.querySelector('[data-el-fold="l-1:form"]').open).toBe(false);
+    expect(text(host)).toContain('Assign a responsible attorney to this matter');
     const buttons = host.querySelectorAll('[data-el-suggest]');
     expect(buttons).toHaveLength(1);
     buttons[0].click();

@@ -570,3 +570,25 @@
 .el-suggest__item > div { display: flex; flex-direction: column; min-width: 0; flex: 1 1 14rem; }
 .el-suggest__text { font-size: 0.8125rem; font-weight: 600; color: var(--lex-text-primary); }
 .el-suggest__fields { font-size: 0.75rem; color: var(--lex-text-secondary); overflow-wrap: anywhere; }
+
+/* Letter card, calm layout: status, progress, one next step, then folds. */
+.el-letter__head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.el-letter__head .el-letter__template { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.el-letter__head .el-doc-link { flex: none; font-size: 0.8125rem; }
+.el-progress { display: flex; flex-direction: column; gap: 0.375rem; }
+.el-progress__text { margin: 0; font-size: 0.8125rem; color: var(--lex-text-primary); }
+.el-progress__bar { height: 4px; border-radius: 999px; background: var(--lex-bg-tertiary); overflow: hidden; }
+.el-progress__bar > span { display: block; height: 100%; border-radius: inherit; background: var(--lex-text-accent, var(--lex-chart-evergreen)); }
+.el-step { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.625rem 0; }
+.el-step + .el-step { border-top: 1px solid var(--lex-border-subtle); }
+.el-step--next { padding: 0.75rem; border-radius: 10px; background: var(--lex-bg-secondary); }
+.el-step__text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 12rem; }
+.el-step__eyebrow { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--lex-text-tertiary); }
+.el-step__title { font-size: 0.8125rem; font-weight: 600; color: var(--lex-text-primary); }
+.el-step__fields { font-size: 0.75rem; color: var(--lex-text-secondary); overflow-wrap: anywhere; }
+.el-folds { display: flex; flex-direction: column; }
+.el-fold { border-top: 1px solid var(--lex-border-subtle); }
+.el-fold__summary { cursor: pointer; padding: 0.5rem 0; font-size: 0.8125rem; font-weight: 600; color: var(--lex-text-secondary); list-style: revert; display: list-item; }
+.el-fold__summary:hover { color: var(--lex-text-primary); }
+.el-fold__body { display: flex; flex-direction: column; gap: 0.75rem; padding: 0 0 0.75rem; }
+.el-draft .el-fold { border-top: 0; }

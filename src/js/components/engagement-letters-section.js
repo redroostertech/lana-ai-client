@@ -57,44 +57,85 @@
       + '</div>';
   }
 
+  // A fold (details) that remembers being open across redraws.
+  function fold(view, id, summary, body, forceOpen) {
+    var open = forceOpen || !!view.open[id];
+    return '<details class="el-fold" data-el-fold="' + esc(id) + '"' + (open ? ' open' : '') + '>'
+      + '<summary class="el-fold__summary">' + summary + '</summary><div class="el-fold__body">' + body + '</div></details>';
+  }
+
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  function suggestionHtml(h, model, view, primary) {
+    var button = h.action && typeof view.onSuggest === 'function'
+      ? '<lex-btn variant="' + (primary ? 'primary' : 'secondary') + '" size="sm" data-el-suggest="' + esc(h.action) + '" data-el-suggest-letter="' + esc(model.id) + '">' + esc(SUGGEST_BUTTON[h.action] || 'Open') + '</lex-btn>'
+      : '';
+    return '<div class="el-step' + (primary ? ' el-step--next' : '') + '"><div class="el-step__text">'
+      + (primary ? '<span class="el-step__eyebrow">Next step</span>' : '')
+      + '<span class="el-step__title">' + esc(h.text) + '</span>'
+      + '<span class="el-step__fields">Fills ' + esc(h.fields.join(', ')) + '</span></div>' + button + '</div>';
+  }
+
+  // Calm by default: status, one progress line and the single next step.
+  // Everything else (other ways to fill, the form, notes for the attorney,
+  // linking the signed copy) is folded until someone opens it.
   function letterHtml(model, view) {
     var state = view.states[model.id] || {};
-    var draft = model.draft
-      ? '<p class="el-line"><span class="el-line__label">Draft</span><button type="button" class="el-doc-link" data-el-open="' + esc(model.draft.documentId) + '">' + esc(model.draft.filename) + '</button>'
-        + (model.draft.versionText ? ' <span class="el-muted">' + esc(model.draft.versionText) + '</span>' : '') + '</p>'
-      : '';
-    var signed = model.signed
-      ? '<p class="el-line"><span class="el-line__label">Signed copy</span><button type="button" class="el-doc-link" data-el-open="' + esc(model.signed.documentId) + '" data-el-insights="1">' + esc(model.signed.filename) + '</button>'
-        + (model.signed.signedOn ? ' <span class="el-muted">Signed ' + esc(model.signed.signedOn) + '</span>' : '') + '</p>'
-      : '';
-    var hints = model.editable ? L().fillSuggestions(view.raw[model.id], view.fieldMaps[fieldMapKey(view.raw[model.id])]) : [];
-    var suggest = hints.length
-      ? '<div class="el-block el-suggest"><h5 class="el-block__title">To fill the missing values</h5><ul class="el-suggest__list">'
-        + hints.map(function (h) {
-          var button = h.action && typeof view.onSuggest === 'function'
-            ? ' <lex-btn variant="secondary" size="sm" data-el-suggest="' + esc(h.action) + '" data-el-suggest-letter="' + esc(model.id) + '">' + esc(SUGGEST_BUTTON[h.action] || 'Open') + '</lex-btn>'
-            : '';
-          return '<li class="el-suggest__item"><div><span class="el-suggest__text">' + esc(h.text) + '</span>'
-            + '<span class="el-suggest__fields">Fills ' + esc(h.fields.join(', ')) + '</span></div>' + button + '</li>';
-        }).join('') + '</ul></div>'
-      : '';
-    var form = model.editable && model.missing.length
-      ? '<div class="el-block"><h5 class="el-block__title">Missing values</h5>'
-        + '<div class="el-fields">' + model.missing.map(function (f) { return fieldHtml(model.id, f); }).join('') + '</div>'
-        + '<lex-btn variant="primary" size="sm" data-el-save="' + esc(model.id) + '">Save values</lex-btn></div>'
-      : '';
-    var instructions = model.instructions.length
-      ? '<div class="el-block"><h5 class="el-block__title">Instructions</h5><ul class="el-instructions">'
-        + model.instructions.map(function (i) { return '<li>' + esc(i.text) + '</li>'; }).join('') + '</ul></div>'
-      : '';
-    var link = model.status !== 'signed' && !model.signed ? '<div class="el-block">' + signedPickerHtml(model, view.documents) + '</div>' : '';
+    var raw = view.raw[model.id];
+    var fieldMap = view.fieldMaps[fieldMapKey(raw)];
+    var openDoc = model.signed
+      ? '<button type="button" class="el-doc-link" data-el-open="' + esc(model.signed.documentId) + '" data-el-insights="1">Open signed copy</button>'
+      : (model.draft ? '<button type="button" class="el-doc-link" data-el-open="' + esc(model.draft.documentId) + '">Open draft</button>' : '');
+    var head = '<header class="el-letter__head">'
+      + '<span class="el-status el-status--' + esc(model.status) + '">' + esc(model.statusLabel) + '</span>'
+      + '<span class="el-letter__template" title="' + esc(model.templateName + (model.templateVersion ? ' · ' + model.templateVersion : '')) + '">' + esc(model.templateName.replace(/\.docx$/i, '')) + '</span>'
+      + openDoc + '</header>';
+
     var message = state.error
       ? '<p class="el-message el-message--error" role="alert">' + esc(state.error) + '</p>'
       : (state.notice ? '<p class="el-message" role="status">' + esc(state.notice) + '</p>' : '');
+
+    if (model.signed || model.status === 'signed') {
+      var when = model.signed && model.signed.signedOn ? 'Signed ' + model.signed.signedOn + '.' : 'Signed.';
+      return '<article class="el-letter" data-el-letter-id="' + esc(model.id) + '">' + head
+        + '<p class="el-progress__text">' + esc(when) + ' The fees on it are in Fees and payments.</p>' + message + '</article>';
+    }
+
+    var missing = model.editable ? model.missing.length : 0;
+    var total = fieldMap && Array.isArray(fieldMap.fields)
+      ? fieldMap.fields.filter(function (f) { return f && f.kind !== 'instruction'; }).length : 0;
+    if (total && missing > total) total = missing;
+    var filled = total ? Math.max(0, total - missing) : 0;
+    var progress = missing
+      ? '<div class="el-progress"><p class="el-progress__text">' + esc(plural(missing, 'value', 'values')) + ' still missing'
+        + (total ? ' <span class="el-muted">· ' + filled + ' of ' + total + ' filled</span>' : '') + '</p>'
+        + (total ? '<div class="el-progress__bar" role="presentation"><span style="width:' + Math.round(100 * filled / total) + '%"></span></div>' : '') + '</div>'
+      : '<p class="el-progress__text">All values are filled. Send it for signing, then link the signed copy.</p>';
+
+    // Next step: the one that fills the most, preferring one with a button.
+    var hints = (model.editable ? L().fillSuggestions(raw, fieldMap) : []).map(function (h, i) { return { h: h, i: i }; })
+      .sort(function (a, b) {
+        var act = (b.h.action && view.onSuggest ? 1 : 0) - (a.h.action && view.onSuggest ? 1 : 0);
+        return act || (b.h.fields.length - a.h.fields.length) || (a.i - b.i);
+      }).map(function (x) { return x.h; });
+    var next = hints.length ? suggestionHtml(hints[0], model, view, true) : '';
+    var more = hints.length > 1
+      ? fold(view, model.id + ':more', esc(plural(hints.length - 1, 'more way', 'more ways')) + ' to fill it',
+        hints.slice(1).map(function (h) { return suggestionHtml(h, model, view, false); }).join(''))
+      : '';
+    var form = missing
+      ? fold(view, model.id + ':form', 'Fill in by hand <span class="el-muted">' + missing + '</span>',
+        '<div class="el-fields">' + model.missing.map(function (f) { return fieldHtml(model.id, f); }).join('') + '</div>'
+        + '<lex-btn variant="primary" size="sm" data-el-save="' + esc(model.id) + '">Save values</lex-btn>', !hints.length || !!state.error)
+      : '';
+    var notes = model.instructions.length
+      ? fold(view, model.id + ':notes', esc(plural(model.instructions.length, 'note', 'notes')) + ' for the attorney',
+        '<ul class="el-instructions">' + model.instructions.map(function (i) { return '<li>' + esc(i.text) + '</li>'; }).join('') + '</ul>')
+      : '';
+    var link = fold(view, model.id + ':link', 'Link the signed copy', signedPickerHtml(model, view.documents), !missing && !view.open[model.id + ':link:closed']);
     return '<article class="el-letter" data-el-letter-id="' + esc(model.id) + '">'
-      + '<header class="el-letter__head"><span class="el-status el-status--' + esc(model.status) + '">' + esc(model.statusLabel) + '</span>'
-      + '<span class="el-letter__template">' + esc(model.templateName) + (model.templateVersion ? ' <span class="el-muted">' + esc(model.templateVersion) + '</span>' : '') + '</span></header>'
-      + draft + signed + message + suggest + form + instructions + link
+      + head + progress + message + next
+      + '<div class="el-folds">' + more + form + notes + link + '</div>'
       + '</article>';
   }
 
@@ -110,14 +151,16 @@
     var message = d.error
       ? '<p class="el-message el-message--error" role="alert">' + esc(d.error) + '</p>'
       : (d.notice ? '<p class="el-message" role="status">' + esc(d.notice) + '</p>' : '');
-    return '<div class="el-draft">'
-      + (view.letters.length ? '' : '<p class="el-muted">No engagement letter yet.</p>')
-      + '<div class="el-link">'
+    var body = '<div class="el-link">'
       + '<lex-select size="sm" label="Template" placeholder="Choose a letter template" searchable data-el-draft-template options="' + esc(JSON.stringify(d.templates)) + '"'
       + (d.template ? ' value="' + esc(d.template) + '"' : '') + '></lex-select>'
       + pickers
       + '<lex-btn variant="' + (view.letters.length ? 'secondary' : 'primary') + '" size="sm" data-el-draft' + (d.busy ? ' disabled loading' : '') + '>Draft letter</lex-btn>'
-      + '</div>' + message + '</div>';
+      + '</div>' + message;
+    if (!view.letters.length) {
+      return '<div class="el-draft"><p class="el-progress__text">No engagement letter yet. Choose a template to draft one.</p>' + body + '</div>';
+    }
+    return '<div class="el-draft">' + fold(view, 'draft:new', 'Draft another letter', body, !!(d.error || Object.keys(d.choices).length)) + '</div>';
   }
 
   function sectionHtml(view) {
@@ -147,7 +190,8 @@
   async function mount(host, opts) {
     var o = opts || {};
     if (!host || !o.api || typeof o.api.getEngagementLetters !== 'function' || !L()) return { available: false, letters: 0 };
-    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [], raw: {}, onSuggest: o.onSuggest,
+    host._elOpen = host._elOpen || {};
+    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [], raw: {}, onSuggest: o.onSuggest, open: host._elOpen,
       draft: { templates: [], choices: {}, template: '', busy: false, error: '', notice: '' } };
     var data;
     try {
@@ -287,6 +331,13 @@
 
     if (!host._elBound) {
       host._elBound = true;
+      host.addEventListener('toggle', function (event) {
+        var f = event.target;
+        if (!f || !f.getAttribute || !f.getAttribute('data-el-fold')) return;
+        var id = f.getAttribute('data-el-fold');
+        host._elOpen[id] = f.open;
+        if (/:link$/.test(id)) host._elOpen[id + ':closed'] = !f.open;
+      }, true);
       host.addEventListener('click', function (event) {
         var target = event.target && event.target.closest ? event.target : null;
         if (!target) return;

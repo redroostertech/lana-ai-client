@@ -53,11 +53,13 @@ test('a letter shows its status, template and version, the draft link and its ve
   expect(host.hidden).toBe(false);
   expect(text(host)).toContain('Engagement letter');
   expect(text(host)).toContain('Draft');
-  expect(text(host)).toContain('Estate Plan Engagement.docx');
-  expect(text(host)).toContain('Version 3');
+  expect(text(host)).toContain('Estate Plan Engagement');
+  expect(host.querySelector('.el-letter__template').getAttribute('title')).toBe('Estate Plan Engagement.docx · Version 3');
   const open = host.querySelector('[data-el-open="d-1"]');
-  expect(text(open)).toContain('Engagement - Avery Stone.docx');
-  expect(text(host)).toContain('Version 2');
+  expect(text(open)).toBe('Open draft');
+  // Calm by default: progress and folds, nothing else open.
+  expect(text(host)).toContain('2 values still missing');
+  expect([...host.querySelectorAll('details[open]')].map((d) => d.getAttribute('data-el-fold'))).toEqual(['l-1:form']);
   open.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   expect(onOpenDocument).toHaveBeenCalledWith('d-1', { insights: false });
 });
