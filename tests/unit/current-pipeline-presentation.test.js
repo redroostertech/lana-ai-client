@@ -118,7 +118,8 @@ test('partial known currency amounts remain visible and hostile metadata stays e
   const m = metric(); m.status = m.metadata.observation_receipt.status = 'partial';
   m.metadata.observation_receipt.coverage.admitted_record_count += 1;
   m.metadata.observation_receipt.coverage.unknown_status_count = 1;
-  m.metadata.observation_receipt.timezone = '<img src=x onerror=bad()>';
+  // The receipt's zone is no longer printed (the moment carries its zone), so the hostile value rides the title.
+  m.name = '<img src=x onerror=bad()>';
   const html = helper().renderCard(m);
   expect(html).toContain('Partial coverage'); expect(html).toContain('-9007199254740993.0123456789');
   expect(html).not.toContain('<img'); expect(html).toContain('&lt;img');

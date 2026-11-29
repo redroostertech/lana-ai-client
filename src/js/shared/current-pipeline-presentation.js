@@ -74,6 +74,11 @@ function currentPipelinePresentation(metric) {
   if (!fields.length || fields.some(key => !matchesRows(metric[key], receipt))) return unavailable;
   return { status: receipt.status, receipt, rows: metric[fields[0]] };
 }
+// The person's zone, in LANA's moment format (LanaTime); the raw value if LanaTime is not loaded.
+function momentText(value) {
+  const time = global.LanaTime;
+  return (time && time.formatMoment(value)) || String(value);
+}
 function renderCurrentPipeline(presentation) {
   if (!presentation?.receipt) return '<p class="muted">Current pipeline evidence unavailable. No certified amount displayed.</p>';
   const { receipt, rows, status } = presentation;
@@ -85,8 +90,8 @@ function renderCurrentPipeline(presentation) {
     + rows.map(row => '<tr>' + [row.currency, row.value, row.negative_amount,
       row.positive_count, row.negative_count, row.zero_count].map(value => '<td>' + escapeHtml(String(value)) + '</td>').join('') + '</tr>').join('')
     + '</tbody></table></div>' : '<p>No covered currency amounts.</p>';
-  return '<section class="current-pipeline"><p>Current stock. Observed as of ' + escapeHtml(receipt.as_of)
-    + ' (' + escapeHtml(receipt.timezone) + '). This is not a reporting-period total or a source-sync freshness guarantee.</p><p>'
+  return '<section class="current-pipeline"><p>Current stock. Observed as of ' + escapeHtml(momentText(receipt.as_of))
+    + '. This is not a reporting-period total or a source-sync freshness guarantee.</p><p>'
     + label + '</p>' + table + '<p>Covered opportunities: ' + receipt.coverage.covered_opportunity_count
     + '. Eligible opportunities: ' + receipt.coverage.eligible_opportunity_count + '. Unknown status: '
     + receipt.coverage.unknown_status_count + '. Currencies are separate; no combined total or conversion.</p></section>';
