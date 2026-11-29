@@ -61,6 +61,8 @@ describe('errorText: plain words by code', () => {
     expect(MA.errorText({ code: 'ASSIGNEE_NOT_IN_ORG' })).toContain('not part of your firm');
     expect(MA.errorText({ data: { error: { code: 'ASSIGNEE_CANNOT_BE_UNSHARED' } } })).toContain('Assign it to someone else first');
     expect(MA.errorText({ code: 'ASSIGNEE_INACTIVE' })).toContain('not active');
+    expect(MA.errorText({ data: { error: { code: 'ASSIGNEE_NOT_A_PERSON' } } })).toContain('only be assigned to a person');
+    expect(MA.errorText({ code: 'SYNCED_MATTER_ASSIGNEE_NOT_SUPPORTED' })).toContain('connected system');
   });
   test('403 without a code, the server message, then the fallback', () => {
     expect(MA.errorText({ status: 403 })).toContain('not change who it is assigned to');

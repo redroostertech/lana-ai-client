@@ -4,7 +4,9 @@
  * One person is assigned to a matter (client_matters.assigned_to_user_id);
  * everyone else it is shared with is a watcher. The server sets the
  * creator as the default, shares the matter with whoever is assigned, and
- * refuses to unshare them (409 ASSIGNEE_CANNOT_BE_UNSHARED). This module
+ * refuses to unshare them (409 ASSIGNEE_CANNOT_BE_UNSHARED; 422 for
+ * someone outside the firm, inactive, or not a person; 409 for a synced
+ * matter with no LANA copy). This module
  * only reads and words that; the page draws it.
  *
  * Shown by data: when the server does not send the assignee fields yet,
@@ -79,7 +81,9 @@
 
   var ERROR_TEXT = {
     ASSIGNEE_NOT_IN_ORG: 'That person is not part of your firm, so the matter cannot be assigned to them.',
+    ASSIGNEE_NOT_A_PERSON: 'A matter can only be assigned to a person at your firm. Pick someone else.',
     ASSIGNEE_INACTIVE: 'That person\'s account is not active. Pick someone else.',
+    SYNCED_MATTER_ASSIGNEE_NOT_SUPPORTED: 'This matter comes from a connected system and has no LANA copy yet, so it cannot be assigned here.',
     ASSIGNEE_CANNOT_BE_UNSHARED: 'This person is assigned to the matter, so they keep access. Assign it to someone else first.'
   };
 
