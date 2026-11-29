@@ -29,7 +29,7 @@ function boot(api) {
 test('a row with an editable stage hint gets the picker, with or without fix permissions', () => {
   const html = F.controlsHtml({ matter_key: 'MATT-00012', stage_edit: hint({ current_stage: 'Submitted' }) }, null);
   expect(html).toContain('data-dfix-input="stage"');
-  expect(html).toContain('data-dfix-matter="MATT-00012"');
+  expect(html).toContain('data-dfix-matter="rec-1"');
   expect(html).toContain('<option value="Submitted" selected>');
   expect(html).toContain('<option value="">No stage</option>');
 });
@@ -46,9 +46,12 @@ test('a locked stage on the matter page reads as text with its reason', () => {
   expect(html).toContain('Comes from the Stage field');
 });
 
-test('who set it shows under the picker', () => {
-  const html = F.stageHtml(hint({ current_stage: 'Submitted', corrected: { by: 'Ana Ruiz', at: '2026-11-29' } }));
+test('who set it shows under the picker; a person with no name is left out', () => {
+  const html = F.stageHtml(hint({ current_stage: 'Submitted', corrected: { by: 'Ana Ruiz', by_user_id: 'u-1', at: '2026-11-29' } }));
   expect(html).toContain('Set in LANA by Ana Ruiz');
+  const noName = F.stageHtml(hint({ current_stage: 'Submitted', corrected: { by: null, by_user_id: 'u-1', at: '2026-11-29' } }));
+  expect(noName).toContain('Set in LANA');
+  expect(noName).not.toContain('u-1');
 });
 
 test('bodies: a listed stage, or null to clear; anything else is refused', () => {
@@ -69,13 +72,14 @@ test('Save stage sends the PUT for the matter and reports a refresh', async () =
   const w = boot(api);
   const host = w.document.getElementById('host');
   host.innerHTML = w.DataFixes.matterStageHtml(hint(), 'MATT-00012');
+  // record_id wins over the matter code passed by the page.
   const onSaved = jest.fn();
   w.DataFixes.bind(host, { onSaved });
   host.querySelector('[data-dfix-input="stage"]').value = 'Submitted';
   host.querySelector('[data-dfix-action="stage"]').click();
   await settle();
-  expect(api.setMatterStage).toHaveBeenCalledWith('MATT-00012', { service: 'medicaid', stage: 'Submitted' });
-  expect(onSaved.mock.calls[0][0]).toMatchObject({ action: 'stage', delayMs: 2000, dataId: 'MATT-00012' });
+  expect(api.setMatterStage).toHaveBeenCalledWith('rec-1', { service: 'medicaid', stage: 'Submitted' });
+  expect(onSaved.mock.calls[0][0]).toMatchObject({ action: 'stage', delayMs: 2000, dataId: 'rec-1' });
   expect(host.querySelector('[data-dfix-status]').textContent).toBe('Saved. Updating the numbers.');
 });
 

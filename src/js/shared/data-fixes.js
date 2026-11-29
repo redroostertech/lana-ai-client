@@ -349,7 +349,8 @@
 
   function stageAttrs(stage, matterId) {
     if (!stage) return '';
-    return ' data-dfix-matter="' + escapeHtml(str(matterId || stage.record_id)) + '"'
+    // stage_edit.record_id (the LANA matter id) is always set; the route also takes a matter code.
+    return ' data-dfix-matter="' + escapeHtml(str(stage.record_id || matterId)) + '"'
       + ' data-dfix-service="' + escapeHtml(str(stage.service) || 'medicaid') + '"'
       + ' data-dfix-stages="' + escapeHtml(JSON.stringify(stageAllowed(stage))) + '"';
   }
