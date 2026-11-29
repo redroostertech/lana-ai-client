@@ -31,11 +31,12 @@
     return null;
   }
 
-  // A pie's slices: the metric's own list when it has one (kept as sent),
-  // else the chart's inline data (a custom query sends { label, value } with
-  // numeric strings). Rows with no label or no value are left out. Returns
-  // null when the chart has no data of either kind.
-  function pieSlices(vizData, metricCurrent) {
+  // A chart's { label, value } rows (pie slices, bars): the metric's own
+  // list when it has one (kept as sent), else the chart's inline data (a
+  // custom query sends { label, value } with numeric strings). Inline rows
+  // with no label or no value are left out. Returns null when the chart has
+  // no data of either kind.
+  function chartRows(vizData, metricCurrent) {
     if (Array.isArray(metricCurrent)) return metricCurrent;
     if (!Array.isArray(vizData)) return null;
     return vizData.map(function (row) {
@@ -45,5 +46,28 @@
     }).filter(Boolean);
   }
 
-  return { value: value, firstValue: firstValue, pieSlices: pieSlices };
+  // A trend chart over a single period has no line to draw: its numbers as
+  // [{ key, label, text }] (the metric's name and the server's formatted
+  // value; metrics with no value are left out), else null when there are two
+  // or more periods or nothing to show.
+  function singlePeriodRows(timeSeries, metricKeys, metrics) {
+    if (!Array.isArray(timeSeries) || timeSeries.length !== 1 || !Array.isArray(metricKeys)) return null;
+    var list = Array.isArray(metrics) ? metrics : [];
+    var point = (timeSeries[0] && timeSeries[0].metrics) || [];
+    var rows = metricKeys.map(function (key) {
+      var metric = list.filter(function (m) { return m && m.key === key; })[0];
+      var item = point.filter(function (m) { return m && m.key === key; })[0];
+      var label = (metric && metric.name) || (item && item.name) || '';
+      // No value (null current, or "N/A" text) is left out: the report's
+      // tiles already say why it is missing.
+      var number = metric ? value(metric.current) : null;
+      if (number === null && item) number = value(item.value);
+      if (number === null) return null;
+      var text = (metric && value(metric.current) !== null && metric.formattedCurrent) || (item && item.formattedValue) || String(number);
+      return label ? { key: key, label: String(label), text: String(text) } : null;
+    }).filter(Boolean);
+    return rows.length ? rows : null;
+  }
+
+  return { value: value, firstValue: firstValue, chartRows: chartRows, singlePeriodRows: singlePeriodRows };
 });

@@ -151,8 +151,11 @@ export class TimeSeriesRenderer {
     return this.metricKeys.map((metricKey, index) => {
       const color = this.config.colors[index % this.config.colors.length];
 
+      // The server's own name for the metric when a point carries it
+      // ("Cases Opened This Period"), else a label made from the key.
+      const named = this.timeSeries.map(point => (point.metrics || []).find(m => m.key === metricKey && m.name)).find(Boolean);
       return {
-        label: this._formatMetricLabel(metricKey),
+        label: named ? String(named.name) : this._formatMetricLabel(metricKey),
         // A null or missing point is a gap (js/shared/chart-points.js), not 0.
         data: this.timeSeries.map(point => {
           const metric = (point.metrics || []).find(m => m.key === metricKey);

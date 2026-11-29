@@ -57,6 +57,16 @@ describe('time series renderer datasets', () => {
     expect(datasets[0].data).toEqual([10, null, null, 0, 4.5]);
     expect(datasets[0].spanGaps).toBe(false);
   });
+
+  test("the legend uses the server's metric name when a point carries it, else the key's label", () => {
+    const R = loadRenderer();
+    const series = [
+      { date: '2026-10-01', metrics: [{ key: 'matters_opened_period', value: 3 }] },
+      { date: '2026-11-01', metrics: [{ key: 'matters_opened_period', name: 'Cases Opened This Period', value: 4 }, { key: 'plain', value: 1 }] },
+    ];
+    const datasets = new R('c', series, ['matters_opened_period', 'plain'])._buildDatasets();
+    expect(datasets.map((d) => d.label)).toEqual(['Cases Opened This Period', 'plain']);
+  });
 });
 
 describe('Reports charts use chart points, not "|| 0"', () => {
@@ -114,19 +124,51 @@ describe('module reports: over-time and bar charts keep gaps', () => {
   });
 });
 
-describe('pieSlices', () => {
+describe('chartRows', () => {
   test("the chart's inline data becomes numeric slices", () => {
-    expect(P.pieSlices([{ label: 'Visa', value: '15' }, { label: 'American Express', value: '9' }], undefined))
+    expect(P.chartRows([{ label: 'Visa', value: '15' }, { label: 'American Express', value: '9' }], undefined))
       .toEqual([{ label: 'Visa', value: 15 }, { label: 'American Express', value: 9 }]);
   });
   test('rows with no label or no value are left out; a real 0 stays', () => {
-    expect(P.pieSlices([{ label: 'Cash', value: '0' }, { label: '', value: 3 }, { label: 'Check', value: null }, null], null))
+    expect(P.chartRows([{ label: 'Cash', value: '0' }, { label: '', value: 3 }, { label: 'Check', value: null }, null], null))
       .toEqual([{ label: 'Cash', value: 0 }]);
   });
   test("the metric's own list wins, and no data of either kind is null", () => {
     const own = [{ label: 'Wire', value: 2 }];
-    expect(P.pieSlices([{ label: 'Visa', value: '15' }], own)).toBe(own);
-    expect(P.pieSlices([], 5)).toEqual([]);
-    expect(P.pieSlices(undefined, 5)).toBeNull();
+    expect(P.chartRows([{ label: 'Visa', value: '15' }], own)).toBe(own);
+    expect(P.chartRows([], 5)).toEqual([]);
+    expect(P.chartRows(undefined, 5)).toBeNull();
+  });
+});
+
+describe('singlePeriodRows', () => {
+  const metrics = [
+    { key: 'matters_opened_period', name: 'Cases Opened This Period', formattedCurrent: '4 cases', current: 4 },
+    { key: 'matters_closed_period', name: 'Cases Closed This Period', formattedCurrent: '0 cases', current: 0 },
+  ];
+  const point = (values) => ({ label: 'Nov 2026', metrics: values });
+  const keys = ['matters_opened_period', 'matters_closed_period'];
+
+  test("one period: each metric's name and the server's formatted value, a real 0 included", () => {
+    expect(P.singlePeriodRows([point([])], keys, metrics)).toEqual([
+      { key: 'matters_opened_period', label: 'Cases Opened This Period', text: '4 cases' },
+      { key: 'matters_closed_period', label: 'Cases Closed This Period', text: '0 cases' },
+    ]);
+  });
+  test('falls back to the point when the metric list lacks it', () => {
+    expect(P.singlePeriodRows([point([{ key: 'x', name: 'X Count', value: '7' }])], ['x'], [])).toEqual([{ key: 'x', label: 'X Count', text: '7' }]);
+    expect(P.singlePeriodRows([point([{ key: 'x', name: 'X Count', value: null }])], ['x'], [])).toBeNull();
+  });
+  test('a metric with no value is left out, never shown as N/A', () => {
+    const withGap = metrics.concat([{ key: 'response', name: 'Lead Response Time', formattedCurrent: 'N/A', current: null }]);
+    expect(P.singlePeriodRows([point([{ key: 'response', value: null }])], ['matters_opened_period', 'response'], withGap).map((r) => r.key))
+      .toEqual(['matters_opened_period']);
+    expect(P.singlePeriodRows([point([])], ['response'], withGap)).toBeNull();
+  });
+  test('two or more periods, or nothing to show, is null (the line chart draws)', () => {
+    expect(P.singlePeriodRows([point([]), point([])], keys, metrics)).toBeNull();
+    expect(P.singlePeriodRows([], keys, metrics)).toBeNull();
+    expect(P.singlePeriodRows([point([])], undefined, metrics)).toBeNull();
+    expect(P.singlePeriodRows([point([])], ['missing'], metrics)).toBeNull();
   });
 });

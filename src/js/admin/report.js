@@ -1453,6 +1453,20 @@
   function renderTrendChart(viz, data, uniqueId) {
     if (!data.timeSeries || data.timeSeries.length === 0) return null;
 
+    // One period has no line to draw: show its numbers instead of a lone dot.
+    var single = window.ChartPoints.singlePeriodRows(data.timeSeries, viz.metrics, data.metrics);
+    if (single) {
+      var box = document.createElement('div');
+      box.className = 'bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6';
+      box.innerHTML = '<h3 class="text-lg font-semibold text-gray-900 mb-2">' + escapeHtml(viz.title || 'Metrics Over Time') + '</h3>'
+        + '<dl class="report-single-period">' + single.map(function (row) {
+          return '<div class="report-single-period__row"><dt class="text-sm text-gray-600">' + escapeHtml(row.label) + '</dt>'
+            + '<dd class="text-2xl font-semibold text-gray-900">' + escapeHtml(row.text) + '</dd></div>';
+        }).join('') + '</dl>'
+        + '<p class="text-xs text-gray-500 mt-4">Pick a longer date range to see these over time.</p>';
+      return box;
+    }
+
     var div = document.createElement('div');
     div.className = 'bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6';
     var canvasId = 'chart-' + uniqueId;
@@ -1581,7 +1595,7 @@
       }
     }
     // The metric's list, else the slices the server put on the chart itself.
-    var slices = window.ChartPoints.pieSlices(viz.data, metric ? metric.current : null);
+    var slices = window.ChartPoints.chartRows(viz.data, metric ? metric.current : null);
     if (!slices) return renderEmptyStateCard(viz.title, viz.description);
 
     var containerId = 'pie-chart-container-' + uniqueId;
@@ -1952,17 +1966,18 @@
 
   function renderHorizontalBarChart(viz, data, uniqueId) {
     var metricKey = viz.metrics && viz.metrics[0];
-    if (!metricKey) return null;
-
     var metric = null;
-    if (data.metrics) {
+    if (metricKey && data.metrics) {
       for (var i = 0; i < data.metrics.length; i++) {
         if (data.metrics[i].key === metricKey) { metric = data.metrics[i]; break; }
       }
     }
-    if (!metric) return renderEmptyStateCard(viz.title, viz.description);
-
-    var chartData = Array.isArray(metric.current) ? metric.current : (Array.isArray(metric.result) ? metric.result : []);
+    // The metric's list, else the bars the server put on the chart itself
+    // (a custom query chart has data and no metrics).
+    var own = metric ? (Array.isArray(metric.current) ? metric.current : (Array.isArray(metric.result) ? metric.result : [])) : null;
+    var chartData = window.ChartPoints.chartRows(viz.data, own);
+    if (!chartData) return metricKey ? renderEmptyStateCard(viz.title, viz.description) : null;
+    metric = metric || {};
     var containerId = 'bar-chart-container-' + uniqueId;
     var containerDiv = document.createElement('div');
     containerDiv.id = containerId;
@@ -1981,12 +1996,12 @@
       values: chartData.map(function (d) { return window.ChartPoints.value(d.value); })
     }, {
       title: viz.title, description: viz.description, orientation: 'horizontal',
-      metricName: metric.name, unit: metric.unit,
+      metricName: metric.name || viz.title || '', unit: metric.unit,
       isPercentage: (metric.format && metric.format.suffix === '%') || metric.unit === 'percent',
       colorRule: viz.colorRule, colors: viz.barColors,
       helpText: viz.helpText ? { content: viz.helpText } : null,
       onBarClick: function (index, label) {
-        if (metric.drilldown && metric.drilldown.enabled && window.openDrilldown) {
+        if (metricKey && metric.drilldown && metric.drilldown.enabled && window.openDrilldown) {
           window.openDrilldown(metricKey, { drill_source: label });
         }
       }
