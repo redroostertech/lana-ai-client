@@ -1572,7 +1572,10 @@
   function ratioText(whole, part, pct, relation) {
     var share = Math.round(pct) + '%';
     if (!isCountMetric(whole) || !isCountMetric(part)) return share + ' ' + relation;
-    return formatMetricCardValue(part) + ' of ' + formatMetricCardValue(whole) + (relation ? ' ' + relation : '') + ' (' + share + ')';
+    var line = formatMetricCardValue(part) + ' of ' + formatMetricCardValue(whole) + (relation ? ' ' + relation : '') + ' (' + share + ')';
+    // Booked meetings with no outcome recorded yet (metadata.no_outcome_count) explain the gap.
+    var open = Number(whole && whole.metadata && whole.metadata.no_outcome_count);
+    return isFinite(open) && open > 0 ? line + '. ' + plainNumber(open) + (open === 1 ? ' has' : ' have') + ' no outcome yet' : line;
   }
 
   function renderCompare(resolved, layoutItem) {
@@ -1718,7 +1721,26 @@
     for (var i = 0; i < metrics.length && !unassigned; i += 1) {
       unassigned = metrics[i] ? window.MetricCardView.unassignedNote(metrics[i]) : '';
     }
-    return textHtml + coverageHtml(metrics) + (unassigned ? '<p class="dash-card__note">' + escapeHtml(unassigned) + '</p>' : '');
+    return textHtml + coverageHtml(metrics) + stageCoverageHtml(metrics) + (unassigned ? '<p class="dash-card__note">' + escapeHtml(unassigned) + '</p>' : '');
+  }
+
+  // Stage counts say how many matters have a stage at all (metadata.stage_coverage
+  // { with_stage, total }), so "0" with no stages set does not read as "none in progress".
+  function stageCoverageText(metrics) {
+    for (var i = 0; i < metrics.length; i += 1) {
+      var c = metrics[i] && metrics[i].metadata && metrics[i].metadata.stage_coverage;
+      var total = c ? Number(c.total) : NaN;
+      var withStage = c ? Number(c.with_stage) : NaN;
+      if (isFinite(total) && total > 0 && isFinite(withStage)) {
+        return plainNumber(withStage) + ' of ' + plainNumber(total) + (total === 1 ? ' matter has' : ' matters have') + ' a stage.';
+      }
+    }
+    return '';
+  }
+
+  function stageCoverageHtml(metrics) {
+    var text = stageCoverageText(metrics);
+    return text ? '<p class="dash-card__note">' + escapeHtml(text) + '</p>' : '';
   }
 
   function coverageHtml(metrics) {
