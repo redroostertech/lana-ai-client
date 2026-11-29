@@ -21,7 +21,7 @@ describe('the four formats', () => {
     expect(L.formatWeekday('2026-01-04')).toBe('Sun, Jan 4, 2026');
     expect(L.formatWeekday('2026-01-05')).toBe('Mon, Jan 5, 2026');
   });
-  test('formatMoment: "Wed, Jan 7, 2026 12:08 PM EST", in the firm zone', () => {
+  test('formatMoment: "Wed, Jan 7, 2026 12:08 PM EST", in the given zone', () => {
     expect(L.formatMoment('2026-01-07T17:08:00Z', NY)).toBe('Wed, Jan 7, 2026 12:08 PM EST');
     expect(L.formatMoment('2026-07-07T16:08:00Z', NY)).toBe('Tue, Jul 7, 2026 12:08 PM EDT');
     // A timestamp with no zone is UTC; midnight reads 12, not 0.
@@ -44,10 +44,10 @@ describe('days never shift with the zone', () => {
   });
 });
 
-test('the firm zone comes from Lex.Utils, else UTC', () => {
+test("a moment shows in the person's zone (Lex.Utils.getOrganizationTimezone), never the firm's; else UTC", () => {
   const before = globalThis.Lex;
   try {
-    globalThis.Lex = { Utils: { getFirmTimezone: () => 'America/New_York' } };
+    globalThis.Lex = { Utils: { getOrganizationTimezone: () => 'America/New_York', getFirmTimezone: () => 'Asia/Tokyo' } };
     expect(L.formatDay('2026-11-29T03:00:00Z')).toBe('Nov 28, 2026');
     globalThis.Lex = undefined;
     expect(L.formatDay('2026-11-29T03:00:00Z')).toBe('Nov 29, 2026');

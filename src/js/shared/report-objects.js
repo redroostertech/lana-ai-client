@@ -36,11 +36,6 @@
     return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
   }
 
-  function firmZone() {
-    var utils = host().Lex && host().Lex.Utils;
-    return utils && typeof utils.getFirmTimezone === 'function' ? utils.getFirmTimezone() : 'UTC';
-  }
-
   function str(value) {
     return value === null || value === undefined ? '' : String(value).trim();
   }
@@ -127,10 +122,9 @@
     return lanaTime().formatDay(str(value)) || str(value);
   }
 
-  // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone.
+  // "Mon, Jan 7, 2026 12:08 PM EST" in the person's zone.
   function dateTimeText(value) {
-    var zone = firmZone();
-    return lanaTime().formatMoment(str(value), zone ? { timeZone: zone } : undefined) || dayText(value);
+    return lanaTime().formatMoment(str(value)) || dayText(value);
   }
 
   function formatFact(value, format) {

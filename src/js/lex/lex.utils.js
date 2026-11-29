@@ -554,6 +554,13 @@
     getOrganizationTimezone: getOrganizationTimezone,
     getFirmTimezone: getFirmTimezone,
     getFirmCurrency: getFirmCurrency,
+    // The four display formats (one implementation, on LanaTime): times in
+    // the person's zone, plain days as written.
+    formatMonth:        function (value, options) { return global.LanaTime.formatMonth(value, options); },
+    formatDay:          function (value, options) { return global.LanaTime.formatDay(value, options); },
+    formatWeekday:      function (value, options) { return global.LanaTime.formatWeekday(value, options); },
+    formatMoment:       function (value, options) { return global.LanaTime.formatMoment(value, options); },
+    formatDayRange:     function (start, end, options) { return global.LanaTime.formatDayRange(start, end, options); },
     formatDate:         formatDate,
     formatDateTime:     formatDateTime,
     capitalizeFirst:    capitalizeFirst,

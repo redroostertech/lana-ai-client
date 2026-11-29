@@ -88,7 +88,7 @@
   }
 
   // Dates use the shared formats (LanaTime): a moment reads
-  // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone, a day "Jan 7, 2026".
+  // "Mon, Jan 7, 2026 12:08 PM EST" in the person's zone, a day "Jan 7, 2026".
   function dateTimeCell(value) {
     var text = value ? window.LanaTime.formatMoment(value) : '';
     if (!text) return muted();

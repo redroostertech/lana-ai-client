@@ -90,7 +90,7 @@
     return lanaTime().formatDay(value) || String(value);
   }
 
-  // A moment: "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone.
+  // A moment: "Mon, Jan 7, 2026 12:08 PM EST" in the person's zone.
   function dateTimeText(value) {
     return lanaTime().formatMoment(value) || String(value);
   }

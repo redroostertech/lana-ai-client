@@ -459,14 +459,17 @@
   //   formatDay       "Jan 1, 2026"                     a day
   //   formatWeekday   "Mon, Jan 4, 2026"                a day with its weekday
   //   formatMoment    "Mon, Jan 7, 2026 12:08 PM EST"   a moment
-  // A plain day ('YYYY-MM-DD') is a calendar day and never shifts. A moment
-  // (an ISO timestamp, a Date or epoch ms) is shown in options.timeZone, else
-  // the firm's zone (Lex.Utils.getFirmTimezone), else UTC. A timestamp with
-  // no zone is UTC, as the API sends it. Not a date: ''.
+  // Times are stored and sent in UTC; the client shows them in the person's
+  // zone. A plain day ('YYYY-MM-DD', a report period day) is a calendar day
+  // and never shifts. A moment (an ISO timestamp, a Date or epoch ms) is
+  // shown in options.timeZone, else the person's display zone
+  // (Lex.Utils.getOrganizationTimezone: their own, the organization's, then
+  // the browser's), else UTC. A timestamp with no zone is UTC, as the API
+  // sends it. Not a date: ''. Pages call these through Lex.Utils.
   function displayZone(options) {
     if (options && options.timeZone) return String(options.timeZone);
     var utils = global.Lex && global.Lex.Utils;
-    return (utils && typeof utils.getFirmTimezone === 'function' && utils.getFirmTimezone()) || SYSTEM_TIME_ZONE;
+    return (utils && typeof utils.getOrganizationTimezone === 'function' && utils.getOrganizationTimezone()) || SYSTEM_TIME_ZONE;
   }
 
   // A date column often comes as UTC midnight ('2026-11-29T00:00:00.000Z'):
