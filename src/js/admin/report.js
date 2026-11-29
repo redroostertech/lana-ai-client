@@ -1990,26 +1990,54 @@
       return containerDiv;
     }
 
-    var renderer = new BarChartRenderer(containerDiv, {
-      labels: chartData.map(function (d) { return d.label || 'Unknown'; }),
-      // A null bucket (an empty average or rate) draws no bar, never a 0.
-      values: chartData.map(function (d) { return window.ChartPoints.value(d.value); })
-    }, {
-      title: viz.title, description: viz.description, orientation: 'horizontal',
-      metricName: metric.name || viz.title || '', unit: metric.unit,
-      isPercentage: (metric.format && metric.format.suffix === '%') || metric.unit === 'percent',
-      colorRule: viz.colorRule, colors: viz.barColors,
-      helpText: viz.helpText ? { content: viz.helpText } : null,
-      onBarClick: function (index, label) {
-        if (metricKey && metric.drilldown && metric.drilldown.enabled && window.openDrilldown) {
-          window.openDrilldown(metricKey, { drill_source: label });
+    // The first rows (the server's order, by value for a ranking), the rest
+    // behind "Show N more", which redraws the chart with every row.
+    var hidden = Math.max(0, chartData.length - REPORT_BAR_LIMIT);
+    var chartBox = document.createElement('div');
+    containerDiv.appendChild(chartBox);
+    var draw = function (list) {
+      if (chartInstances[containerId] && typeof chartInstances[containerId].destroy === 'function') chartInstances[containerId].destroy();
+      chartBox.innerHTML = '';
+      var renderer = new BarChartRenderer(chartBox, {
+        labels: list.map(function (d) { return d.label || 'Unknown'; }),
+        // A null bucket (an empty average or rate) draws no bar, never a 0.
+        values: list.map(function (d) { return window.ChartPoints.value(d.value); })
+      }, {
+        title: viz.title, description: viz.description, orientation: 'horizontal',
+        metricName: metric.name || viz.title || '', unit: metric.unit,
+        isPercentage: (metric.format && metric.format.suffix === '%') || metric.unit === 'percent',
+        colorRule: viz.colorRule, colors: viz.barColors,
+        helpText: viz.helpText ? { content: viz.helpText } : null,
+        onBarClick: function (index, label) {
+          if (metricKey && metric.drilldown && metric.drilldown.enabled && window.openDrilldown) {
+            window.openDrilldown(metricKey, { drill_source: label });
+          }
         }
-      }
-    });
-    chartInstances[containerId] = renderer;
-    setTimeout(function () { renderer.render(); }, 0);
+      });
+      chartInstances[containerId] = renderer;
+      renderer.render();
+    };
+    if (hidden > 0) {
+      var more = 'Show ' + hidden + ' more';
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'report-expand__toggle';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.textContent = more;
+      toggle.addEventListener('click', function () {
+        var open = toggle.getAttribute('aria-expanded') !== 'true';
+        draw(open ? chartData : chartData.slice(0, REPORT_BAR_LIMIT));
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.textContent = open ? 'Show less' : more;
+      });
+      containerDiv.appendChild(toggle);
+    }
+    setTimeout(function () { draw(hidden > 0 ? chartData.slice(0, REPORT_BAR_LIMIT) : chartData); }, 0);
     return containerDiv;
   }
+
+  // A report bar chart shows this many rows before "Show N more".
+  var REPORT_BAR_LIMIT = 5;
 
   // Attribution summary: the visualization declares its sections
   // (sections: [{ role, metric }]). The role picks the layout below; the

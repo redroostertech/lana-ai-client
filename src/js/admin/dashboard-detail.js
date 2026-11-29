@@ -874,6 +874,7 @@
   // A list metric's chart (columns, or bars past 12 rows) and its notes.
   function listChartHtml(metric) {
     var bars = window.MetricCardView.listBars(metric.value, 12);
+    var allBars = null;
     if (bars.empty) return window.DataState.render(EMPTY_LIST_STATE, { calm: true });
     // The unit: the server's row_format, else the card format.
     var unit = window.MetricCardView.listValueFormat(metric);
@@ -882,10 +883,12 @@
     };
     if (!metric.value.some(isPeriodRow) && !bars.paired && !bars.neededPending) {
       // A breakdown of categories: zero rows hidden (they stay in the
-      // details), then the top 8 by value, the rest counted.
+      // details), then the top 5 by value, the rest behind "Show N more".
       var full = window.MetricCardView.listBars(metric.value, 100000);
       var top = window.CardVisuals.topRows(full.rows, CARD_ROW_LIMIT);
-      bars = Object.assign({}, full, { rows: top.rows, hiddenCount: top.hidden, empty: !top.rows.length });
+      // The top rows, and every row behind "Show more" (expandableHtml).
+      bars = Object.assign({}, full, { rows: top.rows, hiddenCount: 0, empty: !top.rows.length });
+      if (top.hidden > 0) allBars = Object.assign({}, full, { rows: window.CardVisuals.topRows(full.rows, Infinity).rows, hiddenCount: 0 });
       if (bars.empty) return window.DataState.render(EMPTY_LIST_STATE, { calm: true });
     } else if (metric.value.some(isPeriodRow) && metric.value.length <= 62 && !bars.paired) {
       // A series over dates (for example 30 days of form fills): every day a
@@ -898,7 +901,7 @@
     }
     // Each column opens the records; a "Not mapped" column opens Mappings.
     var listKey = metric.metric_key || metric.key;
-    bars.rows.forEach(function (row) {
+    bars.rows.concat(allBars ? allBars.rows : []).forEach(function (row) {
       row.key = listKey;
       if (row.muted && canManageMappings()) row.linkHref = MAPPINGS_PAGE;
     });
@@ -910,7 +913,8 @@
       : '';
     // The y axis reads the list's value format (money, percent or a count).
     var axisKind = window.MetricCardView.listValueFormat(metric);
-    return '<div class="dash-metric-card__chart">' + window.MiniCharts.breakdownHtml(bars, formatBar, { href: recordsHref, axis: axisKind }) + pendingNote + '</div>';
+    var draw = function (model) { return window.MiniCharts.breakdownHtml(model, formatBar, { href: recordsHref, axis: axisKind }); };
+    return '<div class="dash-metric-card__chart">' + expandableHtml(draw(bars), allBars ? draw(allBars) : '', allBars ? allBars.rows.length - bars.rows.length : 0) + pendingNote + '</div>';
   }
 
   // ── Declared cards (layout.cards; js/shared/dashboard-cards.js) ──────
@@ -1186,10 +1190,10 @@
   }
 
   // Grouped columns (up to 3 series per row), on one scale.
-  function groupedModel(rows) {
+  function groupedModel(rows, limit) {
     var max = 0;
     rows.forEach(function (row) { (row.values || []).forEach(function (v) { if (v !== null && v > max) max = v; }); });
-    var shown = rows.filter(function (row) { return (row.values || []).some(function (v) { return v !== null && v > 0; }); }).slice(0, CARD_ROW_LIMIT);
+    var shown = rows.filter(function (row) { return (row.values || []).some(function (v) { return v !== null && v > 0; }); }).slice(0, limit);
     return {
       empty: !shown.length,
       grouped: true,
@@ -1208,10 +1212,29 @@
     return !!(row && typeof row === 'object' && PERIOD_FIELDS.some(function (key) { return row[key] !== undefined && row[key] !== null && row[key] !== ''; }));
   }
 
-  var CARD_ROW_LIMIT = 8;
+  // A card shows its top rows; the rest wait behind "Show N more".
+  var CARD_ROW_LIMIT = 5;
 
-  function moreHtml(hidden) {
-    return hidden > 0 ? '<p class="mini-bars__more">And ' + hidden + ' more in the details</p>' : '';
+  // The top chart, with the full chart behind a "Show N more" button that
+  // swaps them (the card grows to fit). Drawn twice so each chart keeps its
+  // own scale. No hidden rows: the top chart alone.
+  function expandableHtml(topHtml, allHtml, hidden) {
+    if (!(hidden > 0) || !allHtml) return topHtml;
+    return '<div class="dash-expand">'
+      + '<div class="dash-expand__top">' + topHtml + '</div>'
+      + '<div class="dash-expand__all" hidden>' + allHtml + '</div>'
+      + '<button type="button" class="dash-expand__toggle" data-expand-toggle aria-expanded="false" data-more="' + escapeHtml('Show ' + hidden + ' more') + '">'
+      + escapeHtml('Show ' + hidden + ' more') + '</button></div>';
+  }
+
+  function toggleExpand(button) {
+    var box = button.closest('.dash-expand');
+    if (!box) return;
+    var open = button.getAttribute('aria-expanded') !== 'true';
+    box.querySelector('.dash-expand__top').hidden = open;
+    box.querySelector('.dash-expand__all').hidden = !open;
+    button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    button.textContent = open ? 'Show less' : button.getAttribute('data-more');
   }
 
   function waitingTitle(row) {
@@ -1266,11 +1289,14 @@
       });
     }
     if (visual === 'ranked_bars') {
-      // Many rows: the top 8 by value, zero rows hidden, the rest counted.
+      // Many rows: the top 5 by value, zero rows hidden, the rest behind "Show N more".
       var rankedTop = rows.categories ? window.CardVisuals.topRows(rows, CARD_ROW_LIMIT) : { rows: rows, hidden: 0 };
-      return window.MiniCharts.rankedHtml(window.CardVisuals.rankedModel(rankedTop.rows), {
-        format: textOf, href: recordsHref, initials: resolved.def.options.initials, waitingLabel: waitingTitle,
-      }) + moreHtml(rankedTop.hidden);
+      var drawRanked = function (list) {
+        return window.MiniCharts.rankedHtml(window.CardVisuals.rankedModel(list), {
+          format: textOf, href: recordsHref, initials: resolved.def.options.initials, waitingLabel: waitingTitle,
+        });
+      };
+      return expandableHtml(drawRanked(rankedTop.rows), rankedTop.hidden > 0 ? drawRanked(window.CardVisuals.topRows(rows, Infinity).rows) : '', rankedTop.hidden);
     }
     if (visual === 'stacked_bar') {
       var labels = resolved.def.options.series_labels;
@@ -1283,15 +1309,23 @@
       return window.MiniCharts.groupHtml(rows, { funnel: true, format: textOf, href: recordsHref, waitingLabel: waitingTitle });
     }
     // columns and paired_columns; a breakdown of many categories shows its
-    // top 8 (drawn as bars with "And N more in the details").
-    if (rows.grouped) return window.MiniCharts.breakdownHtml(groupedModel(rows), plainNumber, { href: recordsHref });
+    // top 5, the rest behind "Show N more".
+    if (rows.grouped) {
+      var groupedTop = groupedModel(rows, CARD_ROW_LIMIT);
+      var groupedAll = groupedModel(rows, Infinity);
+      var drawGrouped = function (m) { return window.MiniCharts.breakdownHtml(m, plainNumber, { href: recordsHref }); };
+      return expandableHtml(drawGrouped(groupedTop), drawGrouped(groupedAll), groupedAll.rows.length - groupedTop.rows.length);
+    }
+    var labelsFor = rows.seriesLabels && rows.seriesLabels.length ? rows.seriesLabels : resolved.def.options.series_labels;
     var columnTop = rows.categories ? window.CardVisuals.topRows(rows, CARD_ROW_LIMIT) : { rows: rows, hidden: 0 };
-    var model = seriesColumnsModel(columnTop.rows, rows.seriesLabels && rows.seriesLabels.length ? rows.seriesLabels : resolved.def.options.series_labels);
-    model.hiddenCount = columnTop.hidden;
+    var model = seriesColumnsModel(columnTop.rows, labelsFor);
     // A series over dates draws every point as a compact column.
     if (rows.categories === false) model.series = true;
     if (model.empty) return window.DataState.render(EMPTY_LIST_STATE, { calm: true });
-    return window.MiniCharts.breakdownHtml(model, function (n) { return byValue[n] !== undefined ? byValue[n] : plainNumber(n); }, { href: recordsHref });
+    var columnText = function (n) { return byValue[n] !== undefined ? byValue[n] : plainNumber(n); };
+    var allColumns = columnTop.hidden > 0 ? seriesColumnsModel(window.CardVisuals.topRows(rows, Infinity).rows, labelsFor) : null;
+    return expandableHtml(window.MiniCharts.breakdownHtml(model, columnText, { href: recordsHref }),
+      allColumns ? window.MiniCharts.breakdownHtml(allColumns, columnText, { href: recordsHref }) : '', columnTop.hidden);
   }
 
   function seriesCard(resolved, layoutItem, visual) {
@@ -2694,6 +2728,12 @@
 
       if (event.target.closest('#deleteDashboardBtn') && currentDashboardId) {
         deleteCurrentDashboard();
+        return;
+      }
+
+      var expandBtn = event.target.closest('[data-expand-toggle]');
+      if (expandBtn) {
+        toggleExpand(expandBtn);
         return;
       }
 

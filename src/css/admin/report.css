@@ -385,3 +385,27 @@
 .report-single-period__row dd {
   margin: 0.25rem 0 0;
 }
+
+/* A bar chart's first rows, the rest behind "Show N more". */
+.report-expand__toggle {
+  display: inline-flex;
+  margin: 0.5rem 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-link, var(--lex-color-primary, #1d4ed8));
+  cursor: pointer;
+}
+
+.report-expand__toggle:hover {
+  text-decoration: underline;
+}
+
+.report-expand__toggle:focus-visible {
+  outline: 2px solid var(--lex-focus-ring, currentColor);
+  outline-offset: 2px;
+  border-radius: var(--lex-radius-sm, 0.25rem);
+}

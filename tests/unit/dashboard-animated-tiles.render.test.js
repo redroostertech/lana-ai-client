@@ -1087,7 +1087,7 @@ describe('card headline and callouts', () => {
   });
 });
 
-describe('long breakdowns: top 8 and "And N more in the details"', () => {
+describe('long breakdowns: the top 5, the rest behind "Show N more"', () => {
   const pipeline = Array.from({ length: 83 }, (_, i) => ({ pipeline: 'Pipeline ' + (i % 3), stage: 'Stage ' + i, stage_position: i,
     open_count: i < 10 ? 2 : 0, no_amount_count: 0, value: i < 10 ? (i + 1) * 1000 : 0 }));
   const card = { metric_key: 'legal_firm.sales_intake.open_pipeline_by_stage', title: 'Open Deals by Stage', format: 'distribution', data_state: 'ok',
@@ -1098,20 +1098,40 @@ describe('long breakdowns: top 8 and "And N more in the details"', () => {
     await p.exports.loadDashboardById('d1');
     return p.nodes.dashboardMetricGrid.innerHTML;
   }
-  test('ranked bars: 8 rows by value, zero rows hidden, the rest counted', async () => {
+  const part = (html, cls) => {
+    const start = html.indexOf('<div class="' + cls + '"');
+    const next = cls === 'dash-expand__top' ? html.indexOf('<div class="dash-expand__all"', start) : html.indexOf('<button type="button" class="dash-expand__toggle"', start);
+    return html.slice(start, next);
+  };
+  test('ranked bars: the top 5 by value; all 10 non-zero rows behind Show 5 more', async () => {
     const html = await render('ranked_bars');
-    expect(html.split('<li class="mini-rank__row"').length - 1).toBe(8);
-    expect(html).toContain('Stage 9 (Pipeline 0)');
-    expect(html).not.toContain('Stage 1 (Pipeline 1)<');
-    expect(html).toContain('And 2 more in the details');
+    const top = part(html, 'dash-expand__top');
+    const all = part(html, 'dash-expand__all');
+    expect(top.split('<li class="mini-rank__row"').length - 1).toBe(5);
+    expect(top).toContain('Stage 9 (Pipeline 0)');
+    expect(top).not.toContain('Stage 4 (Pipeline 1)<');
+    expect(all.split('<li class="mini-rank__row"').length - 1).toBe(10);
+    expect(all).toContain('<div class="dash-expand__all" hidden>');
+    expect(html).toContain('data-expand-toggle aria-expanded="false" data-more="Show 5 more">Show 5 more</button>');
+    // Zero rows never show, even expanded.
     expect(html).not.toContain('Stage 50');
+    expect(html).not.toContain('more in the details');
   });
-  test('columns: the same, drawn as bars with the count', async () => {
+  test('columns: the same, drawn as bars with Show more', async () => {
     const html = await render('columns');
-    expect(html).toContain('And 2 more in the details');
+    expect(html).toContain('>Show 5 more</button>');
     expect(html).not.toContain('Stage 50');
+    expect(html).not.toContain('more in the details');
+  });
+  test('five rows or fewer: no button', async () => {
+    const short = pipeline.slice(0, 4);
+    const layout = { cards: [{ id: 'p', kind: 'breakdown', metric_key: 'sales_intake.open_pipeline_by_stage', visual: 'ranked_bars' }] };
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'X', layout } }), getDashboardMetricCards: jest.fn().mockResolvedValue({ data: [Object.assign({}, card, { value: short })] }) });
+    await p.exports.loadDashboardById('d1');
+    expect(p.nodes.dashboardMetricGrid.innerHTML).not.toContain('dash-expand');
   });
 });
+
 
 test('a distribution with a declared value format shows money; without one, plain numbers', async () => {
   const value = [{ age_band: 'Under 30 days', open_count: 79, no_amount_count: 10, value: 314350 }, { age_band: '30 to 60 days', open_count: 5, no_amount_count: 1, value: 2000 }];

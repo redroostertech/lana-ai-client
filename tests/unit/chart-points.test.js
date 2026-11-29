@@ -119,7 +119,7 @@ describe('module reports: over-time and bar charts keep gaps', () => {
     expect(datasets.every((d) => d.spanGaps === false)).toBe(true);
   });
   test('module horizontal bar charts keep a null bucket as no bar', () => {
-    expect(report).toContain('values: chartData.map(function (d) { return window.ChartPoints.value(d.value); })');
+    expect(report).toContain('values: list.map(function (d) { return window.ChartPoints.value(d.value); })');
     expect(report).not.toContain('return d.value || 0;');
   });
 });

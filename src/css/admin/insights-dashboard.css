@@ -4542,3 +4542,32 @@ button.dash-lines__label:hover,
     min-width: 0;
   }
 }
+
+/* A chart's top rows, the rest behind "Show N more" (expandableHtml). */
+.dash-expand__toggle {
+  display: inline-flex;
+  margin-top: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lex-text-link, var(--lex-color-primary, #1d4ed8));
+  cursor: pointer;
+}
+
+.dash-expand__toggle:hover {
+  text-decoration: underline;
+}
+
+.dash-expand__toggle:focus-visible {
+  outline: 2px solid var(--lex-focus-ring, currentColor);
+  outline-offset: 2px;
+  border-radius: var(--lex-radius-sm, 0.25rem);
+}
+
+.dash-expand__top[hidden],
+.dash-expand__all[hidden] {
+  display: none;
+}
