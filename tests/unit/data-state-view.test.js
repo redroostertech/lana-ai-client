@@ -12,6 +12,7 @@ const sample = require(path.join(__dirname, '../fixtures/dashboard/metric-cards-
 
 function load(admin = true) {
   const window = { Lex: { Auth: { isAdmin: () => admin } } };
+  new Function('window', fs.readFileSync(path.join(__dirname, '../../src/js/time-utils.js'), 'utf8'))(window);
   new Function('window', fs.readFileSync(path.join(__dirname, '../../src/js/shared/data-state.js'), 'utf8'))(window);
   return window.DataState;
 }

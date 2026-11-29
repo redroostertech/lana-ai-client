@@ -30,6 +30,7 @@ async function page(search, payload, apiExtra) {
   const window = { location: { search }, Lex, customElements: null };
   const context = vm.createContext({ window, document, console: { log() {}, error() {}, warn() {} }, Intl, URLSearchParams,
     Promise, setTimeout, Lex, api });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../src/js/time-utils.js'), 'utf8'), context);
   vm.runInContext(dataState, context);
   for (const rel of ['js/dashboard/metric-goal-comparison.js', 'js/shared/metric-card-view.js', 'js/shared/mini-charts.js', 'js/shared/metric-detail-view.js', 'js/shared/lineage-view.js', 'js/shared/insights-breadcrumbs.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../../src', rel), 'utf8'), context);

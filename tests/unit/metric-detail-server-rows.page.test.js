@@ -40,6 +40,7 @@ async function page(getMetricDetail, search = '?metric_key=a.b&periodStart=2026-
   const Lex = { Auth: { isAdmin: () => true }, Nav: { getParams: () => new URLSearchParams(search), go: jest.fn(), updateParams: jest.fn() } };
   const window = { location: { search: '' }, Lex, customElements: null };
   const context = vm.createContext({ window, document, console: { log() {}, error() {}, warn() {} }, Intl, URLSearchParams, Promise, setTimeout, clearTimeout, Lex, api });
+  vm.runInContext(read('js/time-utils.js'), context);
   vm.runInContext(read('js/shared/data-state.js'), context);
   for (const rel of ['js/dashboard/metric-goal-comparison.js', 'js/shared/metric-card-view.js', 'js/shared/mini-charts.js', 'js/shared/metric-detail-view.js', 'js/shared/lineage-view.js', 'js/shared/insights-breadcrumbs.js']) {
     vm.runInContext(read(rel), context);

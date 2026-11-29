@@ -25,7 +25,6 @@
     person: 'Person', deal: 'Deal', contact: 'Contact', appointment: 'Appointment',
     message: 'Message', form_fill: 'Form', survey_fill: 'Survey',
   };
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var SECRET_WORDS = ['password', 'passwd', 'token', 'secret', 'key', 'hash', 'salt', 'credential', 'apikey'];
 
   function host() {
@@ -115,27 +114,23 @@
   }
 
   // ── Formats ─────────────────────────────────────────────────────────
-  function dayText(value) {
-    var text = str(value);
-    if (text.length < 10 || text.charAt(4) !== '-' || text.charAt(7) !== '-') return text;
-    var month = Number(text.substring(5, 7));
-    var day = Number(text.substring(8, 10));
-    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return text;
-    return MONTHS[month - 1] + ' ' + day + ', ' + text.substring(0, 4);
+  // The shared date formats live on LanaTime (js/time-utils.js), loaded
+  // early on every page; under Node (tests) it is required on first use.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
   }
 
+  // "Jan 1, 2026"; anything not a date stays as written.
+  function dayText(value) {
+    return lanaTime().formatDay(str(value)) || str(value);
+  }
+
+  // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone.
   function dateTimeText(value) {
-    // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone (InsightsDates).
-    var dates = typeof globalThis !== 'undefined' ? globalThis.InsightsDates : null;
-    var shown = dates ? dates.dateTime(str(value), { timeZone: firmZone() }) : '';
-    if (shown) return shown;
-    var date = new Date(str(value));
-    if (!isFinite(date.getTime())) return dayText(value);
-    try {
-      return date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: firmZone() });
-    } catch (_error) {
-      return date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
-    }
+    var zone = firmZone();
+    return lanaTime().formatMoment(str(value), zone ? { timeZone: zone } : undefined) || dayText(value);
   }
 
   function formatFact(value, format) {

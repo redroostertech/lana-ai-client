@@ -33,6 +33,7 @@ function boot(getReportObject) {
     return drawer;
   } } };
   w.api = { getReportObject: getReportObject || jest.fn((object) => Promise.resolve({ data: samples[object] })) };
+  w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/report-objects.js'));
   w.eval(read('js/shared/data-fixes.js'));
   w.eval(read('js/shared/report-object-panel.js'));

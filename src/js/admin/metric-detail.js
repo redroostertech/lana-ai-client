@@ -87,18 +87,18 @@
     return '<span class="metric-detail-muted">' + EMPTY + '</span>';
   }
 
-  // Dates use the Insights formats (InsightsDates): a moment reads
+  // Dates use the shared formats (LanaTime): a moment reads
   // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone, a day "Jan 7, 2026".
   function dateTimeCell(value) {
-    var text = value && window.InsightsDates ? InsightsDates.dateTime(value) : '';
+    var text = value ? window.LanaTime.formatMoment(value) : '';
     if (!text) return muted();
     return '<time class="metric-detail-time" datetime="' + escapeHtml(value) + '">' + escapeHtml(text) + '</time>';
   }
 
   function dateCell(value) {
-    var text = value && window.InsightsDates ? InsightsDates.day(value) : '';
+    var text = value ? window.LanaTime.formatDay(value) : '';
     if (!text) return muted();
-    var full = InsightsDates.dateTime(value);
+    var full = window.LanaTime.formatMoment(value);
     return '<time class="metric-detail-time" datetime="' + escapeHtml(value) + '"' + (full && full !== text ? ' title="' + escapeHtml(full) + '"' : '') + '>' + escapeHtml(text) + '</time>';
   }
 

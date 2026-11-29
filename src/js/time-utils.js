@@ -104,23 +104,16 @@
     return Number.isFinite(date.getTime()) ? date.toISOString().split('T')[0] : '';
   }
 
-  // A label for a range of whole UTC days ("Nov 10 - Nov 16, 2026"). Takes
+  // A label for a range of whole UTC days ("Nov 10, 2026 - Nov 16, 2026"). Takes
   // plain YYYY-MM-DD days or instants and names their UTC day, so the label is
   // the same in every time zone. Reports and dashboards share it.
   function formatUtcDayRange(start, end) {
-    function utcDay(value) {
-      if (!value) return null;
-      var text = String(value);
-      var date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(text + 'T00:00:00Z') : new Date(text);
-      return Number.isFinite(date.getTime()) ? date : null;
-    }
-    var from = utcDay(start);
-    var to = utcDay(end);
-    if (!from || !to) return '';
-    // Both ends in the day format ("Nov 10, 2026 - Nov 16, 2026"), the
-    // same everywhere Insights names a day.
-    var dayYear = { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' };
-    return from.toLocaleDateString('en-US', dayYear) + ' - ' + to.toLocaleDateString('en-US', dayYear);
+    // Both ends in the day format ("Nov 10, 2026 - Nov 16, 2026"), named
+    // by their UTC day.
+    var utc = { timeZone: 'UTC' };
+    var from = formatDay(start, utc);
+    var to = formatDay(end, utc);
+    return from && to ? from + ' - ' + to : '';
   }
 
   function startOfLocalQuarter(value) {
@@ -459,6 +452,100 @@
     return Math.round(millisecondsSince(startOfLocalDay(start).getTime(), startOfLocalDay(end).getTime()) / MS_PER_DAY);
   }
 
+  // ── Display dates ─────────────────────────────────────────────────
+  // The only four date formats the app shows, so dates read the same
+  // everywhere:
+  //   formatMonth     "Jan 2026"                        a month
+  //   formatDay       "Jan 1, 2026"                     a day
+  //   formatWeekday   "Mon, Jan 4, 2026"                a day with its weekday
+  //   formatMoment    "Mon, Jan 7, 2026 12:08 PM EST"   a moment
+  // A plain day ('YYYY-MM-DD') is a calendar day and never shifts. A moment
+  // (an ISO timestamp, a Date or epoch ms) is shown in options.timeZone, else
+  // the firm's zone (Lex.Utils.getFirmTimezone), else UTC. A timestamp with
+  // no zone is UTC, as the API sends it. Not a date: ''.
+  function displayZone(options) {
+    if (options && options.timeZone) return String(options.timeZone);
+    var utils = global.Lex && global.Lex.Utils;
+    return (utils && typeof utils.getFirmTimezone === 'function' && utils.getFirmTimezone()) || SYSTEM_TIME_ZONE;
+  }
+
+  // A date column often comes as UTC midnight ('2026-11-29T00:00:00.000Z'):
+  // for the day formats that is the calendar day, never the evening before
+  // in the firm's zone. A moment keeps the real instant.
+  function calendarDayOf(value) {
+    if (typeof value !== 'string') return '';
+    if (isPlainDay(value)) return value;
+    var day = value.substring(0, 10);
+    return isPlainDay(day) && /^T00:00:00(\.0+)?(Z|\+00:?00)$/.test(value.substring(10)) ? day : '';
+  }
+
+  function displayInstant(value, options, moment) {
+    if (value === null || value === undefined || value === '') return null;
+    var calendarDay = moment ? (typeof value === 'string' && isPlainDay(value) ? value : '') : calendarDayOf(value);
+    if (calendarDay) return { date: new Date(calendarDay + 'T12:00:00Z'), zone: 'UTC', plain: true };
+    var date = null;
+    if (value instanceof Date) date = new Date(value.getTime());
+    else if (typeof value === 'number') date = new Date(value);
+    else if (typeof value === 'string') {
+      // '2026-02-31' is not a day (Date would roll it to Mar 3).
+      if (/^\d{4}-\d{2}-\d{2}/.test(value) && !isPlainDay(value.substring(0, 10))) return null;
+      var text = value;
+      var t = text.indexOf('T');
+      var tail = t === -1 ? '' : text.substring(t + 1);
+      if (t !== -1 && !/[zZ]$|[+-]\d{2}:?\d{2}$/.test(tail)) text += 'Z';
+      date = new Date(text);
+    }
+    if (!date || !Number.isFinite(date.getTime())) return null;
+    return { date: date, zone: displayZone(options), plain: false };
+  }
+
+  function displayParts(found, fields) {
+    var out = {};
+    new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: found.zone }, fields)).formatToParts(found.date)
+      .forEach(function (part) { out[part.type] = part.value; });
+    return out;
+  }
+
+  function formatMonth(value, options) {
+    var found = displayInstant(value, options);
+    if (!found) return '';
+    var p = displayParts(found, { month: 'short', year: 'numeric' });
+    return p.month + ' ' + p.year;
+  }
+
+  function formatDay(value, options) {
+    var found = displayInstant(value, options);
+    if (!found) return '';
+    var p = displayParts(found, { month: 'short', day: 'numeric', year: 'numeric' });
+    return p.month + ' ' + p.day + ', ' + p.year;
+  }
+
+  function formatWeekday(value, options) {
+    var found = displayInstant(value, options);
+    if (!found) return '';
+    var p = displayParts(found, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+    return p.weekday + ', ' + p.month + ' ' + p.day + ', ' + p.year;
+  }
+
+  // A plain day has no time: the weekday format.
+  function formatMoment(value, options) {
+    var found = displayInstant(value, options, true);
+    if (!found) return '';
+    if (found.plain) return formatWeekday(value, options);
+    var p = displayParts(found, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true, timeZoneName: 'short' });
+    return p.weekday + ', ' + p.month + ' ' + p.day + ', ' + p.year + ' '
+      + p.hour + ':' + p.minute + ' ' + String(p.dayPeriod || '').toUpperCase() + ' ' + p.timeZoneName;
+  }
+
+  // "Jan 1, 2026 - Jan 31, 2026"; one day when both ends match.
+  function formatDayRange(start, end, options) {
+    var a = formatDay(start, options);
+    var b = formatDay(end, options);
+    if (!a || !b) return a || b || '';
+    return a === b ? a : a + ' - ' + b;
+  }
+
   global.LanaTime = {
     SYSTEM_TIME_ZONE: SYSTEM_TIME_ZONE,
     MS_PER_SECOND: MS_PER_SECOND,
@@ -509,6 +596,11 @@
     toLocalDatetimeInputValue: toLocalDatetimeInputValue,
     millisecondsSince: millisecondsSince,
     millisecondsUntil: millisecondsUntil,
-    daysBetween: daysBetween
+    daysBetween: daysBetween,
+    formatMonth: formatMonth,
+    formatDay: formatDay,
+    formatWeekday: formatWeekday,
+    formatMoment: formatMoment,
+    formatDayRange: formatDayRange
   };
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

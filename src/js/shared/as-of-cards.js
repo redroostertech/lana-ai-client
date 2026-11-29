@@ -50,7 +50,9 @@
 
   function dayWords(day) {
     if (!isPlainDay(day)) return '';
-    return new Date(day + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime.formatDay(day);
   }
 
   /** "As of Nov 27, 2026". */

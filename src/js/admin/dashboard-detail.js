@@ -1466,14 +1466,11 @@
     });
   }
 
-  // "Nov 29, 2026" for a plain day (YYYY-MM-DD), else ''.
+  // "Nov 29, 2026" for a day, else ''.
   function linkDayText(day) {
-    if (window.InsightsDates) return InsightsDates.day(day ? String(day).substring(0, 10) : '');
-    var text = day ? String(day).substring(0, 10) : '';
-    var time = Date.parse(text + 'T00:00:00Z');
-    return text.length === 10 && isFinite(time)
-      ? new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
+    return LanaTime.formatDay(day ? String(day).substring(0, 10) : '');
   }
+
 
   // Opens a report by its id, or by its slug through the dashboard list.
   async function openReportTarget(slug, dashboardId) {

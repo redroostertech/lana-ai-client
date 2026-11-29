@@ -40,7 +40,10 @@ function page(api = {}, user = null, search = '', admin = true) {
   const nodes = {};
   const document = { body: node(), addEventListener() {}, getElementById: (id) => (nodes[id] = nodes[id] || node()), querySelector: () => null, querySelectorAll: () => [] };
   const window = withDashboardScripts(withReportSharedScripts({ location: { search: '' }, setInterval() {}, addEventListener() {} }));
-  const LanaTime = { nowMs: () => 0, formatUtcDayRange: (a, b) => a + ' to ' + b, MS_PER_DAY: 86400000,
+  // The real date formats (window.LanaTime, loaded like the page does) with a fixed clock and range label.
+  const LanaTime = { formatMonth: window.LanaTime.formatMonth, formatDay: window.LanaTime.formatDay, formatWeekday: window.LanaTime.formatWeekday,
+    formatMoment: window.LanaTime.formatMoment, formatDayRange: window.LanaTime.formatDayRange, isPlainDay: window.LanaTime.isPlainDay,
+    nowMs: () => 0, formatUtcDayRange: (a, b) => a + ' to ' + b, MS_PER_DAY: 86400000,
     reportPresetDays: (preset, zone) => (preset === 'today' ? { start: zone === 'America/New_York' ? '2026-11-26' : '2026-11-27', end: '' } : { start: '2026-01-01', end: '2026-01-31' }) };
   const Lex = { Auth: { isAdmin: () => admin }, Utils: { getFirmTimezone: () => 'America/New_York' }, Nav: { getParams: () => new URLSearchParams(search), updateParams: jest.fn() } };
   window.Lex = Lex;
@@ -621,7 +624,7 @@ describe('How this card works', () => {
     await new Promise((r) => setImmediate(r));
     const html = p.nodes.dashboardMetricModalBody.innerHTML;
     expect(text(html)).toContain('52 expenses on file, 7 counted in your dates');
-    expect(text(html)).toContain('records of this type, by system: 52 via QuickBooks, last synced Jan 1');
+    expect(text(html)).toContain('records of this type, by system: 52 via QuickBooks, last synced Tue, Dec 31, 2019 7:00 PM EST');
     expect(html).not.toContain('dash-howto__chip">QuickBooks');
   });
 

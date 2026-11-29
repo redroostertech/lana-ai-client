@@ -21,7 +21,6 @@
     return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
   }
 
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var LABELS = {
     matter_name: 'Matter', client_name: 'Client', status: 'Status', stage: 'Stage', opened_at: 'Opened', closed_at: 'Closed',
     days: 'Days in stage', due_date: 'Due', amount: 'Amount', created_at: 'Created', updated_at: 'Updated', row_date: 'Date',
@@ -78,23 +77,22 @@
     return words ? words.charAt(0).toUpperCase() + words.slice(1) : key;
   }
 
-  function dayText(value) {
-    var text = String(value);
-    if (text.length < 10 || text.charAt(4) !== '-' || text.charAt(7) !== '-') return text;
-    var month = Number(text.substring(5, 7));
-    var day = Number(text.substring(8, 10));
-    if (!(month >= 1 && month <= 12) || !(day >= 1)) return text;
-    return MONTHS[month - 1] + ' ' + day + ', ' + text.substring(0, 4);
+  // The shared date formats live on LanaTime (js/time-utils.js), loaded
+  // early on every page; under Node (tests) it is required on first use.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
   }
 
-  // A moment: "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone (InsightsDates).
+  // "Jan 1, 2026" (LanaTime.formatDay); anything not a date stays as written.
+  function dayText(value) {
+    return lanaTime().formatDay(value) || String(value);
+  }
+
+  // A moment: "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone.
   function dateTimeText(value) {
-    var dates = typeof globalThis !== 'undefined' ? globalThis.InsightsDates : null;
-    var text = dates ? dates.dateTime(value) : '';
-    if (text) return text;
-    var time = Date.parse(String(value));
-    if (!isFinite(time)) return String(value);
-    return new Date(time).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+    return lanaTime().formatMoment(value) || String(value);
   }
 
   var MONEY_WORDS = ['amount', 'value', 'fee', 'balance', 'total', 'price', 'revenue', 'cost'];
@@ -616,7 +614,7 @@
 
   function dayRangeText(days) {
     if (!days || !days.start || !days.end) return '';
-    return dayText(days.start) + ' - ' + dayText(days.end);
+    return lanaTime().formatDayRange(days.start, days.end);
   }
 
   // A records row for the table: raw values (so sorting works), plus the

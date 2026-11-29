@@ -15,7 +15,6 @@
 
   var STALE_DAYS = 7;
   var MS_PER_DAY = 86400000;
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // The operator in front of an input, by its role in the formula.
   var OPS = { numerator: '', part: '', denominator: '/', subtract: '-', goal: 'of' };
   var EQUATION_KINDS = { ratio: true, difference: true, goal: true };
@@ -36,15 +35,17 @@
     return Array.isArray(value) ? value : [];
   }
 
+  // The shared date formats live on LanaTime (js/time-utils.js), loaded
+  // early on every page; under Node (tests) it is required on first use.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
+  // "last synced" is a moment: "Mon, Jan 7, 2026 12:08 PM EST".
   function shortDay(iso) {
-    // A moment: "Mon, Jan 7, 2026 12:08 PM EST" (InsightsDates), when loaded.
-    var dates = typeof globalThis !== 'undefined' ? globalThis.InsightsDates : null;
-    var shown = dates ? dates.dateTime(iso) : '';
-    if (shown) return shown;
-    var time = Date.parse(String(iso));
-    if (!isFinite(time)) return '';
-    var d = new Date(time);
-    return MONTHS[d.getUTCMonth()] + ' ' + d.getUTCDate();
+    return lanaTime().formatMoment(iso);
   }
 
   // One system's share: "7,715 via ActionStep", "8 in LANA". These count

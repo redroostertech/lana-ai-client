@@ -79,7 +79,7 @@ describe('detailModel', () => {
     const m = L.detailModel(conversion, NOW);
     expect(m.sources[0]).toMatchObject({ systemsLabel: 'records of this type, by system', systemsText: '1,180 via Leadly, 24 in LANA', stale: false, staleText: null,
       syncedAt: '2026-11-24T09:00:00Z' });
-    expect(m.sources[1]).toMatchObject({ systemsText: '916 via ActionStep', stale: true, staleText: 'last synced Aug 10' });
+    expect(m.sources[1]).toMatchObject({ systemsText: '916 via ActionStep', stale: true, staleText: 'last synced Mon, Aug 10, 2026 3:00 PM UTC' });
     expect(m.sources.every((s) => s.label && s.systemsText.indexOf('used') === -1)).toBe(true);
   });
 

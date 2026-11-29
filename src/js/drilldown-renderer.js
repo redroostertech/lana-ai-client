@@ -1757,14 +1757,14 @@ createModalStructure() {
         if (format.dateFormat) {
           return new Date(value).toLocaleDateString('en-US', Object.assign({ timeZone: getOrganizationTimezone() }, format.dateFormat));
         }
-        if (window.InsightsDates && window.InsightsDates.day(value)) return this.escapeHtml(window.InsightsDates.day(value));
+        if (window.LanaTime && window.LanaTime.formatDay(value)) return this.escapeHtml(window.LanaTime.formatDay(value));
         return window.Lex?.Utils?.formatDate ? this.escapeHtml(window.Lex.Utils.formatDate(value)) : formatDate(value);
 
       case 'datetime':
         if (format.dateFormat) {
           return new Date(value).toLocaleString('en-US', Object.assign({ timeZone: getOrganizationTimezone() }, format.dateFormat));
         }
-        if (window.InsightsDates && window.InsightsDates.dateTime(value)) return this.escapeHtml(window.InsightsDates.dateTime(value));
+        if (window.LanaTime && window.LanaTime.formatMoment(value)) return this.escapeHtml(window.LanaTime.formatMoment(value));
         return window.Lex?.Utils?.formatDateTime ? this.escapeHtml(window.Lex.Utils.formatDateTime(value)) : formatDateTime(value);
 
       default:
