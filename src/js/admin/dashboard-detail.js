@@ -1831,7 +1831,8 @@
     var pick = resolved.metrics.filter(function (entry) { return entry.metric && entry.metric.goal_input; })[0] || resolved.metrics[0];
     return '<article class="dash-metric-card dash-metric-card--waiting">'
       + declaredTop(resolved.def, pick.key, pick.metric, false, window.DashboardCards.compositeTitle(resolved.def, resolved.metrics))
-      + window.DataState.render(pick.metric || MISSING_METRIC, { calm: true }) + '</article>';
+      + window.DataState.render(pick.metric || MISSING_METRIC, { calm: true })
+      + stageCoverageHtml(resolved.metrics.map(function (entry) { return entry.metric; })) + '</article>';
   }
 
   // Waiting cards collect in one strip at the bottom that opens on click.
@@ -2397,7 +2398,10 @@
       var split = window.DashboardCards.splitWaiting(filteredMetrics);
       grid.innerHTML = masonryHtml(withSpans(window.DashboardLayout.buildLayout(split.shown)), function (item) {
         return appendToCard(renderMetricCard(item.card, item), cardNotesHtml([item.card]));
-      }, masonryColumnsFor(grid)) + renderWaitingStrip(split.waiting.map(function (metric) { return renderMetricCard(metric); }));
+      }, masonryColumnsFor(grid)) + renderWaitingStrip(split.waiting.map(function (metric) {
+        // A waiting stage card still says how many matters have a stage ("0 of 71").
+        return appendToCard(renderMetricCard(metric), stageCoverageHtml([metric]));
+      }));
     }
     if (animateNextRender && grid.querySelectorAll) {
       Array.prototype.forEach.call(grid.querySelectorAll('[data-count-up]'), function (node) {
