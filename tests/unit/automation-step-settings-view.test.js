@@ -254,7 +254,7 @@ test('view cells show the declared value labels and keep dates on one line', asy
   expect(calls.renderers.state('sent', viewRows[0])).toBe('Sent &lt;b&gt;');
   expect(calls.renderers.state('other', viewRows[0])).toBe('other');
   expect(calls.renderers.to('a', viewRows[0])).toBe('a');
-  expect(calls.renderers.sent_at('2026-11-16T06:02:00Z', viewRows[0])).toBe('<span class="ss-date">11/16/2026</span><span class="ss-time">6:02 AM</span>'); // real Lex.Utils formatters, in UTC
+  expect(calls.renderers.sent_at('2026-11-16T06:02:00Z', viewRows[0])).toBe('<span class="ss-date">Nov 16, 2026</span><span class="ss-time">6:02 AM</span>'); // real Lex.Utils formatters, in UTC
 });
 
 test('a reload keeps a dirty form\'s own version, so its save is checked against what the person opened', async () => {
@@ -338,5 +338,5 @@ test('the shared date and time helpers both give empty text for a value that is 
   const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', url: 'http://localhost/' });
   const utils = realUtils(dom.window);
   expect([utils.formatDateOnly('not a date'), utils.formatTimeOnly('not a date')]).toEqual(['', '']);
-  expect([utils.formatDateOnly('2026-11-16T06:02:00Z'), utils.formatTimeOnly('2026-11-16T06:02:00Z')]).toEqual(['11/16/2026', '6:02 AM']);
+  expect([utils.formatDateOnly('2026-11-16T06:02:00Z'), utils.formatTimeOnly('2026-11-16T06:02:00Z')]).toEqual(['Nov 16, 2026', '6:02 AM']);
 });

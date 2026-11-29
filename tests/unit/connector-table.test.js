@@ -133,7 +133,7 @@ describe('LanaConnectorTable renderers', () => {
     expect(renderers.created_at('')).toContain('—');
     const created = renderers.created_at('2026-10-20T19:16:00Z');
     expect(created).toContain('datetime="2026-10-20T19:16:00Z"');
-    expect(created).toContain('10/20/2026 3:16 PM');
+    expect(created).toContain('Tue, Oct 20, 2026 3:16 PM EDT');
   });
 
   test('pin and actions cells', () => {

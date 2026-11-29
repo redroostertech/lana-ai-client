@@ -71,7 +71,7 @@ describe('Active Workflows table', () => {
     const row = t.mapWorkflow({ id: 'wf-9', name: 'Alert', status: 'active', trigger_type: 'scheduled', created_at: '2026-01-20T20:16:00Z' });
     expect(r.status('paused')).toBe('<lex-badge label="Paused" color="yellow" size="sm"></lex-badge>');
     expect(r.trigger_type('scheduled')).toContain('>Scheduled<');
-    expect(r.created_at(row.created_at)).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at(row.created_at)).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.executions(null)).toBe('<span class="admin-table-muted">—</span>');
     expect(r.success_rate(92.14)).toContain('92.1%');
     expect(r.last_run('')).toContain('Never');

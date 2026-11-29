@@ -46,8 +46,8 @@ test('the state reads the same in the table and the Pinned card', () => {
 test('Created shows a real timestamp in the firm time zone', () => {
   const ny = page('America/New_York').exports.cellRenderers().created_at('2026-10-01T14:30:00.000Z');
   const la = page('America/Los_Angeles').exports.cellRenderers().created_at('2026-10-01T14:30:00.000Z');
-  expect(text(ny)).toBe('10/1/2026 10:30 AM');
-  expect(text(la)).toBe('10/1/2026 7:30 AM');
+  expect(text(ny)).toBe('Thu, Oct 1, 2026 10:30 AM EDT');
+  expect(text(la)).toBe('Thu, Oct 1, 2026 7:30 AM PDT');
 });
 
 test('the state label reads an enum as words', () => {

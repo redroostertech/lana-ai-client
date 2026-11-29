@@ -177,30 +177,24 @@
     return Number.isFinite(date.getTime()) ? date : null;
   }
 
-  function dateParts(dateString, options) {
-    var date = parseApiUtcDate(dateString);
-    if (!date) return null;
-    var formatterOptions = {
-      timeZone: getOrganizationTimezone(options),
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    };
-    if (!options || options.includeTime !== false) {
-      formatterOptions.hour = '2-digit';
-      formatterOptions.minute = '2-digit';
-      formatterOptions.hour12 = false;
-    }
-    return Object.fromEntries(new Intl.DateTimeFormat('en-US', formatterOptions).formatToParts(date).map(function (part) {
-      return [part.type, part.value];
-    }));
+
+  // ── Display dates ───────────────────────────────────────────────────
+  // The app's four date formats (one implementation, on LanaTime in
+  // js/time-utils.js). API times are UTC and show in the person's zone
+  // (getOrganizationTimezone); a plain day ('YYYY-MM-DD') never shifts.
+  //   formatDate        "Jan 1, 2026"
+  //   formatDateTime    "Mon, Jan 7, 2026 12:08 PM EST"
+  //   formatDateWeekday "Mon, Jan 4, 2026"
+  //   formatMonth       "Jan 2026"
+  // Empty or not a date: 'Never' (formatDate, formatDateTime, formatDateLong,
+  // formatDateWeekday, as before) or '' (formatMonth, formatDay, ...).
+  function displayOptions(options) {
+    return { timeZone: getOrganizationTimezone(options) };
   }
 
   function formatDate(dateString, options) {
     if (!dateString) return 'Never';
-    var parts = dateParts(dateString, Object.assign({}, options || {}, { includeTime: false }));
-    if (!parts) return 'Never';
-    return Number(parts.month) + '/' + Number(parts.day) + '/' + parts.year;
+    return global.LanaTime.formatDay(dateString, displayOptions(options)) || 'Never';
   }
 
   /**
@@ -228,34 +222,21 @@
 
   function formatDateTime(dateString, options) {
     if (!dateString) return 'Never';
-    var parts = dateParts(dateString, Object.assign({}, options || {}, { includeTime: true }));
-    if (!parts) return 'Never';
-    var hour24 = parts.hour === '24' ? 0 : Number(parts.hour);
-    var hour12 = hour24 % 12 || 12;
-    var meridiem = hour24 >= 12 ? 'PM' : 'AM';
-    return Number(parts.month) + '/' + Number(parts.day) + '/' + parts.year + ' ' + hour12 + ':' + parts.minute + ' ' + meridiem;
+    return global.LanaTime.formatMoment(dateString, displayOptions(options)) || 'Never';
   }
 
-  // Long format: "May 3, 2026" (or "Sun, May 3" / "Sunday, May 3, 2026" via opts).
-  // Always honors org timezone via getOrganizationTimezone().
+  // A day, "May 3, 2026"; with options.weekday, "Sun, May 3, 2026".
   function formatDateLong(dateString, options) {
     if (!dateString) return 'Never';
-    var date = parseApiUtcDate(dateString);
-    if (!date) return 'Never';
-    options = options || {};
-    var fmt = {
-      timeZone: getOrganizationTimezone(options),
-      year:  options.year  || 'numeric',
-      month: options.month || 'long',
-      day:   options.day   || 'numeric'
-    };
-    if (options.weekday) fmt.weekday = options.weekday === true ? 'long' : options.weekday;
-    return new Intl.DateTimeFormat('en-US', fmt).format(date);
+    var time = global.LanaTime;
+    var text = options && options.weekday ? time.formatWeekday(dateString, displayOptions(options)) : time.formatDay(dateString, displayOptions(options));
+    return text || 'Never';
   }
 
-  // Weekday-prefixed long format: "Sunday, May 3, 2026". Convenience wrapper.
+  // "Sun, May 3, 2026".
   function formatDateWeekday(dateString, options) {
-    return formatDateLong(dateString, Object.assign({ weekday: 'long' }, options || {}));
+    if (!dateString) return 'Never';
+    return global.LanaTime.formatWeekday(dateString, displayOptions(options)) || 'Never';
   }
 
   // Time-only: "10:29 PM" (12-hour, org timezone). Pass { hour12: false } for 24-hour.
