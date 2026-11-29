@@ -4341,6 +4341,22 @@ button.dash-lines__label:hover,
   color: var(--lex-text-primary, #111827);
 }
 
+/* What the number counts (the metric's name), under the number. */
+.dash-link-card__label {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--lex-text-secondary, #4b5563);
+}
+
+/* What the report holds, above "See the report". */
+.dash-link-card__note {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--lex-text-tertiary, #6b7280);
+}
+
 .dash-link-card__actions {
   display: flex;
   margin-top: auto;

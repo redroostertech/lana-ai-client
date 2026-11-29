@@ -1394,18 +1394,50 @@
     return appendToCard(html, extra);
   }
 
-  // A link card: the server's headline and "See the report", which opens
-  // the target report as of this dashboard's end day.
+  // A link card: the server's headline, else the number with what it
+  // counts and its dates; then what the report holds and "See the report",
+  // which opens the target report as of this dashboard's end day.
   function renderLinkCard(resolved, layoutItem) {
     var def = resolved.def;
     var entry = resolved.metrics[0];
+    var metric = entry.metric;
     var link = linkFor(resolved);
-    var headline = link.headline || formatMetricCardValue(entry.metric);
+    var body = link.headline
+      ? '<p class="dash-link-card__headline">' + escapeHtml(link.headline) + '</p>'
+      : '<div class="dash-metric-card__result"><div class="dash-metric-card__value">' + escapeHtml(formatMetricCardValue(metric)) + '</div></div>'
+        + '<p class="dash-link-card__label">' + escapeHtml(metricTitle(metric, entry.key)) + '</p>'
+        + periodLine(metric);
+    var day = linkDayText(currentPeriod.end);
+    // The target report's own description fills in once the report list
+    // has loaded (fillLinkNotes); until then, a plain line.
+    loadDashboardSwitcher().then(function () { setTimeout(fillLinkNotes, 0); });
     return '<article class="' + cardClass(accentClass(def, 'dash-metric-card--link'), layoutItem) + '">'
-      + declaredTop(def, entry.key, entry.metric, false)
-      + '<p class="dash-link-card__headline">' + escapeHtml(headline) + '</p>'
+      + declaredTop(def, entry.key, metric, false)
+      + body
+      + '<p class="dash-link-card__note" data-link-note-slug="' + escapeHtml(link.slug) + '" data-link-note-id="' + escapeHtml(link.dashboardId) + '">'
+      + escapeHtml('Opens the full report' + (day ? ' as of ' + day : '') + '.') + '</p>'
       + '<div class="dash-link-card__actions"><lex-btn variant="secondary" size="sm" data-report-target="' + escapeHtml(link.slug) + '" data-report-dashboard="' + escapeHtml(link.dashboardId) + '">See the report</lex-btn></div>'
       + '</article>';
+  }
+
+  // A link card's note: the target report's description, when it has one.
+  function fillLinkNotes() {
+    document.querySelectorAll('[data-link-note-slug]').forEach(function (node) {
+      var slug = node.getAttribute('data-link-note-slug');
+      var id = node.getAttribute('data-link-note-id');
+      var target = dashboardSwitcherItems.filter(function (item) {
+        return id ? item.id === id : window.AsOfCards.dashboardSlug(item) === slug;
+      })[0];
+      if (target && target.description) node.textContent = String(target.description);
+    });
+  }
+
+  // "Nov 29, 2026" for a plain day (YYYY-MM-DD), else ''.
+  function linkDayText(day) {
+    var text = day ? String(day).substring(0, 10) : '';
+    var time = Date.parse(text + 'T00:00:00Z');
+    return text.length === 10 && isFinite(time)
+      ? new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
   }
 
   // Opens a report by its id, or by its slug through the dashboard list.
