@@ -74,8 +74,8 @@ test('a run sends the chosen plain days and the header names the backend\'s days
   await p.exports.executeModule();
   expect(p.post).toHaveBeenCalledWith('/api/v1/modules/matters/execute', expect.objectContaining({
     periodStart: '2026-10-01', periodEnd: '2026-10-31' }));
-  expect(p.nodes.resultCurrentPeriod.textContent).toBe('Oct 1 - Oct 31, 2026');
-  expect(p.nodes.resultPriorPeriod.textContent).toBe('Sep 1 - Sep 30, 2026');
+  expect(p.nodes.resultCurrentPeriod.textContent).toBe('Oct 1, 2026 - Oct 31, 2026');
+  expect(p.nodes.resultPriorPeriod.textContent).toBe('Sep 1, 2026 - Sep 30, 2026');
 });
 
 test('drilldowns ask for the same firm window', async () => {

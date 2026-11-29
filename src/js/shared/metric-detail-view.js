@@ -87,7 +87,11 @@
     return MONTHS[month - 1] + ' ' + day + ', ' + text.substring(0, 4);
   }
 
+  // A moment: "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone (InsightsDates).
   function dateTimeText(value) {
+    var dates = typeof globalThis !== 'undefined' ? globalThis.InsightsDates : null;
+    var text = dates ? dates.dateTime(value) : '';
+    if (text) return text;
     var time = Date.parse(String(value));
     if (!isFinite(time)) return String(value);
     return new Date(time).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
@@ -612,7 +616,7 @@
 
   function dayRangeText(days) {
     if (!days || !days.start || !days.end) return '';
-    return dayText(days.start) + ' to ' + dayText(days.end);
+    return dayText(days.start) + ' - ' + dayText(days.end);
   }
 
   // A records row for the table: raw values (so sorting works), plus the

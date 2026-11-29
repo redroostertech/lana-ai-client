@@ -87,19 +87,19 @@
     return '<span class="metric-detail-muted">' + EMPTY + '</span>';
   }
 
-  // Dates go through Lex.Utils (API time is UTC; shown in the user's zone).
+  // Dates use the Insights formats (InsightsDates): a moment reads
+  // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone, a day "Jan 7, 2026".
   function dateTimeCell(value) {
-    if (!value || !window.Lex || !Lex.Utils) return muted();
-    var text = Lex.Utils.formatDateTime(value);
-    if (!text || text === 'Never') return muted();
+    var text = value && window.InsightsDates ? InsightsDates.dateTime(value) : '';
+    if (!text) return muted();
     return '<time class="metric-detail-time" datetime="' + escapeHtml(value) + '">' + escapeHtml(text) + '</time>';
   }
 
   function dateCell(value) {
-    if (!value || !window.Lex || !Lex.Utils) return muted();
-    var text = Lex.Utils.formatDate(value);
-    if (!text || text === '-' || text === 'Never') return muted();
-    return '<time class="metric-detail-time" datetime="' + escapeHtml(value) + '" title="' + escapeHtml(Lex.Utils.formatDateTime(value)) + '">' + escapeHtml(text) + '</time>';
+    var text = value && window.InsightsDates ? InsightsDates.day(value) : '';
+    if (!text) return muted();
+    var full = InsightsDates.dateTime(value);
+    return '<time class="metric-detail-time" datetime="' + escapeHtml(value) + '"' + (full && full !== text ? ' title="' + escapeHtml(full) + '"' : '') + '>' + escapeHtml(text) + '</time>';
   }
 
   var SNAPSHOT_STATUS_COLORS = { success: 'green', ok: 'green', error: 'red', failed: 'red', partial: 'yellow', historical_unverified: 'yellow' };

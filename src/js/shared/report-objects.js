@@ -125,6 +125,10 @@
   }
 
   function dateTimeText(value) {
+    // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone (InsightsDates).
+    var dates = typeof globalThis !== 'undefined' ? globalThis.InsightsDates : null;
+    var shown = dates ? dates.dateTime(str(value), { timeZone: firmZone() }) : '';
+    if (shown) return shown;
     var date = new Date(str(value));
     if (!isFinite(date.getTime())) return dayText(value);
     try {

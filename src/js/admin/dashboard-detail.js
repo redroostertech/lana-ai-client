@@ -1434,6 +1434,7 @@
 
   // "Nov 29, 2026" for a plain day (YYYY-MM-DD), else ''.
   function linkDayText(day) {
+    if (window.InsightsDates) return InsightsDates.day(day ? String(day).substring(0, 10) : '');
     var text = day ? String(day).substring(0, 10) : '';
     var time = Date.parse(text + 'T00:00:00Z');
     return text.length === 10 && isFinite(time)

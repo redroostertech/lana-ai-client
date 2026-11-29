@@ -102,7 +102,7 @@ describe('summary', () => {
 });
 
 test('dayRangeText names two plain days', () => {
-  expect(V.dayRangeText({ start: '2025-02-07', end: '2025-12-31' })).toBe('Feb 7, 2025 to Dec 31, 2025');
+  expect(V.dayRangeText({ start: '2025-02-07', end: '2025-12-31' })).toBe('Feb 7, 2025 - Dec 31, 2025');
   expect(V.dayRangeText(null)).toBe('');
 });
 
@@ -263,7 +263,7 @@ test('summary: a number waiting on its goal says so, with the goal to set', () =
 
 test('periodText: the backend label, else the picked dates, else nothing', () => {
   expect(V.periodText({ label: 'Oct 1, 2026 - Oct 31, 2026' }, '2026-11-18', '2026-11-24')).toBe('Oct 1, 2026 - Oct 31, 2026');
-  expect(V.periodText(null, '2026-11-18', '2026-11-24')).toBe('Nov 18, 2026 to Nov 24, 2026');
+  expect(V.periodText(null, '2026-11-18', '2026-11-24')).toBe('Nov 18, 2026 - Nov 24, 2026');
   expect(V.periodText(null, null, null)).toBe('');
 });
 

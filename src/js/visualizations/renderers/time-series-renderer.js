@@ -179,6 +179,15 @@ export class TimeSeriesRenderer {
   _buildLabels() {
     return this.timeSeries.map(point => {
       try {
+        // A month or longer bucket reads "Jan 2026"; a week or day "Jan 1, 2026".
+        const dates = window.InsightsDates;
+        if (dates) {
+          const start = Date.parse(point.periodStart || point.date);
+          const end = Date.parse(point.periodEnd || '');
+          const monthly = isFinite(start) && isFinite(end) ? end - start >= 27 * 86400000 : String(point.label || '').split(' ').length === 2;
+          const shown = monthly ? dates.month(point.periodStart || point.date) : dates.day(point.periodStart || point.date);
+          if (shown) return shown;
+        }
         return formatDate(point.date);
       } catch (e) {
         console.warn('[TimeSeriesRenderer] Invalid date format:', point.date);

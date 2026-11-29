@@ -84,7 +84,7 @@ describe('result header labels', () => {
     const labels = win.ReportMetricCard.headerLabels({
       period: { type: 'monthly', start: '2026-11-10T00:00:00.000Z', end: '2026-11-16T23:59:59.999Z', startDate: '2026-11-10', endDate: '2026-11-16' },
       priorPeriod: { startDate: '2026-10-10', endDate: '2026-10-16' } });
-    expect(labels).toEqual({ compareBy: 'Monthly', current: 'Nov 10 - Nov 16, 2026', prior: 'Oct 10 - Oct 16, 2026' });
+    expect(labels).toEqual({ compareBy: 'Monthly', current: 'Nov 10, 2026 - Nov 16, 2026', prior: 'Oct 10, 2026 - Oct 16, 2026' });
   });
 
   test('no prior period shows the empty token', () => {

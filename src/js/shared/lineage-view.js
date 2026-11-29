@@ -37,6 +37,10 @@
   }
 
   function shortDay(iso) {
+    // A moment: "Mon, Jan 7, 2026 12:08 PM EST" (InsightsDates), when loaded.
+    var dates = typeof globalThis !== 'undefined' ? globalThis.InsightsDates : null;
+    var shown = dates ? dates.dateTime(iso) : '';
+    if (shown) return shown;
     var time = Date.parse(String(iso));
     if (!isFinite(time)) return '';
     var d = new Date(time);

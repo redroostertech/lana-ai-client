@@ -61,7 +61,7 @@ test('no period from the backend and no picked dates hides the period line, neve
 test('no period label from the backend shows the picked dates', async () => {
   const p = await page('?metric_key=matters_opened&periodStart=2026-11-18&periodEnd=2026-11-24', { ...payload, period: null });
   expect(p.nodes.metricPeriodLine.hidden).toBe(false);
-  expect(p.nodes.metricPeriod.textContent).toBe('Nov 18, 2026 to Nov 24, 2026');
+  expect(p.nodes.metricPeriod.textContent).toBe('Nov 18, 2026 - Nov 24, 2026');
 });
 
 test('a null value is the calm "No data for these dates": no n/a, no chip, no two bars', async () => {
@@ -72,7 +72,7 @@ test('a null value is the calm "No data for these dates": no n/a, no chip, no tw
   expect(p.nodes.metricSummaryChange.hidden).toBe(true);
   expect(p.nodes.metricSummaryPrior.textContent).toBe('');
   expect(p.nodes.metricSummaryVisual.innerHTML).toBe('');
-  expect(p.nodes.metricPeriod.textContent).toBe('Nov 18, 2026 to Nov 24, 2026');
+  expect(p.nodes.metricPeriod.textContent).toBe('Nov 18, 2026 - Nov 24, 2026');
 });
 
 test('one summary: the value in its format, the change both ways, and the prior period', async () => {
@@ -94,7 +94,7 @@ test('one summary: the value in its format, the change both ways, and the prior 
       previous_period: { start: '2025-02-07T05:00:00.000Z', end: '2026-01-01T05:00:00.000Z' } } });
   expect(days.nodes.metricSummaryValue.textContent).toBe('301.7 days');
   expect(days.nodes.metricSummaryChange.textContent).toBe('Up 0.3%, +1.0 days');
-  expect(days.nodes.metricSummaryPrior.textContent).toBe('vs 300.7 days in the prior period (Feb 7, 2025 to Dec 31, 2025)');
+  expect(days.nodes.metricSummaryPrior.textContent).toBe('vs 300.7 days in the prior period (Feb 7, 2025 - Dec 31, 2025)');
 });
 
 test('history shows only with two or more stored values', async () => {

@@ -198,6 +198,9 @@ class RawDataViewer {
    */
   formatDate(isoString) {
     try {
+      // "Mon, Jan 7, 2026 12:08 PM EST" in the firm zone (InsightsDates).
+      const shown = window.InsightsDates ? window.InsightsDates.dateTime(isoString) : '';
+      if (shown) return shown;
       return Lex.Utils.formatDateTime(isoString);
     } catch {
       return isoString;

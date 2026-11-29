@@ -117,10 +117,10 @@
     var from = utcDay(start);
     var to = utcDay(end);
     if (!from || !to) return '';
-    var sameYear = from.getUTCFullYear() === to.getUTCFullYear();
-    var day = { month: 'short', day: 'numeric', timeZone: 'UTC' };
+    // Both ends in the day format ("Nov 10, 2026 - Nov 16, 2026"), the
+    // same everywhere Insights names a day.
     var dayYear = { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' };
-    return from.toLocaleDateString('en-US', sameYear ? day : dayYear) + ' - ' + to.toLocaleDateString('en-US', dayYear);
+    return from.toLocaleDateString('en-US', dayYear) + ' - ' + to.toLocaleDateString('en-US', dayYear);
   }
 
   function startOfLocalQuarter(value) {
