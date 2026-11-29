@@ -1445,7 +1445,7 @@
     state.openNoteId = id;
     const parts = M.splitNote(note.text);
     const created = new Date(note.createdAt);
-    els.noteDate.textContent = `${new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(created)} at ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(created)}`;
+    els.noteDate.textContent = window.LanaTime.formatMoment(created);
     const clip = M.clipForNote(note, state.record.clips);
     els.noteMoment.classList.toggle('hidden', note.anchor === null);
     if (note.anchor !== null) {

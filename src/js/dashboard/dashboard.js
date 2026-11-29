@@ -1048,9 +1048,7 @@
 
   function formatDashboardTaskDate(dateStr) {
     if (!dateStr) return '';
-    var d = new Date(dateStr);
-    if (isNaN(d.getTime())) return '';
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return window.LanaTime.formatDay(dateStr);
   }
 
   function getTaskId(task) {

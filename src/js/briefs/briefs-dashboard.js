@@ -6,6 +6,14 @@
 (function (global) {
   'use strict';
 
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
+
   const DAY_MS = 24 * 60 * 60 * 1000;
   const WEEK_MS = 7 * DAY_MS;
   /** Actions still waiting for the person: not run yet. */
@@ -90,7 +98,7 @@
     const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
     if (at >= startOfToday) return `Today, ${clock}`;
     if (at >= startOfToday - DAY_MS) return `Yesterday, ${clock}`;
-    return `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date)}, ${clock}`;
+    return lanaTime().formatMoment(date);
   }
 
   const api = { weekStats, recordedText, recentMeetings, attention, bannerSubtitle, whenText };

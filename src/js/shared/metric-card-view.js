@@ -49,20 +49,22 @@
   var VALUE_KEY = 'value';
   var LABEL_KEYS = ['service_label', 'label', 'name', 'title', 'display_name', 'period_label', 'week_label', 'month_label',
     'week', 'month', 'week_start', 'month_start', 'period_start', 'period', 'service_key', 'key', 'id'];
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function isActualVsNeeded(row) {
     return !!row && typeof row === 'object' && row[ACTUAL_KEY] !== undefined;
   }
 
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
   // "2026-01-05" or an ISO instant -> "Jan 5, 2026"; anything else unchanged.
   function dayLabel(text) {
-    var day = text.length >= 10 && text.charAt(4) === '-' && text.charAt(7) === '-' ? text.substring(0, 10) : null;
-    if (!day || (text.length > 10 && text.charAt(10) !== 'T')) return text;
-    var month = Number(day.substring(5, 7));
-    var date = Number(day.substring(8, 10));
-    if (!(month >= 1 && month <= 12) || !(date >= 1 && date <= 31)) return text;
-    return MONTHS[month - 1] + ' ' + date + ', ' + day.substring(0, 4);
+    var looksLikeDay = text.length >= 10 && text.charAt(4) === '-' && text.charAt(7) === '-' && (text.length === 10 || text.charAt(10) === 'T');
+    return (looksLikeDay && lanaTime().formatDay(text)) || text;
   }
 
   // The first field named *_name ("attorney_name"), for rows without a label.

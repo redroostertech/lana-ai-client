@@ -81,9 +81,15 @@ describe('fees', () => {
       { label: 'Total fee', value: '$4,500' }, { label: 'Maintenance fee per year', value: '$300' },
       { label: 'First maintenance year', value: '2027' }, { label: 'Plan type', value: 'Revocable trust' }]);
     expect(P.feeUpdatedText(fees.fee)).toBe('Updated by Jordan Reese on Nov 21, 2026');
-    // A late-evening save reads as the viewer's local day, not the UTC day.
+    // A late-evening save reads as the viewer's local day (their zone), not the UTC day.
     const late = new Date(2026, 10, 27, 21, 38).toISOString();
-    expect(P.feeUpdatedText({ ...fees.fee, updated_at: late })).toBe('Updated by Jordan Reese on Nov 27, 2026');
+    const savedLex = globalThis.Lex;
+    globalThis.Lex = { Utils: { getOrganizationTimezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone } };
+    try {
+      expect(P.feeUpdatedText({ ...fees.fee, updated_at: late })).toBe('Updated by Jordan Reese on Nov 27, 2026');
+    } finally {
+      globalThis.Lex = savedLex;
+    }
     expect(P.feeRows(null, money)).toEqual([]);
   });
   test('still to collect, or nothing when unknown (never $0 for unknown)', () => {

@@ -384,7 +384,6 @@
     return out;
   }
 
-  var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   // "2026-10" reads "Oct 2026", "older" reads "Older"; anything else as sent.
   function filterValueWords(value, col) {
@@ -394,7 +393,7 @@
     if (text === EMPTY_FACET && col === 'month') return 'No date recorded';
     var parts = text.split('-');
     var month = parts.length === 2 && parts[0].length === 4 && parts[1].length === 2 ? Number(parts[1]) : NaN;
-    if (month >= 1 && month <= 12 && isFinite(Number(parts[0]))) return MONTH_NAMES[month - 1] + ' ' + parts[0];
+    if (month >= 1 && month <= 12 && isFinite(Number(parts[0]))) return lanaTime().formatMonth(text + '-01');
     return text;
   }
 

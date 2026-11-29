@@ -12,6 +12,14 @@
 (function (global) {
   'use strict';
 
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
+
   const P = global.BriefsStatus;
   const W = global.BriefsWalkthrough;
   const DEVICE_NOUN = 'computer';
@@ -189,11 +197,10 @@
   function phoneListHtml() {
     const phones = phone.phones || [];
     if (phones.length === 0) return '<p class="briefs-list-note">No device paired yet.</p>';
-    const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     return `<p class="briefs-overline">Paired</p><ul class="briefs-phone-list">${phones.map((item) => {
       const name = escape(item.displayName || 'Device');
       const removing = phone.removing === item.id;
-      const date = item.pairedAt && !Number.isNaN(Date.parse(item.pairedAt)) ? `Paired ${when.format(new Date(item.pairedAt))}` : 'Paired';
+      const date = item.pairedAt && !Number.isNaN(Date.parse(item.pairedAt)) ? `Paired ${lanaTime().formatMoment(item.pairedAt)}` : 'Paired';
       return `<li class="briefs-phone-row${removing ? ' is-removing' : ''}">
           <span class="briefs-share-phone" aria-hidden="true">${icon('smartphone')}</span>
           <span class="briefs-share-text"><span class="briefs-share-name">${name}</span><span class="briefs-share-status">${escape(date)}</span></span>

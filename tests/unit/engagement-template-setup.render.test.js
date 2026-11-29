@@ -32,6 +32,7 @@ async function open(over = {}) {
   const body = w.document.createElement('div');
   w.document.body.appendChild(body);
   w.Lex = { Drawer: { open: jest.fn(() => { const d = w.document.createElement('div'); d.contentRoot = body; return d; }) } };
+  w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/engagement-letters.js'));
   w.eval(read('js/components/engagement-template-setup.js'));
   const api = Object.assign({

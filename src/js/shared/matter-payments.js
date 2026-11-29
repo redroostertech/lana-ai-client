@@ -14,24 +14,23 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DATE_TRIGGER = 'on_date';
   var HANDBOOK_PAGE = 'firm-handbook.html';
 
   // A plain date ("2026-11-27") reads as written; a timestamp
   // ("2026-11-28T02:38:53Z") reads as the viewer's local day.
-  function dayText(value) {
-    var raw = String(value || '');
-    if (raw.indexOf('T') > 0) {
-      var when = new Date(raw);
-      if (!isNaN(when.getTime())) return MONTHS[when.getMonth()] + ' ' + when.getDate() + ', ' + when.getFullYear();
-    }
-    var text = raw.slice(0, 10);
-    var parts = text.split('-');
-    var m = Number(parts[1]);
-    if (parts.length !== 3 || !(m >= 1 && m <= 12)) return String(value || '');
-    return MONTHS[m - 1] + ' ' + Number(parts[2]) + ', ' + parts[0];
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
   }
+
+  // A plain date reads as written; a timestamp reads as the person's day.
+  function dayText(value) {
+    return lanaTime().formatDay(String(value || '')) || String(value || '');
+  }
+
 
   function words(key) {
     var t = String(key || '').split('_').join(' ').trim();

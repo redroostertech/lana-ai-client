@@ -404,7 +404,7 @@
       : new Date(dateString);
     var rel = window.LanaTime ? LanaTime.timeAgo(date, { maxDays: 7 }) : '';
     if (rel) return rel;
-    return date && Number.isFinite(date.getTime()) ? date.toLocaleDateString() : '';
+    return date && Number.isFinite(date.getTime()) && window.LanaTime ? LanaTime.formatDay(date) : '';
   }
 
   // ---------------------------------------------------------------------------

@@ -1103,13 +1103,12 @@
       } catch (_) {
         meetings = [];
       }
-      const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       this._briefsMeetingItems = meetings.map((meeting) => {
         const unread = Number(meeting.unreadActions) || 0;
         return {
           id: 'briefs-meeting-' + meeting.id,
           label: meeting.title || 'Untitled meeting',
-          detail: meeting.startedAt ? when.format(new Date(meeting.startedAt)) : '',
+          detail: meeting.startedAt ? window.LanaTime.formatMoment(meeting.startedAt) : '',
           icon: 'file-text',
           badge: unread > 0 ? String(unread) : '',
           href: 'briefs/index.html?meeting=' + encodeURIComponent(meeting.id)

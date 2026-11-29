@@ -288,12 +288,12 @@
    */
   function conflictLines(conflicts, viewerId, zone) {
     // The date as well as the time: a repeating event's clash may be months away.
-    var fmt = new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    var T = time();
     var timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', hour: 'numeric', minute: '2-digit' });
     return (conflicts || []).map(function (c) {
       var who = c.user_id === viewerId ? 'You' : (c.name || 'A coworker');
       var what = c.private || !c.title ? 'busy' : c.title;
-      var when = c.is_all_day ? 'all day' : fmt.format(new Date(c.start)) + ' to ' + timeFmt.format(new Date(c.end));
+      var when = c.is_all_day ? 'all day' : T.formatMoment(c.start, { timeZone: zone || 'UTC' }) + ' to ' + timeFmt.format(new Date(c.end));
       return who + ': ' + what + ', ' + when;
     });
   }
@@ -305,10 +305,8 @@
   function firstConflictText(error, zone) {
     var day = error && error.data && error.data.first_conflict_date;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) return '';
-    var T = time();
-    // Noon of the plain day in the zone: the label never slips a day.
-    var noon = new Date(T.startOfDayInTimeZone(day, zone || 'UTC').getTime() + 12 * T.MS_PER_HOUR);
-    return new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(noon);
+    // A plain day never slips: "Mon, Jan 4, 2026".
+    return time().formatWeekday(String(day));
   }
 
   /**

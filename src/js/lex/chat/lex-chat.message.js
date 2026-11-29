@@ -991,7 +991,7 @@
       var offline = global.LanaOfflineCopy;
       var label = offline && typeof offline.asOfLabel === 'function'
         ? offline.asOfLabel(asOf)
-        : 'From your offline copy as of ' + new Date(asOf).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        : 'From your offline copy as of ' + window.LanaTime.formatMoment(asOf);
       var badge = document.createElement('lex-badge');
       badge.className = 'lex-chat-msg-offline';
       badge.setAttribute('color', 'blue');

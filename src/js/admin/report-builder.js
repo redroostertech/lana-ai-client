@@ -107,20 +107,22 @@
   // dataSources[] = { id, name, connectorType, entities[], lastSuccessfulSyncAt }.
   // A row leads with what the source holds (its entities), then its name
   // and when it last synced.
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function sourceWords(value) {
     var text = String(value === null || value === undefined ? '' : value).split('_').join(' ').trim();
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
   }
 
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
+  // "Jan 1, 2026", or '' when not a date.
   function dayText(value) {
-    var text = String(value || '');
-    if (text.length < 10 || text.charAt(4) !== '-' || text.charAt(7) !== '-') return '';
-    var month = Number(text.substring(5, 7));
-    var day = Number(text.substring(8, 10));
-    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31)) return '';
-    return MONTHS[month - 1] + ' ' + day + ', ' + text.substring(0, 4);
+    return lanaTime().formatDay(String(value || ''));
   }
 
   function entityText(entity) {

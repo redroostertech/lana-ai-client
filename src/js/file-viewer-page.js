@@ -2322,9 +2322,7 @@
   // Several copies of one PDF are usually made on the same day, so the time tells them apart.
   function formatCopyMoment(value) {
     if (!value) return '';
-    var date = new Date(value);
-    if (isNaN(date.getTime())) return String(value);
-    return date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return window.LanaTime.formatMoment(value) || String(value);
   }
 
   function conversionSourceForCurrentFile() {

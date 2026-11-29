@@ -205,12 +205,7 @@
 
   function formatDate(value, includeTime) {
     if (!value) return '';
-    var date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    if (includeTime && window.Lex && Lex.Utils && typeof Lex.Utils.formatDateTime === 'function') {
-      return Lex.Utils.formatDateTime(value);
-    }
-    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return includeTime ? window.LanaTime.formatMoment(value) : window.LanaTime.formatDay(value);
   }
 
   function normalizeMemoryRecords(payload) {

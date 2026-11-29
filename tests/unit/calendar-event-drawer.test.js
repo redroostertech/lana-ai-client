@@ -317,7 +317,7 @@ describe('calendar event drawer', () => {
       drawer.save();
       await settle();
       expect(confirms[0].html).toContain('first on Tue, Dec 28, 2027');
-      expect(confirms[0].html).toContain('Ben: busy, Wed, Nov 18, 9:00 AM to 10:00 AM');
+      expect(confirms[0].html).toContain('Ben: busy, Wed, Nov 18, 2026 9:00 AM EST to 10:00 AM');
     });
   });
 

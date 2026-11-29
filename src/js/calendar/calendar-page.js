@@ -175,16 +175,15 @@
   function formatWhen(item) {
     var zone = currentZone();
     if (item.is_all_day) {
-      var dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
       var first = item.start_date || T.dayInTimeZone(item.start, zone);
-      return 'All day, ' + dayFmt.format(new Date(first + 'T12:00:00Z'));
+      return 'All day, ' + T.formatWeekday(first);
     }
-    var fmt = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    // "Mon, Nov 30, 2026 3:00 PM EST to 4:00 PM" (the app's moment format).
     var timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' });
     var start = new Date(item.start);
     var end = new Date(item.end);
     var sameDay = T.dayInTimeZone(start, zone) === T.dayInTimeZone(end, zone);
-    return fmt.format(start) + ' to ' + (sameDay ? timeFmt.format(end) : fmt.format(end));
+    return T.formatMoment(start, { timeZone: zone }) + ' to ' + (sameDay ? timeFmt.format(end) : T.formatMoment(end, { timeZone: zone }));
   }
 
   var STATUS_LABELS = { scheduled: 'Scheduled', confirmed: 'Confirmed', no_show: 'No show', completed: 'Completed' };

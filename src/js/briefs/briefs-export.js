@@ -65,13 +65,17 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   }
 
-  /** "Tuesday, November 10, 2026 at 2:05 PM", or "" without a date. */
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
+  /** "Tue, Nov 10, 2026 2:05 PM EST", or "" without a date. */
   function longDate(iso) {
     const date = validDate(iso);
-    if (date === null) return '';
-    const day = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(date);
-    const time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(date);
-    return `${day} at ${time}`;
+    return date === null ? '' : lanaTime().formatMoment(date);
   }
 
   /** A title made safe for a file name: no separators or reserved characters, not too long. */
@@ -174,11 +178,10 @@
   }
 
   /** "Wednesday, November 11, 2026" from YYYY-MM-DD, or "". */
+  // A plain due day: "Tue, Nov 10, 2026".
   function dueDay(date) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
-    if (!match) return '';
-    const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-    return new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(day);
+    const text = String(date || '');
+    return lanaTime().isPlainDay(text) ? lanaTime().formatWeekday(text) : '';
   }
 
   /** "Owner: Omar Haddad. Due: Wednesday, November 11, 2026 (tonight)." or "Owner: not said. No date given." */

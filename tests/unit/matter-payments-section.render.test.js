@@ -27,6 +27,7 @@ const fees = { engagement: { status: 'signed', signed_at: '2026-11-20T15:00:00Z'
 async function mount(over = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
   const w = dom.window;
+  w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/matter-payments.js'));
   w.eval(read('js/components/matter-payments-section.js'));
   const api = Object.assign({
@@ -117,6 +118,7 @@ test('the matter page mounts it beside the engagement letters', () => {
 test('payment schedules switched off: only the fees are asked for', async () => {
   const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
   const w = dom.window;
+  w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/matter-payments.js'));
   w.eval(read('js/components/matter-payments-section.js'));
   const api = { getPaymentSchedule: jest.fn(), getMilestones: jest.fn(), getMatterFees: jest.fn(() => Promise.resolve({ data: fees })) };
@@ -130,6 +132,7 @@ test('payment schedules switched off: only the fees are asked for', async () => 
 test('shown by data: the fees show when the server returns a fee record or payments, never an empty card', async () => {
   const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
   const w = dom.window;
+  w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/matter-payments.js'));
   w.eval(read('js/components/matter-payments-section.js'));
   const host = w.document.getElementById('host');

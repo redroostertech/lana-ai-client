@@ -34,7 +34,6 @@
     from_draft_not_read: 'From the draft; not found in the signed copy'
   };
   var SOURCE_WARNINGS = { from_draft_not_read: true };
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DOT = ' \u00b7 ';
   var ENTITY_LABELS = {
     person: 'People', organization: 'Organisations', date: 'Dates', amount: 'Amounts',
@@ -133,14 +132,15 @@
   }
 
   // "2026-12-01" reads "Dec 1, 2026"; anything else as sent.
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
   function formatDay(value) {
-    var text = String(value || '').slice(0, 10);
-    var parts = text.split('-');
-    if (parts.length !== 3) return String(value || '');
-    var month = Number(parts[1]);
-    var day = Number(parts[2]);
-    if (!(month >= 1 && month <= 12) || !(day >= 1 && day <= 31) || !Number.isFinite(Number(parts[0]))) return String(value || '');
-    return MONTHS[month - 1] + ' ' + day + ', ' + parts[0];
+    return lanaTime().formatDay(String(value || '').slice(0, 10)) || String(value || '');
   }
 
   // The fields sit under suggestion.proposed only.

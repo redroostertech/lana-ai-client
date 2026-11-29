@@ -3,6 +3,14 @@
 /** LANA Briefs Dashboard rules (src/js/briefs/briefs-dashboard.js). */
 const H = require('../../../src/js/briefs/briefs-dashboard');
 
+// Times show in the person's zone (Lex.Utils.getOrganizationTimezone); here the
+// person's zone is this machine's, so local inputs read back as written.
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let savedLex;
+beforeAll(() => { savedLex = globalThis.Lex; globalThis.Lex = { Utils: { getOrganizationTimezone: () => LOCAL_ZONE } }; });
+afterAll(() => { globalThis.Lex = savedLex; });
+
+
 const NOW = Date.parse('2026-11-06T15:00:00');
 const meeting = (id, iso, minutes, openIntents = 0) => ({ id, title: id, startedAt: new Date(iso).toISOString(), durationSeconds: minutes * 60, openIntents, unreadActions: 0, attestationMethod: 'acoustic' });
 const meetings = [
@@ -50,7 +58,7 @@ describe('Briefs Dashboard', () => {
   test('when: today, yesterday, or the date', () => {
     expect(H.whenText(new Date('2026-11-06T10:00:00').toISOString(), NOW)).toBe('Today, 10:00 AM');
     expect(H.whenText(new Date('2026-11-05T21:30:00').toISOString(), NOW)).toBe('Yesterday, 9:30 PM');
-    expect(H.whenText(new Date('2026-10-20T09:00:00').toISOString(), NOW)).toBe('Oct 20, 9:00 AM');
+    expect(H.whenText(new Date('2026-10-20T09:00:00').toISOString(), NOW)).toMatch(/^Tue, Oct 20, 2026 9:00 AM \S+$/);
     expect(H.whenText('nope', NOW)).toBe('');
   });
 });

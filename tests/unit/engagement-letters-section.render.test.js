@@ -31,6 +31,7 @@ const apiError = (status, code, details) => Object.assign(new Error(code), { sta
 async function mount({ letters = [letter()], getLetters, put, link } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
   const w = dom.window;
+  w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/engagement-letters.js'));
   w.eval(read('js/components/engagement-letters-section.js'));
   const api = {

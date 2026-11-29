@@ -7,7 +7,13 @@
 (function (global) {
   'use strict';
 
-  const pairedDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
 
   /** The heading and the line under it, per listener state. */
   function describe(listener, error) {
@@ -32,7 +38,7 @@
     return phones.map((phone) => {
       const name = String(phone.displayName || '').trim() || 'Device';
       const when = phone.pairedAt ? Date.parse(phone.pairedAt) : Number.NaN;
-      return Number.isNaN(when) ? name : `${name}, paired ${pairedDate.format(new Date(when))}`;
+      return Number.isNaN(when) ? name : `${name}, paired ${lanaTime().formatDay(when)}`;
     }).join('\n');
   }
 
