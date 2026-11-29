@@ -112,6 +112,7 @@
         'js/components/engagement-template-setup.js',
         'js/components/template-upload.js',
         'js/shared/matter-assignee.js',
+        'js/shared/data-fixes.js',
         'js/user-picker-modal.js',
         'js/shared/matter-payments.js',
         'js/components/matter-payments-section.js',

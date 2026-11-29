@@ -7,12 +7,14 @@
      row.outcome_edit { record_id, editable, current_status, current_decided_on, allowed_values }
      row.conflict     { flag_annotation_id, source_name, fields: [{ field_key, standard_key, lana_value, new_source_value, correction_id, ... }] }
      row.fixed_in_lana { fields: [{ field_key, standard_key, correction_id, ... }] }
+     row.stage_edit   { record_id, service, editable, current_stage, allowed_values, corrected: { by, at } | null, reason? }
+                      (also matter.stage_edit on the matter page; stageHtml(stage_edit))
    and the signed-in person's permissions { can_correct, can_resolve_conflicts }
    from the card or metric detail response. Amount and outcome controls need
    can_correct and an editable row; conflict actions need can_resolve_conflicts.
 
    API (api.js): createCorrection, updateCorrection, deleteCorrection,
-   resolveConflict. Responses carry { record: { record_id, object, fields,
+   resolveConflict, setMatterStage (PUT /api/v1/matters/:id/stage). Responses carry { record: { record_id, object, fields,
    decided_on, corrected_fields, conflict_fields, conflict? }, refresh:
    { queued, views, expected_within_seconds, basis } }: the row updates in
    place from record.fields right away and, when refresh.queued, the page
@@ -235,6 +237,75 @@
     });
   }
 
+  // ── Service stage (Medicaid) ────────────────────────────────────────
+  // A matter's stage is set in LANA, not in a connected system, so it has its own
+  // endpoint and its own gate: stage_edit.editable (the server checks write access).
+  function stageAllowed(stageEdit) {
+    return stageEdit && Array.isArray(stageEdit.allowed_values) ? stageEdit.allowed_values.map(str).filter(Boolean) : [];
+  }
+
+  /** { service, stage } for PUT /matters/:id/stage; '' clears (null). Null when not allowed. */
+  function stageBody(stageEdit, value) {
+    var stage = str(value);
+    if (stage && stageAllowed(stageEdit).indexOf(stage) === -1) return null;
+    return { service: str(stageEdit && stageEdit.service) || 'medicaid', stage: stage || null };
+  }
+
+  var STAGE_ERRORS = {
+    STAGE_FROM_FIELD: 'This matter\'s stage comes from its own Stage field. Change it there.',
+    STAGE_NOT_LISTED: 'That stage is not on the list.',
+    NOT_A_SERVICE_MATTER: 'This matter is not counted as a Medicaid matter, so it has no stage here.'
+  };
+
+  function errorCodeOf(err) {
+    var body = (err && (err.data || err.body)) || {};
+    return str((err && err.code) || (body.error && body.error.code) || body.code);
+  }
+
+  function stageErrorText(err) {
+    var code = errorCodeOf(err);
+    if (STAGE_ERRORS[code]) return STAGE_ERRORS[code];
+    var status = err && (err.status || (err.response && err.response.status));
+    if (status === 403) return 'You can view this matter but not change its stage.';
+    if (status === 404) return 'This matter was not found in LANA.';
+    return 'Could not save the stage. Try again in a moment.';
+  }
+
+  function dayText(value) {
+    var time = root && root.LanaTime;
+    return (time && typeof time.formatDay === 'function' && time.formatDay(value)) || '';
+  }
+
+  // "Set in LANA by Ana on Nov 29, 2026".
+  function stageSetText(stageEdit) {
+    var c = stageEdit && stageEdit.corrected;
+    if (!c || typeof c !== 'object') return '';
+    var by = str(c.by && typeof c.by === 'object' ? (c.by.name || c.by.display_name) : c.by);
+    var day = dayText(c.at);
+    return 'Set in LANA' + (by ? ' by ' + by : '') + (day ? ' on ' + day : '');
+  }
+
+  /** The stage line: a picker when editable, else the stage as text with the reason. '' with no hint.
+      options.label false leaves out the word "Stage" (the matter page has its own label). */
+  function stageHtml(stageEdit, options) {
+    var labelled = !(options && options.label === false);
+    if (!stageEdit || typeof stageEdit !== 'object') return '';
+    var current = str(stageEdit.current_stage);
+    var allowed = stageAllowed(stageEdit);
+    var note = stageSetText(stageEdit);
+    var noteHtml = note ? '<span class="dfix__recorded">' + escapeHtml(note) + '</span>' : '';
+    if (stageEdit.editable !== true || !allowed.length) {
+      return '<div class="dfix__line dfix__stage"><span>' + (labelled ? 'Stage: ' : '') + escapeHtml(current || 'Not set') + '</span>' + noteHtml
+        + (str(stageEdit.reason) ? '<span class="dfix__recorded">' + escapeHtml(str(stageEdit.reason)) + '</span>' : '') + '</div>';
+    }
+    var options = ['<option value="">No stage</option>'].concat(allowed.map(function (stage) {
+      return '<option value="' + escapeHtml(stage) + '"' + (stage === current ? ' selected' : '') + '>' + escapeHtml(stage) + '</option>';
+    }));
+    return '<div class="dfix__line dfix__stage"><label class="dfix__stage-label">' + (labelled ? 'Stage ' : '')
+      + '<select class="dfix__select" data-dfix-input="stage" aria-label="Stage">' + options.join('') + '</select></label>'
+      + btn('stage', 'Save stage', 'primary') + noteHtml + '</div>';
+  }
+
   // ── Controls ────────────────────────────────────────────────────────
   function btn(action, label, variant) {
     return '<lex-btn size="sm" variant="' + (variant || 'secondary') + '" data-dfix-action="' + action + '" label="' + escapeHtml(label) + '"></lex-btn>';
@@ -263,6 +334,8 @@
           + escapeHtml(str(outcome.current_decided_on)) + '"></lex-input>' + allowed.map(function (s) { return btn(s, OUTCOMES[s]); }).join('') + '</div>');
       }
     }
+    var stage = r.stage_edit && typeof r.stage_edit === 'object' ? r.stage_edit : null;
+    if (stage && stage.editable === true) parts.push(stageHtml(stage));
     var conflict = conflictOf(r);
     if (canResolve(permissions, conflict)) {
       var labels = conflictLabels(r);
@@ -271,7 +344,27 @@
     }
     if (!parts.length) return '';
     var dataId = str((edit && edit.record_id) || (outcome && outcome.record_id) || r.record_id);
+    return boxHtml(dataId, edit, outcome, stage, r, conflict, parts);
+  }
+
+  function stageAttrs(stage, matterId) {
+    if (!stage) return '';
+    return ' data-dfix-matter="' + escapeHtml(str(matterId || stage.record_id)) + '"'
+      + ' data-dfix-service="' + escapeHtml(str(stage.service) || 'medicaid') + '"'
+      + ' data-dfix-stages="' + escapeHtml(JSON.stringify(stageAllowed(stage))) + '"';
+  }
+
+  /** The matter page's stage line (matter.stage_edit), wired by bind() like a row. */
+  function matterStageHtml(stageEdit, matterId) {
+    var line = stageHtml(stageEdit, { label: false });
+    if (!line) return '';
+    return '<div class="dfix"' + stageAttrs(stageEdit, matterId) + '>' + line
+      + '<p class="dfix__status" data-dfix-status role="status" aria-live="polite"></p></div>';
+  }
+
+  function boxHtml(dataId, edit, outcome, stage, r, conflict, parts) {
     return '<div class="dfix" data-dfix-id="' + escapeHtml(dataId) + '"'
+      + stageAttrs(stage, r.matter_key)
       + (edit && edit.standard_key ? ' data-dfix-standard="' + escapeHtml(edit.standard_key) + '"' : '')
       + (edit && edit.field_key ? ' data-dfix-field="' + escapeHtml(edit.field_key) + '"' : '')
       + (outcomeAllowed(outcome).length ? ' data-dfix-allowed="' + escapeHtml(outcomeAllowed(outcome).join(',')) + '"' : '')
@@ -325,6 +418,7 @@
     var allowed = (box.getAttribute('data-dfix-allowed') || '').split(',').filter(Boolean);
     var call = null;
     var ask = null;
+    var errorWords = errorText;
 
     if (action === 'amount') {
       var body = amountBody(edit, inputValue(box, 'amount'));
@@ -339,6 +433,14 @@
     } else if (action === 'undo' && correction) {
       ask = ['Undo this fix?', 'LANA will show the value from your connected system again.'];
       call = function () { return api.deleteCorrection(dataId, correction); };
+    } else if (action === 'stage') {
+      var matterId = box.getAttribute('data-dfix-matter');
+      var stages = [];
+      try { stages = JSON.parse(box.getAttribute('data-dfix-stages') || '[]'); } catch (e) { stages = []; }
+      var stageBodyValue = stageBody({ service: box.getAttribute('data-dfix-service'), allowed_values: stages }, inputValue(box, 'stage'));
+      if (!matterId || !stageBodyValue) { setStatus(box, 'Pick a stage from the list.'); return; }
+      errorWords = stageErrorText;
+      call = function () { return api.setMatterStage(matterId, stageBodyValue); };
     } else if (action === 'keep-lana' && flag) {
       call = function () { return api.resolveConflict(dataId, flag, 'lana'); };
     } else if (action === 'use-source' && flag) {
@@ -352,12 +454,16 @@
       setStatus(box, 'Saving...');
       return call().then(function (response) {
         var result = unwrap(response) || {};
-        setStatus(box, savedText(result));
+        var stageSaved = action === 'stage';
+        var text = stageSaved ? (result.changed === false ? 'No change.' : 'Saved. Updating the numbers.') : savedText(result);
+        setStatus(box, text);
         if (typeof opts.onSaved === 'function') {
-          opts.onSaved({ dataId: dataId, action: action, record: result.record || null, delayMs: refreshDelayMs(result), text: savedText(result), box: box });
+          opts.onSaved({ dataId: dataId || box.getAttribute('data-dfix-matter'), action: action, record: result.record || null,
+            stageEdit: stageSaved ? (result.stage_edit || null) : undefined,
+            delayMs: stageSaved ? (result.changed === false ? null : 2000) : refreshDelayMs(result), text: text, box: box });
         }
       }, function (err) {
-        setStatus(box, errorText(err));
+        setStatus(box, errorWords(err));
       }).then(function () { box._busy = false; });
     };
     if (!ask) { go(); return; }
@@ -377,6 +483,10 @@
     permissionsOf: permissionsOf,
     conflictLabels: conflictLabels,
     controlsHtml: controlsHtml,
+    stageBody: stageBody,
+    stageHtml: stageHtml,
+    matterStageHtml: matterStageHtml,
+    stageErrorText: stageErrorText,
     bind: bind,
   };
 });

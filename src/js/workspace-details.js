@@ -1168,6 +1168,13 @@
         '</span></div>'
       : '';
 
+    // Stage (Medicaid): set in LANA, shown only when the server sends matter.stage_edit
+    // (js/shared/data-fixes.js; the picker is wired in renderSummaryTab).
+    var stageControl = matter.stage_edit && window.DataFixes ? window.DataFixes.matterStageHtml(matter.stage_edit, matter.matter_id) : '';
+    var stageHtml = stageControl
+      ? '<div class="flex justify-between items-start gap-2" data-stage-line><span class="text-gray-500">Stage</span>' + stageControl + '</div>'
+      : '';
+
     var sharing = matter.sharing || {};
     var rawVisibility = String(sharing.visibility || (matter.visibility || '')).toLowerCase();
     var visibilityLabel;
@@ -1196,6 +1203,7 @@
         '<div class="flex justify-between"><span class="text-gray-500">Created</span><span class="text-gray-900">' + formatDate(matter.created_at) + '</span></div>' +
         '<div class="flex justify-between"><span class="text-gray-500">Created By</span><span class="text-gray-900">' + escapeHtml(creatorName) + '</span></div>' +
         assigneeHtml +
+        stageHtml +
         '<div class="flex justify-between"><span class="text-gray-500">Last Updated</span><span class="text-gray-900">' + formatDate(matter.updated_at) + '</span></div>' +
       '</div>' +
     '</lex-card>';
@@ -2213,6 +2221,13 @@
       '</div>';
 
     container.innerHTML = kpiHtml + chipsHtml + gridHtml;
+    // The stage picker on the Information card: save, then reload the matter.
+    if (window.DataFixes) {
+      window.DataFixes.bind(container, { onSaved: function (info) {
+        if (info.action !== 'stage' || info.delayMs === null) return;
+        trackTimeout(setTimeout(function () { refreshCurrentMatter(); }, 300));
+      } });
+    }
     placeEngagementSection(matter);
 
     // Fill the Details/Context placeholders so their cards (Shared With,

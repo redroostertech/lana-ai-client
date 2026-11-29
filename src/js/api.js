@@ -2268,6 +2268,14 @@ class ApiClient {
     return this.put(`/api/v1/matters/${matterId}`, matterData);
   }
 
+  /**
+   * Set or clear a matter's service stage in LANA (Medicaid): { service, stage } with stage
+   * one of stage_edit.allowed_values, or null to clear. Answers { changed, stage_edit }.
+   */
+  async setMatterStage(matterId, body) {
+    return this.put(`/api/v1/matters/${encodeURIComponent(matterId)}/stage`, body);
+  }
+
   async deleteMatter(matterId) {
     return this.delete(`/api/v1/matters/${matterId}`);
   }
