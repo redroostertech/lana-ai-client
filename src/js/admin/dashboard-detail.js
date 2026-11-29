@@ -1559,6 +1559,22 @@
       + '</article>';
   }
 
+  // The ratio line says what it divides by. Two counts read "8 of 15 showed (53%)", since
+  // the share is the second count out of the first; money or rates keep "53% per client".
+  function isCountMetric(metric) {
+    var format = metric && metric.format;
+    if (format && typeof format === 'object') format = format.type || format.style;
+    format = String(format || 'number').toLowerCase();
+    var value = Number(metric && metric.value);
+    return (format === 'number' || format === 'integer' || format === 'count') && isFinite(value) && Math.floor(value) === value;
+  }
+
+  function ratioText(whole, part, pct, relation) {
+    var share = Math.round(pct) + '%';
+    if (!isCountMetric(whole) || !isCountMetric(part)) return share + ' ' + relation;
+    return formatMetricCardValue(part) + ' of ' + formatMetricCardValue(whole) + (relation ? ' ' + relation : '') + ' (' + share + ')';
+  }
+
   function renderCompare(resolved, layoutItem) {
     var def = resolved.def;
     // The relation reads under the second value ("$305 per new client").
@@ -1572,7 +1588,7 @@
         extra += '<div class="dash-compare__ratio"><svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
           + '<rect class="dash-compare__ratio-track" x="0" y="0" width="100" height="8"></rect>'
           + '<rect class="dash-compare__ratio-fill" x="0" y="0" width="' + ratio.ratioPct + '" height="8"></rect></svg>'
-          + '<span>' + escapeHtml(Math.round(ratio.ratioPct) + '% ' + def.options.relation) + '</span></div>';
+          + '<span>' + escapeHtml(ratioText(a.metric, b.metric, ratio.ratioPct, def.options.relation)) + '</span></div>';
       }
     }
     html = html.replace('dash-metric-card--pair', accentClass(def, 'dash-metric-card--pair'));
