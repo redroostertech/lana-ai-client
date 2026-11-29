@@ -53,6 +53,8 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
   const { LexElement, defineLex, ScrollLock } = window.Lex;
 
   let stylesInjected = false;
+  // Longest exit animation is 300ms; after this the close finishes anyway.
+  const CLOSE_FALLBACK_MS = 500;
 
   function injectStyles() {
     if (stylesInjected) return;
@@ -536,8 +538,18 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
           if (panel && !panel.classList.contains('lex-drawer-panel--closing')) {
             panel.classList.add('lex-drawer-panel--closing');
             if (backdrop) backdrop.classList.add('lex-drawer-backdrop--closing');
-            const onEnd = () => {
+            // The exit animation's animationend hides the overlay. A timer
+            // backs it up: a hidden or occluded window can skip the event,
+            // which would leave an invisible backdrop catching clicks.
+            let fallback = null;
+            const stopPending = () => {
+              if (fallback) clearTimeout(fallback);
+              fallback = null;
               panel.removeEventListener('animationend', onEnd);
+              this._cancelPendingClose = null;
+            };
+            const onEnd = () => {
+              stopPending();
               overlay.style.display = 'none';
               panel.classList.remove('lex-drawer-panel--closing');
               if (backdrop) backdrop.classList.remove('lex-drawer-backdrop--closing');
@@ -547,8 +559,15 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
               }
             };
             panel.addEventListener('animationend', onEnd);
+            fallback = setTimeout(onEnd, CLOSE_FALLBACK_MS);
+            // Reopened before the exit finished: keep it open.
+            this._cancelPendingClose = () => {
+              stopPending();
+              panel.classList.remove('lex-drawer-panel--closing');
+              if (backdrop) backdrop.classList.remove('lex-drawer-backdrop--closing');
+            };
             this._animEndCleanup = () => {
-              panel.removeEventListener('animationend', onEnd);
+              stopPending();
               if (this._scrollLocked) {
                 ScrollLock.unlock();
                 this._scrollLocked = false;
@@ -565,6 +584,7 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       }
 
       // Opening — store previous focus, show overlay, lock scroll, activate trap.
+      if (this._cancelPendingClose) this._cancelPendingClose();
       this._previousFocus = document.activeElement;
       if (overlay) overlay.style.display = '';
       if (!this._scrollLocked) {
