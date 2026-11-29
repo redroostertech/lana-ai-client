@@ -79,6 +79,15 @@
     return { assigned_to_user_id: next || null };
   }
 
+  /**
+   * Buttons beside the assignee: 'assign' when nobody is assigned,
+   * otherwise 'change' and 'clear' (clearing sends assigned_to_user_id: null;
+   * the previous assignee keeps access and gets a notice).
+   */
+  function actions(matter) {
+    return assigneeOf(matter) ? ['change', 'clear'] : ['assign'];
+  }
+
   var ERROR_TEXT = {
     ASSIGNEE_NOT_IN_ORG: 'That person is not part of your firm, so the matter cannot be assigned to them.',
     ASSIGNEE_NOT_A_PERSON: 'A matter can only be assigned to a person at your firm. Pick someone else.',
@@ -107,6 +116,7 @@
     isAssignee: isAssignee,
     watchers: watchers,
     changeBody: changeBody,
+    actions: actions,
     errorCode: errorCode,
     errorText: errorText,
     ERROR_TEXT: ERROR_TEXT

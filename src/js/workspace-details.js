@@ -1161,7 +1161,11 @@
     var assigneeLine = assigneeKnown ? MAi.assigneeOf(matter) : null;
     var assigneeHtml = assigneeKnown
       ? '<div class="flex justify-between items-center gap-2" data-ma-line><span class="text-gray-500">Assigned to</span><span class="ma-line"><span class="text-gray-900">' + escapeHtml(assigneeLine ? assigneeLine.name : 'Nobody yet') + '</span>' +
-        '<button type="button" class="ma-line__change"' + window.LanaDomActions.on('click', 'changeMatterAssignee', []) + '>' + (assigneeLine ? 'Change' : 'Assign') + '</button></span></div>'
+        '<button type="button" class="ma-line__change"' + window.LanaDomActions.on('click', 'changeMatterAssignee', []) + '>' + (assigneeLine ? 'Change' : 'Assign') + '</button>' +
+        (MAi.actions(matter).indexOf('clear') !== -1
+          ? '<button type="button" class="ma-line__change" title="Nobody will be assigned. They keep access."' + window.LanaDomActions.on('click', 'clearMatterAssignee', []) + '>Remove</button>'
+          : '') +
+        '</span></div>'
       : '';
 
     var sharing = matter.sharing || {};
@@ -9816,6 +9820,8 @@
     if (idEl) idEl.value = userId || '';
     if (nameEl) nameEl.textContent = userId ? (name || 'Someone at your firm') : 'Nobody yet';
     if (meBtn) meBtn.hidden = !me || String(userId || '') === me;
+    var clearBtn = document.getElementById('detailAssigneeClear');
+    if (clearBtn) clearBtn.hidden = !userId;
   }
 
   function pickMatterAssignee(matter, onPick) {
@@ -9852,6 +9858,14 @@
     pickMatterAssignee(matter, function (userId) { assignMatterTo(matter, userId); });
   }
   window.changeMatterAssignee = changeMatterAssignee;
+
+  // Nobody assigned; the previous assignee keeps access and gets a notice.
+  function clearMatterAssignee() {
+    var matter = currentMatterData && currentMatterData.matter;
+    if (!matter) return;
+    assignMatterTo(matter, '');
+  }
+  window.clearMatterAssignee = clearMatterAssignee;
 
   function openMatterDescriptionEditor() {
     if (!currentMatterData || !currentMatterData.matter) {
@@ -9957,6 +9971,10 @@
       changeBtn.onclick = function () {
         pickMatterAssignee(currentMatterData && currentMatterData.matter, function (userId, label) { setEditAssignee(userId, label); });
       };
+    }
+    var clearBtn = document.getElementById('detailAssigneeClear');
+    if (clearBtn) {
+      clearBtn.onclick = function () { setEditAssignee('', ''); };
     }
     var meBtn = document.getElementById('detailAssigneeMe');
     if (meBtn) {
@@ -11897,6 +11915,7 @@ window.LanaDomActions.registerGlobals([
   'analyzeTemplateSet',
   'changeKanbanPage',
   'changeMatterAssignee',
+  'clearMatterAssignee',
   'closeDeclineMatchModal',
   'closeTaskReadonlyModal',
   'confirmDeclinePendingMatch',

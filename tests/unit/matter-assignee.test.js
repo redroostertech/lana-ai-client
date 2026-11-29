@@ -56,6 +56,20 @@ describe('changeBody: only a real change is sent', () => {
   });
 });
 
+describe('actions: which buttons sit beside the assignee', () => {
+  test('control: nobody assigned shows Assign only, no Remove', () => {
+    expect(MA.actions({ assigned_to: null })).toEqual(['assign']);
+    expect(MA.actions({ assigned_to_user_id: '' })).toEqual(['assign']);
+  });
+  test('someone assigned shows Change and Remove', () => {
+    expect(MA.actions({ assigned_to: { user_id: 'u-1' } })).toEqual(['change', 'clear']);
+    expect(MA.actions({ assigned_to_user_id: 'u-1', assigned_to_name: 'Dana Lee' })).toEqual(['change', 'clear']);
+  });
+  test('Remove sends assigned_to_user_id: null', () => {
+    expect(MA.changeBody({ assigned_to: { user_id: 'u-1' } }, '')).toEqual({ assigned_to_user_id: null });
+  });
+});
+
 describe('errorText: plain words by code', () => {
   test('known codes, at the top level or nested', () => {
     expect(MA.errorText({ code: 'ASSIGNEE_NOT_IN_ORG' })).toContain('not part of your firm');
