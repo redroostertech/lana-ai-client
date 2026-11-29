@@ -2436,7 +2436,12 @@
 
     // Use display_message if provided
     if (activity.display_message) {
-      return '<strong>' + escapeHtml(userName) + '</strong> ' + escapeHtml(activity.display_message.toLowerCase());
+      // The message follows the name ("<name> assigned this matter to ..."), so
+      // only a sentence-start capital is lowered; names, matter names and
+      // acronyms keep their own capitals.
+      var msg = String(activity.display_message);
+      if (/^[A-Z][a-z]/.test(msg)) msg = msg.charAt(0).toLowerCase() + msg.slice(1);
+      return '<strong>' + escapeHtml(userName) + '</strong> ' + escapeHtml(msg);
     }
 
     // Handle comments (old format)
