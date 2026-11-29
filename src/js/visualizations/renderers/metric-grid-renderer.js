@@ -388,7 +388,7 @@ export class MetricGridRenderer {
       data: {
         labels: labels,
         datasets: [{
-          label: 'Leads',
+          label: metric.name || metric.title || '',
           data: counts,
           backgroundColor: backgroundColors,
           borderWidth: 0,
@@ -409,7 +409,10 @@ export class MetricGridRenderer {
               label: (context) => {
                 const count = context.parsed.x || 0;
                 const percentage = sortedData[context.dataIndex]?.value || 0;
-                return `${count} leads (${percentage}%)`;
+                // Only a lead-source breakdown counts leads.
+                const key = String(metric.key || metric.metric_key || '').toLowerCase();
+                const noun = /lead/.test(key) && /source/.test(key) ? ' leads' : '';
+                return `${count}${noun} (${percentage}%)`;
               }
             }
           }

@@ -521,6 +521,29 @@
   // Chart Rendering
   // ==========================================================================
 
+  // A breakdown of leads by where they came from (lead_sources, leads_by_source).
+  function isLeadSourceMetric(metric) {
+    var key = String((metric && (metric.key || metric.metric_key)) || '').toLowerCase();
+    return /lead/.test(key) && /source/.test(key);
+  }
+
+  // A breakdown's rows as { label, count, pct }. Two shapes arrive: { label, count, value: percent }
+  // (lead sources) and { label, value: count, total } (matters by status and other breakdowns,
+  // which may also carry count: 0), whose share is worked out from the total. Gaps stay null.
+  function distributionRows(metric) {
+    var V = window.ChartPoints.value;
+    var rows = (Array.isArray(metric && metric.current) ? metric.current : []).filter(Boolean);
+    var withCount = rows.some(function (item) { return (V(item.count) || 0) > 0; });
+    var mapped = rows.map(function (item) {
+      return { label: item.label, count: window.ChartPoints.value(withCount ? item.count : item.value), pct: withCount ? window.ChartPoints.value(item.value) : null };
+    });
+    if (!withCount) {
+      var total = mapped.reduce(function (sum, row) { return sum + (row.count || 0); }, 0);
+      mapped.forEach(function (row) { row.pct = total > 0 && row.count !== null ? Math.round(row.count / total * 1000) / 10 : null; });
+    }
+    return mapped;
+  }
+
   function renderMetricChart(metric, canvasId) {
     if (window.AcquisitionSourcePresentation && window.AcquisitionSourcePresentation.isAcquisitionSource(metric)) return;
     if (window.OpportunityIntakePresentation && window.OpportunityIntakePresentation.isOpportunityIntake(metric)) return;
@@ -538,11 +561,11 @@
       window.metricCharts[canvasId].destroy();
     }
 
-    var sortedData = metric.current.slice().sort(function (a, b) { return (b.count || 0) - (a.count || 0); });
+    var sortedData = distributionRows(metric).sort(function (a, b) { return (b.count || 0) - (a.count || 0); });
     var labels = sortedData.map(function (item) { return item.label || 'Unknown'; });
     // Gaps stay gaps (js/shared/chart-points.js): no bar, no made-up 0%.
-    var counts = sortedData.map(function (item) { return window.ChartPoints.value(item.count); });
-    var percentages = sortedData.map(function (item) { return window.ChartPoints.value(item.value); });
+    var counts = sortedData.map(function (item) { return item.count; });
+    var percentages = sortedData.map(function (item) { return item.pct; });
 
     var backgroundColors = labels.map(function (_, i) {
       var intensity = 1 - (i / labels.length) * 0.5;
@@ -550,13 +573,16 @@
     });
 
     var maxCount = Math.max.apply(null, counts.map(function (n) { return n || 0; }));
+    // Only a lead-source breakdown is leads: other breakdowns (matters by status,
+    // practice areas) name the metric and open its own details, not a lead list.
+    var leadSources = isLeadSourceMetric(metric);
 
     var chart = new Chart(ctx, {
       type: 'bar',
       data: {
         labels: labels,
         datasets: [{
-          label: 'Leads',
+          label: metric.name || metric.title || '',
           data: counts,
           backgroundColor: backgroundColors,
           borderWidth: 0,
@@ -575,7 +601,7 @@
               label: function (context) {
                 var count = context.parsed.x || 0;
                 var percentage = percentages[context.dataIndex];
-                return count + ' leads' + (percentage === null ? '' : ' (' + percentage + '%)');
+                return count + (leadSources ? ' leads' : '') + (percentage === null ? '' : ' (' + percentage + '%)');
               }
             }
           }
@@ -600,8 +626,8 @@
         onClick: function (event, elements) {
           if (elements.length > 0) {
             var index = elements[0].index;
-            var source = labels[index];
-            showLeadSourceDrilldown(metric.key, source);
+            if (leadSources) showLeadSourceDrilldown(metric.key, labels[index]);
+            else if (metric.drilldown && metric.drilldown.enabled) openGenericDrilldown(metric.key, metric.name);
           }
         }
       }
@@ -1024,18 +1050,18 @@
   function createDistributionMetricCard(metric) {
     var canvasId = 'chart-' + metric.key;
     var statusColor = metric.status || 'gray';
-    var totalCount = 0;
-    if (Array.isArray(metric.current)) {
-      totalCount = metric.current.reduce(function (sum, item) { return sum + (item.count || 0); }, 0);
-    }
+    var totalCount = distributionRows(metric).reduce(function (sum, item) { return sum + (item.count || 0); }, 0);
+    var leadSources = isLeadSourceMetric(metric);
+    var hint = leadSources ? 'Click any bar to see actual leads'
+      : (metric.drilldown && metric.drilldown.enabled ? 'Click any bar to see the records' : '');
     var statusColors = getStatusColors(statusColor);
 
     return '<div class="' + statusColors.bg + ' rounded-xl shadow-sm border ' + statusColors.border + ' p-6 hover:shadow-md transition-shadow">' +
       '<div class="flex items-start justify-between mb-4"><div class="flex-1">' +
       '<h3 class="text-sm font-medium text-gray-500 uppercase tracking-wide">' + escapeHtml(metric.name) + '</h3>' +
-      '<p class="text-xs text-indigo-600 mt-2 font-medium">Click any bar to see actual leads</p></div>' +
+      (hint ? '<p class="text-xs text-indigo-600 mt-2 font-medium">' + hint + '</p>' : '') + '</div>' +
       '<div class="flex items-center gap-2">' + infoIconButtonHTML(metric) + '</div></div>' +
-      '<div class="mb-4"><p class="text-xs text-gray-500 mb-1">Total Leads</p>' +
+      '<div class="mb-4"><p class="text-xs text-gray-500 mb-1">' + (leadSources ? 'Total Leads' : 'Total') + '</p>' +
       '<p class="text-2xl font-bold text-gray-900">' + formatNumber(totalCount, 0) + '</p></div>' +
       '<div class="mb-4"><canvas id="' + canvasId + '" class="reporting-chart-canvas"></canvas></div></div>';
   }
