@@ -66,9 +66,9 @@ describe('messages', () => {
   });
 
   test('the setup banner names both vocabularies, or only those with gaps, or nothing', () => {
-    expect(M.bannerText(fixture.summary)).toBe("Finish your setup: 3 case types and 2 appointment types aren't mapped yet (318 records).");
+    expect(M.bannerText(fixture.summary)).toBe("Finish your setup: 3 matter types and 2 appointment types aren't mapped yet (318 records).");
     expect(M.bannerText({ matter_service: { unmapped_records: 42, unmapped_values: 1 }, meeting_type: { unmapped_records: 0, unmapped_values: 0 } }))
-      .toBe("Finish your setup: 1 case type isn't mapped yet (42 records).");
+      .toBe("Finish your setup: 1 matter type isn't mapped yet (42 records).");
     expect(M.bannerText({ matter_service: { unmapped_records: 0, unmapped_values: 0 } })).toBe(null);
     expect(M.bannerText(null)).toBe(null);
   });

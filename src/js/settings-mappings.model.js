@@ -16,7 +16,7 @@
   'use strict';
 
   var NOUNS = {
-    matter_service: ['case type', 'case types'],
+    matter_service: ['matter type', 'matter types'],
     meeting_type: ['appointment type', 'appointment types'],
   };
 
@@ -105,7 +105,7 @@
     return 'Saved. Updating ' + plural(n, ['record', 'records']) + ' in the background.';
   }
 
-  /** "Finish your setup: 3 case types and 2 appointment types aren't mapped yet (318 records)." or null. */
+  /** "Finish your setup: 3 matter types and 2 appointment types aren't mapped yet (318 records)." or null. */
   function bannerText(summary) {
     if (!summary || typeof summary !== 'object') return null;
     var parts = [];

@@ -63,7 +63,7 @@
     not_mapped: 'Waiting for mappings',
     no_data: TITLES.no_data
   };
-  // A number that needs the firm's case types mapped (Settings > Mappings).
+  // A number that needs the firm's matter types mapped (Settings > Mappings).
   var MAPPINGS_PAGE = 'settings-v2.html#mappings';
   var GOAL_TITLE = 'Waiting for a goal';
   var CATALOG_PAGE = 'admin/metric-catalog.html';
@@ -107,7 +107,7 @@
     return {
       state: state,
       title: calmTitle || TITLES[state],
-      reason: item.data_state_reason || (notMapped ? 'Map your case types to see this number.' : (state === 'no_data' ? NO_DATA_REASON : '')),
+      reason: item.data_state_reason || (notMapped ? 'Map your matter types to see this number.' : (state === 'no_data' ? NO_DATA_REASON : '')),
       waiting: !!calmTitle,
       action: notMapped && calm && canMap ? { label: 'Open Mappings', href: MAPPINGS_PAGE } : null
     };

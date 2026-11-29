@@ -675,7 +675,7 @@ describe('mappings on dashboard cards', () => {
     expect(html).toContain('mini-cols__group--muted');
     expect(html).toContain('data-metric-detail-link="settings-v2.html#mappings"');
     expect(text(html)).toContain('1 card is waiting for setup');
-    expect(text(html)).toContain('Map your case types to see this number.');
+    expect(text(html)).toContain('Map your matter types to see this number.');
   });
 });
 

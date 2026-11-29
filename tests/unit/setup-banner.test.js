@@ -24,7 +24,7 @@ test('unmapped records: the banner says how many and links to Mappings', async (
   const { window, node } = load(Promise.resolve({ data: sample.summary }));
   await window.LanaSetupBanner.mount('lanaSetupBanner');
   expect(node.hidden).toBe(false);
-  expect(node.innerHTML).toContain("Finish your setup: 3 case types and 2 appointment types aren&#39;t mapped yet (318 records).");
+  expect(node.innerHTML).toContain("Finish your setup: 3 matter types and 2 appointment types aren&#39;t mapped yet (318 records).");
   expect(node.innerHTML).toContain('data-setup-link="settings-v2.html#mappings"');
 });
 
