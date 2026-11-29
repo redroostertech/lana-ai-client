@@ -232,6 +232,21 @@ test('summary: a null value is no data, with no change, prior or bars', () => {
   expect(V.summary({ current: { value: 0 } }).noData).toBeFalsy();
 });
 
+test('summary: a breakdown counts its groups, never "No data"', () => {
+  const rows = [{ source: 'Referral', value: 29 }, { source: 'Web', value: 8 }];
+  expect(V.summary({ current: { value: rows, value_numeric: null, format: 'distribution' } }))
+    .toMatchObject({ value: '2 groups', breakdown: true, changeText: null, bars: null });
+  expect(V.summary({ current: { value_json: rows.slice(0, 1), value_numeric: null } }).value).toBe('1 group');
+  expect(V.summary({ current: { value: [] } })).toMatchObject({ noData: true, value: 'No data for these dates' });
+});
+
+test('summary: a length of time keeps its unit (weeks, months), singular for 1', () => {
+  expect(V.summary({ current: { value: 302.32, value_numeric: 302.32, format: 'weeks' } }).value).toBe('302.3 weeks');
+  expect(V.formatValue(1, { format: 'months' })).toBe('1 month');
+  expect(V.formatValue(4.25, { format: 'days' })).toBe('4.3 days');
+  expect(V.summary({ current: { value: 10, format: 'weeks' }, comparison: { previous_value: 12, direction: 'down' } }).changeText).toBe('Down, -2.0 weeks');
+});
+
 test('periodText: the backend label, else the picked dates, else nothing', () => {
   expect(V.periodText({ label: 'Oct 1, 2026 - Oct 31, 2026' }, '2026-11-18', '2026-11-24')).toBe('Oct 1, 2026 - Oct 31, 2026');
   expect(V.periodText(null, '2026-11-18', '2026-11-24')).toBe('Nov 18, 2026 to Nov 24, 2026');

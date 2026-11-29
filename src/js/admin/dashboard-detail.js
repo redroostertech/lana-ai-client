@@ -1399,7 +1399,7 @@
   function renderLinkCard(resolved, layoutItem) {
     var def = resolved.def;
     var entry = resolved.metrics[0];
-    var link = window.AsOfCards.linkOf(entry.metric);
+    var link = linkFor(resolved);
     var headline = link.headline || formatMetricCardValue(entry.metric);
     return '<article class="' + cardClass(accentClass(def, 'dash-metric-card--link'), layoutItem) + '">'
       + declaredTop(def, entry.key, entry.metric, false)
@@ -1413,7 +1413,7 @@
     var id = dashboardId;
     if (!id && slug) {
       await loadDashboardSwitcher();
-      var match = dashboardSwitcherItems.filter(function (item) { return item.slug === slug; })[0];
+      var match = dashboardSwitcherItems.filter(function (item) { return window.AsOfCards.dashboardSlug(item) === slug; })[0];
       id = match ? match.id : '';
     }
     if (!id) {
@@ -1621,13 +1621,15 @@
   // first metric on the card that reports mapping_coverage.
   // Muted lines above a card's footer: the mapping caveat, and decided
   // records nobody owns (metadata.unassigned on Team Member Conversion).
-  function cardNotesHtml(metrics) {
+  function cardNotesHtml(metrics, skipHeadline) {
     // The card's headline and callouts (metadata), from its first metric
-    // that has them: up to 3 callouts, the rest behind "Show more".
+    // that has them: up to 3 callouts, the rest behind "Show more". A link
+    // card already shows the headline as its main line (skipHeadline).
     var text = { headline: '', callouts: [] };
     for (var k = 0; k < metrics.length && !text.headline && !text.callouts.length; k += 1) {
       if (metrics[k]) text = window.MetricCardView.cardText(metrics[k]);
     }
+    if (skipHeadline) text = { headline: '', callouts: text.callouts };
     var list = function (items) { return '<ul class="dash-callouts">' + items.map(function (c) { return '<li>' + escapeHtml(c) + '</li>'; }).join('') + '</ul>'; };
     var textHtml = (text.headline ? '<p class="dash-card__headline">' + escapeHtml(text.headline) + '</p>' : '')
       + (text.callouts.length ? list(text.callouts.slice(0, 3)) : '')
@@ -1661,9 +1663,19 @@
       if (!cardInfoByKey[key]) cardInfoByKey[key] = item.resolved;
     });
     var note = item.resolved.def.options && item.resolved.def.options.note;
-    var html = appendToCard(renderDeclaredVisual(item), cardNotesHtml(item.resolved.metrics.map(function (entry) { return entry.metric; })));
+    var html = appendToCard(renderDeclaredVisual(item), cardNotesHtml(item.resolved.metrics.map(function (entry) { return entry.metric; }), !!linkFor(item.resolved)));
     // The card's note: one muted line above the footer.
     return note ? appendToCard(html, '<p class="dash-card__note">' + escapeHtml(note) + '</p>') : html;
+  }
+
+  // The report a declared card points at (metadata.target, else the layout
+  // card's visual_options.target), or null when it is not a link card.
+  function linkFor(resolved) {
+    if (resolved.state === 'waiting') return null;
+    var def = resolved.def;
+    var firstMetric = resolved.metrics[0] && resolved.metrics[0].metric;
+    var layoutTarget = def.options && def.options.target;
+    return window.AsOfCards.isLinkCard(def.visual, firstMetric, layoutTarget) ? window.AsOfCards.linkOf(firstMetric, layoutTarget) : null;
   }
 
   function renderDeclaredVisual(item) {
@@ -1675,7 +1687,7 @@
     // bars; a worklist stays a list.
     var firstMetric = resolved.metrics[0] && resolved.metrics[0].metric;
     // A card that points at another report (metadata.target) is a link card.
-    if (resolved.state !== 'waiting' && window.AsOfCards.isLinkCard(def.visual, firstMetric) && window.AsOfCards.linkOf(firstMetric)) return renderLinkCard(resolved, layoutItem);
+    if (linkFor(resolved)) return renderLinkCard(resolved, layoutItem);
     if (visual !== 'worklist' && resolved.state !== 'waiting' && window.AsOfCards.isMonthCard(def.visual, firstMetric)) visual = 'month_bars';
     switch (visual) {
       case 'month_bars': return renderMonthBars(resolved, layoutItem);

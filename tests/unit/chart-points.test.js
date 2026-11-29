@@ -113,3 +113,20 @@ describe('module reports: over-time and bar charts keep gaps', () => {
     expect(report).not.toContain('return d.value || 0;');
   });
 });
+
+describe('pieSlices', () => {
+  test("the chart's inline data becomes numeric slices", () => {
+    expect(P.pieSlices([{ label: 'Visa', value: '15' }, { label: 'American Express', value: '9' }], undefined))
+      .toEqual([{ label: 'Visa', value: 15 }, { label: 'American Express', value: 9 }]);
+  });
+  test('rows with no label or no value are left out; a real 0 stays', () => {
+    expect(P.pieSlices([{ label: 'Cash', value: '0' }, { label: '', value: 3 }, { label: 'Check', value: null }, null], null))
+      .toEqual([{ label: 'Cash', value: 0 }]);
+  });
+  test("the metric's own list wins, and no data of either kind is null", () => {
+    const own = [{ label: 'Wire', value: 2 }];
+    expect(P.pieSlices([{ label: 'Visa', value: '15' }], own)).toBe(own);
+    expect(P.pieSlices([], 5)).toEqual([]);
+    expect(P.pieSlices(undefined, 5)).toBeNull();
+  });
+});

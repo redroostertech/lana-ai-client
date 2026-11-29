@@ -216,16 +216,19 @@
   }
 
   // ── Link cards (metadata { headline, target: { slug | dashboard_id } }) ──
-  function targetOf(card) {
+  // The layout card's own target (visual_options.target) is used when the
+  // metric does not send one.
+  function targetOf(card, layoutTarget) {
     var meta = metaOf(card);
     var link = meta.link && typeof meta.link === 'object' ? meta.link : null;
     var target = meta.target || (link && (link.target || link));
-    return target && typeof target === 'object' ? { target: target, headline: meta.headline || (link && link.headline) || '' } : null;
+    if (!target || typeof target !== 'object') target = layoutTarget && typeof layoutTarget === 'object' ? layoutTarget : null;
+    return target ? { target: target, headline: meta.headline || (link && link.headline) || '' } : null;
   }
 
   /** { headline, slug, dashboardId } for a card that points at a report, else null. */
-  function linkOf(card) {
-    var found = targetOf(card);
+  function linkOf(card, layoutTarget) {
+    var found = targetOf(card, layoutTarget);
     if (!found) return null;
     var slug = found.target.slug ? String(found.target.slug) : '';
     var dashboardId = found.target.dashboard_id ? String(found.target.dashboard_id) : '';
@@ -234,9 +237,16 @@
   }
 
   /** A link card: visual link, or a target and no visual. */
-  function isLinkCard(visual, card) {
+  function isLinkCard(visual, card, layoutTarget) {
     if (visual === 'link') return true;
-    return !visual && !!linkOf(card);
+    return !visual && !!linkOf(card, layoutTarget);
+  }
+
+  /** A saved report's slug: its own, else the one in its layout (layout.slug). */
+  function dashboardSlug(dashboard) {
+    if (!dashboard || typeof dashboard !== 'object') return '';
+    var slug = dashboard.slug || (dashboard.layout && typeof dashboard.layout === 'object' ? dashboard.layout.slug : '');
+    return slug ? String(slug) : '';
   }
 
   /** The report's page, opened as of a day. */
@@ -290,6 +300,7 @@
     linkOf: linkOf,
     isLinkCard: isLinkCard,
     targetHref: targetHref,
+    dashboardSlug: dashboardSlug,
     MONTH_FIELD: MONTH_FIELD,
     byMonth: byMonth,
     isMonthCard: isMonthCard,

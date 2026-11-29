@@ -25,6 +25,16 @@ describe('normalizeKey', () => {
 });
 
 describe('normalizeLayout', () => {
+  test('a link card is kept, with its visual_options target', () => {
+    const layout = Cards.normalizeLayout({ cards: [
+      { id: 'still_open_link', kind: 'link', visual: 'link', title: 'Still Open', metric_key: 'case_volume.active_cases_total', visual_options: { target: { slug: 'still-open' } } },
+      { id: 'bad_target', kind: 'link', metric_key: 'case_volume.active_cases_total', visual_options: { target: 'still-open' } },
+    ] });
+    expect(layout.cards.map((card) => card.kind)).toEqual(['link', 'link']);
+    expect(layout.cards[0].keys).toEqual(['legal_firm.case_volume.active_cases_total']);
+    expect(layout.cards[0].options.target).toEqual({ slug: 'still-open', dashboard_id: '' });
+    expect(layout.cards[1].options.target).toBeNull();
+  });
   test('declared cards come back in order with full keys', () => {
     const layout = Cards.normalizeLayout(owner);
     expect(layout.mode).toBe('cards');

@@ -1580,21 +1580,23 @@
         if (viz.metrics.indexOf(data.metrics[i].key) !== -1) { metric = data.metrics[i]; break; }
       }
     }
-    if (!metric || !Array.isArray(metric.current)) return renderEmptyStateCard(viz.title, viz.description);
+    // The metric's list, else the slices the server put on the chart itself.
+    var slices = window.ChartPoints.pieSlices(viz.data, metric ? metric.current : null);
+    if (!slices) return renderEmptyStateCard(viz.title, viz.description);
 
     var containerId = 'pie-chart-container-' + uniqueId;
     var containerDiv = document.createElement('div');
     containerDiv.id = containerId;
     containerDiv.className = 'mb-6';
 
-    if (metric.current.length === 0) {
+    if (slices.length === 0) {
       containerDiv.innerHTML = '<div class="bg-white rounded-lg shadow p-6"><h3 class="text-lg font-semibold mb-2">' + escapeHtml(viz.title || 'Distribution') + '</h3>' +
         (viz.description ? '<p class="text-sm text-gray-600 mb-4">' + escapeHtml(viz.description) + '</p>' : '') +
         '<div class="text-center py-12 text-gray-500"><p class="mt-2 text-sm">No data available for this period</p></div></div>';
       return containerDiv;
     }
 
-    var renderer = new PieChartRenderer(containerId, metric.current, {
+    var renderer = new PieChartRenderer(containerId, slices, {
       title: viz.title, description: viz.description, legendPosition: 'right',
       helpText: viz.helpText ? { content: viz.helpText } : null
     });

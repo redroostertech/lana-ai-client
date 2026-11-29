@@ -31,5 +31,19 @@
     return null;
   }
 
-  return { value: value, firstValue: firstValue };
+  // A pie's slices: the metric's own list when it has one (kept as sent),
+  // else the chart's inline data (a custom query sends { label, value } with
+  // numeric strings). Rows with no label or no value are left out. Returns
+  // null when the chart has no data of either kind.
+  function pieSlices(vizData, metricCurrent) {
+    if (Array.isArray(metricCurrent)) return metricCurrent;
+    if (!Array.isArray(vizData)) return null;
+    return vizData.map(function (row) {
+      var label = row && row.label !== null && row.label !== undefined ? String(row.label) : '';
+      var n = row ? value(row.value) : null;
+      return label && n !== null ? { label: label, value: n } : null;
+    }).filter(Boolean);
+  }
+
+  return { value: value, firstValue: firstValue, pieSlices: pieSlices };
 });

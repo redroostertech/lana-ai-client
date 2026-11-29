@@ -486,6 +486,17 @@
   }
 
   /** A value in the metric's format and unit ("301.7 days", "$5,389", "38.5%"). */
+  // Formats that are a length of time: the number plus the word, singular for 1.
+  var TIME_UNITS = {
+    hours: ['hour', 'hours'], days: ['day', 'days'], weeks: ['week', 'weeks'],
+    months: ['month', 'months'], years: ['year', 'years'],
+  };
+
+  function timeUnit(format, n) {
+    var words = Object.prototype.hasOwnProperty.call(TIME_UNITS, format) ? TIME_UNITS[format] : null;
+    return words ? (n === 1 ? words[0] : words[1]) : '';
+  }
+
   function formatValue(value, meta) {
     var n = toNumber(value);
     if (n === null) return null;
@@ -494,7 +505,7 @@
     if (format === 'currency') return n.toLocaleString('en-US', { style: 'currency', currency: firmCurrency(), maximumFractionDigits: 0 });
     if (format === 'percentage' || format === 'percent') return Number(n.toFixed(1)).toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
     if (format === 'integer' || format === 'count') return Math.round(n).toLocaleString('en-US');
-    if (format === 'days') unit = n === 1 ? 'day' : 'days';
+    if (timeUnit(format, n)) unit = timeUnit(format, n);
     var text = Number(n.toFixed(1)).toLocaleString('en-US', { maximumFractionDigits: 1 });
     return unit ? text + ' ' + unit : text;
   }
@@ -505,7 +516,7 @@
     if (format === 'currency') return sign + Math.abs(abs).toLocaleString('en-US', { style: 'currency', currency: firmCurrency(), maximumFractionDigits: 0 });
     if (format === 'integer' || format === 'count') return sign + Math.round(Math.abs(abs)).toLocaleString('en-US');
     if (format === 'percentage' || format === 'percent') return sign + Math.abs(abs).toFixed(1) + ' points';
-    var unit = format === 'days' ? 'days' : (meta && meta.unit ? String(meta.unit) : '');
+    var unit = timeUnit(format, 2) || (meta && meta.unit ? String(meta.unit) : '');
     return sign + Math.abs(abs).toFixed(1) + (unit ? ' ' + unit : '');
   }
 
@@ -518,7 +529,9 @@
   function summary(payload) {
     var current = (payload && payload.current) || {};
     var meta = { format: current.format, unit: current.unit || (payload && payload.metric && payload.metric.unit) };
-    var value = toNumber(current.value_numeric !== undefined && current.value_numeric !== null ? current.value_numeric : current.value);
+    var raw = current.value_numeric !== undefined && current.value_numeric !== null ? current.value_numeric : current.value;
+    // A list (a breakdown) is never one number, even when it is empty.
+    var value = Array.isArray(raw) ? null : toNumber(raw);
     // The server's own text wins: it owns the units, singular included ("1 case").
     var mainText = value !== null && typeof current.formatted_value === 'string' && current.formatted_value.trim() !== ''
       ? current.formatted_value.trim() : formatValue(value, meta);
@@ -538,6 +551,12 @@
     var prior = cmp ? toNumber(cmp.previous_value) : null;
     // A null value means nothing was recorded for these dates: the calm
     // words, and no change, prior or bars to compare against.
+    // A breakdown sends its groups as a list, not one number: say how many
+    // groups there are (they are listed below), never "No data".
+    var groups = Array.isArray(current.value) ? current.value : (Array.isArray(current.value_json) ? current.value_json : null);
+    if (value === null && groups && groups.length) {
+      return { value: groups.length + (groups.length === 1 ? ' group' : ' groups'), breakdown: true, direction: null, changeText: null, priorText: null, priorDays: null, bars: null };
+    }
     if (value === null) {
       return { value: NO_DATA_TEXT, noData: true, direction: null, changeText: null, priorText: null, priorDays: null, bars: null };
     }

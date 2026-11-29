@@ -96,6 +96,18 @@ describe('link cards (metadata.target)', () => {
     expect(AsOf.isLinkCard('', { metadata: { target: { slug: 'still-open' } } })).toBe(true);
     expect(AsOf.isLinkCard('stat', { metadata: { target: { slug: 'still-open' } } })).toBe(false);
   });
+  test('the layout card target is used when the metric sends none', () => {
+    expect(AsOf.linkOf({ value: 920 }, { slug: 'still-open' })).toEqual({ headline: '', slug: 'still-open', dashboardId: '' });
+    expect(AsOf.linkOf({ metadata: { target: { slug: 'from-metric' } } }, { slug: 'from-layout' }).slug).toBe('from-metric');
+    expect(AsOf.isLinkCard('', { value: 920 }, { slug: 'still-open' })).toBe(true);
+    expect(AsOf.linkOf({ value: 920 }, null)).toBeNull();
+  });
+  test("a report's slug is its own, else the one in its layout", () => {
+    expect(AsOf.dashboardSlug({ slug: 'own', layout: { slug: 'still-open' } })).toBe('own');
+    expect(AsOf.dashboardSlug({ slug: null, layout: { slug: 'still-open' } })).toBe('still-open');
+    expect(AsOf.dashboardSlug({ layout: {} })).toBe('');
+    expect(AsOf.dashboardSlug(null)).toBe('');
+  });
   test('the target opens on the day given', () => {
     expect(AsOf.targetHref('d-9', '2026-11-27')).toBe('admin/dashboard-detail.html?id=d-9&asOf=2026-11-27');
     expect(AsOf.targetHref('d 9', '')).toBe('admin/dashboard-detail.html?id=d%209');

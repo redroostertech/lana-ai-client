@@ -29,6 +29,8 @@
     breakdown: { role: 'chart', span: 2 },
     group: { role: 'chart', span: 2 },
     worklist: { role: 'chart', span: 2 },
+    // Points at another report ("See the report").
+    link: { role: 'kpi', span: 1 },
   };
 
   // The spec writes keys without the legal_firm. prefix ("finance.cash");
@@ -114,7 +116,16 @@
       initials: raw.initials === true,
       style: raw.style ? String(raw.style) : '',
       sparkline: raw.sparkline === true,
+      // A link card's report: { slug } or { dashboard_id }, else null.
+      target: targetOption(raw.target),
     };
+  }
+
+  function targetOption(value) {
+    if (!value || typeof value !== 'object') return null;
+    var slug = value.slug ? String(value.slug) : '';
+    var dashboardId = value.dashboard_id ? String(value.dashboard_id) : '';
+    return slug || dashboardId ? { slug: slug, dashboard_id: dashboardId } : null;
   }
 
   /** { mode: 'cards', cards } when layout.cards declares any usable card, else { mode: 'keys', cards: [] }. */
