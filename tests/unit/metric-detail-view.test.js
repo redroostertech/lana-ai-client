@@ -247,6 +247,20 @@ test('summary: a length of time keeps its unit (weeks, months), singular for 1',
   expect(V.summary({ current: { value: 10, format: 'weeks' }, comparison: { previous_value: 12, direction: 'down' } }).changeText).toBe('Down, -2.0 weeks');
 });
 
+test('summary: a number waiting on its goal says so, with the goal to set', () => {
+  const input = { metric_key: 'core.financial-performance.cash_this_month', message: 'Set the Cash Due in Period goal in the Metric Catalog.' };
+  expect(V.summary({ current: { metric_key: 'legal_firm.finance.payroll_gap_month', value: null, goal_input: input } }))
+    .toMatchObject({ value: 'Waiting for a goal', noData: true, changeText: null, bars: null,
+      goal: { message: 'Set the Cash Due in Period goal in the Metric Catalog.', metricKey: 'core.financial-performance.cash_this_month' } });
+  // In metadata, or the no_goal state with no message: the metric's own key and plain words.
+  expect(V.summary({ current: { value: null, metadata: { goal_input: { metric_key: 'g.k' } } } }).goal.metricKey).toBe('g.k');
+  expect(V.summary({ current: { metric_key: 'm.k', value: null, data_state: 'no_goal' } }).goal)
+    .toEqual({ message: 'Set its goal in the Metric Catalog to see this number.', metricKey: 'm.k' });
+  // A real number still shows, goal or not; no goal input is plain no data.
+  expect(V.summary({ current: { value: 5, goal_input: input } }).value).toBe('5');
+  expect(V.summary({ current: { value: null } }).value).toBe('No data for these dates');
+});
+
 test('periodText: the backend label, else the picked dates, else nothing', () => {
   expect(V.periodText({ label: 'Oct 1, 2026 - Oct 31, 2026' }, '2026-11-18', '2026-11-24')).toBe('Oct 1, 2026 - Oct 31, 2026');
   expect(V.periodText(null, '2026-11-18', '2026-11-24')).toBe('Nov 18, 2026 to Nov 24, 2026');

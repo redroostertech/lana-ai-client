@@ -551,6 +551,12 @@
     var prior = cmp ? toNumber(cmp.previous_value) : null;
     // A null value means nothing was recorded for these dates: the calm
     // words, and no change, prior or bars to compare against.
+    // No number until someone sets a goal (goal_input, or the no_goal
+    // state): say so, with the server's message and the goal to set.
+    var goal = value === null ? goalPrompt(current) : null;
+    if (goal) {
+      return { value: GOAL_TEXT, noData: true, goal: goal, direction: null, changeText: null, priorText: null, priorDays: null, bars: null };
+    }
     // A breakdown sends its groups as a list, not one number: say how many
     // groups there are (they are listed below), never "No data".
     var groups = Array.isArray(current.value) ? current.value : (Array.isArray(current.value_json) ? current.value_json : null);
@@ -581,6 +587,20 @@
   }
 
   var NO_DATA_TEXT = 'No data for these dates';
+  var GOAL_TEXT = 'Waiting for a goal';
+
+  // { message, metricKey } when the number waits on a goal, else null.
+  // goal_input sits on the result or in its metadata; metric_key there is
+  // the goal to set, which can differ from this metric.
+  function goalPrompt(current) {
+    var meta = current && current.metadata && typeof current.metadata === 'object' ? current.metadata : {};
+    var input = current && current.goal_input && typeof current.goal_input === 'object' ? current.goal_input
+      : (meta.goal_input && typeof meta.goal_input === 'object' ? meta.goal_input : null);
+    if (!input && !(current && current.data_state === 'no_goal')) return null;
+    input = input || {};
+    var message = typeof input.message === 'string' && input.message.trim() ? input.message.trim() : 'Set its goal in the Metric Catalog to see this number.';
+    return { message: message, metricKey: String(input.metric_key || (current && current.metric_key) || '') };
+  }
 
   // The period line: the backend's label, else the picked dates, else ''.
   function periodText(period, start, end, asOf) {

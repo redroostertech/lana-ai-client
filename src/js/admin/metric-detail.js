@@ -421,7 +421,13 @@
     setText('metricSummaryValue', summary.value);
     // metadata.second_line (for example a cohort rate): a muted line under the value.
     var second = el('metricSummarySecondLine');
-    if (second) {
+    if (second && summary.goal) {
+      // Waiting for a goal: the server's message and where to set it.
+      second.innerHTML = escapeHtml(summary.goal.message) + (summary.goal.metricKey
+        ? ' <a href="#" class="metric-detail-link" data-metric-record-link="admin/metric-catalog.html?editGoal='
+          + escapeHtml(encodeURIComponent(summary.goal.metricKey)) + '">Set the goal</a>' : '');
+      second.hidden = false;
+    } else if (second) {
       var secondText = window.MetricCardView ? window.MetricCardView.secondLine(payload) : '';
       second.textContent = secondText;
       second.hidden = !secondText;
