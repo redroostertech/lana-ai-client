@@ -163,6 +163,7 @@
   </style>
   <link rel="stylesheet" href="../css/lex-chat.css">
   <link rel="stylesheet" href="../css/connector-health-notice.css">
+  <link rel="stylesheet" href="../css/connector-collection-mappings.css">
   <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
   <script src="../js/shared/external-links.js"></script>
 </head>
@@ -279,6 +280,8 @@
                   </div>
                 </div>
               </div>
+
+              <div id="collectionMappingsPanel" class="hidden"></div>
             </section>
 
             <section id="tab-run" class="connector-tabpane space-y-6">
@@ -426,6 +429,7 @@
   <script src="../js/navigation-helpers.js"></script>
   <script src="../js/connectors.js"></script>
   <script src="../js/connector-run-options.model.js"></script>
+  <script src="../js/connector-collection-mappings.model.js"></script>
   <script src="../js/shared/connector-oauth-exchange.js"></script>
 
   <script src="../js/lex/lex.core.js"></script>
@@ -460,6 +464,7 @@
   <script src="../insights/js/record-table-kit.js"></script>
   <script src="js/integration-tables.js"></script>
   <script src="js/connector-viewer-tables.js"></script>
+  <script src="js/connector-collection-mappings.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
 
   <script src="../js/shared/dom-actions.js"></script>
@@ -7407,6 +7412,17 @@
       }
     }
 
+    // "Use a sheet as your CRM": shown only when the backend offers mapping
+    // targets for this connection (connector-collection-mappings.js).
+    function mountCollectionMappings() {
+      if (!state.sourceId || !window.ConnectorCollectionMappingsPanel) return;
+      window.ConnectorCollectionMappingsPanel.mount(document.getElementById('collectionMappingsPanel'), {
+        basePath: connectorApi('/collection-mappings'),
+        api,
+        notify: showPageAlert
+      });
+    }
+
     function renderViewer() {
       applyPageIdentity();
       setLoading(false);
@@ -7426,6 +7442,7 @@
       renderOverview();
       renderDocumentationGuide();
       renderConfiguration();
+      mountCollectionMappings();
       renderWebhooksTab();
       renderRunTab();
       renderDataRuleBuilder();
