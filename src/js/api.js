@@ -2725,12 +2725,23 @@ class ApiClient {
   }
 
   /**
-   * Get tasks for a matter
+   * Get every task on a matter. The route pages (50 by default, at most 100
+   * a page); the Board places each task in a column and counts them, so it
+   * needs them all: every page is read and the tasks are joined.
    * @param {string} matterId - The matter ID
-   * @returns {Promise<Object>} Tasks list
+   * @returns {Promise<Object>} the first page's response with `tasks` holding every page's tasks
    */
   async getMatterTasks(matterId) {
-    return this.get(`/api/v1/matters/${matterId}/tasks`);
+    const base = `/api/v1/matters/${matterId}/tasks?limit=100`;
+    const first = await this.get(`${base}&page=1`);
+    const tasks = Array.isArray(first && first.tasks) ? first.tasks.slice() : [];
+    const totalPages = Math.min(Number(first && first.pagination && first.pagination.total_pages) || 1, 50);
+    for (let page = 2; page <= totalPages; page += 1) {
+      const next = await this.get(`${base}&page=${page}`);
+      if (!next || !Array.isArray(next.tasks) || next.tasks.length === 0) break;
+      tasks.push(...next.tasks);
+    }
+    return { ...first, tasks };
   }
 
   async getMyTasks(filters = {}) {
