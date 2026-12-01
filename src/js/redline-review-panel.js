@@ -17,6 +17,8 @@
 
   var review = global.LanaDocumentReview ||
     (typeof require === 'function' ? require('./services/document-review-api.service.js') : null);
+  var redlineFlag = global.LanaRedlineFlag ||
+    (typeof require === 'function' ? require('./shared/redline-flag.js') : null);
 
   function escapeHtml(value) {
     return String(value === null || value === undefined ? '' : value)
@@ -65,10 +67,14 @@
     return UNPLACED_REASONS[reason] || 'It could not be placed in the document.';
   }
 
-  /** Every redline of a batch that has no place in the document, labelled. */
-  function unplacedRedlines(batch) {
+  function leftoverEntries(batch) {
     var list = batch && Array.isArray(batch.unanchored_redlines) ? batch.unanchored_redlines : [];
-    return list.filter(Boolean).map(function (entry, index) {
+    return list.filter(Boolean);
+  }
+
+  /** Every redline of a batch that has no place in the document, labelled. Flags are listed apart. */
+  function unplacedRedlines(batch) {
+    return leftoverEntries(batch).filter(function (entry) { return !redlineFlag.isFlag(entry); }).map(function (entry, index) {
       return {
         key: String(entry.artifact_id || entry.key || 'unplaced-' + index),
         title: entry.clause_label || 'Suggested change',
@@ -77,6 +83,24 @@
         rationale: entry.rationale || '',
         reason: String(entry.reason || ''),
         reasonText: unplacedReasonText(entry)
+      };
+    });
+  }
+
+  /**
+   * The redlines of a batch the reviewer flagged for the attorney: suggested
+   * wording only, never a tracked change, so they carry no accept or reject.
+   */
+  function flaggedRedlines(batch) {
+    return leftoverEntries(batch).filter(redlineFlag.isFlag).map(function (entry, index) {
+      return {
+        key: String(entry.artifact_id || entry.key || 'flag-' + index),
+        title: entry.clause_label || redlineFlag.FLAG_LABEL,
+        label: redlineFlag.FLAG_LABEL,
+        currentText: entry.current_text || entry.quote || '',
+        suggestedText: entry.proposed_text || '',
+        rationale: entry.rationale || '',
+        reasonText: redlineFlag.reasonText(entry)
       };
     });
   }
@@ -146,9 +170,11 @@
     var rows = changeRows(batch);
     var decided = rows.filter(function (row) { return row.status !== 'proposed'; }).length;
     var unplaced = unplacedRedlines(batch).length;
+    var flagged = flaggedRedlines(batch).length;
     var counts = rows.length + (rows.length === 1 ? ' change' : ' changes') +
       (rows.length ? ', ' + decided + ' decided' : '') +
-      (unplaced ? ', ' + unplaced + ' not placed' : '');
+      (unplaced ? ', ' + unplaced + ' not placed' : '') +
+      (flagged ? ', ' + flagged + ' flagged for the attorney' : '');
     return {
       id: String(batch && batch.id || ''),
       title: (batch && batch.title) || 'LANA redlines',
@@ -224,6 +250,25 @@
     '</section>';
   }
 
+  function renderFlagged(items) {
+    if (!items.length) return '';
+    return '<section class="redline-review__flags" aria-label="' + escapeHtml(redlineFlag.FLAG_LABEL) + '">' +
+      '<h6 class="redline-review__flags-heading">' + escapeHtml(redlineFlag.FLAG_LABEL) + ' (' + items.length + ')</h6>' +
+      '<ul class="redline-review__flags-list">' + items.map(function (item) {
+        return '<li class="redline-review__flag" data-redline-flag="' + escapeHtml(item.key) + '">' +
+          '<div class="redline-review__change-head">' +
+            '<span class="redline-review__change-title">' + escapeHtml(item.title) + '</span>' +
+            '<lex-badge size="sm" color="yellow" label="' + escapeHtml(item.label) + '"></lex-badge>' +
+          '</div>' +
+          (item.reasonText ? '<p class="redline-review__flag-reason">' + escapeHtml(item.reasonText) + '</p>' : '') +
+          (item.currentText ? '<div class="redline-review__flag-text"><span class="redline-review__flag-label">' + escapeHtml(redlineFlag.CURRENT_LABEL) + '</span><p>' + escapeHtml(item.currentText) + '</p></div>' : '') +
+          (item.suggestedText ? '<div class="redline-review__flag-text"><span class="redline-review__flag-label">' + escapeHtml(redlineFlag.WORDING_LABEL) + '</span><p>' + escapeHtml(item.suggestedText) + '</p></div>' : '') +
+          (item.rationale ? '<p class="redline-review__rationale">' + escapeHtml(item.rationale) + '</p>' : '') +
+        '</li>';
+      }).join('') + '</ul>' +
+    '</section>';
+  }
+
   function renderNotice(notice) {
     if (!notice || !notice.text) return '';
     return '<p class="redline-review__notice redline-review__notice--' + escapeHtml(notice.tone || 'info') + '" role="' +
@@ -254,6 +299,7 @@
       '</header>' +
       renderNotice(ui.notice) +
       (rows.length ? '<ul class="redline-review__changes">' + rows.map(function (row) { return renderChange(row, busy); }).join('') + '</ul>' : '') +
+      renderFlagged(flaggedRedlines(batch)) +
       renderUnplaced(unplacedRedlines(batch)) +
       '<footer class="redline-review__batch-foot">' +
         (release.hint ? '<p class="redline-review__hint">' + escapeHtml(release.hint) + '</p>' : '') +
@@ -469,6 +515,7 @@
     UNPLACED_HEADING: UNPLACED_HEADING,
     unplacedReasonText: unplacedReasonText,
     unplacedRedlines: unplacedRedlines,
+    flaggedRedlines: flaggedRedlines,
     changeRows: changeRows,
     releaseState: releaseState,
     batchSummary: batchSummary,

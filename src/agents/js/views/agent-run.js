@@ -563,15 +563,43 @@
     actions.innerHTML = ''
       + '<lex-btn variant="ghost" size="sm" data-art-action="reject" data-artifact-id="' + escHtml(artifact.id || '') + '"' + (disableReject ? ' disabled' : '') + '>Reject</lex-btn>'
       + '<lex-btn variant="secondary" size="sm" data-art-action="approve" data-artifact-id="' + escHtml(artifact.id || '') + '"' + (disableApprove ? ' disabled' : '') + '>Approve</lex-btn>'
-      + '<lex-btn variant="primary" size="sm" data-art-action="apply" data-artifact-id="' + escHtml(artifact.id || '') + '">' + applyLabel + '</lex-btn>';
+      // A Document Reviewer flag is for the attorney; it is never applied as a change.
+      + (isFlaggedRedline(artifact, kind) ? '' : '<lex-btn variant="primary" size="sm" data-art-action="apply" data-artifact-id="' + escHtml(artifact.id || '') + '">' + applyLabel + '</lex-btn>');
     card.appendChild(actions);
 
     return card;
   }
 
+  function isFlaggedRedline(artifact, kind) {
+    var flag = global.LanaRedlineFlag;
+    return kind === 'redline' && Boolean(flag) && flag.isFlag(artifact.payload || artifact.content_jsonb);
+  }
+
+  function renderRedlineFlag(container, payload) {
+    var flag = global.LanaRedlineFlag;
+    var reason = flag.reasonText(payload);
+    var html = '<div class="agent-run-redline-flag"><lex-badge size="sm" color="yellow" label="' + escHtml(flag.FLAG_LABEL) + '"></lex-badge>' +
+      (reason ? '<p>' + escHtml(reason) + '</p>' : '') + '</div>';
+    if (payload.current_text) {
+      html += '<div class="agent-run-redline-flag-text"><span>' + escHtml(flag.CURRENT_LABEL) + '</span><p>' + escHtml(payload.current_text) + '</p></div>';
+    }
+    if (payload.proposed_text) {
+      html += '<div class="agent-run-redline-flag-text"><span>' + escHtml(flag.WORDING_LABEL) + '</span><p>' + escHtml(payload.proposed_text) + '</p></div>';
+    }
+    if (payload.rationale) {
+      html += '<p class="agent-run-redline-flag-rationale">' + escHtml(payload.rationale) + '</p>';
+    }
+    container.innerHTML = html;
+  }
+
   function renderArtifactBody(state, container, artifact, kind) {
     if (!container) return;
     var BlockRenderer = window.Lex && window.Lex.BlockRenderer;
+
+    if (isFlaggedRedline(artifact, kind)) {
+      renderRedlineFlag(container, artifact.payload || artifact.content_jsonb);
+      return;
+    }
 
     if (kind === 'epic' || kind === 'sprint' || kind === 'task' || kind === 'matter_plan') {
       var planEl = document.createElement('lex-agentic-plan-card');

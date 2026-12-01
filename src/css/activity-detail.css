@@ -1685,6 +1685,27 @@ button.atd-banner-action {
   line-height: 1.55;
 }
 
+/* A Document Reviewer flag: suggested wording for the attorney, not an edit. */
+.atd-outcome-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 15px 16px 0;
+}
+
+.atd-outcome-flag p {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+
+.atd-outcome-compare--flag > div,
+.atd-outcome-compare--flag > div:last-child {
+  background: var(--lex-bg-secondary);
+}
+
 .atd-outcome-automation {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);

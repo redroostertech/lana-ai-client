@@ -1692,7 +1692,16 @@
     if (lead) {
       html += '<div class="atd-outcome-lead"><span>' + escHtml(outcomeGroupLabel(presentation.group)) + '</span><p>' + escHtml(lead) + '</p></div>';
     }
-    if (presentation.kind === 'redline' && (payload.current_text || payload.proposed_text)) {
+    var redlineFlag = global.LanaRedlineFlag;
+    if (presentation.kind === 'redline' && redlineFlag && redlineFlag.isFlag(payload)) {
+      // A flag is for the attorney to decide: suggested wording, never a change.
+      var flagReason = redlineFlag.reasonText(payload);
+      html += '<div class="atd-outcome-flag"><lex-badge size="sm" color="yellow" label="' + escHtml(redlineFlag.FLAG_LABEL) + '"></lex-badge>'
+        + (flagReason ? '<p>' + escHtml(flagReason) + '</p>' : '') + '</div>';
+      if (payload.current_text || payload.proposed_text) {
+        html += '<div class="atd-outcome-compare atd-outcome-compare--flag"><div><span>' + escHtml(redlineFlag.CURRENT_LABEL) + '</span><p>' + escHtml(payload.current_text || 'Not provided') + '</p></div><div><span>' + escHtml(redlineFlag.WORDING_LABEL) + '</span><p>' + escHtml(payload.proposed_text || 'Not provided') + '</p></div></div>';
+      }
+    } else if (presentation.kind === 'redline' && (payload.current_text || payload.proposed_text)) {
       html += '<div class="atd-outcome-compare"><div><span>Current language</span><p>' + escHtml(payload.current_text || 'Not provided') + '</p></div><div><span>Proposed language</span><p>' + escHtml(payload.proposed_text || 'Not provided') + '</p></div></div>';
     }
     var automationTrigger = payload.trigger || (payload.config && payload.config.trigger);

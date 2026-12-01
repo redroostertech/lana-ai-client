@@ -90,6 +90,28 @@ describe('redlines that could not be placed', () => {
   });
 });
 
+describe('redlines flagged for the attorney', () => {
+  const flag = { artifact_id: 'art-f', clause_label: 'Grantors', current_text: 'John and Mary Smith', proposed_text: 'John Smith', rationale: 'The letter names one spouse.', reason: 'flagged_for_attorney' };
+
+  test('a flag is listed as "Flag for the attorney" with its suggested wording, not as an unplaced change', () => {
+    const b = batch({ unanchored_redlines: [flag, { artifact_id: 'art-10', current_text: 'notice', proposed_text: 'written notice', reason: 'not_found' }] });
+    expect(panel.flaggedRedlines(b)).toEqual([expect.objectContaining({
+      key: 'art-f', title: 'Grantors', label: 'Flag for the attorney', currentText: 'John and Mary Smith', suggestedText: 'John Smith'
+    })]);
+    expect(panel.unplacedRedlines(b).map((item) => item.key)).toEqual(['art-10']);
+    expect(panel.batchSummary(b).counts).toContain('1 flagged for the attorney');
+  });
+
+  test('the panel shows a flag with "Suggested wording" and no accept or reject', () => {
+    const html = panel.renderPanel({ batches: [batch({ changes: [], unanchored_redlines: [flag] })] });
+    expect(html).toContain('Flag for the attorney (1)');
+    expect(html).toContain('Suggested wording');
+    expect(html).toContain('John Smith');
+    expect(html).not.toContain('data-redline-decide');
+    expect(html).not.toContain('Could not place in the document');
+  });
+});
+
 describe('changes and release state', () => {
   test('only a pending change in an open batch can be decided', () => {
     const rows = panel.changeRows(batch({ changes: [change('c1', 'proposed'), change('c2', 'accepted')] }));
