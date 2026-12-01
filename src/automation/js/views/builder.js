@@ -1144,7 +1144,7 @@ function renderBuildWithLanaPanel(context) {
             ? '<span class="build-with-lana-spinner" aria-hidden="true"></span> Lana is designing&hellip;'
             : 'Generate with Lana'}
         </lex-btn>
-        ${loading ? '<span class="build-with-lana-hint">This can take up to 20 seconds.</span>' : ''}
+        ${loading ? '<span class="build-with-lana-hint">This can take up to a minute.</span>' : ''}
       </div>
     </article>
   `;
@@ -1173,10 +1173,13 @@ export async function generateAutomationDesign(context) {
   context.renderCurrentView();
 
   try {
+    // The server allows the model 90 s to draft; the default 15 s client
+    // timeout cut the request off before a local model could answer.
     const response = await context.fetchJson('/api/v1/automations/design', {
       method: 'POST',
       headers: context.authHeaders(),
-      body: JSON.stringify({ description })
+      body: JSON.stringify({ description }),
+      timeoutMs: 100000
     });
 
     const data = response?.data || {};
