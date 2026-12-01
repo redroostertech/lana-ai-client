@@ -1920,7 +1920,15 @@
       var task = list.find(function (item) {
         return String(item.id || item.task_id || '') === id;
       });
-      if (task) return task;
+      if (task) {
+        // Every task found here is on this matter, whichever card opened it
+        // (the Summary's lists skip the Board's name fill), so the drawer shows
+        // the matter's name, never "Organization-level".
+        var matter = currentMatterData && currentMatterData.matter;
+        var matterName = matter && (matter.matter_name || matter.name || matter.title);
+        if (!task.matter_name && matterName) task.matter_name = matterName;
+        return task;
+      }
     }
     return null;
   }
