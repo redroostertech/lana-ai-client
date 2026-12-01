@@ -68,3 +68,20 @@ describe('library template to builder', () => {
     expect(config.actions[1].config.prompt).toBe('List every deadline.');
   });
 });
+
+describe('builder trigger dropdown', () => {
+  const { window } = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
+  const modules = ['js/constants.js', 'js/shared/utils.js', 'js/shared/ui.js', 'js/shared/connectors.js', 'js/views/builder.js'].map((rel) => strip(read(rel)));
+  window.eval(`(function () {\n${modules.join('\n')}\nwindow.__w = withCurrentTrigger;\n})();`);
+  const withCurrentTrigger = window.__w;
+
+  test("shows a template's trigger that is not in the short list", () => {
+    expect(Array.from(withCurrentTrigger(['document.uploaded', 'connector.synced'], 'document.ready')))
+      .toEqual(['document.ready', 'document.uploaded', 'connector.synced']);
+  });
+
+  test('control: a listed or empty trigger leaves the list as it is', () => {
+    expect(Array.from(withCurrentTrigger(['document.uploaded'], 'document.uploaded'))).toEqual(['document.uploaded']);
+    expect(Array.from(withCurrentTrigger(['document.uploaded'], ''))).toEqual(['document.uploaded']);
+  });
+});

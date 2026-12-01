@@ -14,6 +14,14 @@ import '../shared/design-to-builder.mapper.js';
 
 const SCHEDULED_TRIGGER_OPTIONS = TRIGGER_OPTIONS.filter((eventType) => eventType.startsWith('schedule.'));
 const SYSTEM_TRIGGER_OPTIONS = TRIGGER_OPTIONS.filter((eventType) => !eventType.startsWith('schedule.'));
+
+// The dropdown's short list plus the automation's own trigger. A template or a
+// Browse Events pick (document.ready, matter.created, ...) is otherwise not an
+// option, and the field showed "Select..." for a trigger that was set.
+export function withCurrentTrigger(options, current) {
+  const value = String(current || '').trim();
+  return value && !options.includes(value) ? [value, ...options] : options;
+}
 const OVERDUE_BUCKET_KEYS = ['slightly_overdue', 'moderately_overdue', 'severely_overdue'];
 const OVERDUE_STAGE_KEYS = ['follow_up_1', 'follow_up_2', 'follow_up_3'];
 const TEMPLATE_TOKEN_PATTERN = /\{\{([a-zA-Z0-9_.-]+)\}\}/g;
@@ -1401,7 +1409,7 @@ export function renderBuilder(context) {
                   <span>Trigger</span>
                   <div class="stack-sm">
                     <div class="builder-trigger-picker">
-                      ${builderSelect('class="builder-trigger-picker__select" id="builder-trigger" data-builder-field="triggerEvent"', triggerOptions.map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
+                      ${builderSelect('class="builder-trigger-picker__select" id="builder-trigger" data-builder-field="triggerEvent"', withCurrentTrigger(triggerOptions, context.state.builder.triggerEvent).map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
                       <lex-btn
                         variant="secondary"
                         size="sm"
@@ -2275,7 +2283,7 @@ function renderBuilderStepBody(context, currentStep, selectedTemplate, recommend
             <span>Trigger</span>
             <div class="stack-sm">
               <div class="flex items-center gap-2">
-                ${builderSelect('class="flex-1" id="builder-trigger" data-builder-field="triggerEvent"', TRIGGER_OPTIONS.map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
+                ${builderSelect('class="flex-1" id="builder-trigger" data-builder-field="triggerEvent"', withCurrentTrigger(TRIGGER_OPTIONS, context.state.builder.triggerEvent).map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
                 <lex-btn
                   variant="secondary"
                   size="sm"
