@@ -425,6 +425,15 @@
       .lex-chat-approval-values dt { font-weight: 600; margin-top: 0.5rem; }
       .lex-chat-approval-values dd { margin: 0.25rem 0 0.75rem 0.75rem; white-space: pre-wrap; }
       .lex-chat-approval-values ol { padding-left: 1.25rem; }
+      .lex-chat-approval-outcome {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+        font-size: 0.875rem;
+        color: var(--lex-text-secondary, #6b7280);
+      }
     `;
     document.head.appendChild(style);
   }
