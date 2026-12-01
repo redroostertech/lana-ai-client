@@ -371,6 +371,9 @@
   }
 
   function templateNeedsWorkspace(agent) {
+    // The agents API sends run_scopes; a starting point that only runs in a workspace needs one for its pilot run.
+    var scopes = (agent && Array.isArray(agent.run_scopes)) ? agent.run_scopes : null;
+    if (scopes && scopes.length && scopes.indexOf('system') === -1 && scopes.indexOf('workspace') !== -1) return true;
     var providers = contextProvidersFor(agent);
     for (var i = 0; i < providers.length; i++) {
       if (providers[i] && providers[i].scope === 'matter') return true;

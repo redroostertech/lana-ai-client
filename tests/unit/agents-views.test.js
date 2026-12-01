@@ -281,6 +281,12 @@ describe('agent-create view: pure helpers', () => {
       expect(testApi.templateNeedsWorkspace(templates[0])).toBe(false);
     });
 
+    test('a starting point that only runs in a workspace asks for one, as the agents API describes it', () => {
+      expect(testApi.templateNeedsWorkspace({ slug: 'document-reviewer', run_scopes: ['workspace'] })).toBe(true);
+      expect(testApi.templateNeedsWorkspace({ slug: 'insights-reporter', run_scopes: ['system'] })).toBe(false);
+      expect(testApi.templateNeedsWorkspace({ slug: 'flexible', run_scopes: ['system', 'workspace'] })).toBe(false);
+    });
+
     test('includes workspace context in the real first run but not the definition', () => {
       expect(testApi.buildFirstRunBody('  Review this workspace  ', 'matter-123')).toEqual({
         input: { goal: 'Review this workspace' },
