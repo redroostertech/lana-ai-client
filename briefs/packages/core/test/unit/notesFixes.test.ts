@@ -100,6 +100,13 @@ describe("strict parsing of the notes reply", () => {
     expect(parsed.candidates).toEqual([]);
   });
 
+  it("reads a regarding made only of empty markers as no regarding (Nov 30)", () => {
+    const parsed = parseNotes("ACTION: task | L4 | Book signing appointment | Book the signing for Monday | none | S1 | none, none", chunk);
+    expect(parsed.candidates[0]!.regardingName).toBeUndefined();
+    const kept = parseNotes("ACTION: task | L4 | Book signing appointment | Book the signing for Monday | none | S1 | Ellis, Harbor", chunk);
+    expect(kept.candidates[0]!.regardingName).toBe("Ellis, Harbor");
+  });
+
   it("reads a six-field action with line numbers as an action without regarding (Nov 13)", () => {
     const parsed = parseNotes("ACTION: task | L4 | Send draft checklist | Omar sends the checklist | none | S2", chunk);
     expect(parsed.candidates[0]).toMatchObject({ title: "Send draft checklist", assigneeHint: "S2" });
