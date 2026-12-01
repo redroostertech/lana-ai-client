@@ -759,3 +759,71 @@ describe('agent-detail view: the Runs tab follows along again when shown again',
   });
 });
 
+
+describe('activity-detail view: deciding the human checkpoint', () => {
+  const pendingPlan = { id: 'art-plan', status: 'awaiting_approval', approval_id: 'appr-1', source_run_id: 'run-1' };
+  let ctx;
+  let testApi;
+
+  beforeEach(() => {
+    ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: String, timeAgo: String }, Toast: { show: jest.fn(), success: jest.fn() } };
+    loadView('src/agents/js/views/activity-detail.js', ctx);
+    testApi = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    ctx.api = { post: jest.fn(async () => ({})) };
+  });
+
+  function runState(artifacts) {
+    return { taskId: 'run-1', isAgentRun: true, destroyed: true, task: { artifacts } };
+  }
+
+  test('an agent run decides its pending Core approval through the Approvals route', () => {
+    const state = runState([
+      pendingPlan,
+      { id: 'art-done', status: 'approved', approval_id: null },
+      { id: 'art-child', status: 'approved', approval_id: null, source_run_id: 'child-1' }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, true, '')).toEqual([
+      { path: '/api/v1/approvals/appr-1/approve', body: {} }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, false, 'Split the probate workstream')).toEqual([
+      { path: '/api/v1/approvals/appr-1/reject', body: { comments: 'Split the probate workstream' } }
+    ]);
+  });
+
+  test('each distinct pending approval is decided once; an artifact with no parked approval is decided on its run', () => {
+    const state = runState([
+      pendingPlan,
+      { id: 'art-plan-copy', status: 'proposed', approval_id: 'appr-1' },
+      { id: 'art-2', status: 'pending', approval_id: 'appr-2' },
+      { id: 'art-3', status: 'proposed', approval_id: null }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, true, '').map((r) => r.path)).toEqual([
+      '/api/v1/approvals/appr-1/approve',
+      '/api/v1/approvals/appr-2/approve',
+      '/api/v1/agent-runs/run-1/artifacts/art-3/approve'
+    ]);
+  });
+
+  test('control: a legacy agentic task keeps its own approve and reject routes', () => {
+    const state = { taskId: 'task-9', isAgentRun: false, task: { artifacts: [pendingPlan] } };
+    expect(testApi.approvalDecisionRequests(state, true, '')).toEqual([
+      { path: '/api/v1/agentic-tasks/task-9/approve', body: {} }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, false, 'No')).toEqual([
+      { path: '/api/v1/agentic-tasks/task-9/reject', body: { reason: 'No' } }
+    ]);
+  });
+
+  test('pressing Approve on an agent run posts the Core approval, not the agentic-tasks route', async () => {
+    await testApi.approveTask(runState([pendingPlan]));
+    expect(ctx.api.post).toHaveBeenCalledTimes(1);
+    expect(ctx.api.post).toHaveBeenCalledWith('/api/v1/approvals/appr-1/approve', {});
+  });
+
+  test('control: nothing waiting means nothing is posted', async () => {
+    await testApi.approveTask(runState([{ id: 'art-done', status: 'approved', approval_id: 'appr-1' }]));
+    expect(ctx.api.post).not.toHaveBeenCalled();
+    expect(ctx.Lex.Toast.show).toHaveBeenCalledWith('Nothing on this run is waiting for your approval.', 'info');
+  });
+});

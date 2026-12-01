@@ -1072,6 +1072,7 @@
       reconnectTimer: null,
       destroyed: false,
       seenEventIds: {},
+      isAgentRun: false,
       _unbindFns: []
     };
   }
@@ -1524,15 +1525,62 @@
   function recordArtifactApprovalDecision(artifacts, approved) {
     var decision = approved ? 'approved' : 'rejected';
     return (artifacts || []).map(function (artifact) {
-      if (!artifact) return artifact;
-      var status = String(artifact.status || '').toLowerCase();
-      if (status !== 'proposed' && status !== 'awaiting_approval' && status !== 'pending') return artifact;
+      if (!isPendingArtifact(artifact)) return artifact;
       return Object.assign({}, artifact, {
         status: decision,
         approval_status: decision,
         decision: decision
       });
     });
+  }
+
+  function isPendingArtifact(artifact) {
+    var status = String((artifact && artifact.status) || '').toLowerCase();
+    return status === 'proposed' || status === 'awaiting_approval' || status === 'pending';
+  }
+
+  // The requests that decide this page's checkpoint. An agent run's
+  // checkpoint is its pending Core approvals (one per artifact parked for a
+  // decision), decided through the route the Approvals inbox uses, whose
+  // agent_artifact hook updates the artifact and the run. An artifact with no
+  // parked approval is decided on its run. A legacy agentic task keeps its
+  // own approve and reject routes.
+  function approvalDecisionRequests(state, approved, reason) {
+    var verb = approved ? 'approve' : 'reject';
+    if (!state || !state.isAgentRun) {
+      return [{
+        path: '/api/v1/agentic-tasks/' + state.taskId + '/' + verb,
+        body: approved ? {} : { reason: reason }
+      }];
+    }
+    var requests = [];
+    var seen = {};
+    var artifacts = (state.task && state.task.artifacts) || [];
+    for (var i = 0; i < artifacts.length; i++) {
+      var artifact = artifacts[i];
+      if (!isPendingArtifact(artifact)) continue;
+      if (artifact.approval_id) {
+        if (seen[artifact.approval_id]) continue;
+        seen[artifact.approval_id] = true;
+        requests.push({
+          path: '/api/v1/approvals/' + encodeURIComponent(artifact.approval_id) + '/' + verb,
+          body: approved ? {} : { comments: reason }
+        });
+      } else if (artifact.id) {
+        requests.push({
+          path: '/api/v1/agent-runs/' + encodeURIComponent(state.taskId) + '/artifacts/' + encodeURIComponent(artifact.id) + '/' + verb,
+          body: approved ? {} : { reason: reason }
+        });
+      }
+    }
+    return requests;
+  }
+
+  // One after another, so a refusal stops the rest.
+  function sendApprovalDecision(requests) {
+    return requests.reduce(function (previous, request) {
+      return previous.then(function () { return window.api.post(request.path, request.body); });
+    }, Promise.resolve());
   }
 
   function setRejectionFeedbackError(message) {
@@ -1903,6 +1951,8 @@
       .then(function (resp) {
         if (state.destroyed) return;
         state.task = resp.data || {};
+        // Only an agent run's detail carries `run`; a legacy agentic task does not.
+        state.isAgentRun = !!resp.run;
         var loadedStatus = state.task.execution_status || 'pending';
         var events = state.task.events || [];
 
@@ -2065,11 +2115,22 @@
       });
   }
 
+  function nothingToDecide() {
+    if (window.Lex && window.Lex.Toast) {
+      window.Lex.Toast.show('Nothing on this run is waiting for your approval.', 'info');
+    }
+  }
+
   function approveTask(state) {
+    var requests = approvalDecisionRequests(state, true, '');
+    if (requests.length === 0) {
+      nothingToDecide();
+      return Promise.resolve();
+    }
     var approveBtn = el('atdApproveBtn');
     if (approveBtn) approveBtn.setAttribute('disabled', '');
 
-    window.api.post('/api/v1/agentic-tasks/' + state.taskId + '/approve', {})
+    return sendApprovalDecision(requests)
       .then(function () {
         if (state.destroyed) return;
         var approvalEvent = {
@@ -2079,6 +2140,8 @@
         if (state.task) {
           state.task.events = state.task.events || [];
           state.task.events.push(approvalEvent);
+          state.task.artifacts = recordArtifactApprovalDecision(state.task.artifacts, true);
+          renderDeliverables(state, state.task);
         }
         appendEvent(state, approvalEvent);
         updateUIForStatus(state, 'approved');
@@ -2104,10 +2167,15 @@
       return;
     }
     setRejectionFeedbackError('');
+    var requests = approvalDecisionRequests(state, false, reason);
+    if (requests.length === 0) {
+      nothingToDecide();
+      return Promise.resolve();
+    }
     var rejectBtn = el('atdRejectBtn');
     if (rejectBtn) rejectBtn.setAttribute('disabled', '');
 
-    window.api.post('/api/v1/agentic-tasks/' + state.taskId + '/reject', { reason: reason })
+    return sendApprovalDecision(requests)
       .then(function () {
         if (state.destroyed) return;
         var rejectionEvent = {
@@ -2395,6 +2463,9 @@
       normalizeRejectionFeedback: normalizeRejectionFeedback,
       rejectionFeedbackError: rejectionFeedbackError,
       recordArtifactApprovalDecision: recordArtifactApprovalDecision,
+      approvalDecisionRequests: approvalDecisionRequests,
+      approveTask: approveTask,
+      rejectTask: rejectTask,
       renderTypedArtifactPayload: renderTypedArtifactPayload,
       applyProposal: applyProposal
     }
