@@ -5140,7 +5140,7 @@
       container: container,
       api: api,
       matterId: matterId,
-      documentId: String(LanaDocumentReview.explicitSourceDocumentId(file) || file.id),
+      documentId: LanaDocumentReview.redlineReviewDocumentId(file),
       filename: file.filename || 'document.docx',
       notify: notify,
       openDocument: openDocumentHalf,
