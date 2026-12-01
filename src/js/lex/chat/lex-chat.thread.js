@@ -4,10 +4,97 @@
    and imperative child management (render returns null).
    ========================================================================== */
 
+/* --------------------------------------------------------------------------
+   ScrollFollow: pure "keep the newest content in view" decisions.
+   The thread follows the bottom until the person scrolls up on purpose;
+   then new content shows a "Jump to latest" control instead of moving
+   them. Content can grow from anywhere (streamed text, approval cards,
+   status lines), so the thread feeds every size change in as 'content'.
+   Only a scroll that follows the person's own input (wheel, touch, keys,
+   scrollbar drag) can stop following: reflow while the dock resizes,
+   scroll anchoring and smooth-scroll animations also move scrollTop up.
+   -------------------------------------------------------------------------- */
 (function (global) {
   'use strict';
 
+  // A scroll that moves up and leaves more than this gap is the person's
+  // doing; a shrink that clamps scrollTop lands at the bottom instead.
+  var USER_SCROLL_GAP = 2;
+
+  function distanceFromBottom(m) {
+    if (!m) return 0;
+    return Math.max(0, (m.scrollHeight || 0) - (m.scrollTop || 0) - (m.clientHeight || 0));
+  }
+
+  function isNearBottom(m, threshold) {
+    return distanceFromBottom(m) < (threshold == null ? 100 : threshold);
+  }
+
+  function initialState() {
+    return { following: true, unseen: false, lastScrollTop: 0 };
+  }
+
+  /**
+   * @param {{following:boolean, unseen:boolean, lastScrollTop:number}} state
+   * @param {{type:'scroll'|'content'|'send'|'jump'|'reset', metrics?:Object,
+   *          userInitiated?:boolean}} event  userInitiated: the scroll came
+   *          right after the person's own wheel, touch, key or drag input
+   * @param {number} threshold near-bottom distance in px
+   * @returns {{state:Object, scroll:boolean, showJump:boolean}}
+   */
+  function nextFollowState(state, event, threshold) {
+    var s = Object.assign(initialState(), state || {});
+    var m = event && event.metrics;
+    var type = event && event.type;
+    var scroll = false;
+
+    if (type === 'send' || type === 'jump' || type === 'reset') {
+      s.following = true;
+      s.unseen = false;
+      scroll = type !== 'reset';
+    } else if (type === 'scroll' && m) {
+      var top = m.scrollTop || 0;
+      var movedUp = top < s.lastScrollTop;
+      var dist = distanceFromBottom(m);
+      if (movedUp && dist > USER_SCROLL_GAP && event.userInitiated) {
+        s.following = false;
+      } else if (!movedUp && dist < threshold) {
+        s.following = true;
+        s.unseen = false;
+      }
+      s.lastScrollTop = top;
+    } else if (type === 'content') {
+      if (s.following) scroll = true;
+      else s.unseen = true;
+    }
+
+    var showJump = !s.following && (s.unseen || (m ? distanceFromBottom(m) >= threshold : false));
+    return { state: s, scroll: scroll, showJump: showJump };
+  }
+
+  var api = {
+    distanceFromBottom: distanceFromBottom,
+    isNearBottom: isNearBottom,
+    initialState: initialState,
+    nextFollowState: nextFollowState
+  };
+
+  if (global.Lex) {
+    global.Lex.Chat = global.Lex.Chat || {};
+    global.Lex.Chat.ScrollFollow = api;
+  }
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+(function (global) {
+  'use strict';
+
+  if (!global.Lex || !global.Lex.Chat || !global.Lex.Chat.ScrollFollow) return;
   const { LexElement, ChatFormat } = global.Lex;
+  const ScrollFollow = global.Lex.Chat.ScrollFollow;
+  // Scroll events this soon after wheel/touch/key input are the person's.
+  const USER_SCROLL_WINDOW_MS = 600;
+  const USER_SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
   const Chat = global.Lex.Chat || {};
   if (!LexElement) { console.error('[lex-chat-thread] LexElement not loaded'); return; }
 
@@ -83,6 +170,36 @@
         line-height: 1.4;
       }
 
+      /* Jump to latest: shown when the person scrolled up and newer
+         content is below. Sits above the bottom fade. */
+      .lex-chat-jump-latest {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        z-index: 2;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--lex-chat-text);
+        background: var(--lex-chat-bg-surface, var(--lex-surface-primary, #fff));
+        border: 1px solid var(--lex-chat-border-soft, var(--lex-border-default, #e5e7eb));
+        border-radius: 999px;
+        box-shadow: var(--lex-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.12));
+        cursor: pointer;
+      }
+      .lex-chat-jump-latest[hidden] { display: none; }
+      .lex-chat-jump-latest:hover {
+        background: var(--lex-bg-hover, var(--lex-chat-bg-surface, #f3f4f6));
+      }
+      .lex-chat-jump-latest:focus-visible {
+        outline: 2px solid var(--lex-chat-accent, #4f46e5);
+        outline-offset: 2px;
+      }
+
       /* Load more trigger */
       .lex-chat-load-more {
         display: flex;
@@ -135,11 +252,26 @@
       this._anchor = null;
       this._lastAssistantMsg = null;
       this._messages = [];
+      this._follow = ScrollFollow.initialState();
+      this._jumpBtn = null;
+      this._resizeObserver = null;
+      this._scrollFrame = 0;
+      this._userScrollAt = 0;
+      this._userDragging = false;
     }
 
     connected() {
       injectStyles();
       this._buildDOM();
+    }
+
+    disconnected() {
+      if (this._resizeObserver) this._resizeObserver.disconnect();
+      this._resizeObserver = null;
+      if (this._scrollFrame) cancelAnimationFrame(this._scrollFrame);
+      this._scrollFrame = 0;
+      if (this._onPointerUp) document.removeEventListener('pointerup', this._onPointerUp);
+      this._onPointerUp = null;
     }
 
     // Imperative DOM management — don't re-render
@@ -150,20 +282,103 @@
         <div class="lex-chat-thread-scroller" data-scroller>
           <div class="lex-chat-thread-container" data-container></div>
           <div class="lex-chat-thread-anchor" data-anchor></div>
-        </div>`;
+        </div>
+        <button type="button" class="lex-chat-jump-latest" data-jump-latest hidden aria-label="Jump to latest message">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+          <span>Jump to latest</span>
+        </button>`;
 
       this._scroller = this.querySelector('[data-scroller]');
       this._container = this.querySelector('[data-container]');
       this._anchor = this.querySelector('[data-anchor]');
+      this._jumpBtn = this.querySelector('[data-jump-latest]');
+      this._follow = ScrollFollow.initialState();
 
-      // Scroll-to-top detection for pagination
+      if (this._jumpBtn) {
+        this._jumpBtn.addEventListener('click', () => this._applyFollow({ type: 'jump' }));
+      }
+
       if (this._scroller) {
+        // Remember the person's own scrolling input so a scroll event can
+        // be told apart from layout moving scrollTop.
+        const markUserScroll = () => { this._userScrollAt = Date.now(); };
+        this._scroller.addEventListener('wheel', markUserScroll, { passive: true });
+        this._scroller.addEventListener('touchmove', markUserScroll, { passive: true });
+        this.addEventListener('keydown', (e) => {
+          if (USER_SCROLL_KEYS.indexOf(e.key) !== -1) markUserScroll();
+        });
+        this._scroller.addEventListener('pointerdown', (e) => {
+          // Scrollbar drag: the pointer lands on the scroller itself.
+          if (e.target === this._scroller) this._userDragging = true;
+        });
+        if (this._onPointerUp) document.removeEventListener('pointerup', this._onPointerUp);
+        this._onPointerUp = () => {
+          if (this._userDragging) markUserScroll();
+          this._userDragging = false;
+        };
+        document.addEventListener('pointerup', this._onPointerUp);
+
         this._scroller.addEventListener('scroll', () => {
+          const userInitiated = this._userDragging || (Date.now() - this._userScrollAt) < USER_SCROLL_WINDOW_MS;
+          if (userInitiated && !this._userDragging) this._userScrollAt = Date.now();
+          this._applyFollow({ type: 'scroll', userInitiated });
+          // Scroll-to-top detection for pagination
           if (this._scroller.scrollTop < 20 && this.hasMore && !this.loading) {
             this.emit('lex-thread-scroll-top');
           }
-        });
+        }, { passive: true });
       }
+
+      // Any growth (streamed text, cards appended straight into the
+      // container, status lines) or a resized viewport (full screen,
+      // composer growing) keeps the newest content in view while following.
+      if (this._resizeObserver) this._resizeObserver.disconnect();
+      if (typeof ResizeObserver === 'function' && this._scroller && this._container) {
+        this._resizeObserver = new ResizeObserver(() => this._applyFollow({ type: 'content' }));
+        this._resizeObserver.observe(this._container);
+        this._resizeObserver.observe(this._scroller);
+      }
+    }
+
+    _metrics() {
+      const el = this._scroller;
+      return el ? { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight } : null;
+    }
+
+    _applyFollow(event) {
+      const result = ScrollFollow.nextFollowState(
+        this._follow,
+        Object.assign({ metrics: this._metrics() }, event),
+        this.scrollThreshold
+      );
+      this._follow = result.state;
+      if (this._jumpBtn) this._jumpBtn.hidden = !result.showJump;
+      if (result.scroll) this._scheduleScrollToBottom(event.type === 'jump' ? 'smooth' : 'instant');
+    }
+
+    _scrollToEnd(behavior) {
+      const el = this._scroller;
+      // 'instant' overrides a page-level scroll-behavior: smooth, so a
+      // streaming reply does not chase a stale animation target.
+      if (typeof el.scrollTo === 'function') el.scrollTo({ top: el.scrollHeight, behavior: behavior || 'instant' });
+      else el.scrollTop = el.scrollHeight;
+    }
+
+    _scheduleScrollToBottom(behavior) {
+      if (!this._scroller) return;
+      // A hidden window runs no animation frames; scroll now so the newest
+      // content is in view when the person comes back.
+      if (typeof document !== 'undefined' && document.hidden) {
+        this._scrollToEnd('instant');
+        return;
+      }
+      if (this._scrollFrame) cancelAnimationFrame(this._scrollFrame);
+      this._scrollFrame = requestAnimationFrame(() => {
+        this._scrollFrame = 0;
+        // The person may have scrolled up since this was queued.
+        if (!this._follow.following || !this._scroller) return;
+        this._scrollToEnd(behavior);
+      });
     }
 
     // ---------------------------------------------------------------------------
@@ -210,10 +425,9 @@
         this._lastAssistantMsg = msg;
       }
 
-      // User messages always scroll; assistant uses smart scroll
-      if (role === 'user' || this._isNearBottom()) {
-        this.scrollToBottom();
-      }
+      // Sending brings the sent message into view and resumes following;
+      // other rows follow only if the person has not scrolled up.
+      this._applyFollow({ type: role === 'user' ? 'send' : 'content' });
 
       return msg;
     }
@@ -244,6 +458,7 @@
       this._container.appendChild(msg);
       this._messages.push(msg);
       this._lastAssistantMsg = msg;
+      this._applyFollow({ type: 'content' });
 
       return msg;
     }
@@ -254,10 +469,7 @@
     updateLastAssistantMessage(chunk) {
       if (this._lastAssistantMsg) {
         this._lastAssistantMsg.appendContent(chunk);
-
-        if (this._isNearBottom()) {
-          this.scrollToBottom();
-        }
+        this._applyFollow({ type: 'content' });
       }
     }
 
@@ -267,6 +479,7 @@
     finalizeLastMessage(meta = {}) {
       if (this._lastAssistantMsg) {
         this._lastAssistantMsg.finalize(meta);
+        this._applyFollow({ type: 'content' });
       }
     }
 
@@ -283,15 +496,12 @@
     }
 
     /**
-     * Scroll to bottom.
+     * Scroll to bottom. force resumes following (e.g. a loaded conversation);
+     * otherwise it scrolls only while the thread is following.
      */
     scrollToBottom(force) {
       if (!this._scroller) return;
-      if (force || this._isNearBottom()) {
-        requestAnimationFrame(() => {
-          this._scroller.scrollTop = this._scroller.scrollHeight;
-        });
-      }
+      this._applyFollow({ type: force ? 'jump' : 'content' });
     }
 
     /**
@@ -301,6 +511,7 @@
       this._messages = [];
       this._lastAssistantMsg = null;
       if (this._container) this._container.innerHTML = '';
+      this._applyFollow({ type: 'reset' });
     }
 
     /**
@@ -357,9 +568,11 @@
     // Internal
     // ---------------------------------------------------------------------------
 
+    /** True while the thread follows the newest content (the person has
+     *  not scrolled up). Callers that append rows check this. */
     _isNearBottom() {
       if (!this._scroller) return true;
-      return this._scroller.scrollHeight - this._scroller.scrollTop - this._scroller.clientHeight < this.scrollThreshold;
+      return this._follow.following;
     }
   }
 

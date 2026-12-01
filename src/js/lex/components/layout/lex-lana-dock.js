@@ -1751,7 +1751,12 @@
         btn.title = label;
         btn.innerHTML = on ? RESTORE_SVG : MAXIMIZE_SVG;
       }
-      if (on) this._mountSidePanel();
+      if (on) {
+        this._mountSidePanel();
+        // Full screen gives the conversation the height: RECENTS folds to
+        // its header, which still opens on click.
+        this._collapseRecentsDropdown();
+      }
       if (this._sidePanelEl && typeof this._sidePanelEl.setActive === 'function') this._sidePanelEl.setActive(on);
       if (!(opts && opts.silent)) this.emit('lex-lana-dock-fullscreen', { fullscreen: on });
     }

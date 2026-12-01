@@ -174,7 +174,7 @@ test('the actual thread removes an older action whenever a user or assistant row
   for (const role of ['user', 'assistant', 'streaming_assistant']) {
     const prior = { setContinuationAction: jest.fn() };
     const thread = { _container: w.document.createElement('div'), _messages: [prior], _lastAssistantMsg: prior,
-      _isNearBottom: () => false, scrollToBottom: jest.fn() };
+      _isNearBottom: () => false, scrollToBottom: jest.fn(), _applyFollow: jest.fn() };
     if (role === 'streaming_assistant') proto.startAssistantMessage.call(thread);
     else proto.addMessage.call(thread, role, 'New message.');
     expect(prior.setContinuationAction).toHaveBeenCalledWith(null);

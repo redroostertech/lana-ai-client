@@ -92,6 +92,32 @@ describe('lex-lana-dock full screen', () => {
     expect(page.inert).toBe(false);
   });
 
+  test('entering full screen folds RECENTS so the conversation gets the height', () => {
+    jest.useFakeTimers();
+    try {
+      const { dock } = loadDock();
+      dock._collapsed = false;
+      const list = { classList: { add: jest.fn() } };
+      const chevron = { classList: { remove: jest.fn() } };
+      const threads = {
+        _props: { collapsed: false },
+        _reflectToAttribute: jest.fn(),
+        querySelector: (sel) => (sel === '.lct-list' ? list : sel === '.lct-chevron' ? chevron : null)
+      };
+      dock._panelEl = { _threadsEl: threads };
+
+      dock.toggleFullscreen();
+      jest.runOnlyPendingTimers();
+
+      expect(threads._props.collapsed).toBe(true);
+      expect(threads._reflectToAttribute).toHaveBeenCalledWith('collapsed', true);
+      expect(list.classList.add).toHaveBeenCalledWith('collapsed');
+      expect(chevron.classList.remove).toHaveBeenCalledWith('open');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('navigating exits full screen', () => {
     const { dock } = loadDock();
     dock._collapsed = false;
