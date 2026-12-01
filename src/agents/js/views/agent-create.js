@@ -770,6 +770,16 @@
     return bag;
   }
 
+  function stemWord(word) {
+    return String(word).replace(/ies$/, 'y').replace(/(ing|ed|es|s)$/, '').replace(/e$/, '');
+  }
+
+  function stemBag(bag) {
+    var out = {};
+    Object.keys(bag).forEach(function (w) { out[stemWord(w)] = true; });
+    return out;
+  }
+
   function allTemplateToolNames(templates) {
     var bag = {};
     for (var i = 0; i < templates.length; i++) {
@@ -798,17 +808,34 @@
       if (explicit[lowerTool] || haystack.indexOf(lowerTool) !== -1 || haystack.indexOf(spacedTool) !== -1) matchedTools.push(tool);
     }
 
+    // Score each starting point by the words it shares with the request. Words most starting points use
+    // count for little, words in its name count double, and the total is scaled by description length so a
+    // long description does not win by size alone. Word endings are trimmed so "documents" meets "document".
+    var stemmed = stemBag(sourceTokens);
+    var profiles = templates.map(function (template) {
+      return {
+        template: template,
+        name: stemBag(uniqueMeaningfulTokens([template.slug, template.name].join(' '))),
+        all: stemBag(uniqueMeaningfulTokens([template.slug, template.name, template.description, (template.allowed_tools || []).map(toolName).join(' ')].join(' ')))
+      };
+    });
+    var docFreq = {};
+    profiles.forEach(function (profile) { Object.keys(profile.all).forEach(function (w) { docFreq[w] = (docFreq[w] || 0) + 1; }); });
     var best = null;
     var bestScore = -1;
-    for (var j = 0; j < templates.length; j++) {
-      var template = templates[j];
-      var templateText = [template.slug, template.name, template.description, (template.allowed_tools || []).map(toolName).join(' ')].join(' ');
-      var templateTokens = uniqueMeaningfulTokens(templateText);
+    for (var j = 0; j < profiles.length; j++) {
+      var profile = profiles[j];
+      var template = profile.template;
+      var words = Object.keys(profile.all);
       var score = 0;
-      var keys = Object.keys(templateTokens);
-      for (var n = 0; n < keys.length; n++) if (sourceTokens[keys[n]]) score += 1;
+      for (var n = 0; n < words.length; n++) {
+        var w = words[n];
+        if (!stemmed[w]) continue;
+        score += Math.log(1 + profiles.length / docFreq[w]) * (profile.name[w] ? 2 : 1);
+      }
+      score = words.length ? score / Math.sqrt(words.length) : 0;
       var allowed = (template.allowed_tools || []).map(toolName);
-      for (var m = 0; m < matchedTools.length; m++) if (allowed.indexOf(matchedTools[m]) !== -1) score += 4;
+      for (var m = 0; m < matchedTools.length; m++) if (allowed.indexOf(matchedTools[m]) !== -1) score += 1;
       if (score > bestScore) { best = template; bestScore = score; }
     }
     if (!best && templates.length) best = templates[0];
