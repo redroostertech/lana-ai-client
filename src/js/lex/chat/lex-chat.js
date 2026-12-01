@@ -2913,6 +2913,12 @@
           description: 'Published by your firm. LANA treats it as how your firm works, ahead of other documents.'
         };
       }
+      if (sourceType === 'matter_note') {
+        return {
+          label: 'Matter note',
+          description: 'A note on this matter, written by your firm. LANA quotes what the author wrote; it is not a document.'
+        };
+      }
       if (source === 'domain_pack' || sourceType === 'domain_pack') {
         return {
           label: 'Legal authority',
