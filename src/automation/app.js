@@ -91,6 +91,8 @@ function readCanonicalUser() {
 
 const state = {
   token: readCanonicalToken(),
+  // Set once the user picks what to build; the saved draft is then not restored.
+  builderChoiceMade: false,
   user: readCanonicalUser(),
   apiBaseUrl: (window.api && window.api.baseUrl) || '',
   links: null,
@@ -1622,6 +1624,10 @@ async function onAppInput(event) {
  */
 function gotoBuilder(templateId, automationId) {
   const context = createContext();
+  // An explicit choice (editing an automation, a template, or a fresh New
+  // Automation) wins over the saved onboarding draft, which used to be merged
+  // back over it once the builder's reference data finished loading.
+  state.builderChoiceMade = true;
 
   if (automationId) {
     // Edit mode — reset to a clean base state first, then load automation async.
@@ -2260,6 +2266,7 @@ async function loadOnboardingState() {
 }
 
 function restoreOnboardingDraft() {
+  if (state.builderChoiceMade) return;
   const draft = state.onboardingState?.builder_draft;
   if (!draft || !Object.keys(draft).length) return;
 

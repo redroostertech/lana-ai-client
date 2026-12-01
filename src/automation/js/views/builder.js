@@ -578,7 +578,12 @@ export function configIsValid(builder) {
 
 export function syncBuilderJson(context) {
   const selectedTemplate = getSelectedTemplate(context);
-  const existingConfig = parseBuilderConfig(context.state.builder.customJson);
+  // An empty customJson means nothing has been built yet (a template was just
+  // chosen). parseBuilderConfig('') returns {}, which used to count as a saved
+  // config and replaced the template's steps with none.
+  const existingConfig = context.state.builder.customJson
+    ? parseBuilderConfig(context.state.builder.customJson)
+    : null;
   const useOverdueReminder = isOverdueInvoiceReminderTemplate(selectedTemplate) || isOverdueInvoiceReminderConfig(existingConfig);
   const compiled = useOverdueReminder
     ? compileOverdueReminderConfig(context.state.builder, selectedTemplate)
@@ -2897,7 +2902,9 @@ function hydrateTemplateConfig(baseConfig, form) {
     delete config.trigger.schedule;
   }
 
-  if (Array.isArray(config.actions)) {
+  // The builder's message field overrides a template's prompt and note only
+  // when the user wrote one; an empty message keeps the template's own words.
+  if (Array.isArray(config.actions) && String(form.message || '').trim()) {
     config.actions = config.actions.map((action) => {
       const nextAction = { ...action, config: { ...(action.config || {}) } };
 
