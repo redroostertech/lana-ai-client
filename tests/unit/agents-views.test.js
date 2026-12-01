@@ -437,6 +437,32 @@ describe('agent-detail view: editing and teaching helpers', () => {
 // activity-detail.js
 // ---------------------------------------------------------------------------
 
+describe('activity-detail view: a Document Reviewer redline', () => {
+  let testApi;
+  beforeAll(() => {
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: String } };
+    ['src/js/shared/redline-flag.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    testApi = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+  });
+  const redline = (action) => ({ kind: 'redline', status: 'proposed',
+    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record' } });
+
+  test('a flag reads "Flag for the attorney" with its suggested wording, never as proposed language', () => {
+    const html = testApi.renderTypedArtifactPayload(redline('flag'));
+    expect(html).toContain('label="Flag for the attorney"');
+    expect(html).toContain('Suggested wording');
+    expect(html).toContain('no record was named as governing it');
+    expect(html).not.toContain('Proposed language');
+  });
+
+  test('an edit still reads as proposed language (control arm)', () => {
+    const html = testApi.renderTypedArtifactPayload(redline('edit'));
+    expect(html).toContain('Proposed language');
+    expect(html).not.toContain('Flag for the attorney');
+  });
+});
+
 describe('activity-detail view: an artifact that proposes tasks and notes', () => {
   const proposal = {
     title: 'Funding follow-ups', tasks: [{ title: 'Get the IRA letter', priority: 'high',
