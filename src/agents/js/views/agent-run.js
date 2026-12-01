@@ -639,7 +639,7 @@
     // Any artifact that proposes tasks and notes lists them with their rule and record chips.
     var proposal = global.LanaProposalOutline ? global.LanaProposalOutline.outline(artifact.payload || artifact.content_jsonb) : null;
     if (proposal) {
-      var line = global.LanaProposalOutline.stateLine({ status: getArtifactState(state, artifact) });
+      var line = global.LanaProposalOutline.stateLine({ status: getArtifactState(state, artifact), kind: artifact.kind });
       var href = line.state === 'applied' ? global.LanaProposalOutline.tasksHref(artifact.matter_id, '../') : '';
       var stateHtml = '';
       if (href) {

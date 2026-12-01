@@ -46,6 +46,9 @@ test('html escapes model text and shows both sections', () => {
 
 test('stateLine and tasksHref', () => {
   expect(P.stateLine({ status: 'applied' }).state).toBe('applied');
+  expect(P.stateLine({ status: 'applied' }).text).toBe('Applied. The tasks and notes are on the matter.');
+  // A matter plan's milestones are not created, so its line says they stay in the plan.
+  expect(P.stateLine({ status: 'applied', kind: 'matter_plan' })).toEqual({ state: 'applied', text: expect.stringContaining('Milestones stay in the plan') });
   expect(P.stateLine({ status: 'approved' }).text).toContain('Apply it from the agent run');
   expect(P.stateLine({ status: 'proposed' })).toEqual({ state: 'pending', text: '' });
   expect(P.stateLine(null).state).toBe('pending');

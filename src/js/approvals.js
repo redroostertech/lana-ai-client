@@ -930,7 +930,7 @@
         again.addEventListener('click', function () {
           again.loading = true;
           _applyProposalAgain(payload).then(function (next) {
-            if (next && next.status === 'applied' && typeof Lex !== 'undefined' && Lex.Toast) Lex.Toast.success('Applied. The tasks and notes are on the matter.');
+            if (next && next.status === 'applied' && typeof Lex !== 'undefined' && Lex.Toast) Lex.Toast.success(outline.stateLine(next).text);
             draw(next || artifact);
           });
         });
