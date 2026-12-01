@@ -250,10 +250,10 @@
     var path = String(target.path || '');
     if (ns === 'participant') {
       var role = path.split('.')[0];
-      if (!role || role === 'client') return { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter' };
-      return { id: 'contact:' + role, action: 'add_contact', text: 'Add the ' + words(role) + ' as a contact on this matter' };
+      if (!role || role === 'client') return { id: 'contact:client', action: 'add_contact', role: 'client', text: 'Add the client as a contact on this matter' };
+      return { id: 'contact:' + role, action: 'add_contact', role: role, text: 'Add the ' + words(role) + ' as a contact on this matter' };
     }
-    if (ns === 'contact') return { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter' };
+    if (ns === 'contact') return { id: 'contact:client', action: 'add_contact', role: 'client', text: 'Add the client as a contact on this matter' };
     if (ns === 'fee') return { id: 'fee', action: 'show_fees', text: 'Add the fee: link the signed letter or record the fee in Fees and payments' };
     if (ns === 'payment') return { id: 'payment', action: 'create_steps', text: 'Create payment steps for this matter' };
     if (ns === 'deal') return { id: 'deal', action: '', text: 'Link the won deal to this matter' };
@@ -264,7 +264,7 @@
     return null;
   }
 
-  /** [{ id, action, text, fields: [labels] }] for one letter's missing fields. */
+  /** [{ id, action, role?, text, fields: [labels] }] for one letter's missing fields (role: the contact role add_contact links). */
   function fillSuggestions(letter, fieldMap) {
     var l = letter || {};
     var values = l.values || {};
@@ -277,7 +277,10 @@
       var target = targets[f.key] || held.target || null;
       var hint = target ? suggestionFor(target) : null;
       if (!hint) return;
-      if (!byId[hint.id]) { byId[hint.id] = { id: hint.id, action: hint.action, text: hint.text, fields: [] }; order.push(hint.id); }
+      if (!byId[hint.id]) {
+        byId[hint.id] = hint.role ? { id: hint.id, action: hint.action, role: hint.role, text: hint.text, fields: [] } : { id: hint.id, action: hint.action, text: hint.text, fields: [] };
+        order.push(hint.id);
+      }
       byId[hint.id].fields.push(f.label || humanize(f.key));
     });
     return order.map(function (id) { return byId[id]; });

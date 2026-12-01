@@ -2807,9 +2807,9 @@
   }
 
 
-  function runLetterSuggestion(action, matter) {
+  function runLetterSuggestion(action, matter, detail) {
     var payments = document.getElementById('matterPaymentsHost');
-    if (action === 'add_contact') { openAddContactModal(matter.matter_id); return; }
+    if (action === 'add_contact') { addLetterContact(matter.matter_id, (detail && detail.role) || 'client'); return; }
     if (action === 'edit_matter') { openEditMatterModal(matter); return; }
     if (action === 'assign_matter') {
       var current = (currentMatterData && currentMatterData.matter) || matter;
@@ -2848,7 +2848,7 @@
       }),
       onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
       // "To fill the missing values" buttons, generated per letter from its field map.
-      onSuggest: function (action) { runLetterSuggestion(action, matter); }
+      onSuggest: function (action, detail) { runLetterSuggestion(action, matter, detail); }
     });
   }
 
@@ -6010,6 +6010,18 @@
   // =========================================================================
   // Contact Modal Handlers
   // =========================================================================
+
+  // A letter's missing person: link a contact the firm already has, with the
+  // letter's role (the client as primary); creating a new one is the fallback.
+  function addLetterContact(matterId, role) {
+    var picker = window.ContactSearchModal;
+    if (!picker || typeof picker.open !== 'function') { openAddContactModal(matterId); return; }
+    picker.open(matterId, {
+      role: role,
+      isPrimary: role === 'client',
+      onCreateNew: function () { openAddContactModal(matterId); }
+    });
+  }
 
   function openAddContactModal(matterId) {
     var modal = document.getElementById('contactModal');

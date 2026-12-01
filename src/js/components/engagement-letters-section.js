@@ -67,7 +67,8 @@
 
   function suggestionHtml(h, model, view, primary) {
     var button = h.action && typeof view.onSuggest === 'function'
-      ? '<lex-btn variant="' + (primary ? 'primary' : 'secondary') + '" size="sm" data-el-suggest="' + esc(h.action) + '" data-el-suggest-letter="' + esc(model.id) + '">' + esc(SUGGEST_BUTTON[h.action] || 'Open') + '</lex-btn>'
+      ? '<lex-btn variant="' + (primary ? 'primary' : 'secondary') + '" size="sm" data-el-suggest="' + esc(h.action) + '" data-el-suggest-letter="' + esc(model.id) + '"'
+        + (h.role ? ' data-el-suggest-role="' + esc(h.role) + '"' : '') + '>' + esc(SUGGEST_BUTTON[h.action] || 'Open') + '</lex-btn>'
       : '';
     return '<div class="el-step' + (primary ? ' el-step--next' : '') + '"><div class="el-step__text">'
       + (primary ? '<span class="el-step__eyebrow">Next step</span>' : '')
@@ -351,7 +352,9 @@
         if (linkBtn) { linkSigned(linkBtn.getAttribute('data-el-link')); return; }
         var suggestBtn = target.closest('[data-el-suggest]');
         if (suggestBtn && typeof o.onSuggest === 'function') {
-          o.onSuggest(suggestBtn.getAttribute('data-el-suggest'), { letterId: suggestBtn.getAttribute('data-el-suggest-letter') });
+          var detail = { letterId: suggestBtn.getAttribute('data-el-suggest-letter') };
+          if (suggestBtn.getAttribute('data-el-suggest-role')) detail.role = suggestBtn.getAttribute('data-el-suggest-role');
+          o.onSuggest(suggestBtn.getAttribute('data-el-suggest'), detail);
           return;
         }
         var draftBtn = target.closest('[data-el-draft]');

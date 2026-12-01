@@ -270,11 +270,11 @@ describe('what to add so missing values fill (generated from each letter\'s fiel
       ['attorney_name', 'matter', 'assigned_user_name'], ['spouse_full_name', 'participant', 'spouse.full_name'], ['note', null]]);
     const letter = { missing_fields: missing('client_full_name', 'total_fee', 'deposit_amount', 'final_amount', 'client_email', 'attorney_name', 'spouse_full_name', 'note'), values: {} };
     expect(L.fillSuggestions(letter, fieldMap)).toEqual([
-      { id: 'contact:client', action: 'add_contact', text: 'Add the client as a contact on this matter', fields: ['client full name', 'client email'] },
+      { id: 'contact:client', action: 'add_contact', role: 'client', text: 'Add the client as a contact on this matter', fields: ['client full name', 'client email'] },
       { id: 'fee', action: 'show_fees', text: 'Add the fee: link the signed letter or record the fee in Fees and payments', fields: ['total fee'] },
       { id: 'payment', action: 'create_steps', text: 'Create payment steps for this matter', fields: ['deposit amount', 'final amount'] },
       { id: 'matter:assignee', action: 'assign_matter', text: 'Assign this matter to someone', fields: ['attorney name'] },
-      { id: 'contact:spouse', action: 'add_contact', text: 'Add the spouse as a contact on this matter', fields: ['spouse full name'] },
+      { id: 'contact:spouse', action: 'add_contact', role: 'spouse', text: 'Add the spouse as a contact on this matter', fields: ['spouse full name'] },
     ]);
   });
 
@@ -317,6 +317,9 @@ describe('what to add so missing values fill (generated from each letter\'s fiel
     // Adding the contact and assigning the matter both have a button.
     expect(buttons).toHaveLength(2);
     buttons[0].click();
-    expect(onSuggest).toHaveBeenCalledWith('add_contact', { letterId: 'l-1' });
+    // The role the contact is added with comes back too, so the picker links the client.
+    expect(onSuggest).toHaveBeenCalledWith('add_contact', { letterId: 'l-1', role: 'client' });
+    buttons[1].click();
+    expect(onSuggest).toHaveBeenLastCalledWith('assign_matter', { letterId: 'l-1' });
   });
 });
