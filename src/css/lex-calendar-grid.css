@@ -234,7 +234,14 @@ lex-calendar-grid {
   height: 12px;
 }
 
+/* The title keeps the room; the second label only takes what is left. */
+.lex-cal-event--task .lex-cal-event-title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .lex-cal-event-detail {
+  flex: 1 1 0;
   min-width: 0;
   color: var(--lex-text-secondary);
   font-weight: 400;
