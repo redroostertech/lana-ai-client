@@ -765,13 +765,7 @@
       var self = this;
       setTimeout(function () {
         var t = self._panelEl && self._panelEl._threadsEl;
-        if (!t) return;
-        t._props.collapsed = true;
-        if (typeof t._reflectToAttribute === 'function') t._reflectToAttribute('collapsed', true);
-        var list = t.querySelector('.lct-list');
-        var chevron = t.querySelector('.lct-chevron');
-        if (list) list.classList.add('collapsed');
-        if (chevron) chevron.classList.remove('open');
+        if (t && typeof t.setCollapsed === 'function') t.setCollapsed(true);
       }, 150);
     }
 

@@ -97,22 +97,14 @@ describe('lex-lana-dock full screen', () => {
     try {
       const { dock } = loadDock();
       dock._collapsed = false;
-      const list = { classList: { add: jest.fn() } };
-      const chevron = { classList: { remove: jest.fn() } };
-      const threads = {
-        _props: { collapsed: false },
-        _reflectToAttribute: jest.fn(),
-        querySelector: (sel) => (sel === '.lct-list' ? list : sel === '.lct-chevron' ? chevron : null)
-      };
+      const threads = { setCollapsed: jest.fn() };
       dock._panelEl = { _threadsEl: threads };
 
       dock.toggleFullscreen();
       jest.runOnlyPendingTimers();
 
-      expect(threads._props.collapsed).toBe(true);
-      expect(threads._reflectToAttribute).toHaveBeenCalledWith('collapsed', true);
-      expect(list.classList.add).toHaveBeenCalledWith('collapsed');
-      expect(chevron.classList.remove).toHaveBeenCalledWith('open');
+      // lex-chat-threads owns its fold (setCollapsed); the dock only asks.
+      expect(threads.setCollapsed).toHaveBeenCalledWith(true);
     } finally {
       jest.useRealTimers();
     }
