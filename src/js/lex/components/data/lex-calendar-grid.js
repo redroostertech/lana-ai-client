@@ -27,7 +27,9 @@
                                    bottom edge, to resize); start/end are ISO
      lex-calendar-create { day, minutes|null, allDay }
                                    an empty time slot (or a month day) was chosen
-     lex-calendar-day { day }      "more" in a month cell was chosen
+     lex-calendar-day { day }      "more" in a month cell, or a day's
+                                   "+N tasks" (more than three tasks on a day
+                                   outside the day view), was chosen
    Requires: js/time-utils.js (LanaTime), js/calendar/calendar-layout.js.
 */
 
@@ -62,9 +64,23 @@
       };
     }
 
+    // The items drawn: the day view lists every task; the other views show
+    // the first few tasks of a day and a "+N tasks" item for the rest.
+    _shownItems() {
+      const L = window.LanaCalendarLayout;
+      const items = this.items || [];
+      return this.view === 'day' ? items : L.limitDayTasks(items, { timeZone: this.timeZone || 'UTC' });
+    }
+
     _layout() {
       const L = window.LanaCalendarLayout;
-      return L.layout({ days: this.days || [], timeZone: this.timeZone || 'UTC', events: this.items || [] });
+      return L.layout({ days: this.days || [], timeZone: this.timeZone || 'UTC', events: this._shownItems() });
+    }
+
+    // A day's "+N tasks": opens that day (lex-calendar-day, as "more" does).
+    _moreTasks(item, extra, attrs = '') {
+      return `<button type="button" class="lex-cal-event lex-cal-event--task lex-cal-task-more ${extra}" data-cal-more="${this.escapeHtml(item.day)}"${attrs}
+          aria-label="${this.escapeHtml(item.title + ' on ' + this._dayHeading(item.day).full)}">${this.escapeHtml(item.title)}</button>`;
     }
 
     _dayHeading(day) {
@@ -134,7 +150,7 @@
       const L = window.LanaCalendarLayout;
       const T = window.LanaTime;
       const month = days[Math.min(days.length - 1, 7)];
-      const result = L.monthLayout({ days, month, timeZone: this.timeZone || 'UTC', events: this.items || [],
+      const result = L.monthLayout({ days, month, timeZone: this.timeZone || 'UTC', events: this._shownItems(),
         capacity: this.monthCapacity > 0 ? this.monthCapacity : undefined });
       this._byKey = {};
       const weekdays = days.slice(0, 7).map((day) => `<div class="lex-cal-month-weekday" role="columnheader">${this.escapeHtml(this._dayHeading(day).weekday)}</div>`).join('');
@@ -145,6 +161,7 @@
             const key = 'm' + w + '-' + d + '-' + i;
             this._byKey[key] = entry.event;
             const item = entry.event;
+            if (item.kind === 'task-more') return this._moreTasks(item, 'lex-cal-month-item lex-cal-month-item--bar');
             const when = item.is_all_day ? 'all day' : this._timeRange(item);
             const startLabel = item.is_all_day || entry.continuesBefore ? '' : new Intl.DateTimeFormat('en-US', { timeZone: this.timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(item.start));
             return `<button type="button" class="${this._eventClasses(item, ['lex-cal-month-item', item.is_all_day || entry.continuesBefore || entry.continuesAfter ? 'lex-cal-month-item--bar' : ''])}" data-cal-key="${key}"
@@ -197,6 +214,9 @@
         const key = 'a' + i;
         this._byKey[key] = bar.event;
         const item = bar.event;
+        if (item.kind === 'task-more') {
+          return this._moreTasks(item, 'lex-cal-allday-bar', ` data-col="${bar.firstColumn}" data-span="${bar.span}" data-lane="${bar.lane}"`);
+        }
         return `<button type="button" class="${this._eventClasses(item, ['lex-cal-allday-bar'])}" data-cal-key="${key}"
             data-col="${bar.firstColumn}" data-span="${bar.span}" data-lane="${bar.lane}"
             title="${this._tooltip(item, 'all day')}" aria-label="${this.escapeHtml(this._eventLabel(item, 'all day'))}">

@@ -105,7 +105,8 @@ lex-calendar-grid {
 .lex-cal-allday-track {
   display: grid;
   grid-template-columns: repeat(var(--cal-days, 7), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--cal-lanes, 1), 24px);
+  /* A lane grows when a task title wraps to its second line. */
+  grid-template-rows: repeat(var(--cal-lanes, 1), minmax(24px, auto));
   gap: 2px;
   padding: 4px 2px;
   min-width: 0;
@@ -232,6 +233,36 @@ lex-calendar-grid {
 .lex-cal-task-mark svg {
   width: 12px;
   height: 12px;
+}
+
+/* In the day and week all-day row a task title wraps to two lines, then
+   ends with an ellipsis. */
+.lex-cal-allday-bar.lex-cal-event--task {
+  align-items: flex-start;
+}
+
+.lex-cal-allday-bar.lex-cal-event--task .lex-cal-event-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.lex-cal-allday-bar.lex-cal-event--task .lex-cal-task-mark {
+  margin-top: 1px;
+}
+
+/* A day's "+N tasks": opens that day. */
+.lex-cal-task-more {
+  justify-content: center;
+  color: var(--lex-text-secondary);
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+  outline: 1px dashed color-mix(in srgb, var(--cal-color) 55%, transparent);
+  outline-offset: -1px;
 }
 
 /* The title keeps the room; the second label only takes what is left. */

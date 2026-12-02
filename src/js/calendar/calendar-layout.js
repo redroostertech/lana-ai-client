@@ -110,6 +110,60 @@
     return { startDay: startDay, endDay: endDay };
   }
 
+  var DAY_TASK_LIMIT = 3;
+
+  /**
+   * At most `max` tasks (items of kind 'task') per day; a day with more
+   * keeps its first `max` in the given order and gets one item of kind
+   * 'task-more' ("+N tasks") for the rest, which opens that day. Every other
+   * item passes through unchanged.
+   *
+   * @param {Array<Object>} events - grid items (tasks: all-day, one day each)
+   * @param {{ timeZone?: string, max?: number }} [options]
+   * @returns {Array<Object>}
+   */
+  function limitDayTasks(events, options) {
+    var T = time();
+    var opts = options || {};
+    var timeZone = opts.timeZone || T.SYSTEM_TIME_ZONE;
+    var max = Number.isFinite(opts.max) ? Math.max(0, Math.floor(opts.max)) : DAY_TASK_LIMIT;
+    var seen = {};
+    var hidden = {};
+    var order = [];
+    var kept = (events || []).filter(function (event) {
+      if (!event || event.kind !== 'task') return true;
+      var day = allDaySpan(event, timeZone).startDay;
+      seen[day] = (seen[day] || 0) + 1;
+      if (seen[day] <= max) return true;
+      if (!hidden[day]) order.push(day);
+      hidden[day] = (hidden[day] || 0) + 1;
+      return false;
+    });
+    return kept.concat(order.map(function (day) {
+      var next = T.addPlainDays(day, 1);
+      return {
+        id: 'task-more-' + day,
+        kind: 'task-more',
+        day: day,
+        count: hidden[day],
+        title: '+' + hidden[day] + (hidden[day] === 1 ? ' task' : ' tasks'),
+        start: T.startOfDayInTimeZone(day, timeZone).toISOString(),
+        end: T.startOfDayInTimeZone(next, timeZone).toISOString(),
+        is_all_day: true,
+        start_date: day,
+        end_date: next,
+        variant: 'mine',
+        colorSlot: 0,
+        readOnly: true
+      };
+    }));
+  }
+
+  // A day's "+N tasks" item sorts after everything else on that day.
+  function moreLast(a, b) {
+    return (a.kind === 'task-more' ? 1 : 0) - (b.kind === 'task-more' ? 1 : 0);
+  }
+
   // The timed segment of an event on one day, or null when it does not fall there.
   function timedSegment(event, day, timeZone, dayStartMs, nextDayStartMs) {
     var T = time();
@@ -250,7 +304,7 @@
       });
     }
     bars.sort(function (a, b) {
-      return a.firstColumn - b.firstColumn || b.span - a.span || String(a.event.id || '').localeCompare(String(b.event.id || ''));
+      return a.firstColumn - b.firstColumn || moreLast(a.event, b.event) || b.span - a.span || String(a.event.id || '').localeCompare(String(b.event.id || ''));
     });
     var laneEnds = [];
     bars.forEach(function (bar) {
@@ -304,7 +358,7 @@
       return span ? { event: event, startDay: span.startDay, endDay: span.endDay, startMs: ms(event.start) } : null;
     }).filter(Boolean).sort(function (a, b) {
       var allDayFirst = (b.event.is_all_day ? 1 : 0) - (a.event.is_all_day ? 1 : 0);
-      return allDayFirst || a.startMs - b.startMs || String(a.event.id || '').localeCompare(String(b.event.id || ''));
+      return allDayFirst || moreLast(a.event, b.event) || a.startMs - b.startMs || String(a.event.id || '').localeCompare(String(b.event.id || ''));
     });
     var cells = days.map(function (day) {
       var touching = spans.filter(function (span) { return span.startDay <= day && span.endDay > day; });
@@ -446,6 +500,8 @@
     viewDays: viewDays,
     monthStart: monthStart,
     monthLayout: monthLayout,
+    limitDayTasks: limitDayTasks,
+    DAY_TASK_LIMIT: DAY_TASK_LIMIT,
     monthCapacity: monthCapacity,
     initialScrollMinutes: initialScrollMinutes,
     complementMinutes: complementMinutes,

@@ -260,3 +260,35 @@ describe('lex-calendar-grid', () => {
     });
   });
 });
+
+describe('lex-calendar-grid tasks', () => {
+  const task = (n, day) => ({ id: 'task-' + n, kind: 'task', title: 'Task ' + n, detail: 'Ellis estate', is_all_day: true,
+    start_date: day, end_date: '2026-11-19', readOnly: true, variant: 'mine', badge: { label: 'Task', kind: 'task' } });
+  const week = ['2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21'];
+
+  test('the week shows three of a day\'s five tasks, styled as tasks, and "+2 tasks" opens that day', async () => {
+    const { w, grid } = await mount({ timeZone: 'UTC', view: 'week', days: week,
+      items: [1, 2, 3, 4, 5].map((n) => task(n, '2026-11-18')) });
+    expect(grid.querySelectorAll('.lex-cal-allday-bar.lex-cal-event--task[data-cal-key]')).toHaveLength(3);
+    expect(grid.querySelector('.lex-cal-allday-bar .lex-cal-event-detail').textContent).toBe('Ellis estate');
+    const more = grid.querySelector('.lex-cal-task-more');
+    expect(more.textContent.trim()).toBe('+2 tasks');
+    expect(more.style.getPropertyValue('--cal-col-start')).toBe('4');
+    const days = [];
+    grid.addEventListener('lex-calendar-day', (e) => days.push(e.detail.day));
+    more.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    expect(days).toEqual(['2026-11-18']);
+  });
+
+  test('the day view lists every task; the month view keeps the same "+N tasks" rule', async () => {
+    const items = [1, 2, 3, 4, 5].map((n) => task(n, '2026-11-18'));
+    const day = await mount({ timeZone: 'UTC', view: 'day', days: ['2026-11-18'], items });
+    expect(day.grid.querySelectorAll('.lex-cal-event--task[data-cal-key]')).toHaveLength(5);
+    expect(day.grid.querySelector('.lex-cal-task-more')).toBeNull();
+    const monthDays = Array.from({ length: 42 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10));
+    const month = await mount({ timeZone: 'UTC', view: 'month', days: monthDays, items, monthCapacity: 10 });
+    const cell = month.grid.querySelector('.lex-cal-month-cell[data-day="2026-11-18"], [role="gridcell"][data-day="2026-11-18"]');
+    expect(cell.querySelectorAll('.lex-cal-event--task[data-cal-key]')).toHaveLength(3);
+    expect(cell.querySelector('.lex-cal-task-more').getAttribute('data-cal-more')).toBe('2026-11-18');
+  });
+});
