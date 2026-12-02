@@ -196,7 +196,7 @@
     }
     var trace = el('ingestionTrace');
     if (trace) {
-      trace.live = !Model.isTerminal(progress.status);
+      trace.live = !Model.isTerminal(progress.status) || Model.awaitsDetails(progress);
       trace.steps = Model.traceSteps(progress);
     }
     var note = el('ingestionNote');
@@ -299,7 +299,8 @@
     // A ready file opens plain, unless it is one of a set just uploaded.
     if (!state.lastShown && !Model.shouldShow(progress) && !inUploadSet()) return;
     setProgress(progress);
-    if (!Model.isTerminal(progress.status)) streamJob(run, progress.job_id);
+    // A ready file whose details are still being read keeps listening for them.
+    if (!Model.isTerminal(progress.status) || Model.awaitsDetails(progress)) streamJob(run, progress.job_id);
   }
 
   async function retry() {

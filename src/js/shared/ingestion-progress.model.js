@@ -33,17 +33,46 @@
     return map;
   }
 
-  function detailsLine(step) {
+  var DETAIL_KINDS = [
+    ['people_count', 'person', 'people'],
+    ['organization_count', 'organization', 'organizations'],
+    ['place_count', 'place', 'places'],
+    ['date_count', 'date', 'dates'],
+    ['amount_count', 'amount', 'amounts'],
+    ['citation_count', 'citation', 'citations']
+  ];
+
+  function countsLine(step) {
     var parts = [];
-    var people = count(step.people_count);
-    var dates = count(step.date_count);
-    var amounts = count(step.amount_count);
-    var citations = count(step.citation_count);
-    if (people) parts.push(plural(people, 'person', 'people'));
-    if (dates) parts.push(plural(dates, 'date', 'dates'));
-    if (amounts) parts.push(plural(amounts, 'amount', 'amounts'));
-    if (citations) parts.push(plural(citations, 'citation', 'citations'));
+    DETAIL_KINDS.forEach(function (kind) {
+      var n = count(step[kind[0]]);
+      if (n) parts.push(plural(n, kind[1], kind[2]));
+    });
     return parts.length ? 'Found ' + parts.join(', ') : 'No names, dates or amounts found';
+  }
+
+  var READING_DETAILS = 'Reading names, places and dates';
+
+  /* The details LANA found. details_found is the quick keyword pass at
+     ingest; when it says a full read follows (reading_follows), the counts
+     come from details_read, which Chef records when that read is done,
+     usually after the file is ready. Citations only come from the quick
+     pass. A read that ended without them (unread) falls back to it. */
+  function detailsLine(steps) {
+    var found = steps.details_found || {};
+    var read = steps.details_read;
+    if (read && !read.unread) {
+      return countsLine(Object.assign({}, read, { citation_count: found.citation_count }));
+    }
+    if (found.reading_follows && !read) return READING_DETAILS;
+    return countsLine(found);
+  }
+
+  /** A full read of the details is still to come for this job. */
+  function awaitsDetails(progress) {
+    var steps = stepsByStage(progress);
+    return Boolean(steps.details_found && steps.details_found.reading_follows && !steps.details_read)
+      && !(progress && (progress.status === 'failed' || progress.status === 'cancelled'));
   }
 
   var SAFETY = {
@@ -72,7 +101,7 @@
       id: 'details',
       label: 'Finding key details',
       done: ['details_found'],
-      detail: function (s) { return s.details_found ? detailsLine(s.details_found) : ''; }
+      detail: function (s) { return s.details_found ? detailsLine(s) : ''; }
     },
     {
       id: 'safety',
@@ -164,6 +193,9 @@
         if (failed) item.message = 'This step did not finish';
         else if (row.running) item.message = row.running(progress && progress.live) || '';
       }
+      // The full read of the details runs on after the rest of the file:
+      // its row keeps running until Chef records it.
+      if (row.id === 'details' && done && awaitsDetails(progress)) item.status = 'running';
       return item;
     });
     if (finished) rows.push({ id: 'ready', label: 'Ready', status: 'completed', message: 'Ask LANA about this file' });
@@ -235,7 +267,8 @@
     headline: headline,
     pageMap: pageMap,
     parseEvents: parseEvents,
-    isTerminal: isTerminal
+    isTerminal: isTerminal,
+    awaitsDetails: awaitsDetails
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

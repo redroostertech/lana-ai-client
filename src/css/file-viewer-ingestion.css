@@ -219,12 +219,57 @@
   }
 }
 
-/* Narrow windows: the panel goes under the file, as the review rail does. */
-@media (max-width: 900px) {
+/* Next to the review rail (a DOCX): one side column, the panel above the
+   rail, instead of a third column that squeezed the file until its Display
+   row ran under the panel. Each half scrolls on its own. Sized from the
+   content area (the fv-body container on .file-viewer-main), like the rail,
+   so the app sidebar and the Ask LANA dock are accounted for. */
+@container fv-body (min-width: 820px) {
+  .file-viewer-body:has(> .file-viewer-ingestion:not(.hidden)):has(> .file-viewer-review-rail:not(.hidden)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    /* The panel takes what it needs up to half the height; the rail the rest. */
+    grid-template-rows: fit-content(50%) minmax(0, 1fr);
+  }
+
+  .file-viewer-body:has(> .file-viewer-ingestion:not(.hidden)):has(> .file-viewer-review-rail:not(.hidden)) > .file-viewer-content-column {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    min-height: 0;
+  }
+
+  .file-viewer-body:has(> .file-viewer-review-rail:not(.hidden)) > .file-viewer-ingestion {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 0;
+    padding: 16px;
+    gap: 12px;
+    border-left: 0;
+    border-bottom: 1px solid var(--lex-border-primary);
+  }
+
+  .file-viewer-body:has(> .file-viewer-ingestion:not(.hidden)) > .file-viewer-review-rail {
+    grid-column: 2;
+    grid-row: 2;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 0;
+  }
+}
+
+/* Too narrow for side columns (the same breakpoint that stacks the review
+   rail): the panel goes under the file at its own height. */
+@container fv-body (max-width: 819px) {
   .file-viewer-ingestion {
     width: auto;
+    min-width: 0;
     max-width: none;
     flex: 0 0 auto;
+    overflow: visible;
     border-left: 0;
     border-top: 1px solid var(--lex-border-primary);
   }

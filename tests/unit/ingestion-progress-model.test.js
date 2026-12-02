@@ -66,6 +66,28 @@ describe('the rows', () => {
     expect(rows[2].message).toBe('Found text that looks like instructions. LANA will not follow it.');
   });
 
+  test('key details come from LANA\'s full read when one follows: reading until it lands, then its counts (control: no read follows, the quick pass stands)', () => {
+    const quick = { stage: 'details_found', at: at(2), people_count: 0, citation_count: 1, reading_follows: true };
+    const base = [{ stage: 'extracting_text', at: at(0) }, { stage: 'extraction_complete', at: at(1) }, quick];
+    const waiting = job('completed', base);
+    expect(Model.awaitsDetails(waiting)).toBe(true);
+    const row = (progress) => Model.traceSteps(progress).find((r) => r.id === 'details');
+    expect(row(waiting)).toEqual(expect.objectContaining({ status: 'running', message: 'Reading names, places and dates' }));
+    expect(row(job('processing', base)).message).toBe('Reading names, places and dates');
+
+    const read = job('completed', base.concat([{ stage: 'details_read', at: at(9), people_count: 3, organization_count: 1, place_count: 5, date_count: 0 }]));
+    expect(Model.awaitsDetails(read)).toBe(false);
+    expect(row(read)).toEqual(expect.objectContaining({ status: 'completed', message: 'Found 3 people, 1 organization, 5 places, 1 citation' }));
+
+    const unread = job('completed', base.concat([{ stage: 'details_read', at: at(9), unread: true }]));
+    expect(row(unread)).toEqual(expect.objectContaining({ status: 'completed', message: 'Found 1 citation' }));
+
+    const plain = job('completed', [{ stage: 'extracting_text', at: at(0) }, { stage: 'details_found', at: at(2) }]);
+    expect(Model.awaitsDetails(plain)).toBe(false);
+    expect(row(plain).message).toBe('No names, dates or amounts found');
+    expect(Model.awaitsDetails(job('failed', base))).toBe(false);
+  });
+
   test('search made elsewhere (cloud firms) says it finishes in the background', () => {
     const rows = Model.traceSteps(job('processing', [{ stage: 'extracting_text', at: at(0) }, { stage: 'embeddings_deferred', at: at(1), chunk_count: 4 }]));
     expect(rows.find((r) => r.id === 'search')).toEqual(expect.objectContaining({ status: 'completed', message: 'Search finishes in the background' }));

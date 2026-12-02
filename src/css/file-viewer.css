@@ -1471,6 +1471,13 @@ button.file-viewer-review-release:focus-visible {
   background: transparent;
 }
 
+/* A page wider than the pane (a side rail or the processing panel is open)
+   starts at its left edge and scrolls, instead of being centered with its
+   left margin cut off where no scroll can reach it. */
+.file-viewer-editor-host .le-pagestack {
+  align-items: safe center;
+}
+
 .file-viewer-editor-host.file-viewer-editor-host--final .le-page del,
 .file-viewer-editor-host.file-viewer-editor-host--final .le-page [data-rev-type="del"] {
   display: none;
