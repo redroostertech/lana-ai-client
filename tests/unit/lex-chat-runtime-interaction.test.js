@@ -298,3 +298,22 @@ describe('approval for a tool on a third-party MCP server', () => {
     dom.window.close();
   });
 });
+
+// 2026-12-02, "one card after another": answering the first card's reply
+// stream brings the next change's card; it is shown under the first and
+// answered on its own, once (side panel and full chat share lex-chat).
+test('a second card arriving on the first card\'s reply stream is shown and answered on its own', async () => {
+  const { dom, w, chat, container, render, interaction } = setup();
+  chat._insertRuntimeInteraction(interaction);
+  render.mock.calls[0][0].dispatchEvent(new w.CustomEvent('lex-decision', { bubbles: true, detail: { value: 'approve' } }));
+  await new Promise(resolve => setImmediate(resolve));
+  const next = { id: 'int-2', task_id: 'runtime-1', kind: 'approval', status: 'pending', prompt: 'Create task "Call Jordan"?' };
+  chat._handleEvent({ type: 'interaction_required', interaction: next }, true);
+  expect(container.querySelectorAll('[data-runtime-interaction]')).toHaveLength(2);
+  expect(render.mock.calls[1][1][0]).toMatchObject({ prompt: next.prompt });
+  render.mock.calls[1][0].dispatchEvent(new w.CustomEvent('lex-decision', { bubbles: true, detail: { value: 'reject' } }));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(chat.send).toHaveBeenCalledTimes(2);
+  expect(chat.send).toHaveBeenLastCalledWith('Decline', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-2', value: { decision: 'reject' } } });
+  dom.window.close();
+});
