@@ -2947,6 +2947,18 @@ class ApiClient {
    * @param {Object} updates - Task updates (title, description, notes, status, priority, due_date, assigned_to_user_id)
    * @returns {Promise<Object>} Updated task
    */
+  /**
+   * What assigning a task on this matter to this person does about their
+   * access: whether saving also shares the matter with them, and whether the
+   * caller may (js/shared/task-assignee-access.js words it).
+   * @param {string} matterId
+   * @param {string} userId
+   * @returns {Promise<Object>} { status, data: { share_needed, can_assign, user_name, notice } }
+   */
+  async getTaskAssigneeAccess(matterId, userId) {
+    return this.get(`/api/v1/matters/${encodeURIComponent(matterId)}/tasks/assignee-access?user_id=${encodeURIComponent(userId)}`);
+  }
+
   async updateTask(taskId, updates) {
     return this.patch(`/api/v1/matters/tasks/${taskId}`, updates);
   }

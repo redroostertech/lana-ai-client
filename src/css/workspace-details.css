@@ -157,3 +157,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The line under the task Assignee field that says saving also shares the
+   matter with the assignee (js/shared/task-assignee-access.js). */
+.task-assignee-access-notice {
+  margin-top: var(--lex-space-sm);
+}

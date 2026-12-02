@@ -288,6 +288,8 @@
             <lex-select id="taskAssignedTo" label="Assignee" placeholder="Unassigned"
               options='[{"value":"","label":"Unassigned"}]'>
             </lex-select>
+            <!-- js/shared/task-assignee-access.js: says when saving also shares the matter with the assignee. -->
+            <div id="taskAssigneeAccessNotice" class="task-assignee-access-notice" role="status" hidden></div>
           </div>
         </div>
 
@@ -1052,6 +1054,7 @@
   <script src="js/components/engagement-template-setup.js"></script>
   <script src="js/components/template-upload.js"></script>
   <script src="js/shared/matter-assignee.js"></script>
+  <script src="js/shared/task-assignee-access.js"></script>
   <script src="js/shared/data-fixes.js"></script>
   <script src="js/user-picker-modal.js"></script>
   <script src="js/shared/matter-payments.js"></script>

@@ -7185,11 +7185,54 @@
       if (dropdown) {
         dropdown.options = optionsList;
         dropdown.value = selectedUserId || currentUserId || '';
+        taskAssigneeInitial = dropdown.value;
+        showTaskAssigneeNotice(null);
+        if (!dropdown.dataset.accessCheck) {
+          dropdown.dataset.accessCheck = '1';
+          dropdown.addEventListener('lex-change', checkTaskAssigneeAccess);
+        }
       }
     } catch (err) {
       console.error('Failed to load users for task assignment:', err);
       Lex.Toast.error('Failed to load users');
     }
+  }
+
+  // The assignee's access to the matter (js/shared/task-assignee-access.js):
+  // the server says whether saving also shares the matter with them, and
+  // the form says so before the person saves.
+  var taskAssigneeInitial = '';
+  var taskAssigneeCheck = 0;
+  function showTaskAssigneeNotice(notice) {
+    var box = document.getElementById('taskAssigneeAccessNotice');
+    if (!box) return;
+    box.replaceChildren();
+    box.hidden = !notice;
+    if (!notice) return;
+    var line = document.createElement('lex-text');
+    line.setAttribute('tag', 'p');
+    line.setAttribute('size', 'body-sm');
+    line.setAttribute('variant', notice.blocking ? 'danger' : 'secondary');
+    line.setAttribute('icon', notice.blocking ? 'alert-triangle' : 'info');
+    line.textContent = notice.text;
+    box.appendChild(line);
+  }
+  async function checkTaskAssigneeAccess() {
+    var access = window.LanaTaskAssigneeAccess;
+    var dropdown = document.getElementById('taskAssignedTo');
+    var next = dropdown ? dropdown.value : '';
+    var check = ++taskAssigneeCheck;
+    if (!access || !currentTaskMatterId || !access.needsCheck(taskAssigneeInitial, next)) { showTaskAssigneeNotice(null); return; }
+    try {
+      var answer = await api.getTaskAssigneeAccess(currentTaskMatterId, next);
+      if (check === taskAssigneeCheck) showTaskAssigneeNotice(access.noticeFor(answer));
+    } catch (err) {
+      console.warn('Could not check the assignee access:', err);
+      if (check === taskAssigneeCheck) showTaskAssigneeNotice(null);
+    }
+  }
+  function taskSavedMessage(base, response) {
+    return window.LanaTaskAssigneeAccess ? window.LanaTaskAssigneeAccess.savedMessage(base, response) : base;
   }
 
   function setTaskModalMode(isEdit) {
@@ -7466,7 +7509,7 @@
 
       closeTaskModal();
       if (!generateSuggestions) {
-        Lex.Toast.success('Task created');
+        Lex.Toast.success(taskSavedMessage('Task created.', createdResponse));
       } else if (suggestionState && suggestionState.status === 'failed') {
         Lex.Toast.error('Task created, but LANA could not start suggestions. You can add subtasks yourself.');
       } else {
@@ -7521,8 +7564,8 @@
     setTaskButtonsBusy(document.getElementById('taskSubmitBtn'), 'Updating...');
 
     try {
-      await api.updateTask(taskId, taskData);
-      Lex.Toast.success('Task updated successfully');
+      var updatedResponse = await api.updateTask(taskId, taskData);
+      Lex.Toast.success(taskSavedMessage('Task updated.', updatedResponse));
       var modal = document.getElementById('taskModal');
       if (modal) modal.open = false;
       await refreshCurrentMatter();

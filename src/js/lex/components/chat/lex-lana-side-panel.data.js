@@ -592,6 +592,8 @@
       view.text = change && view.label
         ? 'Approved. LANA ' + (str(change.operation) || 'made') + ' the ' + humanize(view.entityType).toLowerCase() + ' "' + view.label + '".'
         : 'Approved. LANA made the change.';
+      // A task assignment that shared the matter with its assignee says so.
+      if (change && str(change.shared_with)) { view.text += ' It also shared this matter with ' + str(change.shared_with) + '.'; }
       return view;
     }
     view.ok = false;

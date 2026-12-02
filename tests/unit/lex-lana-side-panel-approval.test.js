@@ -127,4 +127,9 @@ test('approvalOutcome words what the server recorded', () => {
   expect(D.approvalOutcome(decided('approved', { status: 'failed', error: { message: 'The matter is closed.' } }).approval))
     .toMatchObject({ ok: false, text: 'Approved, but the change did not go through. The matter is closed.' });
   expect(D.approvalOutcome(decided('expired').approval).text).toBe('This approval expired. Nothing was changed.');
+  // An assignment that shared the matter with its assignee says so; one that did not, nothing more.
+  const shared = { ...DONE, entity_change: { ...DONE.entity_change, operation: 'updated', shared_with: 'Riley Chen' } };
+  expect(D.approvalOutcome(decided('approved', shared).approval).text)
+    .toBe('Approved. LANA updated the task "Follow up on missing client deliverables". It also shared this matter with Riley Chen.');
+  expect(D.approvalOutcome(decided('approved', DONE).approval).text).toBe('Approved. LANA created the task "Follow up on missing client deliverables".');
 });
