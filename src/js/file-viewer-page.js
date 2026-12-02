@@ -5249,6 +5249,9 @@
       });
       state.editorInstance = editor;
       state.editorMode = 'view';
+      // Pages wider than the pane scale down to fit it (js/shared/page-fit.js).
+      if (state.pageFit) state.pageFit.detach();
+      state.pageFit = window.LanaPageFit ? window.LanaPageFit.attach(host) : null;
 
       editor.on('annotation-selected', function (detail) {
         // The cited-passage highlight has no review card.

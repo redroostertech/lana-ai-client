@@ -1476,6 +1476,8 @@ button.file-viewer-review-release:focus-visible {
    left margin cut off where no scroll can reach it. */
 .file-viewer-editor-host .le-pagestack {
   align-items: safe center;
+  /* Scaled down to the pane width by js/shared/page-fit.js; never above 1. */
+  zoom: var(--le-page-fit, 1);
 }
 
 .file-viewer-editor-host.file-viewer-editor-host--final .le-page del,

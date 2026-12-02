@@ -58,6 +58,7 @@
   var officeReviewFocus = null;
   var officeEditorFileId = '';
   var officeEditorHostEl = null;
+  var officeEditorPageFit = null;
   var embedToolbarSelectionRanges = null;
   var fallbackDocSelectionRange = null;
   var templateVariableMenuState = null;
@@ -1192,6 +1193,9 @@
         officeEditorInstance = mountedEditor;
         officeEditorFileId = file.id;
         officeEditorHostEl = host;
+        // Pages wider than the pane scale down to fit it (js/shared/page-fit.js).
+        if (officeEditorPageFit) officeEditorPageFit.detach();
+        officeEditorPageFit = window.LanaPageFit ? window.LanaPageFit.attach(host) : null;
         if (typeof mountedEditor.on === 'function') {
           mountedEditor.on('document-loaded', function (event) {
             if (editorForFile(file) !== mountedEditor) return;

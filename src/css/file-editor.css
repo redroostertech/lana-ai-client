@@ -3473,3 +3473,9 @@
   overflow: hidden;
   pointer-events: none;
 }
+
+/* A page wider than the editor pane scales down to fit (js/shared/page-fit.js
+   sets --le-page-fit); it is never shown larger than its real size. */
+.office-lana-editor-host .le-pagestack {
+  zoom: var(--le-page-fit, 1);
+}
