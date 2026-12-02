@@ -132,3 +132,39 @@ describe('navigation and labels', () => {
     expect(M.zoneNote({ time_zone: 'America/Denver', time_zone_source: 'firm' })).toContain('firm time zone');
   });
 });
+
+describe('tasks on the calendar', () => {
+  const withTasks = {
+    time_zone: 'America/Indiana/Indianapolis',
+    events: [],
+    tasks: [
+      { id: 'T-1', title: 'Draft the Pour-Over Will', status: 'pending', start: '2026-12-05T05:00:00.000Z', end: '2026-12-06T05:00:00.000Z',
+        is_all_day: true, start_date: '2026-12-05', end_date: '2026-12-06', matter: { id: 'm-1', matter_id: 'MATT-00025', name: 'Ellis estate' } },
+      { id: 'T-2', title: 'File the deed', status: 'complete', start: '2026-12-06T05:00:00.000Z', end: '2026-12-07T05:00:00.000Z',
+        is_all_day: true, start_date: '2026-12-06', end_date: '2026-12-07', matter: null }
+    ]
+  };
+
+  test('each task is a read-only all-day item styled as a task, with its matter as the second label', () => {
+    const [draft, deed] = M.taskGridItems(withTasks);
+    expect(draft).toMatchObject({ id: 'task-T-1', kind: 'task', taskId: 'T-1', title: 'Draft the Pour-Over Will',
+      detail: 'Ellis estate', is_all_day: true, start_date: '2026-12-05', end_date: '2026-12-06',
+      readOnly: true, badge: { label: 'Task', kind: 'task' }, status: null, eventId: null });
+    // A done task is drawn struck through, like a completed event.
+    expect(deed).toMatchObject({ detail: '', status: 'completed', taskStatus: 'complete' });
+    // Events and tasks never share a key, so the grid keeps both.
+    expect(M.toGridItems(withTasks, VIEWER)).toEqual([]);
+  });
+
+  test('a task opens the task, scoped to its matter; an event never takes the task path', () => {
+    const [draft, deed] = M.taskGridItems(withTasks);
+    expect(M.taskHref(draft)).toBe('my-tasks.html?task=T-1&matter_id=MATT-00025');
+    expect(M.taskHref(deed)).toBe('my-tasks.html?task=T-2');
+    expect(M.taskHref(M.toGridItems(agenda, VIEWER)[0])).toBeNull();
+  });
+
+  test('an agenda from a server without tasks maps to no task items', () => {
+    expect(M.taskGridItems({ events: [] })).toEqual([]);
+    expect(M.taskGridItems(null)).toEqual([]);
+  });
+});

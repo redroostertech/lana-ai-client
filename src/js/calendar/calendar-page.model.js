@@ -115,6 +115,54 @@
     });
   }
 
+  var TASK_DONE = ['complete', 'completed'];
+
+  /**
+   * One grid item per task in the agenda (agenda.tasks: the viewer's tasks
+   * due in the range, each an all-day item on its due day). Read only, and
+   * marked kind 'task' so the grid styles it as a task, not a meeting, with
+   * its matter as the second label.
+   */
+  function taskGridItems(agenda) {
+    var data = agenda || {};
+    return (data.tasks || []).map(function (task) {
+      var matter = task.matter || null;
+      return {
+        id: 'task-' + task.id,
+        kind: 'task',
+        taskId: task.id,
+        eventId: null,
+        start: task.start,
+        end: task.end,
+        is_all_day: task.is_all_day !== false,
+        start_date: task.start_date || null,
+        end_date: task.end_date || null,
+        title: task.title || '(No title)',
+        detail: matter ? (matter.name || matter.matter_id || '') : '',
+        variant: 'mine',
+        colorSlot: 0,
+        badge: { label: 'Task', kind: 'task' },
+        readOnly: true,
+        recurring: false,
+        status: TASK_DONE.indexOf(task.status) !== -1 ? 'completed' : null,
+        taskStatus: task.status || null,
+        organizer: '',
+        matter: matter,
+        userIds: [],
+        busy: false,
+        source: null
+      };
+    });
+  }
+
+  /** Where a task item opens: the task itself (my-tasks.html opens it by id, scoped to its matter). */
+  function taskHref(item) {
+    if (!item || item.kind !== 'task' || !item.taskId) return null;
+    var matterCode = item.matter && item.matter.matter_id;
+    return 'my-tasks.html?task=' + encodeURIComponent(item.taskId)
+      + (matterCode ? '&matter_id=' + encodeURIComponent(matterCode) : '');
+  }
+
   /**
    * Options for the coworker picker (lex-select multiple): members other
    * than the viewer, then people from connected apps who are not linked to a
@@ -201,6 +249,8 @@
     BUSY_LABEL: BUSY_LABEL,
     peopleIndex: peopleIndex,
     toGridItems: toGridItems,
+    taskGridItems: taskGridItems,
+    taskHref: taskHref,
     openTargetFor: openTargetFor,
     coworkerOptions: coworkerOptions,
     selectedUserIds: selectedUserIds,

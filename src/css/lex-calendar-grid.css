@@ -19,6 +19,7 @@ lex-calendar-grid {
   --cal-person-3: var(--lex-chart-color-4);
   --cal-person-4: var(--lex-chart-color-5);
   --cal-person-5: var(--lex-chart-color-6);
+  --cal-task: var(--lex-chart-color-8);
 }
 
 .lex-cal-grid {
@@ -205,6 +206,41 @@ lex-calendar-grid {
   );
   color: var(--lex-text-secondary);
   cursor: default;
+}
+
+/* A task's due date: not a meeting. Outlined, with a check marker, in the
+   task color whoever's task it is. */
+.lex-cal-event--task {
+  --cal-color: var(--cal-task);
+  background: var(--lex-bg-elevated);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cal-color) 45%, transparent);
+}
+
+.lex-cal-event--task:hover {
+  background: color-mix(in srgb, var(--cal-color) 10%, var(--lex-bg-elevated));
+}
+
+.lex-cal-task-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-right: 3px;
+  vertical-align: -1px;
+  color: var(--cal-color);
+}
+
+.lex-cal-task-mark svg {
+  width: 12px;
+  height: 12px;
+}
+
+.lex-cal-event-detail {
+  min-width: 0;
+  color: var(--lex-text-secondary);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lex-cal-event--past-status .lex-cal-event-title {

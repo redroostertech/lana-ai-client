@@ -1,6 +1,7 @@
 /* Calendar - page controller for calendar.html.
    Standalone page (not routed). Day, work week, week and month views of the viewer's agenda
-   (LANA events and connected-app appointments), with chosen coworkers' busy
+   (LANA events, connected-app appointments and the viewer's tasks due in
+   the range), with chosen coworkers' busy
    time on top. The backend decides what each viewer may see: a coworker's
    event the viewer could not open arrives as a busy block with no title.
 
@@ -113,7 +114,7 @@
     var hours = WorkHours && state.view !== 'month' ? WorkHours.segmentsForDays(state.workHours, days, currentZone()) : null;
     grid.workHours = hours;
     grid.scrollMinutes = hours ? WorkHours.scrollMinutes(hours, days, currentZone()) : null;
-    grid.items = agenda ? Model.toGridItems(agenda, state.viewerId) : [];
+    grid.items = agenda ? Model.toGridItems(agenda, state.viewerId).concat(Model.taskGridItems(agenda)) : [];
     renderLegend(agenda);
     setText('calZoneNote', agenda ? Model.zoneNote(agenda) : '');
   }
@@ -191,6 +192,12 @@
   function openEvent(item) {
     var drawer = el('calEventDrawer');
     if (!drawer || !item) return;
+    // A task opens the task itself.
+    var taskHref = Model.taskHref(item);
+    if (taskHref) {
+      if (window.Lex && window.Lex.Nav) window.Lex.Nav.go(taskHref);
+      return;
+    }
     drawer.heading = item.title;
     setText('calDetailWhen', formatWhen(item));
     setText('calDetailSource', item.busy ? 'Not shared with you' : (item.badge ? item.badge.label : 'LANA'));

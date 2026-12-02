@@ -13,9 +13,12 @@
      grid.days = ['2026-11-15', ..., '2026-11-21'];
      grid.items = [{ id, start, end, is_all_day, start_date, end_date, title,
                      variant: 'mine'|'coworker'|'busy', colorSlot, badge: { label, kind }|null,
-                     readOnly, organizer, status, recurring, recurrenceText }];
+                     readOnly, organizer, status, recurring, recurrenceText,
+                     kind: 'task' (a task's due date, not a meeting)|undefined,
+                     detail: a second label, such as the task's matter }];
      A repeating event's occurrence shows a small repeat marker; its rule in
-     words is in the tooltip and the label.
+     words is in the tooltip and the label. A task shows a check marker and
+     its own style (lex-cal-event--task).
 
    Events:
      lex-calendar-open { item }    an event is chosen (click, Enter or Space)
@@ -83,11 +86,12 @@
       const classes = ['lex-cal-event', 'lex-cal-event--' + (item.variant || 'mine'), 'lex-cal-person-' + (Number(item.colorSlot) || 0)];
       if (item.readOnly) classes.push('lex-cal-event--readonly');
       if (item.status === 'no_show' || item.status === 'completed') classes.push('lex-cal-event--past-status');
+      if (item.kind === 'task') classes.push('lex-cal-event--task');
       return classes.concat(extra || []).join(' ');
     }
 
     _eventLabel(item, when) {
-      const parts = [item.title, when];
+      const parts = [item.kind === 'task' ? 'Task: ' + item.title : item.title, item.detail, when];
       if (item.badge) parts.push(item.badge.label);
       if (item.recurring) parts.push(item.recurrenceText || 'repeats');
       if (item.organizer) parts.push('Organizer ' + item.organizer);
@@ -97,7 +101,20 @@
 
     // Native tooltip: the full title and time, for titles cut short.
     _tooltip(item, when) {
-      return this.escapeHtml([item.title, when, item.recurring ? item.recurrenceText : ''].filter(Boolean).join(', '));
+      return this.escapeHtml([item.title, item.detail, when, item.recurring ? item.recurrenceText : ''].filter(Boolean).join(', '));
+    }
+
+    // A task's check marker before the title.
+    _taskMarker(item) {
+      if (item.kind !== 'task') return '';
+      const icons = window.Lex && window.Lex.Icons;
+      const svg = icons && icons.has && icons.has('square-check') ? String(icons['square-check'].size(12)) : '';
+      return `<span class="lex-cal-task-mark" aria-hidden="true">${svg}</span>`;
+    }
+
+    // The second label (a task's matter) after the title.
+    _detail(item) {
+      return item.detail ? `<span class="lex-cal-event-detail">${this.escapeHtml(item.detail)}</span>` : '';
     }
 
     // The small marker on an occurrence of a repeating event.
@@ -133,7 +150,7 @@
             return `<button type="button" class="${this._eventClasses(item, ['lex-cal-month-item', item.is_all_day || entry.continuesBefore || entry.continuesAfter ? 'lex-cal-month-item--bar' : ''])}" data-cal-key="${key}"
                 title="${this._tooltip(item, when)}" aria-label="${this.escapeHtml(this._eventLabel(item, when))}">
               ${startLabel ? `<span class="lex-cal-event-time">${this.escapeHtml(startLabel)}</span>` : ''}
-              ${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>
+              ${this._taskMarker(item)}${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>${this._detail(item)}
             </button>`;
           }).join('');
           const more = cell.more ? `<button type="button" class="lex-cal-month-more" data-cal-more="${this.escapeHtml(cell.day)}">${cell.more} more</button>` : '';
@@ -184,7 +201,7 @@
             data-col="${bar.firstColumn}" data-span="${bar.span}" data-lane="${bar.lane}"
             title="${this._tooltip(item, 'all day')}" aria-label="${this.escapeHtml(this._eventLabel(item, 'all day'))}">
           ${bar.continuesBefore ? '<span class="lex-cal-continues" aria-hidden="true">&lsaquo;</span>' : ''}
-          ${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>
+          ${this._taskMarker(item)}${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>${this._detail(item)}
           ${bar.continuesAfter ? '<span class="lex-cal-continues" aria-hidden="true">&rsaquo;</span>' : ''}
         </button>`;
       }).join('');
@@ -208,7 +225,7 @@
               data-top="${seg.top}" data-bottom="${seg.bottom}" data-column="${seg.column}" data-columns="${seg.columns}" data-span="${seg.span || 1}"
               data-day-index="${dayIndex}"${draggable ? ' data-draggable="true"' : ''}
               title="${this._tooltip(item, when)}" aria-label="${this.escapeHtml(this._eventLabel(item, when))}">
-            <span class="lex-cal-event-title">${this._repeatMarker(item)}${this.escapeHtml(item.title)}</span>
+            <span class="lex-cal-event-title">${this._taskMarker(item)}${this._repeatMarker(item)}${this.escapeHtml(item.title)}</span>${short ? '' : this._detail(item)}
             <span class="lex-cal-event-time">${this.escapeHtml(when)}</span>${short ? '' : this._badge(item)}
             ${draggable && !seg.continuesAfter ? '<span class="lex-cal-resize" data-cal-resize aria-hidden="true"></span>' : ''}
           </button>`;
