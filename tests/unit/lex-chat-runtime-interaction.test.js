@@ -331,3 +331,34 @@ test('a which-task question shows every task and "None of these", and sends the 
   expect(chat.send).toHaveBeenCalledWith('None of these', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-1', value: { choice_id: 'none' } } });
   dom.window.close();
 });
+
+test('a page without the block renderer loads it and the two blocks next to lex-chat, then draws the approval', async () => {
+  const dom = new JSDOM('<!doctype html><head></head><body></body>', { runScripts: 'outside-only', url: 'lana-app://app/public_html/workspace-details.html' });
+  const w = dom.window;
+  class LexElement extends w.EventTarget { emit() {} }
+  w.Lex = { LexElement, Chat: { assetBase: 'lana-app://app/public_html/js/lex/' }, ChatFormat: {} };
+  w.eval(fs.readFileSync(path.resolve(__dirname, '../../src/js/lex/chat/lex-chat.js'), 'utf8'));
+  const chat = new w.Lex.Chat.LexChat();
+  const container = w.document.createElement('div');
+  chat._threadEl = { _container: container, scrollToBottom: jest.fn() };
+  chat.conversationId = 'conversation-1';
+  chat.send = jest.fn().mockResolvedValue(true);
+  chat._insertRuntimeInteraction({ id: 'int-1', task_id: 'runtime-1', kind: 'approval', status: 'pending', prompt: 'Schedule "Signing"?' });
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  const scripts = () => [...w.document.head.querySelectorAll('script')];
+  // Each script is asked for in turn; "loading" one here registers what the real file does.
+  await flush();
+  expect(scripts().map(s => s.src)).toEqual(['lana-app://app/public_html/js/lex/lex.ai.js']);
+  const registry = { _s: {}, register(type) { this._s[type] = {}; }, get(type) { return this._s[type] || null; } };
+  const render = jest.fn();
+  w.Lex.SchemaRegistry = registry; w.Lex.BlockRenderer = { render };
+  scripts()[0].onload(); await flush();
+  expect(scripts()[1].src).toBe('lana-app://app/public_html/js/lex/blocks/decision.block.js');
+  registry.register('decision'); scripts()[1].onload(); await flush();
+  expect(scripts()[2].src).toBe('lana-app://app/public_html/js/lex/blocks/form-collect.block.js');
+  expect(render).not.toHaveBeenCalled();
+  registry.register('form_collect'); scripts()[2].onload(); await flush(); await flush();
+  expect(container.children).toHaveLength(1);
+  expect(render.mock.calls[0][1][0]).toMatchObject({ type: 'decision', options: [{ label: 'Approve', value: 'approve' }, { label: 'Decline', value: 'reject' }] });
+  dom.window.close();
+});

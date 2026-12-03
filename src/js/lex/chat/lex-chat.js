@@ -12,6 +12,43 @@
   const Chat = global.Lex.Chat || {};
   if (!LexElement) { console.error('[lex-chat] LexElement not loaded'); return; }
 
+  // A runtime interaction (an approval's Approve and Decline, a "which one?"
+  // choice, a form) is drawn with the Lex block renderer and its decision and
+  // form_collect blocks. Most pages that host a chat do not load them (the
+  // matter page did not: its approval cards never showed, 2026-12-02), so the
+  // chat loads them itself the first time an interaction arrives. They sit
+  // next to this file: js/lex/lex.ai.js and js/lex/blocks/.
+  const LEX_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
+    ? new URL('../', document.currentScript.src).href : null;
+  const RUNTIME_BLOCKS = Object.freeze([
+    { file: 'lex.ai.js', loaded: () => Boolean(global.Lex.BlockRenderer && global.Lex.SchemaRegistry) },
+    { file: 'blocks/decision.block.js', loaded: () => Boolean(global.Lex.SchemaRegistry && global.Lex.SchemaRegistry.get('decision')) },
+    { file: 'blocks/form-collect.block.js', loaded: () => Boolean(global.Lex.SchemaRegistry && global.Lex.SchemaRegistry.get('form_collect')) }
+  ]);
+  function runtimeBlocksReady() {
+    if (!global.Lex.BlockRenderer) return false;
+    // A renderer with no registry of its own draws the blocks it is given.
+    return !global.Lex.SchemaRegistry || RUNTIME_BLOCKS.every(block => block.loaded());
+  }
+  let runtimeBlocksLoad = null;
+  function loadRuntimeBlocks() {
+    if (runtimeBlocksReady()) return Promise.resolve(true);
+    const base = Chat.assetBase || LEX_BASE;
+    if (!base || typeof document === 'undefined') return Promise.resolve(false);
+    if (!runtimeBlocksLoad) {
+      runtimeBlocksLoad = RUNTIME_BLOCKS.reduce((chain, block) => chain.then(() => (block.loaded() ? null : new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = new URL(block.file, base).href;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Could not load ' + block.file));
+        document.head.appendChild(script);
+      }))), Promise.resolve())
+        .then(runtimeBlocksReady, (error) => { console.warn('[lex-chat]', error.message); runtimeBlocksLoad = null; return false; });
+    }
+    return runtimeBlocksLoad;
+  }
+  Chat.runtimeBlocks = { ready: runtimeBlocksReady, load: loadRuntimeBlocks };
+
   // A saved interaction is offered again only when the live read returns the
   // same interaction for the same task, still pending.
   function pendingInteractionMatches(saved, live) {
@@ -2379,7 +2416,11 @@
      */
     _insertRuntimeInteraction(interaction) {
       const container = this._threadEl?._container;
-      if (!container || !global.Lex?.BlockRenderer || !interaction?.id || !interaction.task_id) return;
+      if (!container || !interaction?.id || !interaction.task_id) return;
+      if (!Chat.runtimeBlocks.ready()) {
+        Promise.resolve(Chat.runtimeBlocks.load()).then(ok => { if (ok) this._insertRuntimeInteraction(interaction); });
+        return;
+      }
       if (!['approval', 'question', 'wizard'].includes(interaction.kind) || interaction.status !== 'pending') return;
       if (Array.from(container.querySelectorAll('[data-runtime-interaction]')).some(el => el.dataset.runtimeInteraction === interaction.id)) return;
       const host = document.createElement('div');
