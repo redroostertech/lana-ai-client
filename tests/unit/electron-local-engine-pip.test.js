@@ -72,6 +72,13 @@ test('Pip addresses set before the engine starts are in its environment', async 
   expect(spawned[0].env).toMatchObject(PIP);
 });
 
+test('the engine keeps its open turns in its own runtime folder (LANA_ENGINE_STATE_DIR)', async () => {
+  makeHost({ LANA_ENGINE_ROOT: root });
+  await host.sync();
+  expect(spawned).toHaveLength(1);
+  expect(spawned[0].env.LANA_ENGINE_STATE_DIR).toBe(path.join(tmp, 'local-engine'));
+});
+
 test('the model Pip answers as and its runtime id reach the engine, so it can show answers', async () => {
   const { engineEndpoints } = require('../../electron-pip-supervisor');
   makeHost({ LANA_ENGINE_ROOT: root });
