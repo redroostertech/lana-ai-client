@@ -1237,6 +1237,15 @@
       if (!approvalId || !D || !api || (this._decisions[approvalId] && (this._decisions[approvalId].busy || this._decisions[approvalId].outcome))) return;
       var self = this;
       var convId = this._convId;
+      // An approval the chat shows as a card is decided through that card, so
+      // the paused answer resumes (lex-chat decideRuntimeApproval).
+      var chat = this._chatEl;
+      if (chat && typeof chat.decideRuntimeApproval === 'function' && chat.decideRuntimeApproval(approvalId, decision)) {
+        this._decisions[approvalId] = { busy: true };
+        this._renderOutputs();
+        global.setTimeout(function () { if (convId === self._convId) { delete self._decisions[approvalId]; self._fetch(); } }, 4000);
+        return;
+      }
       this._decisions[approvalId] = { busy: true };
       this._renderOutputs();
       D.decideApproval(api, approvalId, decision).then(function (outcome) {

@@ -362,3 +362,15 @@ test('a page without the block renderer loads it and the two blocks next to lex-
   expect(render.mock.calls[0][1][0]).toMatchObject({ type: 'decision', options: [{ label: 'Approve', value: 'approve' }, { label: 'Decline', value: 'reject' }] });
   dom.window.close();
 });
+
+test('an approval decided from the Outputs panel goes through its card, so the paused answer resumes', async () => {
+  const { dom, chat, interaction } = setup();
+  chat._insertRuntimeInteraction({ ...interaction, approval: { approval_id: 'appr-1' } });
+  expect(chat.decideRuntimeApproval('appr-other', 'approve')).toBe(false);
+  expect(chat.decideRuntimeApproval('appr-1', 'approve')).toBe(true);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(chat.send).toHaveBeenCalledWith('Approve', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-1', value: { decision: 'approve' } } });
+  // Decided once: the card is no longer offered for it.
+  expect(chat.decideRuntimeApproval('appr-1', 'approve')).toBe(false);
+  dom.window.close();
+});

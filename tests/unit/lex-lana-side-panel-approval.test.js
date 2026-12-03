@@ -97,6 +97,16 @@ test('Approve decides in place once, then shows the task it made, with a link, i
   expect(line.querySelector('lex-btn').textContent).toBe('Open task');
 });
 
+test('an approval the chat shows as a card is decided through the card, not the approvals API', async () => {
+  const { window, side, chat } = mount(decided('approved', DONE));
+  await settle(window);
+  chat.decideRuntimeApproval = jest.fn(() => true);
+  decideButton(side, 'approve').click();
+  await settle(window);
+  expect(chat.decideRuntimeApproval).toHaveBeenCalledWith(APPROVAL, 'approve');
+  expect(window.api.post).not.toHaveBeenCalled();
+});
+
 test('Decline rejects in place and says nothing changed', async () => {
   const { window, side, chat } = mount(decided('rejected'));
   await settle(window);

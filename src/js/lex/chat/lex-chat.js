@@ -2439,6 +2439,7 @@
       host.appendChild(status);
       container.appendChild(host);
       let submitted = false;
+      const approvalId = interaction.kind === 'approval' ? interaction.approval?.approval_id : null;
       const submit = async (label, value) => {
         if (submitted || this._activeTurnId || this._activeRetryReceipt || this.conversationId !== conversationId) return;
         submitted = true;
@@ -2453,8 +2454,16 @@
         } finally {
           status.textContent = ok ? 'Response submitted.' : 'Response not confirmed. Check the conversation before trying again.';
           if (!ok) { submitted = false; controls.hidden = false; }
+          else if (approvalId && this._runtimeApprovals) { this._runtimeApprovals.delete(approvalId); }
         }
+        return ok;
       };
+      // The same approval decided from the Outputs panel goes through this
+      // card, so the paused answer resumes (decideRuntimeApproval).
+      if (approvalId) {
+        this._runtimeApprovals = this._runtimeApprovals || new Map();
+        this._runtimeApprovals.set(approvalId, decision => (decision === 'approve' ? submit('Approve', { decision: 'approve' }) : submit('Decline', { decision: 'reject' })));
+      }
       if (interaction.kind === 'wizard') {
         Lex.BlockRenderer.render(controls, [{ type: 'form_collect', title: interaction.title || interaction.prompt,
           fields: interaction.fields || [], submit_label: 'Continue' }]);
@@ -2502,6 +2511,20 @@
       if (!isCurrentLoad() || this._activeTurnId) return;
       if (!pendingInteractionMatches(saved, live)) return;
       this._insertRuntimeInteraction(live);
+    }
+
+    /**
+     * Decide an approval this chat is showing as a card, as if its own button
+     * was pressed. The paused answer resumes with the decision, which also
+     * runs a change the chat runtime makes itself (a calendar event); the
+     * approvals API alone records the decision but leaves that answer waiting.
+     * @returns {boolean} whether this chat had the approval
+     */
+    decideRuntimeApproval(approvalId, decision) {
+      const decide = approvalId && this._runtimeApprovals ? this._runtimeApprovals.get(approvalId) : null;
+      if (!decide) return false;
+      decide(decision);
+      return true;
     }
 
     _runtimeApprovalDetails(argumentsForApproval) {
