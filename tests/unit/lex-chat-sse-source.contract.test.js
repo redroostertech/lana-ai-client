@@ -466,6 +466,24 @@ describe('SSEChatSource contract', () => {
     ]);
   });
 
+  // 2026-12-02: a runtime question resumed by its reply (which open task a
+  // change means) carries its interaction and becomes an interaction card,
+  // answered by choice id on the pending task.
+  test('an uncertainty that carries its runtime interaction becomes interaction_required', async () => {
+    const interaction = { id: 'int-q', task_id: 'task-1', kind: 'question', status: 'pending', prompt: 'Which task do you mean?',
+      choices: [{ id: 't1', label: 'Draft initial funding instructions document' }, { id: 'none', label: 'None of these' }] };
+    const fetchMock = jest.fn().mockResolvedValueOnce(responseFromChunks([
+      `event: uncertainty\ndata: ${JSON.stringify({ uncertainty_kind: 'choice', prompt: interaction.prompt, candidates: interaction.choices.map(c => ({ id: c.id, label: c.label })), resolves_by: 'choice', interaction_id: 'int-q', interaction })}\n\n`,
+      'event: done\ndata: {"thread_id":"thread-1","generation_id":"generation-1","message_id":"assistant-1"}\n\n'
+    ]));
+    const api = canonicalApi();
+    const { Source } = loadSource(fetchMock, { api });
+    const source = new Source({ api });
+    const events = [];
+    for await (const event of source.send('Give Riley the funding instructions task')) events.push(event);
+    expect(events[0]).toEqual({ type: 'interaction_required', interaction });
+  });
+
   test('an uncertainty with no candidates still carries its prompt', async () => {
     // Control arm. "Open the contract and highlight the clause" has no
     // candidate list and is the most useful ask in the design, so a mapping
