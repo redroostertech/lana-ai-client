@@ -317,3 +317,17 @@ test('a second card arriving on the first card\'s reply stream is shown and answ
   expect(chat.send).toHaveBeenLastCalledWith('Decline', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-2', value: { decision: 'reject' } } });
   dom.window.close();
 });
+
+// 2026-12-02: the backend asks "Which task do you mean for ...?" with each
+// matching task and "None of these" (LANA-AI runtime task_choice question).
+test('a which-task question shows every task and "None of these", and sends the pick by its id', async () => {
+  const { dom, w, chat, render, interaction } = setup();
+  chat._insertRuntimeInteraction({ ...interaction, kind: 'question', prompt: 'Which task do you mean for "Give Riley the funding instructions task"?',
+    choices: [{ id: 't1', label: 'Send written funding instructions to financial institutions' }, { id: 't2', label: 'Draft initial funding instructions document' }, { id: 'none', label: 'None of these' }] });
+  expect(render.mock.calls[0][1][0]).toMatchObject({ type: 'decision', prompt: 'Which task do you mean for "Give Riley the funding instructions task"?',
+    options: [{ label: 'Send written funding instructions to financial institutions', value: 't1' }, { label: 'Draft initial funding instructions document', value: 't2' }, { label: 'None of these', value: 'none' }] });
+  render.mock.calls[0][0].dispatchEvent(new w.CustomEvent('lex-decision', { bubbles: true, detail: { value: 'none' } }));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(chat.send).toHaveBeenCalledWith('None of these', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-1', value: { choice_id: 'none' } } });
+  dom.window.close();
+});
