@@ -2314,6 +2314,26 @@ app.whenReady().then(async () => {
 
   logInfo('App ready, starting thin client initialization...');
 
+  // Servers a killed earlier session left running (Docling, Pip, the redactor, the editor) are
+  // stopped before new ones start; from here on each kept server is recorded
+  // (electron-child-ledger.js). Only the copy holding the single-instance lock does this.
+  if (gotTheLock) {
+    try {
+      const { createChildLedger, systemProcesses } = require('./electron-child-ledger');
+      const childLedger = createChildLedger({
+        file: path.join(app.getPath('userData'), 'child-processes.json'), fs: require('fs'),
+        proc: systemProcesses({ spawnSync: require('child_process').spawnSync }),
+        timers: { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
+        log: { info: logInfo, warn: logWarn }
+      });
+      const stale = await childLedger.reapStale();
+      if (stale.length) {logInfo(`[electron-main] stopped ${stale.length} server(s) an earlier session left running`);}
+      require('./electron-process-keeper').useChildLedger(childLedger);
+    } catch (error) {
+      logError('[electron-main] could not check for servers an earlier session left running', error);
+    }
+  }
+
   // Model downloads cut off last time pick up again in the background.
   void redactor.start().catch((error) => logError('[electron-main] The redactor did not start', error));
   // Docling waits for first-launch setup unless it is set up another way (electron-docling.js).
