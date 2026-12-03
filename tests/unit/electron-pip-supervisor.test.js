@@ -204,6 +204,14 @@ describe('this computer\'s speed settings (electron-pip-levers.js)', () => {
     expect(h.files[CHAT]).not.toHaveProperty('adaptive_prefill');
   });
 
+  test('the plan\'s shared-prompt budget reaches the settings file', async () => {
+    const h = harness({ accepts: NEW });
+    const r = metal(2);
+    r.plan.chat.prefixShareMb = 768;
+    await h.pip.apply(r, MODELS);
+    expect(h.files[CHAT]).toMatchObject({ parallel: 2, prefix_share_mb: 768 });
+  });
+
   test('a true single slot: no batching settings and no --flash-attn', async () => {
     const h = harness({ accepts: NEW });
     await h.pip.apply(metal(1), MODELS);

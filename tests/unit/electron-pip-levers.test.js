@@ -130,6 +130,16 @@ describe('an older binary never gets a flag it cannot parse', () => {
     expect(pick({ backend: 'metal', slots: 2, accepts: NEW }).config).toMatchObject({ gpu_inexact: true, gpu_output: true, batch_decode: 2, prefix_share_mb: 512, ctx_pool: 65536 });
   });
 
+  test('the plan\'s shared-prompt budget (sized from the chat model) is what the engine is given', () => {
+    const chosen = levers.chatLevers({ hardware: hw('metal', 24), contextTokens: 32768, slots: 2, prefixShareMb: 768, modelFile: '/m/Qwen3.5-9B-Q4_K_M.gguf', accepts: NEW });
+    expect(chosen.config.prefix_share_mb).toBe(768);
+    const cpu = levers.chatLevers({ hardware: hw('cpu', 16), contextTokens: 32768, slots: 1, prefixShareMb: 768, modelFile: '/m/Qwen3.5-9B-Q4_K_M.gguf', accepts: NEW });
+    expect(cpu.config.prefix_share_mb).toBe(768);
+    // One slot on Apple silicon shares nothing, whatever the plan says.
+    const one = levers.chatLevers({ hardware: hw('metal', 24), contextTokens: 32768, slots: 1, prefixShareMb: 768, modelFile: '/m/Qwen3.5-9B-Q4_K_M.gguf', accepts: NEW });
+    expect(one.config).not.toHaveProperty('prefix_share_mb');
+  });
+
   test('each newer flag is gated on its own --help entry', () => {
     const without = (flag) => levers.parseAccepts(Object.values(levers.NEW_FLAGS).filter((f) => f !== flag).join('\n'));
     const noInexact = pick({ backend: 'metal', slots: 2, accepts: without('--gpu-inexact') });

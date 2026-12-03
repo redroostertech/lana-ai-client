@@ -13,7 +13,8 @@
  *     slower; it is kept only for an engine without the context pool, below).
  *   Apple silicon (Metal), the measured platform:
  *     2 slots     chat plus one background lane: batch_decode 2, gpu_inexact, prefix_share_mb
- *                 (1024 from 64 GB up, else 512), ctx_pool 65536 (32768 on a Mac with 16 GB or
+ *                 (the plan's, sized from the chat model; at least 1024 from 64 GB up, else
+ *                 512), ctx_pool 65536 (32768 on a Mac with 16 GB or
  *                 less), ctx_chunk 4096, no flash attention. Two streams decode 95 tok/s together
  *                 against 76 for one.
  *     1 slot      only when two do not fit: no batching settings and no flash attention.
@@ -108,6 +109,8 @@ function isMoe(modelFile) {
  * @param {number} input.contextTokens - per conversation, from the plan
  * @param {number} input.slots - from the plan (chooseSlots)
  * @param {number} [input.poolTokens] - the plan's shared pool for 2+ slots (chooseSlots)
+ * @param {number} [input.prefixShareMb] - the plan's shared-prompt budget, sized from the chat
+ *   model (local-ai-fit.model.js prefixShareMb); the hardware tier when absent
  * @param {string} input.modelFile
  * @param {Object} input.accepts - parseAccepts() of the binary that will run
  * @returns {{ config: Object, args: string[], slots: number, expectedContext: number,
@@ -116,7 +119,7 @@ function isMoe(modelFile) {
  *   config: settings-file keys; args: flags that have no settings-file key (--flash-attn,
  *   --repack); requested: the levers whose "is off:" line means LANA did not get what it asked.
  */
-function chatLevers({ hardware = {}, contextTokens, slots, poolTokens = null, modelFile, accepts = {} }) {
+function chatLevers({ hardware = {}, contextTokens, slots, poolTokens = null, prefixShareMb = null, modelFile, accepts = {} }) {
   const backend = engineBackend(hardware);
   const gpu = backend !== 'cpu';
   const config = {};
@@ -150,7 +153,7 @@ function chatLevers({ hardware = {}, contextTokens, slots, poolTokens = null, mo
     if (accepts.adaptivePrefill && !accepts.adaptiveAutoMetal) {config.adaptive_prefill = true;}
     expect.adaptivePrefill = Boolean(accepts.adaptivePrefill);
     if (n > 1 && accepts.gpuInexact && accepts.batchDecode && accepts.prefixShare) {
-      Object.assign(config, { gpu_inexact: true, batch_decode: n, prefix_share_mb: fit.prefixShareMb('metal', n, memory) });
+      Object.assign(config, { gpu_inexact: true, batch_decode: n, prefix_share_mb: prefixShareMb || fit.prefixShareMb('metal', n, memory) });
       requested.push('--batch-decode', '--prefix-share-mb');
       expect.startupLines.push('batched decode on - up to [0-9]+ slots.* on the GPU', 'shared prefixes on');
       expect.execTag = `;exec=gpu-inexact:bdec=${n}:pshare=1`;
@@ -161,7 +164,7 @@ function chatLevers({ hardware = {}, contextTokens, slots, poolTokens = null, mo
   } else {
     args.push('--repack');
     if (accepts.prefixShare) {
-      config.prefix_share_mb = fit.prefixShareMb('cpu', n, memory);
+      config.prefix_share_mb = prefixShareMb || fit.prefixShareMb('cpu', n, memory);
       requested.push('--prefix-share-mb');
       expect.startupLines.push('shared prefixes on');
     }
