@@ -627,6 +627,17 @@
   gap: 0.5rem;
 }
 
+.el-share--blocked {
+  justify-content: flex-start;
+}
+
+.el-share__blocked {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
 .el-share__text {
   display: inline-flex;
   flex-wrap: wrap;

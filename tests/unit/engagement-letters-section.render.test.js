@@ -242,6 +242,21 @@ describe('Send to client (js/components/client-share.js)', () => {
     expect(host.querySelector('[data-el-link="l-1"]')).not.toBeNull();
   });
 
+  test('a letter with missing values cannot be sent: Send is disabled with the reason, and "Fill missing values" opens the form', async () => {
+    const sendEngagementLetter = jest.fn();
+    const { host, w } = await mount({ share: true, extraApi: { sendEngagementLetter, getClientShares: jest.fn() } });
+    const send = host.querySelector('[data-el-send="l-1"]');
+    expect(send.hasAttribute('disabled')).toBe(true);
+    expect(text(host.querySelector('[data-el-send-blocked]'))).toBe('Fill the missing values before sending: Total fee, Signing date.');
+    send.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(w.document.querySelector('[data-testid="client-share-send"]')).toBeNull();
+    host.querySelector('[data-el-fill-missing="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(host.querySelector('[data-el-fold="l-1:form"]').open).toBe(true);
+    expect(sendEngagementLetter).not.toHaveBeenCalled();
+  });
+
   test("an incomplete form is not sent, and the server's refusal shows as given", async () => {
     const sendEngagementLetter = jest.fn(() => Promise.reject(Object.assign(new Error('x'), { status: 409, data: { error: { code: 'NO_EMAIL_ROUTE', message: 'Email is off for this firm. Copy the links instead.' } } })));
     const { host, w } = await mount({ share: true, letters: [filled()], extraApi: { sendEngagementLetter, getClientShares: jest.fn() } });

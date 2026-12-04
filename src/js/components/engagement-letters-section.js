@@ -173,8 +173,16 @@
         + (share && share.id ? '<lex-btn variant="secondary" size="sm" data-el-share-open="' + esc(model.id) + '">See replies and status</lex-btn>' : '')
         + '</div>';
     }
+    if (!ready) {
+      // A client never gets a letter with blanks: Chef refuses it with the same words.
+      var names = model.missing.map(function (f) { return f.label; }).join(', ');
+      return '<div class="el-share el-share--blocked">'
+        + '<lex-btn variant="secondary" size="sm" leading-icon="send" disabled data-el-send="' + esc(model.id) + '">Send to client</lex-btn>'
+        + '<p class="el-share__blocked" data-el-send-blocked>Fill the missing values before sending: ' + esc(names) + '.</p>'
+        + '<button type="button" class="el-doc-link" data-el-fill-missing="' + esc(model.id) + '">Fill missing values</button></div>';
+    }
     return '<div class="el-share">'
-      + '<lex-btn variant="' + (ready ? 'primary' : 'secondary') + '" size="sm" leading-icon="send" data-el-send="' + esc(model.id) + '">Send to client</lex-btn></div>';
+      + '<lex-btn variant="primary" size="sm" leading-icon="send" data-el-send="' + esc(model.id) + '">Send to client</lex-btn></div>';
   }
 
   function draftHtml(view) {
@@ -452,8 +460,21 @@
           o.onOpenDocument(open.getAttribute('data-el-open'), { insights: open.getAttribute('data-el-insights') === '1' });
           return;
         }
+        var fillBtn = target.closest('[data-el-fill-missing]');
+        if (fillBtn) {
+          var fillId = fillBtn.getAttribute('data-el-fill-missing');
+          view.open[fillId + ':form'] = true;
+          draw();
+          var first = host.querySelector('[data-el-fold="' + fillId + ':form"] [data-el-value]');
+          if (first && first.focus) first.focus();
+          return;
+        }
         var sendBtn = target.closest('[data-el-send]');
-        if (sendBtn) { sendToClient(sendBtn.getAttribute('data-el-send')); return; }
+        if (sendBtn) {
+          if (sendBtn.hasAttribute('disabled')) return;
+          sendToClient(sendBtn.getAttribute('data-el-send'));
+          return;
+        }
         var shareBtn = target.closest('[data-el-share-open]');
         if (shareBtn) { openShare(shareBtn.getAttribute('data-el-share-open')); return; }
         var saveBtn = target.closest('[data-el-save]');
