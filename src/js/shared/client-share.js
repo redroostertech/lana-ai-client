@@ -288,8 +288,40 @@
       delivery: text(x.delivery),
       deliveryText: DELIVERY[x.delivery] || '',
       linkOnly: x.delivery === 'link_only',
-      link: link
+      link: link,
+      // Link-only signers get this code by phone (shown to writers only; never logged).
+      signingCode: text(x.signing_code)
     };
+  }
+
+  /**
+   * Whether this document may be signed at all (Chef classifies wills,
+   * powers of attorney, deeds and similar as needing formalities). Read from
+   * a list or detail answer, top level or inside share. Missing means
+   * allowed: Chef still refuses with SIGNATURE_NOT_ALLOWED_FOR_DOCUMENT_TYPE.
+   */
+  function signGateOf(response) {
+    var data = unwrap(response);
+    var scopes = [data, data && data.share].filter(function (x) { return x && typeof x === 'object' && !Array.isArray(x); });
+    var gate = { allowed: true, reason: '', warning: '' };
+    scopes.forEach(function (x) {
+      if (x.sign_allowed === false) gate.allowed = false;
+      if (!gate.reason && text(x.sign_blocked_reason)) gate.reason = text(x.sign_blocked_reason);
+      if (!gate.warning && text(x.sign_warning)) gate.warning = text(x.sign_warning);
+    });
+    if (!gate.allowed && !gate.reason) gate.reason = 'This kind of document cannot be signed electronically. Comments and suggested edits still work.';
+    return gate;
+  }
+
+  // "The document changed after the last signature" and similar: Chef's
+  // words, or its code in words.
+  function attentionText(share) {
+    var s = share || {};
+    var a = s.attention !== undefined && s.attention !== null ? s.attention : s.stuck_reason;
+    if (!a) return '';
+    if (typeof a === 'object') a = a.message || a.text || a.code || a.reason || '';
+    var words = text(a);
+    return words && words.indexOf(' ') === -1 ? humanize(words) + '.' : words;
   }
 
   function namesText(names) {
@@ -447,6 +479,10 @@
         return e;
       }),
       signedDocumentId: signedId,
+      completed: s.status === 'completed',
+      attention: attentionText(s),
+      signGate: signGateOf(s),
+      canReplaceLink: summary.open,
       canReply: summary.open,
       canSendRound: summary.open,
       canCancel: summary.open,
@@ -477,6 +513,8 @@
     shareSummary: shareSummary,
     linkOnlyRecipients: linkOnlyRecipients,
     emailSetupOf: emailSetupOf,
+    signGateOf: signGateOf,
+    attentionText: attentionText,
     shareViewModel: shareViewModel
   };
 });

@@ -4113,6 +4113,16 @@ class ApiClient {
     return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/messages', body);
   }
 
+  // A new link for one person (new relay id and key); their old link stops working.
+  async replaceClientShareRecipientLink(shareId, recipientId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/replace-link', {});
+  }
+
+  // Email every signer the executed copy again (a completed share).
+  async sendClientShareSignedCopy(shareId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/send-signed-copy', {});
+  }
+
   // A returned edit LANA could not turn into redlines, read and set aside.
   async dismissClientShareSuggestion(shareId, suggestionId) {
     return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/suggestions/' + encodeURIComponent(suggestionId) + '/dismiss', {});

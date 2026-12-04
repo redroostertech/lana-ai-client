@@ -250,3 +250,82 @@ describe('suggested edits in the panel', () => {
     expect(text(host)).not.toContain('Declined');
   });
 });
+
+describe('production review in the panel', () => {
+  test('signing not allowed: the round Signature toggle is off and disabled with the reason; a warning shows under it', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ rounds: [{ round_number: 1, permissions: { comment: true, sign: true } }], sign_allowed: false, sign_blocked_reason: 'A power of attorney needs a notary.' }))) };
+    const { host } = await mount(api);
+    const sign = host.querySelector('[data-cs-perm="sign"][data-cs-scope="round"]');
+    expect(sign.hasAttribute('disabled')).toBe(true);
+    expect(sign.hasAttribute('checked')).toBe(false);
+    expect(text(host.querySelector('[data-cs-sign-blocked]'))).toBe('A power of attorney needs a notary.');
+    const warned = await mount({ getClientShare: jest.fn(() => Promise.resolve(share({ sign_warning: 'Both spouses must sign.' }))) });
+    expect(warned.host.querySelector('[data-cs-perm="sign"]').hasAttribute('disabled')).toBe(false);
+    expect(text(warned.host.querySelector('[data-cs-sign-warning]'))).toBe('Both spouses must sign.');
+  });
+
+  test('a disabled Signature toggle is never sent as on', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ sign_allowed: false }))), createClientShareRound: jest.fn(() => Promise.resolve({})) };
+    const { host, w } = await mount(api);
+    host.querySelectorAll('[data-cs-perm][data-cs-scope="round"]').forEach((t) => { t.checked = true; });
+    click(w, host.querySelector('[data-cs-round-send]'));
+    await settle();
+    expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: true, suggest: true, sign: false } });
+  });
+
+  test('a link-only signer shows their code with the phone note', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ recipients: [
+      { id: 'r-1', name: 'Avery Stone', role: 'signer', status: 'pending', delivery: 'link_only', link: 'https://lanaai.io/doc/a#k=b', signing_code: '482913' },
+    ] }))) };
+    const { host } = await mount(api);
+    expect(text(host.querySelector('.cs-code__value'))).toBe('482913');
+    expect(text(host.querySelector('.cs-code__note'))).toBe('Give this code to them by phone, not in the same message as the link.');
+    expect(host.querySelector('[data-cs-copy]')).not.toBeNull();
+  });
+
+  test('"Replace link" asks first, then calls Chef', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share())), replaceClientShareRecipientLink: jest.fn(() => Promise.resolve({})) };
+    const { host, w } = await mount(api);
+    const confirmAsync = jest.fn(() => Promise.resolve(false));
+    w.Lex = { Modal: { confirmAsync } };
+    click(w, host.querySelector('[data-cs-replace="r-1"]'));
+    await settle();
+    expect(confirmAsync).toHaveBeenCalledWith('Replace their link?', 'Their old link stops working. They get a new one.', { confirmText: 'Replace link' });
+    expect(api.replaceClientShareRecipientLink).not.toHaveBeenCalled();
+    confirmAsync.mockResolvedValue(true);
+    click(w, host.querySelector('[data-cs-replace="r-1"]'));
+    await settle();
+    expect(api.replaceClientShareRecipientLink).toHaveBeenCalledWith('sh-1', 'r-1');
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Link replaced. Their old link no longer works.');
+  });
+
+  test('a completed share offers "Send signed copy again"', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ status: 'completed', signed_document_id: 'doc-9', pending_suggested_edits: [] }))), sendClientShareSignedCopy: jest.fn(() => Promise.resolve({})) };
+    const { host, w } = await mount(api);
+    expect(host.querySelector('[data-cs-replace]')).toBeNull();
+    click(w, host.querySelector('[data-cs-send-signed]'));
+    await settle();
+    expect(api.sendClientShareSignedCopy).toHaveBeenCalledWith('sh-1');
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Signed copy sent again.');
+  });
+
+  test('a stuck share says why in plain words', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ status: 'partially_signed', attention: { message: 'The letter changed after Avery signed. Send a new round to collect signatures again.' } }))) };
+    const { host } = await mount(api);
+    expect(text(host.querySelector('.cs-attention'))).toBe('The letter changed after Avery signed. Send a new round to collect signatures again.');
+  });
+
+  test('the send dialog reads the gate before any share exists', async () => {
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    for (const rel of ['time-utils.js', 'lex/lex.core.js', 'lex/components/foundation/lex-modal.js', 'shared/client-share.js', 'components/client-share.js']) w.eval(read(rel));
+    const api = { getClientShares: jest.fn(() => Promise.resolve({ data: { shares: [], sign_allowed: false, sign_blocked_reason: 'A will needs witnesses.' } })) };
+    w.LanaClientShareUI.openSendDialog({ api, documentId: 'doc-1', documentTitle: 'Will.docx' });
+    await settle();
+    expect(api.getClientShares).toHaveBeenCalledWith('doc-1', { quietStatuses: [404] });
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    const sign = modal.querySelector('[data-cs-perm="sign"]');
+    expect(sign.hasAttribute('disabled')).toBe(true);
+    expect(text(modal.querySelector('[data-cs-sign-blocked]'))).toBe('A will needs witnesses.');
+  });
+});

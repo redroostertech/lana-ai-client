@@ -294,3 +294,43 @@ describe('suggested edits: where to review, and the ones LANA could not place', 
     expect(S.errorText(err(409, message, 'SUGGESTED_EDITS_UNDECIDED'))).toBe(message);
   });
 });
+
+describe('production review: signing allowed, signing code, attention', () => {
+  test.each([
+    ['nothing said: allowed', { data: { shares: [] } }, { allowed: true, reason: '', warning: '' }],
+    ['top level of a list answer', { data: { shares: [], sign_allowed: false, sign_blocked_reason: 'A will needs witnesses, so it cannot be signed here.' } },
+      { allowed: false, reason: 'A will needs witnesses, so it cannot be signed here.', warning: '' }],
+    ['inside share', { data: { share: { id: 's', sign_allowed: false } } },
+      { allowed: false, reason: 'This kind of document cannot be signed electronically. Comments and suggested edits still work.', warning: '' }],
+    ['a warning only', { sign_allowed: true, sign_warning: 'Check that both spouses sign.' }, { allowed: true, reason: '', warning: 'Check that both spouses sign.' }],
+    ['a bare array', [{ id: 's' }], { allowed: true, reason: '', warning: '' }],
+    ['null', null, { allowed: true, reason: '', warning: '' }],
+  ])('sign gate: %s', (_name, response, gate) => {
+    expect(S.signGateOf(response)).toEqual(gate);
+  });
+
+  test('the detail carries the gate, signing codes, and whether links can be replaced', () => {
+    const vm = S.shareViewModel({ data: { id: 'sh-1', status: 'sent', sign_allowed: false, sign_blocked_reason: 'Deeds need a notary.',
+      recipients: [{ id: 'r-1', name: 'Dana', delivery: 'link_only', link: 'L', signing_code: '482913' }, { id: 'r-2', name: 'Sam', delivery: 'email_firm_route' }] } });
+    expect(vm.signGate).toEqual({ allowed: false, reason: 'Deeds need a notary.', warning: '' });
+    expect(vm.recipients.map((r) => r.signingCode)).toEqual(['482913', '']);
+    expect(vm.canReplaceLink).toBe(true);
+    expect(S.shareViewModel({ id: 's', status: 'completed' })).toMatchObject({ completed: true, canReplaceLink: false });
+  });
+
+  test.each([
+    [{ attention: 'The document changed after Dana signed. Send a new round to collect signatures again.' }, 'The document changed after Dana signed. Send a new round to collect signatures again.'],
+    [{ attention: { code: 'document_changed_after_signature' } }, 'Document changed after signature.'],
+    [{ attention: { code: 'x', message: 'The letter was edited after a signature.' } }, 'The letter was edited after a signature.'],
+    [{ stuck_reason: 'document_changed_after_signature' }, 'Document changed after signature.'],
+    [{}, ''],
+  ])('attention %#', (share, expected) => {
+    expect(S.attentionText(share)).toBe(expected);
+    expect(S.shareViewModel(Object.assign({ id: 's', status: 'partially_signed' }, share)).attention).toBe(expected);
+  });
+
+  test('the type refusal (409) shows word for word', () => {
+    const message = 'A will cannot be signed electronically. Comments and suggested edits still work.';
+    expect(S.errorText(err(409, message, 'SIGNATURE_NOT_ALLOWED_FOR_DOCUMENT_TYPE'))).toBe(message);
+  });
+});

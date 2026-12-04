@@ -360,3 +360,43 @@ button.cs-badge:focus-visible {
   flex-wrap: wrap;
   gap: 0.375rem;
 }
+
+/* Signature not allowed for this kind of document, or a caution about it. */
+.cs-perm__help--blocked,
+.cs-perm__help--warning {
+  font-weight: 600;
+  color: var(--lex-status-warning-text);
+}
+
+/* A link-only signer's code, to be read out by phone. */
+.cs-code {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  margin-top: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  border-radius: 8px;
+  background: var(--lex-bg-secondary);
+  font-size: 0.8125rem;
+  color: var(--lex-text-primary);
+}
+
+.cs-code__value {
+  font-family: var(--lex-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+}
+
+.cs-code__note {
+  font-size: 0.75rem;
+  color: var(--lex-text-secondary);
+}
+
+/* The share needs the firm (for example the document changed after a signature). */
+.cs-attention {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 10px;
+  background: var(--lex-status-warning-bg);
+  color: var(--lex-status-warning-text);
+  font-size: 0.875rem;
+}

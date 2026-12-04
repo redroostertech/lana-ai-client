@@ -89,22 +89,29 @@
 
   // ── Shared bits ───────────────────────────────────────────────
 
-  function toggleHtml(perm, checked, scope) {
+  // gate (signGateOf): when signing is not allowed the Signature toggle is
+  // off and disabled with Chef's reason; a warning shows under it.
+  function toggleHtml(perm, checked, scope, gate) {
+    var blocked = perm.key === 'sign' && gate && gate.allowed === false;
+    var notes = blocked
+      ? '<p class="cs-perm__help cs-perm__help--blocked" data-cs-sign-blocked>' + esc(gate.reason) + '</p>'
+      : '<p class="cs-perm__help">' + esc(perm.help) + '</p>'
+        + (perm.key === 'sign' && gate && gate.warning ? '<p class="cs-perm__help cs-perm__help--warning" data-cs-sign-warning>' + esc(gate.warning) + '</p>' : '');
     return '<div class="cs-perm"><lex-toggle size="sm" label="' + esc(perm.label) + '" data-cs-perm="' + esc(perm.key) + '"'
-      + ' data-cs-scope="' + esc(scope) + '"' + (checked ? ' checked' : '') + '></lex-toggle>'
-      + '<p class="cs-perm__help">' + esc(perm.help) + '</p></div>';
+      + ' data-cs-scope="' + esc(scope) + '"' + (checked && !blocked ? ' checked' : '') + (blocked ? ' disabled' : '') + '></lex-toggle>'
+      + notes + '</div>';
   }
 
-  function togglesHtml(permissions, scope) {
-    return '<fieldset class="cs-perms"><legend class="cs-label">What they can do</legend>'
-      + S().PERMISSIONS.map(function (perm) { return toggleHtml(perm, permissions[perm.key] === true, scope); }).join('')
+  function togglesHtml(permissions, scope, gate) {
+    return '<fieldset class="cs-perms" data-cs-perms="' + esc(scope) + '"><legend class="cs-label">What they can do</legend>'
+      + S().PERMISSIONS.map(function (perm) { return toggleHtml(perm, permissions[perm.key] === true, scope, gate); }).join('')
       + '</fieldset>';
   }
 
   function readToggles(root, scope) {
     var out = {};
     Array.prototype.forEach.call(root.querySelectorAll('[data-cs-perm][data-cs-scope="' + scope + '"]'), function (el) {
-      out[el.getAttribute('data-cs-perm')] = !!el.checked;
+      out[el.getAttribute('data-cs-perm')] = !!el.checked && !el.hasAttribute('disabled');
     });
     return out;
   }
@@ -157,11 +164,21 @@
     });
   }
 
+  // A link-only signer's code, read out by phone. Shown, never logged.
+  function codeHtml(r) {
+    return r.signingCode
+      ? '<span class="cs-code"><span>Signing code <strong class="cs-code__value">' + esc(r.signingCode) + '</strong></span>'
+        + '<span class="cs-code__note">Give this code to them by phone, not in the same message as the link.</span></span>'
+      : '';
+  }
+
   function linksHtml(rows, setup) {
     return '<div class="cs-links">' + setupHtml(setup)
       + (rows.length ? '<p class="cs-intro">These people did not get an email. Copy each link and send it to them yourself.</p>' : '')
       + '<ul class="cs-list">' + rows.map(function (r) {
-        return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong><span class="cs-muted">' + esc(r.email) + '</span></span>'
+        return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong><span class="cs-muted">' + esc(r.email) + '</span>'
+          + codeHtml(r)
+          + '</span>'
           + '<lex-btn variant="secondary" size="sm" leading-icon="copy" data-cs-copy="' + esc(r.link) + '">Copy link</lex-btn></li>';
       }).join('') + '</ul></div>';
   }
@@ -185,7 +202,7 @@
       + 'They get a private link. It opens in a web browser, with no LANA account needed.</p>'
       + '<div class="cs-section"><span class="cs-label">Send to</span><div class="cs-recipients" data-cs-recipients></div>'
       + '<lex-btn variant="ghost" size="sm" leading-icon="plus" data-cs-add>Add another person</lex-btn></div>'
-      + togglesHtml(form.permissions, 'send')
+      + togglesHtml(form.permissions, 'send', o.signGate)
       + '<lex-textarea label="Message (optional)" rows="3" data-cs-message placeholder="A short note they see with the document"></lex-textarea>'
       + '<lex-input class="cs-expiry" size="sm" type="number" label="Link works for (days)" data-cs-expiry value="' + esc(form.expiresInDays) + '"'
       + ' help="From 1 to ' + S().MAX_EXPIRY_DAYS + ' days."></lex-input>'
@@ -281,7 +298,21 @@
     modal.addEventListener('lex-close', close);
     drawRows();
     modal.open = true;
-    return { modal: modal, close: close, send: send };
+    // Whether this document may be signed, before any share exists.
+    if (!o.signGate && o.api && typeof o.api.getClientShares === 'function' && o.documentId) {
+      Promise.resolve().then(function () { return o.api.getClientShares(o.documentId, { quietStatuses: [404] }); }).then(function (r) {
+        applyGate(S().signGateOf(r));
+      }, function () { /* Chef still refuses on send */ });
+    }
+
+    function applyGate(gate) {
+      var perms = modal.querySelector('[data-cs-perms="send"]');
+      if (!perms || done || (gate.allowed && !gate.warning)) return;
+      var current = readToggles(modal, 'send');
+      perms.outerHTML = togglesHtml(current, 'send', gate);
+    }
+
+    return { modal: modal, close: close, send: send, applyGate: applyGate };
   }
 
   // ── Share panel ───────────────────────────────────────────────
@@ -293,10 +324,15 @@
     if (vm.canResend && r.id && r.status !== 'signed' && r.status !== 'declined') {
       actions += '<lex-btn variant="ghost" size="sm" leading-icon="refresh-cw" data-cs-resend="' + esc(r.id) + '">Resend</lex-btn>';
     }
+    if (vm.canReplaceLink && r.id && r.status !== 'signed') {
+      actions += '<lex-btn variant="ghost" size="sm" leading-icon="link" data-cs-replace="' + esc(r.id) + '">Replace link</lex-btn>';
+    }
+    var code = codeHtml(r);
     return '<li class="cs-list__item">'
       + '<span class="cs-person"><strong>' + esc(r.name) + '</strong>'
       + '<span class="cs-muted">' + esc([r.email, r.roleLabel].filter(Boolean).join(' · ')) + '</span>'
       + (r.deliveryText ? '<span class="cs-delivery cs-delivery--' + esc(r.delivery) + '">' + esc(r.deliveryText) + '</span>' : '')
+      + code
       + (times ? '<span class="cs-muted">' + esc(times) + '</span>' : '') + '</span>'
       + '<span class="cs-person__status cs-person__status--' + esc(r.status) + '">' + esc(r.statusLabel) + '</span>'
       + (actions ? '<span class="cs-actions">' + actions + '</span>' : '')
@@ -348,7 +384,7 @@
     var permissions = vm.round ? vm.round.permissions : S().DEFAULT_PERMISSIONS;
     return '<details class="cs-fold" data-cs-round-fold><summary class="cs-fold__summary">Send next round</summary>'
       + '<div class="cs-fold__body"><p class="cs-muted">Sends the newest version of the document to everyone. Signatures on earlier versions no longer count.</p>'
-      + togglesHtml(permissions, 'round')
+      + togglesHtml(permissions, 'round', vm.signGate)
       + '<lex-textarea label="Message (optional)" rows="2" data-cs-round-message></lex-textarea>'
       + '<lex-btn variant="primary" size="sm" leading-icon="send" data-cs-round-send>Send next round</lex-btn></div></details>';
   }
@@ -356,12 +392,15 @@
   function panelHtml(vm) {
     var signed = vm.signedDocumentId
       ? '<div class="cs-done"><span>Everyone signed. The signed copy is saved to this matter.</span>'
-        + '<lex-btn variant="primary" size="sm" leading-icon="file-check" data-cs-open="' + esc(vm.signedDocumentId) + '">Open signed copy</lex-btn></div>'
-      : '';
+        + '<span class="cs-actions"><lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-send-signed>Send signed copy again</lex-btn>'
+        + '<lex-btn variant="primary" size="sm" leading-icon="file-check" data-cs-open="' + esc(vm.signedDocumentId) + '">Open signed copy</lex-btn></span></div>'
+      : (vm.completed ? '<div class="cs-done"><span>Everyone signed.</span><lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-send-signed>Send signed copy again</lex-btn></div>' : '');
+    var attention = vm.attention ? '<p class="cs-attention" role="status">' + esc(vm.attention) + '</p>' : '';
     return '<div class="cs-panel" data-testid="client-share-panel">'
       + '<header class="cs-panel__head"><span class="cs-badge cs-badge--' + esc(vm.tone) + '">' + esc(vm.statusLabel) + '</span>'
       + '<span class="cs-panel__title">' + esc(vm.title) + '</span></header>'
       + '<p class="cs-muted">' + esc([vm.roundText, vm.expiresText].filter(Boolean).join(' · ')) + '</p>'
+      + attention
       + signed
       + '<div data-cs-setup></div>'
       + '<p class="cs-message" role="status" data-cs-msg></p>'
@@ -420,6 +459,20 @@
           act(resend, function () { return o.api.resendClientShareRecipient(vm.id, resend.getAttribute('data-cs-resend')); }, 'Sent again.');
           return;
         }
+        var replace = t.closest('[data-cs-replace]');
+        if (replace) {
+          var ask = global.Lex && global.Lex.Modal && global.Lex.Modal.confirmAsync;
+          Promise.resolve(ask ? ask('Replace their link?', 'Their old link stops working. They get a new one.', { confirmText: 'Replace link' }) : true)
+            .then(function (yes) {
+              if (yes) act(replace, function () { return o.api.replaceClientShareRecipientLink(vm.id, replace.getAttribute('data-cs-replace')); }, 'Link replaced. Their old link no longer works.');
+            });
+          return;
+        }
+        var sendSigned = t.closest('[data-cs-send-signed]');
+        if (sendSigned) {
+          act(sendSigned, function () { return o.api.sendClientShareSignedCopy(vm.id); }, 'Signed copy sent again.');
+          return;
+        }
         var dismiss = t.closest('[data-cs-dismiss]');
         if (dismiss) {
           act(dismiss, function () { return o.api.dismissClientShareSuggestion(vm.id, dismiss.getAttribute('data-cs-dismiss')); }, 'Dismissed.');
@@ -475,13 +528,16 @@
   async function openForDocument(opts) {
     var o = opts || {};
     var latest = null;
+    var gate = null;
     try {
-      latest = S().latestShare(await o.api.getClientShares(o.documentId, { quietStatuses: [404] }));
+      var listed = await o.api.getClientShares(o.documentId, { quietStatuses: [404] });
+      latest = S().latestShare(listed);
+      gate = S().signGateOf(listed);
     } catch (e) { latest = null; }
     if (latest && latest.open) {
       return openPanel({ api: o.api, shareId: latest.id, onOpenDocument: o.onOpenDocument, onChanged: o.onChanged });
     }
-    return openSendDialog(o);
+    return openSendDialog(gate ? Object.assign({}, o, { signGate: gate }) : o);
   }
 
   var api = { nav: nav, openSendDialog: openSendDialog, openPanel: openPanel, mountPanel: mountPanel, openForDocument: openForDocument, badgeHtml: badgeHtml, panelHtml: panelHtml };
