@@ -314,6 +314,8 @@ class ApiClient {
   }
 
   static redactForLog(value, depth = 0) {
+    // Client share links carry their key after "#k=" (a format LANA makes).
+    if (typeof value === 'string') return value.indexOf('#k=') === -1 ? value : value.replace(/#k=[^\s"']*/g, '#k=[removed]');
     if (value === null || typeof value !== 'object') return value;
     if (typeof FormData !== 'undefined' && value instanceof FormData) return '[form data]';
     if (depth > 6) return '[nested]';

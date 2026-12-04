@@ -100,3 +100,16 @@ test('a signing code is never written to the debug log', () => {
   const out = api.constructor.redactForLog({ data: { recipients: [{ name: 'Dana', signing_code: '482913' }] } });
   expect(JSON.stringify(out)).not.toContain('482913');
 });
+
+test('a relay link key is never written to the debug log', () => {
+  const api = loadApi();
+  const out = api.constructor.redactForLog({ data: { share: { recipients: [
+    { name: 'Dana', link: 'https://lanaai.io/doc/abc#k=SECRETkey_1-2' },
+    { name: 'Sam', note: 'Open "https://lanaai.io/doc/x#k=OTHERkey" today', link: 'https://lanaai.io/doc/plain' },
+  ] } } });
+  const people = out.data.share.recipients;
+  expect(people[0].link).toBe('https://lanaai.io/doc/abc#k=[removed]');
+  expect(people[1].note).toBe('Open "https://lanaai.io/doc/x#k=[removed]" today');
+  expect(people[1].link).toBe('https://lanaai.io/doc/plain');
+  expect(JSON.stringify(out)).not.toMatch(/SECRETkey|OTHERkey/);
+});
