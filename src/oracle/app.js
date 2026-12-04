@@ -1,7 +1,9 @@
 /*
- * LANA Oracle page controller. Presentation and wiring only: the backend
- * (GET /api/v1/oracle/status, POST /api/v1/oracle/search) decides who may
- * search and what is found; js/shared/oracle-view.js shapes the answer.
+ * LANA Oracle page controller. Presentation and wiring only. The app switcher
+ * shows this page only when discovery lists lana-oracle in the firm's
+ * enabled_apps; Oracle itself refuses a firm without the add-on, and the
+ * backend (POST /api/v1/oracle/search) answers that as 403
+ * ORACLE_NOT_ENABLED. js/shared/oracle-view.js shapes the answer.
  */
 (function () {
   'use strict';
@@ -31,10 +33,6 @@
   function showEmpty(message) {
     els.empty.setAttribute('message', message || '');
     els.empty.classList.toggle('oracle-hidden', !message);
-  }
-
-  function setEnabled(on) {
-    els.form.classList.toggle('oracle-hidden', !on);
   }
 
   function clearResults() {
@@ -119,24 +117,6 @@
     }
   }
 
-  async function loadStatus() {
-    try {
-      var resp = await window.api.get('/api/v1/oracle/status');
-      var data = resp && resp.data ? resp.data : resp;
-      if (data && data.enabled) {
-        setEnabled(true);
-        return;
-      }
-      setEnabled(false);
-      showEmpty(View.errorMessage({ code: 'ORACLE_NOT_ENABLED', status: 403 }));
-    } catch (error) {
-      setEnabled(false);
-      showEmpty(View.errorMessage(error));
-    }
-  }
-
   els.form.addEventListener('submit', search);
   els.submit.addEventListener('click', search);
-  setEnabled(false);
-  loadStatus();
 })();

@@ -1,7 +1,7 @@
 'use strict';
 
-// The Oracle page: hidden form and a plain message when the firm has no
-// add-on; a search renders sources as text, never as markup.
+// The Oracle page: a search renders sources as text, never as markup, and a
+// firm Oracle refuses (no add-on) gets a plain message.
 
 const fs = require('fs');
 const path = require('path');
@@ -23,19 +23,9 @@ function boot(api) {
   return window;
 }
 
-test('without the add-on the form stays hidden and the page says so', async () => {
-  const api = { get: jest.fn(async () => ({ success: true, data: { enabled: false } })), post: jest.fn() };
-  const window = boot(api);
-  await tick(window);
-  const doc = window.document;
-  expect(api.get).toHaveBeenCalledWith('/api/v1/oracle/status');
-  expect(doc.getElementById('oracle-form').classList.contains('oracle-hidden')).toBe(true);
-  expect(doc.getElementById('oracle-empty').getAttribute('message')).toMatch(/not enabled for your firm/);
-});
-
 test('a search posts the question and renders each source as text', async () => {
   const api = {
-    get: jest.fn(async () => ({ success: true, data: { enabled: true } })),
+    get: jest.fn(),
     post: jest.fn(async () => ({ success: true, data: { status: 'admitted', results: [
       { authority_id: 'a1', citation: '<img src=x onerror=alert(1)>', title: null, jurisdiction: 'BS', url: 'https://example.org/a', law_status: 'in_force', excerpts: ['<b>bold</b>'] }
     ] } }))
@@ -44,6 +34,7 @@ test('a search posts the question and renders each source as text', async () => 
   await tick(window);
   const doc = window.document;
   expect(doc.getElementById('oracle-form').classList.contains('oracle-hidden')).toBe(false);
+  expect(api.get).not.toHaveBeenCalled();
   doc.getElementById('oracle-query').value = 'adverse possession';
   doc.getElementById('oracle-jurisdictions').value = ['BS'];
   doc.getElementById('oracle-form').dispatchEvent(new window.Event('submit', { cancelable: true }));
@@ -58,7 +49,7 @@ test('a search posts the question and renders each source as text', async () => 
 
 test('a refused search shows the server reason', async () => {
   const api = {
-    get: jest.fn(async () => ({ success: true, data: { enabled: true } })),
+    get: jest.fn(),
     post: jest.fn(async () => { const e = new Error('x'); e.status = 403; e.code = 'ORACLE_NOT_ENABLED'; throw e; })
   };
   const window = boot(api);
