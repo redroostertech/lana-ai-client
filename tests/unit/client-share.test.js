@@ -197,7 +197,8 @@ describe("reading Chef's answers", () => {
       ['Dana Reyes', false, 'Is the fee monthly?', ''],
       ['Alex Kim', true, 'Yes, monthly.', 'm-1'],
     ]);
-    expect(vm.pendingEdits).toEqual([{ id: 'e-1', reviewId: 'rb-9', documentId: 'doc-1', text: 'Dana Reyes suggested 3 changes on Dec 5, 2026.' }]);
+    expect(vm.pendingEdits).toEqual([{ id: 'e-1', reviewId: 'rb-9', documentId: 'doc-1', reviewDocumentId: 'doc-1', notProposed: false, reason: '', text: 'Dana Reyes suggested 3 changes on Dec 5, 2026.' }]);
+    expect(vm.unplacedEdits).toEqual([]);
   });
 
   test('an ended share offers no actions; a completed one links the signed copy', () => {
@@ -213,6 +214,8 @@ describe("reading Chef's answers", () => {
     ] } };
     expect(S.latestShare(list)).toMatchObject({ id: 'new', statusLabel: 'Waiting for signature', tone: 'waiting', open: true });
     expect(S.latestShare([{ id: 'a', status: 'expired' }])).toMatchObject({ id: 'a', open: false });
+    // Declined is not the end: the firm can send a new round.
+    expect(S.latestShare([{ id: 'd', status: 'declined' }])).toMatchObject({ id: 'd', open: true });
     expect(S.latestShare({ data: { shares: [] } })).toBeNull();
     expect(S.latestShare(null)).toBeNull();
   });
@@ -252,5 +255,42 @@ describe('delivery and email setup', () => {
     expect(S.emailSetupOf({ data: { email_setup: { required: false, message: 'x' } } })).toBeNull();
     expect(S.emailSetupOf({ data: { share: { id: 's' } } })).toBeNull();
     expect(S.emailSetupOf(null)).toBeNull();
+  });
+});
+
+describe('suggested edits: where to review, and the ones LANA could not place', () => {
+  const vmOf = (edits) => S.shareViewModel({ id: 'sh-1', document_id: 'doc-1', status: 'changes_returned', pending_suggested_edits: edits });
+
+  test("redlines open on the round's firm document; the filed copy only when Chef names none", () => {
+    const vm = vmOf([
+      { id: 'e-1', document_id: 'their-copy', review_document_id: 'firm-round-2', change_count: 1 },
+      { id: 'e-2', document_id: 'their-copy-2', change_count: 2 },
+      { id: 'e-3', change_count: 2 },
+    ]);
+    expect(vm.pendingEdits.map((e) => [e.documentId, e.reviewDocumentId])).toEqual([
+      ['their-copy', 'firm-round-2'],
+      ['their-copy-2', 'their-copy-2'],
+      ['doc-1', 'doc-1'],
+    ]);
+  });
+
+  test('not_proposed edits are listed apart with their reason, and are not offered for redline review', () => {
+    const vm = vmOf([
+      { id: 'e-1', document_id: 'c-1', review_document_id: 'f-1', change_count: 2 },
+      { id: 'e-2', document_id: 'c-2', status: 'not_proposed', reason: 'document_has_pending_revisions', recipient_name: 'Dana Reyes', change_count: 4 },
+      { id: 'e-3', document_id: 'c-3', status: 'not_proposed', reason: 'The changes were in a table LANA cannot read.' },
+      { id: 'e-4', document_id: 'c-4', status: 'not_proposed', reason: 'x', reason_message: 'Their copy was not a Word file.' },
+    ]);
+    expect(vm.pendingEdits.map((e) => e.id)).toEqual(['e-1']);
+    expect(vm.unplacedEdits.map((e) => [e.id, e.documentId, e.reason, e.text])).toEqual([
+      ['e-2', 'c-2', 'Document has pending revisions.', 'Dana Reyes suggested 4 changes.'],
+      ['e-3', 'c-3', 'The changes were in a table LANA cannot read.', 'Suggested changes.'],
+      ['e-4', 'c-4', 'Their copy was not a Word file.', 'Suggested changes.'],
+    ]);
+  });
+
+  test('the 409 for undecided edits is shown word for word', () => {
+    const message = 'Decide or dismiss the 2 suggested edits from Dana Reyes before turning on Signature.';
+    expect(S.errorText(err(409, message, 'SUGGESTED_EDITS_UNDECIDED'))).toBe(message);
   });
 });

@@ -324,7 +324,22 @@
       + '<p class="cs-muted">Nothing changes in your copy until you accept an edit.</p>'
       + '<ul class="cs-list">' + vm.pendingEdits.map(function (e) {
         return '<li class="cs-list__item"><span class="cs-person">' + esc(e.text) + '</span>'
-          + '<lex-btn variant="secondary" size="sm" data-cs-review="' + esc(e.documentId) + '">Review edits</lex-btn></li>';
+          + '<lex-btn variant="secondary" size="sm" data-cs-review="' + esc(e.reviewDocumentId) + '">Review edits</lex-btn></li>';
+      }).join('') + '</ul></section>';
+  }
+
+  // Edits Chef could not turn into redlines: read them, then dismiss.
+  function unplacedHtml(vm) {
+    if (!vm.unplacedEdits.length) return '';
+    return '<section class="cs-section"><h3 class="cs-heading">Changes to read</h3>'
+      + '<p class="cs-muted">LANA could not turn these changes into redlines. Open their copy to read them, then dismiss.</p>'
+      + '<ul class="cs-list">' + vm.unplacedEdits.map(function (e) {
+        return '<li class="cs-list__item"><span class="cs-person">' + esc(e.text)
+          + (e.reason ? '<span class="cs-muted">' + esc(e.reason) + '</span>' : '') + '</span>'
+          + '<span class="cs-actions">'
+          + (e.documentId ? '<lex-btn variant="secondary" size="sm" data-cs-open="' + esc(e.documentId) + '">Open their copy</lex-btn>' : '')
+          + (vm.open && e.id ? '<lex-btn variant="ghost" size="sm" data-cs-dismiss="' + esc(e.id) + '">Dismiss</lex-btn>' : '')
+          + '</span></li>';
       }).join('') + '</ul></section>';
   }
 
@@ -352,6 +367,7 @@
       + '<p class="cs-message" role="status" data-cs-msg></p>'
       + '<section class="cs-section"><h3 class="cs-heading">People</h3><ul class="cs-list">' + vm.recipients.map(function (r) { return personHtml(r, vm); }).join('') + '</ul></section>'
       + editsHtml(vm)
+      + unplacedHtml(vm)
       + messagesHtml(vm)
       + roundHtml(vm)
       + (vm.canCancel ? '<div class="cs-panel__foot"><lex-btn variant="danger" size="sm" data-cs-cancel-share>Stop sharing</lex-btn></div>' : '')
@@ -402,6 +418,11 @@
         var resend = t.closest('[data-cs-resend]');
         if (resend) {
           act(resend, function () { return o.api.resendClientShareRecipient(vm.id, resend.getAttribute('data-cs-resend')); }, 'Sent again.');
+          return;
+        }
+        var dismiss = t.closest('[data-cs-dismiss]');
+        if (dismiss) {
+          act(dismiss, function () { return o.api.dismissClientShareSuggestion(vm.id, dismiss.getAttribute('data-cs-dismiss')); }, 'Dismissed.');
           return;
         }
         var review = t.closest('[data-cs-review]');

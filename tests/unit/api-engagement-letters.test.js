@@ -44,6 +44,7 @@ test.each([
   ['createClientShareRound', ['S-1', { permissions: { sign: true } }], 'POST', '/api/v1/client-shares/S-1/rounds', { permissions: { sign: true } }],
   ['postClientShareMessage', ['S-1', { body: 'Yes' }], 'POST', '/api/v1/client-shares/S-1/messages', { body: 'Yes' }],
   ['cancelClientShare', ['S-1'], 'POST', '/api/v1/client-shares/S-1/cancel', {}],
+  ['dismissClientShareSuggestion', ['S-1', 'E 1'], 'POST', '/api/v1/client-shares/S-1/suggestions/E%201/dismiss', {}],
   ['resendClientShareRecipient', ['S-1', 'R/1'], 'POST', '/api/v1/client-shares/S-1/recipients/R%2F1/resend', {}],
 ])('%s sends %#', async (method, args, verb, url, body) => {
   const api = loadApi();

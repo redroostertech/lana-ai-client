@@ -4113,6 +4113,11 @@ class ApiClient {
     return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/messages', body);
   }
 
+  // A returned edit LANA could not turn into redlines, read and set aside.
+  async dismissClientShareSuggestion(shareId, suggestionId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/suggestions/' + encodeURIComponent(suggestionId) + '/dismiss', {});
+  }
+
   async cancelClientShare(shareId) {
     return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/cancel', {});
   }

@@ -50,7 +50,8 @@
     cancelled: { label: 'Canceled', tone: 'ended' },
     expired: { label: 'Expired', tone: 'ended' }
   };
-  var ENDED = { completed: true, declined: true, cancelled: true, expired: true };
+  // A declined share is not ended: the firm can send a new round.
+  var ENDED = { completed: true, cancelled: true, expired: true };
 
   var RECIPIENT_STATUS = {
     pending: 'Not opened yet',
@@ -374,14 +375,24 @@
     };
   }
 
+  // A suggested edit. reviewDocumentId: the firm document of that round,
+  // where its redlines are (falls back to documentId, the person's filed
+  // copy). notProposed: Chef could not turn it into redlines; a person reads
+  // their copy and dismisses it.
   function editModel(e) {
     var x = e || {};
     var count = Number(x.change_count || x.changes || 0);
     var who = text(x.recipient_name || x.author_name);
+    var reason = text(x.reason_message || x.reason_text);
+    var code = text(x.reason);
+    if (!reason && code) reason = code.indexOf(' ') === -1 ? humanize(code) + '.' : code;
     return {
       id: text(x.id),
       reviewId: text(x.redline_review_id || x.review_id || x.redline_batch_id),
       documentId: text(x.document_id),
+      reviewDocumentId: text(x.review_document_id),
+      notProposed: x.status === 'not_proposed',
+      reason: reason,
       text: (who ? who + ' suggested ' : 'Suggested ') + (count ? count + (count === 1 ? ' change' : ' changes') : 'changes')
         + (x.created_at ? ' on ' + dayText(x.created_at) : '') + '.'
     };
@@ -426,7 +437,15 @@
       commentsOn: !!(current && current.permissions.comment),
       recipients: list(s.recipients).map(recipientModel),
       messages: list(s.messages).map(messageModel),
-      pendingEdits: edits.map(function (e) { if (!e.documentId) e.documentId = documentId; return e; }),
+      pendingEdits: edits.filter(function (e) { return !e.notProposed; }).map(function (e) {
+        if (!e.documentId) e.documentId = documentId;
+        if (!e.reviewDocumentId) e.reviewDocumentId = e.documentId;
+        return e;
+      }),
+      unplacedEdits: edits.filter(function (e) { return e.notProposed; }).map(function (e) {
+        if (!e.documentId) e.documentId = documentId;
+        return e;
+      }),
       signedDocumentId: signedId,
       canReply: summary.open,
       canSendRound: summary.open,

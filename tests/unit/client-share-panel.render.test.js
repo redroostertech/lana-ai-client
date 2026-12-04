@@ -186,3 +186,67 @@ describe('delivery and email setup', () => {
     expect(w.document.querySelector('[data-testid="client-share-send"]')).toBeNull();
   });
 });
+
+describe('suggested edits in the panel', () => {
+  const edits = [
+    { id: 'e-1', document_id: 'their-copy', review_document_id: 'firm-round-1', recipient_name: 'Avery Stone', change_count: 2 },
+    { id: 'e-2', document_id: 'their-copy-2', status: 'not_proposed', reason: 'The changes were in a table LANA cannot read.', recipient_name: 'Avery Stone', change_count: 1 },
+  ];
+
+  test('"Review edits" opens the firm document; unplaced edits offer "Open their copy" and "Dismiss"', async () => {
+    let current = share({ pending_suggested_edits: edits });
+    const api = {
+      getClientShare: jest.fn(() => Promise.resolve(current)),
+      dismissClientShareSuggestion: jest.fn(() => { current = share({ pending_suggested_edits: [edits[0]] }); return Promise.resolve({}); }),
+    };
+    const { host, w, onOpenDocument } = await mount(api);
+    click(w, host.querySelector('[data-cs-review]'));
+    expect(onOpenDocument).toHaveBeenLastCalledWith('firm-round-1', { review: 'redlines' });
+    expect(text(host)).toContain('LANA could not turn these changes into redlines. Open their copy to read them, then dismiss.');
+    expect(text(host)).toContain('The changes were in a table LANA cannot read.');
+    expect(host.querySelectorAll('[data-cs-review]').length).toBe(1);
+    click(w, host.querySelector('[data-cs-open="their-copy-2"]'));
+    expect(onOpenDocument).toHaveBeenLastCalledWith('their-copy-2', {});
+    click(w, host.querySelector('[data-cs-dismiss="e-2"]'));
+    await settle();
+    expect(api.dismissClientShareSuggestion).toHaveBeenCalledWith('sh-1', 'e-2');
+    expect(host.querySelector('[data-cs-dismiss]')).toBeNull();
+    expect(text(host)).not.toContain('Changes to read');
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Dismissed.');
+  });
+
+  test("turning on Signature while edits are undecided shows Chef's 409 word for word", async () => {
+    const message = 'Decide or dismiss the suggested edits before turning on Signature.';
+    const api = {
+      getClientShare: jest.fn(() => Promise.resolve(share({ pending_suggested_edits: edits }))),
+      createClientShareRound: jest.fn(() => Promise.reject(Object.assign(new Error('Request failed'), { status: 409, data: { error: { code: 'SUGGESTED_EDITS_UNDECIDED', message } } }))),
+    };
+    const { host, w } = await mount(api);
+    host.querySelectorAll('[data-cs-perm][data-cs-scope="round"]').forEach((t) => { t.checked = t.getAttribute('data-cs-perm') === 'sign'; });
+    click(w, host.querySelector('[data-cs-round-send]'));
+    await settle();
+    expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: false, suggest: false, sign: true } });
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe(message);
+  });
+
+  test('after a decline the firm sends a new round; the panel shows only the new round\'s statuses', async () => {
+    let current = share({ status: 'declined', pending_suggested_edits: [], recipients: [{ id: 'r-1', name: 'Avery Stone', role: 'signer', status: 'declined' }] });
+    const api = {
+      getClientShare: jest.fn(() => Promise.resolve(current)),
+      createClientShareRound: jest.fn(() => {
+        current = share({ status: 'awaiting_signature', pending_suggested_edits: [], rounds: [{ round_number: 1 }, { round_number: 2, permissions: { sign: true } }], recipients: [{ id: 'r-1', name: 'Avery Stone', role: 'signer', status: 'pending' }] });
+        return Promise.resolve({});
+      }),
+    };
+    const { host, w } = await mount(api);
+    expect(text(host)).toContain('Declined');
+    host.querySelectorAll('[data-cs-perm][data-cs-scope="round"]').forEach((t) => { t.checked = t.getAttribute('data-cs-perm') === 'sign'; });
+    click(w, host.querySelector('[data-cs-round-send]'));
+    await settle();
+    expect(api.createClientShareRound).toHaveBeenCalledTimes(1);
+    expect(text(host)).toContain('Waiting for signature');
+    expect(text(host)).toContain('Round 2');
+    expect(text(host)).toContain('Not opened yet');
+    expect(text(host)).not.toContain('Declined');
+  });
+});
