@@ -138,6 +138,21 @@ describe('the Send dialog', () => {
     expect(api.getClientSharePreview).not.toHaveBeenCalled();
   });
 
+  test('the mark button shows while the signer\'s email is still being typed (only input events, no blur)', async () => {
+    const { w } = page();
+    w.LanaClientShareUI.openSendDialog({ api: { getClientSharePreview: jest.fn() }, documentId: 'doc-1', documentTitle: 'Letter.docx', contacts });
+    await settle();
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    modal.querySelector('[data-cs-name]').value = 'Avery Stone';
+    modal.querySelector('[data-cs-role]').value = 'signer';
+    modal.querySelectorAll('[data-cs-perm]').forEach((t) => { t.checked = t.hasAttribute('checked'); });
+    expect(modal.querySelector('[data-cs-mark="send"]')).toBeNull();
+    const email = modal.querySelector('[data-cs-email]');
+    email.value = 'avery@example.com';
+    email.dispatchEvent(new w.Event('input', { bubbles: true }));
+    expect(modal.querySelector('[data-cs-mark="send"]')).not.toBeNull();
+  });
+
   test('a signer set to not sign loses their boxes', async () => {
     const { w } = page();
     const api = { getClientSharePreview: jest.fn(() => Promise.resolve(PREVIEW)) };
@@ -155,7 +170,7 @@ describe('the Send dialog', () => {
     role.value = 'reviewer';
     role.dispatchEvent(new w.CustomEvent('lex-change', { bubbles: true }));
     expect(modal.querySelector('[data-cs-marks-summary]')).toBeNull();
-    expect(text(modal.querySelector('.cs-marks'))).toBe('Set someone to "Signs" to mark where they sign.');
+    expect(text(modal.querySelector('.cs-marks'))).toBe('To mark where people sign, add someone who signs, with their email.');
   });
 
   test('DOCUMENT_CHANGED: plain words, and the marks are cleared to place again', async () => {

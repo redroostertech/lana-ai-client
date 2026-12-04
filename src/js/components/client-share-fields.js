@@ -92,7 +92,7 @@
 
   function marksHtml(scope, marks, signers) {
     if (!signers.length) {
-      return '<div class="cs-marks"><p class="cs-marks__help">Set someone to "Signs" to mark where they sign.</p></div>';
+      return '<div class="cs-marks"><p class="cs-marks__help">To mark where people sign, add someone who signs, with their email.</p></div>';
     }
     var summary = F().summaryText(marks.boxes);
     return '<div class="cs-marks">'

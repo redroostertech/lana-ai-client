@@ -461,6 +461,9 @@ button.cs-badge:focus-visible {
   padding: 0.5rem 0;
   background: var(--lex-bg-primary);
   border-bottom: 1px solid var(--lex-border-subtle);
+  /* The bar sticks inside the modal body's padding; paint that strip above
+     it too, so pages never show through while they scroll under it. */
+  box-shadow: 0 -24px 0 var(--lex-bg-primary);
 }
 
 .csf-tools__help {

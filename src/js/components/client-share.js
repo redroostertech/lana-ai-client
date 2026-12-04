@@ -378,6 +378,8 @@
     // button and drop the boxes of anyone who no longer signs.
     modal.addEventListener('lex-change', redrawMarks);
     modal.addEventListener('change', redrawMarks);
+    // Typing a signer's email counts at once, not only when the field loses focus.
+    modal.addEventListener('input', redrawMarks);
     modal.addEventListener('lex-close', close);
     drawRows();
     redrawMarks();
