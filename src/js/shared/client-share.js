@@ -603,6 +603,19 @@
     return text || 'this document';
   }
 
+  // What "Email signed copy" did: how many were emailed, or (no email
+  // connected) that nothing went out and each link already shows the copy.
+  function signedCopyResultText(response) {
+    var data = unwrap(response) || {};
+    var n = Number(data.emailed) || 0;
+    if (n > 0) {
+      var from = sentFromOf(response);
+      return 'Signed copy emailed to ' + n + (n === 1 ? ' person.' : ' people.') + (from ? ' ' + from + '.' : '');
+    }
+    return 'No email was sent because no email is connected. Each person can open the signed copy from their link'
+      + (data.available_until ? ' until ' + dayText(data.available_until) : '') + '.';
+  }
+
   return {
     DEFAULT_EXPIRY_DAYS: DEFAULT_EXPIRY_DAYS,
     MAX_EXPIRY_DAYS: MAX_EXPIRY_DAYS,
@@ -625,6 +638,7 @@
     latestShare: latestShare,
     shareSummary: shareSummary,
     titleOf: titleOf,
+    signedCopyResultText: signedCopyResultText,
     linkOnlyRecipients: linkOnlyRecipients,
     emailSetupOf: emailSetupOf,
     signGateOf: signGateOf,

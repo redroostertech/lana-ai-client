@@ -308,14 +308,23 @@ describe('production review in the panel', () => {
     expect(text(host.querySelector('[data-cs-msg]'))).toBe('Link replaced. Their old link no longer works.');
   });
 
-  test('a completed share offers "Send signed copy again"', async () => {
-    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ status: 'completed', signed_document_id: 'doc-9', pending_suggested_edits: [] }))), sendClientShareSignedCopy: jest.fn(() => Promise.resolve({})) };
+  test('a completed share offers "Email signed copy"; the answer says how many were emailed', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ status: 'completed', signed_document_id: 'doc-9', pending_suggested_edits: [] }))), sendClientShareSignedCopy: jest.fn(() => Promise.resolve({ data: { emailed: 2 } })) };
     const { host, w } = await mount(api);
     expect(host.querySelector('[data-cs-replace]')).toBeNull();
+    expect(text(host.querySelector('[data-cs-send-signed]'))).toBe('Email signed copy');
     click(w, host.querySelector('[data-cs-send-signed]'));
     await settle();
     expect(api.sendClientShareSignedCopy).toHaveBeenCalledWith('sh-1', KEY);
-    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Signed copy sent again.');
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Signed copy emailed to 2 people.');
+  });
+
+  test('with no email connected, nothing is said to be sent: each link already shows the signed copy', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ status: 'completed', signed_document_id: 'doc-9', pending_suggested_edits: [] }))), sendClientShareSignedCopy: jest.fn(() => Promise.resolve({ data: { emailed: 0, available_until: '2027-01-03T00:00:00.000Z' } })) };
+    const { host, w } = await mount(api);
+    click(w, host.querySelector('[data-cs-send-signed]'));
+    await settle();
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('No email was sent because no email is connected. Each person can open the signed copy from their link until Jan 3, 2027.');
   });
 
   test('a stuck share says why in plain words', async () => {
@@ -444,10 +453,10 @@ describe('delivery_from in the dialog and the panel', () => {
 
     const done = await mount({
       getClientShare: jest.fn(() => Promise.resolve(share({ status: 'completed', signed_document_id: 'doc-9', pending_suggested_edits: [] }))),
-      sendClientShareSignedCopy: jest.fn(() => Promise.resolve({ data: { delivery: 'email_connected_account', delivery_from: null } })),
+      sendClientShareSignedCopy: jest.fn(() => Promise.resolve({ data: { emailed: 1, delivery: 'email_connected_account', delivery_from: null } })),
     });
     click(done.w, done.host.querySelector('[data-cs-send-signed]'));
     await settle();
-    expect(text(done.host.querySelector('[data-cs-msg]'))).toBe('Signed copy sent again. Sent from your connected mailbox.');
+    expect(text(done.host.querySelector('[data-cs-msg]'))).toBe('Signed copy emailed to 1 person. Sent from your connected mailbox.');
   });
 });

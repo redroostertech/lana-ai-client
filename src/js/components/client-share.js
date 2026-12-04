@@ -446,9 +446,9 @@
   function panelHtml(vm) {
     var signed = vm.signedDocumentId
       ? '<div class="cs-done"><span>Everyone signed. The signed copy is saved to this matter.</span>'
-        + '<span class="cs-actions"><lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-send-signed>Send signed copy again</lex-btn>'
+        + '<span class="cs-actions"><lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-send-signed>Email signed copy</lex-btn>'
         + '<lex-btn variant="primary" size="sm" leading-icon="file-check" data-cs-open="' + esc(vm.signedDocumentId) + '">Open signed copy</lex-btn></span></div>'
-      : (vm.completed ? '<div class="cs-done"><span>Everyone signed.</span><lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-send-signed>Send signed copy again</lex-btn></div>' : '');
+      : (vm.completed ? '<div class="cs-done"><span>Everyone signed.</span><lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-send-signed>Email signed copy</lex-btn></div>' : '');
     var attention = vm.attention ? '<p class="cs-attention" role="status">' + esc(vm.attention) + '</p>' : '';
     return '<div class="cs-panel" data-testid="client-share-panel">'
       + '<header class="cs-panel__head"><span class="cs-badge cs-badge--' + esc(vm.tone) + '">' + esc(vm.statusLabel) + '</span>'
@@ -543,7 +543,7 @@
         }
         var sendSigned = t.closest('[data-cs-send-signed]');
         if (sendSigned) {
-          act(sendSigned, function (k) { return o.api.sendClientShareSignedCopy(vm.id, k); }, withSentFrom('Signed copy sent again.'), 'send-signed');
+          act(sendSigned, function (k) { return o.api.sendClientShareSignedCopy(vm.id, k); }, function (result) { return S().signedCopyResultText(result); }, 'send-signed');
           return;
         }
         var dismiss = t.closest('[data-cs-dismiss]');
