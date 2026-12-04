@@ -146,7 +146,12 @@
 
   /** The tour itself: the app walkthroughs' look, and no Skip (setup must be finished). */
   // Every move forward is a button: no Skip, and no arrow, Return or Escape keys.
-  const TOUR = Object.freeze({ className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false });
+  // The header shows the LANA AI wordmark (the sidebar's images), not the
+  // glyph-and-word lockup that product tours use.
+  const TOUR = Object.freeze({
+    className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false,
+    logo: 'img/logo-dark.png', logoDark: 'img/logo-light.png', logoAlt: 'LANA AI'
+  });
 
   const api = { pages, exitFor, TOUR };
   global.LanaFirstLaunchPages = api;

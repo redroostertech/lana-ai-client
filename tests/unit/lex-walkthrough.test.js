@@ -38,6 +38,25 @@ const headline = () => document.querySelector('.lex-walkthrough-headline').textC
 const key = (k) => document.querySelector('.lex-walkthrough').dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
 describe('lex-walkthrough', () => {
+  // The bracket glyph beside a word is the product lockup (BRIEFS., AGENTS.).
+  // Beside "LANA." it read as a second LANA logo, so a tour for LANA itself
+  // passes the LANA AI wordmark images instead (light and dark themes).
+  test('a logo replaces the glyph and the brand word; a product tour keeps its lockup', async () => {
+    const { tour } = await open();
+    const brand = () => document.querySelector('.lex-walkthrough-brand');
+    expect(brand().querySelector('svg')).not.toBeNull();
+    expect(brand().textContent).toContain('BRIEFS.');
+    tour.logo = 'img/logo-dark.png';
+    tour.logoDark = 'img/logo-light.png';
+    tour.logoAlt = 'LANA AI';
+    await tick();
+    expect(brand().querySelector('svg')).toBeNull();
+    expect(brand().textContent).not.toContain('BRIEFS.');
+    const imgs = [...brand().querySelectorAll('img')].map((i) => [i.getAttribute('src'), i.getAttribute('alt')]);
+    expect(imgs).toEqual([['img/logo-dark.png', 'LANA AI'], ['img/logo-light.png', '']]);
+  });
+
+
   test('renders the first page as text, with Skip and no Back', async () => {
     await open();
     expect(headline()).toBe('One, first.');
