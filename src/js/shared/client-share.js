@@ -290,7 +290,49 @@
       linkOnly: x.delivery === 'link_only',
       link: link,
       // Link-only signers get this code by phone (shown to writers only; never logged).
-      signingCode: text(x.signing_code)
+      signingCode: text(x.signing_code),
+      reference: referenceText(x.reference)
+    };
+  }
+
+  // A short support reference (the first 8 characters of the relay id).
+  // Never a link: anything that looks like one is dropped.
+  function referenceText(value) {
+    var ref = text(value);
+    if (!ref || /[#:/?]/.test(ref)) return '';
+    return ref.slice(0, 8);
+  }
+
+  /**
+   * Suggested edits come back as redlines (default) or, when the box cannot
+   * make redlines, as copies to read. From the list answer or the detail.
+   */
+  function suggestModeOf(response) {
+    var data = unwrap(response);
+    var scopes = [data, data && data.share].filter(function (x) { return x && typeof x === 'object' && !Array.isArray(x); });
+    for (var i = 0; i < scopes.length; i++) {
+      if (scopes[i].suggest_mode === 'copies') return 'copies';
+    }
+    return 'redlines';
+  }
+
+  /**
+   * A response Chef refused (an older version, a locked code, too many
+   * copies...). Never silent: who, when, and why in Chef's words.
+   */
+  function refusedModel(r) {
+    var x = r || {};
+    var reason = text(x.reason_text || x.reason_message || x.message);
+    if (!reason && text(x.reason)) {
+      var code = text(x.reason);
+      reason = code.indexOf(' ') === -1 ? humanize(code) + '.' : code;
+    }
+    var at = x.refused_at || x.received_at || x.at || x.created_at;
+    return {
+      id: text(x.id),
+      name: text(x.recipient_name || x.name || (x.recipient && x.recipient.name)) || text(x.recipient_email || x.email) || 'Someone',
+      whenText: at ? momentText(at) : '',
+      reason: reason || 'It did not count.'
     };
   }
 
@@ -311,6 +353,16 @@
     });
     if (!gate.allowed && !gate.reason) gate.reason = 'This kind of document cannot be signed electronically. Comments and suggested edits still work.';
     return gate;
+  }
+
+  /**
+   * A send that got no answer (timeout, network, server error) may still have
+   * happened: retry it with the same Idempotency-Key. A clear refusal (4xx)
+   * did not happen: the next try is a new action with a new key.
+   */
+  function isNoAnswer(error) {
+    var status = error && Number(error.status);
+    return !(status >= 400 && status < 500);
   }
 
   // "The document changed after the last signature" and similar: Chef's
@@ -468,6 +520,8 @@
       roundText: current ? 'Round ' + current.number + ': ' + current.permissionText : '',
       commentsOn: !!(current && current.permissions.comment),
       recipients: list(s.recipients).map(recipientModel),
+      refused: list(s.refused_responses).map(refusedModel),
+      suggestMode: suggestModeOf(s),
       messages: list(s.messages).map(messageModel),
       pendingEdits: edits.filter(function (e) { return !e.notProposed; }).map(function (e) {
         if (!e.documentId) e.documentId = documentId;
@@ -514,6 +568,9 @@
     linkOnlyRecipients: linkOnlyRecipients,
     emailSetupOf: emailSetupOf,
     signGateOf: signGateOf,
+    suggestModeOf: suggestModeOf,
+    referenceText: referenceText,
+    isNoAnswer: isNoAnswer,
     attentionText: attentionText,
     shareViewModel: shareViewModel
   };

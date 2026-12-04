@@ -400,3 +400,15 @@ button.cs-badge:focus-visible {
   color: var(--lex-status-warning-text);
   font-size: 0.875rem;
 }
+
+/* Why a response did not count. */
+.cs-refused__reason {
+  font-size: 0.8125rem;
+  color: var(--lex-status-warning-text);
+}
+
+/* Short support reference for a person's link. */
+.cs-ref {
+  font-family: var(--lex-font-mono, ui-monospace, monospace);
+  font-size: 0.75rem;
+}

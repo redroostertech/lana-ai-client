@@ -345,7 +345,7 @@
         documentId: letter.draft.document_id,
         documentTitle: model.draft.filename,
         contacts: o.contacts,
-        send: function (body) { return o.api.sendEngagementLetter(o.matterId, letterId, body); },
+        send: function (body, sendOpts) { return o.api.sendEngagementLetter(o.matterId, letterId, body, sendOpts); },
         onSent: async function (result) {
           var share = global.LanaClientShare.shareOf(result);
           view.shares[letterId] = share && share.id ? global.LanaClientShare.shareSummary(share) : undefined;

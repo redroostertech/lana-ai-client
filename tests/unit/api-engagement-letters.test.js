@@ -73,3 +73,30 @@ test.each([
   expect(call[2] === undefined ? null : call[2]).toEqual(body);
 });
 
+
+// Sends wait 180 s (not the 30 s default) and carry an Idempotency-Key, so a
+// retry of the same action never sends twice.
+test.each([
+  ['createClientShare', ['D-1', { recipients: [] }]],
+  ['sendEngagementLetter', ['M-1', 'L-1', { recipients: [] }]],
+  ['createClientShareRound', ['S-1', { permissions: {} }]],
+  ['postClientShareMessage', ['S-1', { body: 'Yes' }]],
+  ['resendClientShareRecipient', ['S-1', 'R-1']],
+  ['replaceClientShareRecipientLink', ['S-1', 'R-1']],
+  ['sendClientShareSignedCopy', ['S-1']],
+])('%s waits 180 s and sends the action key', async (method, args) => {
+  const api = loadApi();
+  await api[method](...args, { idempotencyKey: 'key-1' });
+  expect(api.request.mock.calls[0][3]).toEqual({ timeout: 180000, headers: { 'Idempotency-Key': 'key-1' } });
+  await api[method](...args);
+  const made = api.request.mock.calls[1][3];
+  expect(made.timeout).toBe(180000);
+  expect(made.headers['Idempotency-Key']).toEqual(expect.any(String));
+  expect(made.headers['Idempotency-Key']).not.toBe('key-1');
+});
+
+test('a signing code is never written to the debug log', () => {
+  const api = loadApi();
+  const out = api.constructor.redactForLog({ data: { recipients: [{ name: 'Dana', signing_code: '482913' }] } });
+  expect(JSON.stringify(out)).not.toContain('482913');
+});

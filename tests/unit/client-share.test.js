@@ -334,3 +334,50 @@ describe('production review: signing allowed, signing code, attention', () => {
     expect(S.errorText(err(409, message, 'SIGNATURE_NOT_ALLOWED_FOR_DOCUMENT_TYPE'))).toBe(message);
   });
 });
+
+describe('operations review: refusals, suggest mode, reference, retries', () => {
+  test('refused responses say who, when and why', () => {
+    const vm = S.shareViewModel({ id: 's', status: 'sent', refused_responses: [
+      { id: 'x-1', recipient_name: 'Avery Stone', refused_at: '2026-12-04T17:00:00Z', reason_text: 'Avery signed an older version, so it did not count. Send a new round for them to sign.' },
+      { id: 'x-2', recipient: { name: 'Sam' }, reason: 'round_superseded' },
+      {},
+    ] });
+    expect(vm.refused.map((r) => [r.name, r.reason])).toEqual([
+      ['Avery Stone', 'Avery signed an older version, so it did not count. Send a new round for them to sign.'],
+      ['Sam', 'Round superseded.'],
+      ['Someone', 'It did not count.'],
+    ]);
+    expect(vm.refused[0].whenText).not.toBe('');
+    expect(S.shareViewModel({ id: 's' }).refused).toEqual([]);
+  });
+
+  test.each([
+    [{ data: { shares: [], suggest_mode: 'copies' } }, 'copies'],
+    [{ suggest_mode: 'redlines' }, 'redlines'],
+    [{ data: { share: { suggest_mode: 'copies' } } }, 'copies'],
+    [null, 'redlines'],
+  ])('suggest mode %#', (response, mode) => {
+    expect(S.suggestModeOf(response)).toBe(mode);
+  });
+
+  test.each([
+    ['a1b2c3d4e5f6a7b8', 'a1b2c3d4'],
+    ['abc', 'abc'],
+    ['https://lanaai.io/doc/abc#k=xyz', ''],
+    ['', ''],
+    [undefined, ''],
+  ])('reference %s', (value, expected) => {
+    expect(S.referenceText(value)).toBe(expected);
+    expect(S.shareViewModel({ id: 's', recipients: [{ id: 'r', reference: value }] }).recipients[0].reference).toBe(expected);
+  });
+
+  test.each([
+    [{ status: 0 }, true],
+    [{ status: 503 }, true],
+    [{}, true],
+    [{ status: 409 }, false],
+    [{ status: 400 }, false],
+  ])('no answer %#', (error, expected) => {
+    expect(S.isNoAnswer(error)).toBe(expected);
+  });
+});

@@ -211,7 +211,7 @@ describe('Send to client (js/components/client-share.js)', () => {
       recipients: [{ name: 'Avery Stone', email: 'avery@example.com', role: 'signer' }],
       permissions: { comment: true, suggest: false, sign: true },
       expires_in_days: 14,
-    });
+    }, { idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(w.document.querySelector('[data-testid="client-share-send"]')).toBeNull();
     expect(api.getEngagementLetters).toHaveBeenCalledTimes(2);
     expect(text(host)).toContain('Sent to client');

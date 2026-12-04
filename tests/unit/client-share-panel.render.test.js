@@ -14,6 +14,7 @@ const read = (rel) => fs.readFileSync(path.join(__dirname, '../../src/js', rel),
 const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
 const text = (node) => node.textContent.split(/\s+/).join(' ').trim();
 const click = (w, el) => el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const KEY = { idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/) };
 
 const share = (over) => ({
   data: Object.assign({
@@ -69,17 +70,17 @@ test('reply, next round and resend call Chef, then reload', async () => {
   host.querySelector('[data-cs-reply]').value = ' Yes, monthly works. ';
   click(w, host.querySelector('[data-cs-reply-send]'));
   await settle();
-  expect(api.postClientShareMessage).toHaveBeenCalledWith('sh-1', { body: 'Yes, monthly works.' });
+  expect(api.postClientShareMessage).toHaveBeenCalledWith('sh-1', { body: 'Yes, monthly works.' }, KEY);
   expect(text(host.querySelector('[data-cs-msg]'))).toBe('Reply sent.');
 
   host.querySelectorAll('[data-cs-perm][data-cs-scope="round"]').forEach((t) => { t.checked = t.getAttribute('data-cs-perm') === 'sign'; });
   click(w, host.querySelector('[data-cs-round-send]'));
   await settle();
-  expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: false, suggest: false, sign: true } });
+  expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: false, suggest: false, sign: true } }, KEY);
 
   click(w, host.querySelector('[data-cs-resend="r-1"]'));
   await settle();
-  expect(api.resendClientShareRecipient).toHaveBeenCalledWith('sh-1', 'r-1');
+  expect(api.resendClientShareRecipient).toHaveBeenCalledWith('sh-1', 'r-1', KEY);
   expect(api.getClientShare).toHaveBeenCalledTimes(4);
   expect(onChanged).toHaveBeenCalledTimes(3);
 });
@@ -225,7 +226,7 @@ describe('suggested edits in the panel', () => {
     host.querySelectorAll('[data-cs-perm][data-cs-scope="round"]').forEach((t) => { t.checked = t.getAttribute('data-cs-perm') === 'sign'; });
     click(w, host.querySelector('[data-cs-round-send]'));
     await settle();
-    expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: false, suggest: false, sign: true } });
+    expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: false, suggest: false, sign: true } }, KEY);
     expect(text(host.querySelector('[data-cs-msg]'))).toBe(message);
   });
 
@@ -270,7 +271,7 @@ describe('production review in the panel', () => {
     host.querySelectorAll('[data-cs-perm][data-cs-scope="round"]').forEach((t) => { t.checked = true; });
     click(w, host.querySelector('[data-cs-round-send]'));
     await settle();
-    expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: true, suggest: true, sign: false } });
+    expect(api.createClientShareRound).toHaveBeenCalledWith('sh-1', { permissions: { comment: true, suggest: true, sign: false } }, KEY);
   });
 
   test('a link-only signer shows their code with the phone note', async () => {
@@ -295,7 +296,7 @@ describe('production review in the panel', () => {
     confirmAsync.mockResolvedValue(true);
     click(w, host.querySelector('[data-cs-replace="r-1"]'));
     await settle();
-    expect(api.replaceClientShareRecipientLink).toHaveBeenCalledWith('sh-1', 'r-1');
+    expect(api.replaceClientShareRecipientLink).toHaveBeenCalledWith('sh-1', 'r-1', KEY);
     expect(text(host.querySelector('[data-cs-msg]'))).toBe('Link replaced. Their old link no longer works.');
   });
 
@@ -305,7 +306,7 @@ describe('production review in the panel', () => {
     expect(host.querySelector('[data-cs-replace]')).toBeNull();
     click(w, host.querySelector('[data-cs-send-signed]'));
     await settle();
-    expect(api.sendClientShareSignedCopy).toHaveBeenCalledWith('sh-1');
+    expect(api.sendClientShareSignedCopy).toHaveBeenCalledWith('sh-1', KEY);
     expect(text(host.querySelector('[data-cs-msg]'))).toBe('Signed copy sent again.');
   });
 
@@ -327,5 +328,67 @@ describe('production review in the panel', () => {
     const sign = modal.querySelector('[data-cs-perm="sign"]');
     expect(sign.hasAttribute('disabled')).toBe(true);
     expect(text(modal.querySelector('[data-cs-sign-blocked]'))).toBe('A will needs witnesses.');
+  });
+});
+
+describe('operations review in the panel', () => {
+  test('refused responses show in a "Did not count" list; each person shows a short reference, never the link', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({
+      refused_responses: [{ recipient_name: 'Avery Stone', refused_at: '2026-12-04T17:00:00Z', reason_text: 'Avery signed an older version, so it did not count. Send a new round for them to sign.' }],
+      recipients: [{ id: 'r-1', name: 'Avery Stone', role: 'signer', status: 'pending', delivery: 'link_only', link: 'https://lanaai.io/doc/a#k=b', reference: 'Zx81Qp0aB7c2' }],
+    }))) };
+    const { host } = await mount(api);
+    const refused = host.querySelector('[data-cs-refused]');
+    expect(text(refused)).toContain('Did not count');
+    expect(text(refused)).toContain('Avery signed an older version, so it did not count. Send a new round for them to sign.');
+    expect(text(host.querySelector('.cs-ref'))).toBe('Reference: Zx81Qp0a');
+  });
+
+  test('a double click sends once; a retry after no answer reuses the key; after a refusal the key is new', async () => {
+    let finish;
+    const resend = jest.fn(() => new Promise((resolve, reject) => { finish = { resolve, reject }; }));
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share())), resendClientShareRecipient: resend };
+    const { host, w } = await mount(api);
+    click(w, host.querySelector('[data-cs-resend="r-1"]'));
+    click(w, host.querySelector('[data-cs-resend="r-1"]'));
+    expect(resend).toHaveBeenCalledTimes(1);
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Sending... This can take a minute.');
+    finish.reject(Object.assign(new Error('The request timed out.'), { status: 0 }));
+    await settle();
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('The request timed out. Trying again is safe. It will not send twice.');
+    click(w, host.querySelector('[data-cs-resend="r-1"]'));
+    expect(resend.mock.calls[1][2]).toEqual(resend.mock.calls[0][2]);
+    finish.reject(Object.assign(new Error('They already signed.'), { status: 409 }));
+    await settle();
+    click(w, host.querySelector('[data-cs-resend="r-1"]'));
+    expect(resend.mock.calls[2][2].idempotencyKey).not.toBe(resend.mock.calls[0][2].idempotencyKey);
+  });
+
+  test('the dialog keeps one key across a retry with no answer, and says suggested edits come back as copies', async () => {
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    for (const rel of ['time-utils.js', 'lex/lex.core.js', 'lex/components/foundation/lex-modal.js', 'shared/client-share.js', 'components/client-share.js']) w.eval(read(rel));
+    const create = jest.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('No answer from LANA.'), { status: 0 }))
+      .mockResolvedValueOnce({ data: { share: { id: 'sh-1' } } });
+    const api = { getClientShares: jest.fn(() => Promise.resolve({ data: { shares: [], suggest_mode: 'copies' } })), createClientShare: create };
+    w.LanaClientShareUI.openSendDialog({ api, documentId: 'doc-1', documentTitle: 'Letter.docx', contacts: [{ name: 'Avery Stone', email: 'avery@example.com', role: 'client' }] });
+    await settle();
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    expect(text(modal.querySelector('[data-cs-suggest-copies]'))).toBe('Their changes come back as a copy to read, not as redlines.');
+    modal.querySelector('[data-cs-name]').value = 'Avery Stone';
+    modal.querySelector('[data-cs-email]').value = 'avery@example.com';
+    modal.querySelector('[data-cs-role]').value = 'signer';
+    modal.querySelectorAll('[data-cs-perm]').forEach((t) => { t.checked = t.hasAttribute('checked'); });
+    click(w, modal.querySelector('[data-cs-send]'));
+    click(w, modal.querySelector('[data-cs-send]'));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(text(modal.querySelector('[data-cs-msg]'))).toBe('No answer from LANA. Trying again is safe. It will not send twice.');
+    click(w, modal.querySelector('[data-cs-send]'));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][2]).toEqual(create.mock.calls[0][2]);
+    expect(create.mock.calls[0][2].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
   });
 });

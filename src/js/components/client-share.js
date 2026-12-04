@@ -89,13 +89,16 @@
 
   // ── Shared bits ───────────────────────────────────────────────
 
-  // gate (signGateOf): when signing is not allowed the Signature toggle is
+  // gate (signGateOf plus suggestMode): when signing is not allowed the Signature toggle is
   // off and disabled with Chef's reason; a warning shows under it.
   function toggleHtml(perm, checked, scope, gate) {
     var blocked = perm.key === 'sign' && gate && gate.allowed === false;
+    var copies = perm.key === 'suggest' && gate && gate.suggestMode === 'copies';
     var notes = blocked
       ? '<p class="cs-perm__help cs-perm__help--blocked" data-cs-sign-blocked>' + esc(gate.reason) + '</p>'
-      : '<p class="cs-perm__help">' + esc(perm.help) + '</p>'
+      : copies
+        ? '<p class="cs-perm__help" data-cs-suggest-copies>Their changes come back as a copy to read, not as redlines.</p>'
+        : '<p class="cs-perm__help">' + esc(perm.help) + '</p>'
         + (perm.key === 'sign' && gate && gate.warning ? '<p class="cs-perm__help cs-perm__help--warning" data-cs-sign-warning>' + esc(gate.warning) + '</p>' : '');
     return '<div class="cs-perm"><lex-toggle size="sm" label="' + esc(perm.label) + '" data-cs-perm="' + esc(perm.key) + '"'
       + ' data-cs-scope="' + esc(scope) + '"' + (checked && !blocked ? ' checked' : '') + (blocked ? ' disabled' : '') + '></lex-toggle>'
@@ -111,7 +114,8 @@
   function readToggles(root, scope) {
     var out = {};
     Array.prototype.forEach.call(root.querySelectorAll('[data-cs-perm][data-cs-scope="' + scope + '"]'), function (el) {
-      out[el.getAttribute('data-cs-perm')] = !!el.checked && !el.hasAttribute('disabled');
+      var on = typeof el.checked === 'boolean' ? el.checked : el.hasAttribute('checked');
+      out[el.getAttribute('data-cs-perm')] = on && !el.hasAttribute('disabled');
     });
     return out;
   }
@@ -126,6 +130,23 @@
     el.textContent = text || '';
     el.className = 'cs-message' + (isError ? ' cs-message--error' : '');
     el.setAttribute('role', isError ? 'alert' : 'status');
+  }
+
+  // One Idempotency-Key per user action, kept while that action may be tried again.
+  function newKey() {
+    var c = global.crypto;
+    if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+    return String(Date.now()) + '-' + Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2);
+  }
+
+  // A send that got no answer may still have gone through; say so calmly.
+  function sendErrorText(error) {
+    var words = S().errorText(error);
+    return S().isNoAnswer(error) ? words + ' Trying again is safe. It will not send twice.' : words;
+  }
+
+  function rulesOf(response) {
+    return Object.assign({}, S().signGateOf(response), { suggestMode: S().suggestModeOf(response) });
   }
 
   function setBusy(btn, busy) {
@@ -188,6 +209,7 @@
     var doc = global.document;
     var form = S().defaultSendForm(o.contacts);
     var busy = false;
+    var sendKey = null;
     var done = false;
 
     var modal = doc.createElement('lex-modal');
@@ -250,9 +272,11 @@
       busy = true;
       var btn = modal.querySelector('[data-cs-send]');
       setBusy(btn, true);
-      setMessage(msg, 'Sending...');
+      setMessage(msg, 'Sending... This can take a minute.');
+      if (!sendKey) sendKey = newKey();
+      var sendOpts = { idempotencyKey: sendKey };
       try {
-        var result = typeof o.send === 'function' ? await o.send(checked.body) : await o.api.createClientShare(o.documentId, checked.body);
+        var result = typeof o.send === 'function' ? await o.send(checked.body, sendOpts) : await o.api.createClientShare(o.documentId, checked.body, sendOpts);
         var links = S().linkOnlyRecipients(result);
         var setup = S().emailSetupOf(result);
         done = true;
@@ -266,7 +290,8 @@
           close();
         }
       } catch (error) {
-        setMessage(msg, S().errorText(error), true);
+        if (!S().isNoAnswer(error)) sendKey = null;
+        setMessage(msg, sendErrorText(error), true);
         setBusy(btn, false);
       }
       busy = false;
@@ -301,13 +326,13 @@
     // Whether this document may be signed, before any share exists.
     if (!o.signGate && o.api && typeof o.api.getClientShares === 'function' && o.documentId) {
       Promise.resolve().then(function () { return o.api.getClientShares(o.documentId, { quietStatuses: [404] }); }).then(function (r) {
-        applyGate(S().signGateOf(r));
+        applyGate(rulesOf(r));
       }, function () { /* Chef still refuses on send */ });
     }
 
     function applyGate(gate) {
       var perms = modal.querySelector('[data-cs-perms="send"]');
-      if (!perms || done || (gate.allowed && !gate.warning)) return;
+      if (!perms || done || (gate.allowed && !gate.warning && gate.suggestMode !== 'copies')) return;
       var current = readToggles(modal, 'send');
       perms.outerHTML = togglesHtml(current, 'send', gate);
     }
@@ -333,6 +358,7 @@
       + '<span class="cs-muted">' + esc([r.email, r.roleLabel].filter(Boolean).join(' · ')) + '</span>'
       + (r.deliveryText ? '<span class="cs-delivery cs-delivery--' + esc(r.delivery) + '">' + esc(r.deliveryText) + '</span>' : '')
       + code
+      + (r.reference ? '<span class="cs-muted cs-ref">Reference: ' + esc(r.reference) + '</span>' : '')
       + (times ? '<span class="cs-muted">' + esc(times) + '</span>' : '') + '</span>'
       + '<span class="cs-person__status cs-person__status--' + esc(r.status) + '">' + esc(r.statusLabel) + '</span>'
       + (actions ? '<span class="cs-actions">' + actions + '</span>' : '')
@@ -365,6 +391,17 @@
   }
 
   // Edits Chef could not turn into redlines: read them, then dismiss.
+  // Responses Chef did not count: never silent.
+  function refusedHtml(vm) {
+    if (!vm.refused || !vm.refused.length) return '';
+    return '<section class="cs-section" data-cs-refused><h3 class="cs-heading">Did not count</h3><ul class="cs-list">'
+      + vm.refused.map(function (r) {
+        return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong>'
+          + (r.whenText ? '<span class="cs-muted">' + esc(r.whenText) + '</span>' : '')
+          + '<span class="cs-refused__reason">' + esc(r.reason) + '</span></span></li>';
+      }).join('') + '</ul></section>';
+  }
+
   function unplacedHtml(vm) {
     if (!vm.unplacedEdits.length) return '';
     return '<section class="cs-section"><h3 class="cs-heading">Changes to read</h3>'
@@ -384,7 +421,7 @@
     var permissions = vm.round ? vm.round.permissions : S().DEFAULT_PERMISSIONS;
     return '<details class="cs-fold" data-cs-round-fold><summary class="cs-fold__summary">Send next round</summary>'
       + '<div class="cs-fold__body"><p class="cs-muted">Sends the newest version of the document to everyone. Signatures on earlier versions no longer count.</p>'
-      + togglesHtml(permissions, 'round', vm.signGate)
+      + togglesHtml(permissions, 'round', Object.assign({}, vm.signGate, { suggestMode: vm.suggestMode }))
       + '<lex-textarea label="Message (optional)" rows="2" data-cs-round-message></lex-textarea>'
       + '<lex-btn variant="primary" size="sm" leading-icon="send" data-cs-round-send>Send next round</lex-btn></div></details>';
   }
@@ -405,6 +442,7 @@
       + '<div data-cs-setup></div>'
       + '<p class="cs-message" role="status" data-cs-msg></p>'
       + '<section class="cs-section"><h3 class="cs-heading">People</h3><ul class="cs-list">' + vm.recipients.map(function (r) { return personHtml(r, vm); }).join('') + '</ul></section>'
+      + refusedHtml(vm)
       + editsHtml(vm)
       + unplacedHtml(vm)
       + messagesHtml(vm)
@@ -430,10 +468,23 @@
       return vm;
     }
 
-    async function act(btn, call, notice) {
+    // action names one user action (for example "resend:r-1"); a send
+    // action gets one Idempotency-Key, reused while it may be tried again,
+    // and a second click while it runs does nothing.
+    var running = {};
+    var keys = {};
+    async function act(btn, call, notice, action) {
+      var name = action || '';
+      if (name && running[name]) return;
+      if (name) {
+        running[name] = true;
+        if (!keys[name]) keys[name] = newKey();
+        setMessage(msg(), 'Sending... This can take a minute.');
+      }
       setBusy(btn, true);
       try {
-        var result = await call();
+        var result = await call(name ? { idempotencyKey: keys[name] } : undefined);
+        if (name) delete keys[name];
         await reload();
         setMessage(msg(), notice);
         var setupSlot = host.querySelector('[data-cs-setup]');
@@ -441,7 +492,10 @@
         if (typeof o.onChanged === 'function') o.onChanged(vm);
       } catch (error) {
         setBusy(btn, false);
-        setMessage(msg(), S().errorText(error), true);
+        if (name && !S().isNoAnswer(error)) delete keys[name];
+        setMessage(msg(), name ? sendErrorText(error) : S().errorText(error), true);
+      } finally {
+        if (name) delete running[name];
       }
     }
 
@@ -456,7 +510,8 @@
         if (setupBtn) { openEmailSetup(setupBtn); return; }
         var resend = t.closest('[data-cs-resend]');
         if (resend) {
-          act(resend, function () { return o.api.resendClientShareRecipient(vm.id, resend.getAttribute('data-cs-resend')); }, 'Sent again.');
+          var resendId = resend.getAttribute('data-cs-resend');
+          act(resend, function (k) { return o.api.resendClientShareRecipient(vm.id, resendId, k); }, 'Sent again.', 'resend:' + resendId);
           return;
         }
         var replace = t.closest('[data-cs-replace]');
@@ -464,13 +519,14 @@
           var ask = global.Lex && global.Lex.Modal && global.Lex.Modal.confirmAsync;
           Promise.resolve(ask ? ask('Replace their link?', 'Their old link stops working. They get a new one.', { confirmText: 'Replace link' }) : true)
             .then(function (yes) {
-              if (yes) act(replace, function () { return o.api.replaceClientShareRecipientLink(vm.id, replace.getAttribute('data-cs-replace')); }, 'Link replaced. Their old link no longer works.');
+              var replaceId = replace.getAttribute('data-cs-replace');
+              if (yes) act(replace, function (k) { return o.api.replaceClientShareRecipientLink(vm.id, replaceId, k); }, 'Link replaced. Their old link no longer works.', 'replace:' + replaceId);
             });
           return;
         }
         var sendSigned = t.closest('[data-cs-send-signed]');
         if (sendSigned) {
-          act(sendSigned, function () { return o.api.sendClientShareSignedCopy(vm.id); }, 'Signed copy sent again.');
+          act(sendSigned, function (k) { return o.api.sendClientShareSignedCopy(vm.id, k); }, 'Signed copy sent again.', 'send-signed');
           return;
         }
         var dismiss = t.closest('[data-cs-dismiss]');
@@ -487,7 +543,7 @@
           var box = host.querySelector('[data-cs-reply]');
           var body = S().replyBody(box ? box.value : '');
           if (!body) { setMessage(msg(), 'Write a reply first.', true); return; }
-          act(replyBtn, function () { return o.api.postClientShareMessage(vm.id, body); }, 'Reply sent.');
+          act(replyBtn, function (k) { return o.api.postClientShareMessage(vm.id, body, k); }, 'Reply sent.', 'reply:' + body.body);
           return;
         }
         var roundBtn = t.closest('[data-cs-round-send]');
@@ -495,7 +551,7 @@
           var m = host.querySelector('[data-cs-round-message]');
           var checked = S().validateRoundForm({ permissions: readToggles(host, 'round'), message: m ? m.value : '' });
           if (!checked.ok) { setMessage(msg(), checked.errors[0].message, true); return; }
-          act(roundBtn, function () { return o.api.createClientShareRound(vm.id, checked.body); }, 'Next round sent.');
+          act(roundBtn, function (k) { return o.api.createClientShareRound(vm.id, checked.body, k); }, 'Next round sent.', 'round:' + JSON.stringify(checked.body));
           return;
         }
         var cancel = t.closest('[data-cs-cancel-share]');
@@ -532,7 +588,7 @@
     try {
       var listed = await o.api.getClientShares(o.documentId, { quietStatuses: [404] });
       latest = S().latestShare(listed);
-      gate = S().signGateOf(listed);
+      gate = rulesOf(listed);
     } catch (e) { latest = null; }
     if (latest && latest.open) {
       return openPanel({ api: o.api, shareId: latest.id, onOpenDocument: o.onOpenDocument, onChanged: o.onChanged });
