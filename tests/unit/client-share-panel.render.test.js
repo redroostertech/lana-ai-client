@@ -133,6 +133,14 @@ describe('delivery and email setup', () => {
     expect([...host.querySelectorAll('[data-cs-copy]')].map((b) => b.getAttribute('data-cs-copy'))).toEqual(['https://lanaai.io/doc/a#k=b']);
   });
 
+  test('a stopped share no longer tells anyone to copy and send the link', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ status: 'cancelled', recipients: [
+      { id: 'r-3', name: 'Sam Ortiz', role: 'signer', status: 'opened', delivery: 'link_only' },
+    ] }))) };
+    const { host } = await mount(api);
+    expect(text(host)).not.toContain('Copy the link and send it yourself');
+  });
+
   test.each([
     ['a user: only "Set up email", which opens their own Plugins & Connections', false, ['personal']],
     ['an admin: also "Firm email settings"', true, ['firm', 'personal']],

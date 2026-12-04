@@ -426,3 +426,8 @@ describe('delivery_from: which mailbox a send went from', () => {
     expect(S.sentFromOf({})).toBe('');
   });
 });
+
+test('a stopped share says when sharing stopped, not a link end date still ahead', () => {
+  const stopped = S.shareViewModel({ id: 'sh-4', status: 'cancelled', expires_at: '2999-12-18', cancelled_at: '2026-12-04T15:50:00Z', recipients: [], rounds: [] });
+  expect(stopped.expiresText).toBe('Sharing stopped Dec 4, 2026');
+});

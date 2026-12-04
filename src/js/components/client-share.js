@@ -372,7 +372,8 @@
     return '<li class="cs-list__item">'
       + '<span class="cs-person"><strong>' + esc(r.name) + '</strong>'
       + '<span class="cs-muted">' + esc([r.email, r.roleLabel].filter(Boolean).join(' · ')) + '</span>'
-      + (r.deliveryText ? '<span class="cs-delivery cs-delivery--' + esc(r.delivery) + '">' + esc(r.deliveryText) + '</span>' : '')
+      // "Copy the link and send it yourself" is an instruction: none once the share has ended.
+      + (r.deliveryText && (vm.open || !r.linkOnly) ? '<span class="cs-delivery cs-delivery--' + esc(r.delivery) + '">' + esc(r.deliveryText) + '</span>' : '')
       + code
       + (r.reference ? '<span class="cs-muted cs-ref">Reference: ' + esc(r.reference) + '</span>' : '')
       + (times ? '<span class="cs-muted">' + esc(times) + '</span>' : '') + '</span>'

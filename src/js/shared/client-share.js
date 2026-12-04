@@ -541,6 +541,7 @@
   // A completed share keeps the signed copy on every link until executed_until.
   function expiresTextOf(s, summary) {
     if (s.status === 'completed' && s.executed_until) return 'Signed copy on the links until ' + dayText(s.executed_until);
+    if (s.status === 'cancelled') return 'Sharing stopped' + (s.cancelled_at ? ' ' + dayText(s.cancelled_at) : '');
     if (!s.expires_at) return '';
     return (summary.open ? 'Link works until ' : 'Link ended ') + dayText(s.expires_at);
   }
