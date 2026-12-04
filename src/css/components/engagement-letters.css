@@ -541,6 +541,7 @@
 .tu-row__title, .tu-row__detail, .tu-row__next { margin: 4px 0 0; font-size: 13px; }
 .tu-row__title { color: var(--lex-text-primary); }
 .tu-row__detail, .tu-row__next { color: var(--lex-text-secondary); }
+.tu-row__next p { margin: 0 0 6px; }
 .tu-row__tags { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--lex-text-secondary); overflow-wrap: anywhere; }
 .tu-badge { flex: none; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--lex-bg-tertiary); color: var(--lex-text-secondary); }
 .tu-badge--added { background: var(--lex-color-success-50, #ecfdf5); color: var(--lex-color-success-700, #047857); }

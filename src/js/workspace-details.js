@@ -2869,7 +2869,12 @@
         api: api,
         matterId: matter && matter.matter_id,
         isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
-        onDone: function () { refreshDrawerDocuments(matter.matter_id); }
+        onDone: function () { refreshDrawerDocuments(matter.matter_id); },
+        // A new template's "Set up as engagement letter" opens setup here.
+        onSetup: function (documentId, filename) {
+          if (!window.LanaEngagementTemplateSetup) return;
+          window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: documentId, filename: filename || '' });
+        }
       });
     });
   }
@@ -2933,10 +2938,10 @@
       // Admins (system and org) set up template documents as engagement letters.
       engagementSetup: {
         available: function () { return !!(Lex.Auth && Lex.Auth.isAdmin()); },
-        open: function (fileId, file) {
+        open: function (fileId, file, displayName) {
           if (!window.LanaEngagementTemplateSetup) return;
           window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,
-            filename: file ? (file.filename || file.original_filename || file.name || '') : '' });
+            filename: displayName || (file ? (file.original_filename || file.filename || file.name || '') : '') });
         }
       }
     });
