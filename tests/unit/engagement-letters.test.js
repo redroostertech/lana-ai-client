@@ -125,8 +125,19 @@ describe('targets in plain words', () => {
     expect(all.find((o) => o.value === 'payment.1.amount').label).toBe('Payment step 1: amount');
     expect(all.find((o) => o.value === 'date.today_long').label).toBe("Today's date (long)");
   });
+  test('field names read as words a person would say, not as stored names', () => {
+    const label = (value) => L.targetLabel(L.parseTarget(value));
+    expect(label('contact.address_full')).toBe('Contact: full address');
+    expect(label('contact.address_zip')).toBe('Contact: ZIP code');
+    expect(label('contact.phone_mobile')).toBe('Contact: mobile phone');
+    expect(label('matter.assigned_user_name')).toBe('Matter: assigned to (name)');
+    expect(label('matter.created_at')).toBe('Matter: date opened');
+    expect(label('fee.co_counsel_fee')).toBe('Fee: co-counsel fee');
+    expect(label('org.zip')).toBe('Firm: ZIP code');
+    expect(label('participant.client.full_name')).toBe('Participant: client (full name)');
+  });
   test('a target reads and parses both ways', () => {
-    expect(L.targetLabel({ namespace: 'participant', path: 'spouse.full_name' })).toBe('Participant: spouse full name');
+    expect(L.targetLabel({ namespace: 'participant', path: 'spouse.full_name' })).toBe('Participant: spouse (full name)');
     expect(L.targetLabel({ namespace: 'matter', path: 'field.trust_name' })).toBe('Matter field: trust name');
     expect(L.targetLabel(null)).toBe('Not linked');
     expect(L.parseTarget('payment.final.due_date')).toEqual({ namespace: 'payment', path: 'final.due_date' });

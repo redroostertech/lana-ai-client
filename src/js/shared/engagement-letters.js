@@ -369,6 +369,15 @@
     return String(text || '').split('_').join(' ').trim();
   }
 
+  // Stored names that do not read as words on their own ("address full").
+  var PATH_LABELS = {
+    'contact.address_full': 'full address', 'contact.address_street': 'street address', 'contact.address_city': 'city',
+    'contact.address_state': 'state', 'contact.address_zip': 'ZIP code', 'contact.address_country': 'country',
+    'contact.phone_mobile': 'mobile phone', 'contact.phone_work': 'work phone', 'contact.phone_home': 'home phone', 'contact.phone_fax': 'fax',
+    'matter.assigned_user_name': 'assigned to (name)', 'matter.created_at': 'date opened',
+    'fee.co_counsel_fee': 'co-counsel fee', 'org.zip': 'ZIP code'
+  };
+
   /** "Fee: total fee", "Payment step 1: amount", "Today's date (long)". */
   function targetLabel(target) {
     if (!target || !target.namespace) return 'Not linked';
@@ -381,7 +390,11 @@
       var part = dot === -1 ? '' : path.slice(dot + 1);
       return 'Payment step ' + words(step) + (part ? ': ' + (PAYMENT_PARTS[part] || words(part)) : '');
     }
-    if (ns === 'participant') return 'Participant: ' + path.split('.').map(words).join(' ');
+    if (ns === 'participant') {
+      var parts = path.split('.');
+      return 'Participant: ' + words(parts[0]) + (parts[1] === 'full_name' ? ' (full name)' : parts[1] ? ' ' + words(parts[1]) : '');
+    }
+    if (PATH_LABELS[ns + '.' + path]) return (NAMESPACE_LABELS[ns] || humanize(ns)) + ': ' + PATH_LABELS[ns + '.' + path];
     if (ns === 'matter' && path.indexOf('field.') === 0) return 'Matter field: ' + words(path.slice(6));
     return (NAMESPACE_LABELS[ns] || humanize(ns)) + ': ' + words(path);
   }
