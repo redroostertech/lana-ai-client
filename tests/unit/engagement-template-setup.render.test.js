@@ -89,6 +89,8 @@ test('edits are saved as a new version on top of the base version', async () => 
   expect(payload.fields.find((f) => f.key === 'IF_MARRIED')).toMatchObject({ label: 'Spouse signature line', kind: 'instruction', target: null, person_fills: true });
   expect(payload.fields.find((f) => f.key === 'TOTAL_FEE')).toMatchObject({ type: 'currency', target: { namespace: 'fee', path: 'total_fee' }, required: true });
   expect(text(body)).toContain('Saved as version 3.');
+  // Said next to the button the person just pressed (the top is scrolled away).
+  expect(text(body.querySelector('.ts-actions'))).toContain('Saved as version 3.');
   expect(api.getFieldMapVersions).toHaveBeenCalledTimes(2);
 });
 
@@ -97,6 +99,7 @@ test('a stale base (409) says so and offers to load the latest version', async (
   body.querySelector('[data-ts-save]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(text(body.querySelector('[role="alert"]'))).toContain('Someone saved version 4 while you were editing version 2.');
+  expect(body.querySelector('.ts-actions [role="alert"]')).not.toBeNull();
   body.querySelector('[data-ts-reload]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(api.getFieldMap).toHaveBeenLastCalledWith('t-1', 'latest');
