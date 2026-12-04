@@ -87,6 +87,13 @@ test('a repeat (200, created false) says the letter was already drafted', () => 
   expect(L.draftResultText({ letter: { created: false, missing_count: 7 } })).toBe('This letter was already drafted. 7 fields need filling.');
 });
 
+test('a repeat on a signed or sent letter says so (one letter per template on a matter), not that it was drafted', () => {
+  expect(L.draftResultText({ letter: { created: false, status: 'signed', missing_count: 0 } }))
+    .toBe('This matter already has a signed letter from this template. It is shown above; a matter has one letter per template.');
+  expect(L.draftResultText({ letter: { created: false, status: 'sent', missing_count: 0 } }))
+    .toBe('This letter is already out with the client. It is shown above.');
+});
+
 test('409 NO_FIELD_MAP sends the person to template setup in plain words', async () => {
   const create = jest.fn(() => Promise.reject(apiError(409, 'NO_FIELD_MAP')));
   const { host } = await mount({ create });

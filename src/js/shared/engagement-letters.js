@@ -193,6 +193,10 @@
   function draftResultText(data) {
     var d = data && data.letter ? data.letter : (data || {});
     var missing = Number(d.missing_count) || 0;
+    if (d.created === false && (d.status === 'signed' || d.status === 'signed_uploaded')) {
+      return 'This matter already has a signed letter from this template. It is shown above; a matter has one letter per template.';
+    }
+    if (d.created === false && d.status === 'sent') return 'This letter is already out with the client. It is shown above.';
     var head = d.created === false ? 'This letter was already drafted.' : 'Letter drafted.';
     return missing > 0 ? head + ' ' + missing + (missing === 1 ? ' field needs' : ' fields need') + ' filling.' : head;
   }
