@@ -85,7 +85,8 @@
       seen[id] = true;
       return true;
     }).map(function (f) {
-      var label = f.filename || f.original_filename || f.name || f.title;
+      // The name it was uploaded with (the stored filename writes spaces as _).
+      var label = f.original_filename || f.filename || f.name || f.title;
       return { value: String(f.id || f.document_id), label: f.has_field_map === false ? label + DOT + 'Needs setup' : label };
     });
   }

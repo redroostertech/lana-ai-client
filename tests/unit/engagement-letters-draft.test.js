@@ -151,6 +151,11 @@ test('picker: non-admins get only set-up templates; admins see the rest marked "
   expect(L.templateOptions(rows, true).map((o) => o.label)).toEqual(['Estate Plan Engagement.docx', 'Formation Engagement.docx · Needs setup']);
 });
 
+test('picker: a template reads by the name it was uploaded with, not its stored file name', () => {
+  const rows = [{ id: 't-1', filename: 'Rivera_Family_Law_Letter.docx', original_filename: 'Rivera Family Law Letter.docx', is_template: true, has_field_map: true }];
+  expect(L.templateOptions(rows, false).map((o) => o.label)).toEqual(['Rivera Family Law Letter.docx']);
+});
+
 test('the list asks the server for set-up templates only when the person is not an admin', async () => {
   const { api } = await mount();
   expect(api.getLetterTemplates).toHaveBeenCalledWith({ setUpOnly: true });
