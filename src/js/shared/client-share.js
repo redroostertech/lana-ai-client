@@ -60,6 +60,14 @@
     declined: 'Declined'
   };
 
+  // How each person got their link.
+  var DELIVERY = {
+    email_connected_account: 'Emailed from your account',
+    email_firm_route: 'Emailed by the firm',
+    link_only: 'Copy the link and send it yourself'
+  };
+  var CONNECTOR_NAMES = { gmail: 'Gmail', outlook: 'Outlook' };
+
   // ── Small readers ─────────────────────────────────────────────
 
   function text(value) {
@@ -276,8 +284,36 @@
       statusLabel: recipientStatusLabel(x.status),
       openedText: x.opened_at ? 'Opened ' + momentText(x.opened_at) : '',
       signedText: x.signed_at ? 'Signed ' + momentText(x.signed_at) : '',
+      delivery: text(x.delivery),
+      deliveryText: DELIVERY[x.delivery] || '',
       linkOnly: x.delivery === 'link_only',
       link: link
+    };
+  }
+
+  function namesText(names) {
+    if (names.length < 2) return names.join('');
+    return names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1];
+  }
+
+  /**
+   * Chef's "set up email" note on a create, letter send, round or resend
+   * answer: { required, message, connectors }. Returns
+   * { message, connectors, connector } or null. connector is the one to open
+   * on the Data Connectors page when exactly one is named. It never stops a
+   * send: the links still work.
+   */
+  function emailSetupOf(response) {
+    var data = unwrap(response) || {};
+    var setup = data.email_setup || (data.share && data.share.email_setup);
+    if (!setup || typeof setup !== 'object' || setup.required === false) return null;
+    var connectors = list(setup.connectors).map(function (c) { return text(c).toLowerCase(); }).filter(Boolean);
+    var names = connectors.map(function (c) { return CONNECTOR_NAMES[c] || humanize(c); });
+    return {
+      message: text(setup.message) || ('Email is not set up, so LANA could not send the emails. Connect '
+        + (names.length ? namesText(names) : 'your email') + ' to send from LANA next time.'),
+      connectors: connectors,
+      connector: connectors.length === 1 ? connectors[0] : ''
     };
   }
 
@@ -421,6 +457,7 @@
     latestShare: latestShare,
     shareSummary: shareSummary,
     linkOnlyRecipients: linkOnlyRecipients,
+    emailSetupOf: emailSetupOf,
     shareViewModel: shareViewModel
   };
 });

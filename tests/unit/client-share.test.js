@@ -228,3 +228,29 @@ describe("reading Chef's answers", () => {
     expect(S.linkOnlyRecipients({ data: { id: 'sh-1', recipients: [{ name: 'Sam', delivery: 'link_only', link: 'L' }] } }).length).toBe(1);
   });
 });
+
+describe('delivery and email setup', () => {
+  test.each([
+    ['email_connected_account', 'Emailed from your account', false],
+    ['email_firm_route', 'Emailed by the firm', false],
+    ['link_only', 'Copy the link and send it yourself', true],
+    [undefined, '', false],
+  ])('delivery %s reads "%s"', (delivery, text, linkOnly) => {
+    const vm = S.shareViewModel({ id: 's', status: 'sent', recipients: [{ id: 'r', name: 'Dana', delivery, link: 'https://lanaai.io/doc/x#k=y' }] });
+    expect(vm.recipients[0]).toMatchObject({ deliveryText: text, linkOnly });
+  });
+
+  test("Chef's email setup note: its message, and which connector to open", () => {
+    const both = S.emailSetupOf({ data: { share: { id: 's' }, email_setup: { required: true, message: 'Connect Gmail or Outlook to email clients from LANA.', connectors: ['gmail', 'outlook'] } } });
+    expect(both).toEqual({ message: 'Connect Gmail or Outlook to email clients from LANA.', connectors: ['gmail', 'outlook'], connector: '' });
+    expect(S.emailSetupOf({ email_setup: { required: true, connectors: ['Gmail'] } })).toEqual({
+      message: 'Email is not set up, so LANA could not send the emails. Connect Gmail to send from LANA next time.',
+      connectors: ['gmail'], connector: 'gmail',
+    });
+    expect(S.emailSetupOf({ email_setup: { required: true, connectors: ['gmail', 'outlook'] } }).message)
+      .toBe('Email is not set up, so LANA could not send the emails. Connect Gmail or Outlook to send from LANA next time.');
+    expect(S.emailSetupOf({ data: { email_setup: { required: false, message: 'x' } } })).toBeNull();
+    expect(S.emailSetupOf({ data: { share: { id: 's' } } })).toBeNull();
+    expect(S.emailSetupOf(null)).toBeNull();
+  });
+});

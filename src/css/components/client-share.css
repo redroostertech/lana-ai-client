@@ -323,3 +323,34 @@ button.cs-badge:focus-visible {
   flex-direction: column;
   gap: 0.75rem;
 }
+
+/* How each person got their link. */
+.cs-delivery {
+  font-size: 0.75rem;
+  color: var(--lex-text-secondary);
+}
+
+.cs-delivery--link_only {
+  font-weight: 600;
+  color: var(--lex-status-warning-text);
+}
+
+/* Chef asked for email setup: the links still work; this offers Data Connectors. */
+.cs-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  background: var(--lex-status-warning-bg);
+  color: var(--lex-status-warning-text);
+}
+
+.cs-setup__text {
+  flex: 1 1 16rem;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}

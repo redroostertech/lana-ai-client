@@ -50,6 +50,23 @@
     }
   }
 
+  // "Set up email": the app's Data Connectors page (Gmail, Outlook). The
+  // dialog or drawer it was opened from closes first.
+  function openEmailSetup(button) {
+    var overlay = button && button.closest ? button.closest('lex-modal, lex-drawer') : null;
+    if (overlay) { overlay.open = false; if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+    var connector = button ? button.getAttribute('data-cs-setup-email') : '';
+    if (global.Lex && global.Lex.Nav && typeof global.Lex.Nav.go === 'function') {
+      global.Lex.Nav.go('data-connectors.html', connector ? { params: { connector: connector } } : {});
+    }
+  }
+
+  function setupHtml(setup) {
+    if (!setup) return '';
+    return '<div class="cs-setup" role="status"><p class="cs-setup__text">' + esc(setup.message) + '</p>'
+      + '<lex-btn variant="primary" size="sm" leading-icon="plug" data-cs-setup-email="' + esc(setup.connector) + '">Set up email</lex-btn></div>';
+  }
+
   // ── Shared bits ───────────────────────────────────────────────
 
   function toggleHtml(perm, checked, scope) {
@@ -120,9 +137,9 @@
     });
   }
 
-  function linksHtml(rows) {
-    return '<div class="cs-links">'
-      + '<p class="cs-intro">Email is not set up for your firm, so LANA could not email these people. Copy each link and send it to them yourself.</p>'
+  function linksHtml(rows, setup) {
+    return '<div class="cs-links">' + setupHtml(setup)
+      + (rows.length ? '<p class="cs-intro">These people did not get an email. Copy each link and send it to them yourself.</p>' : '')
       + '<ul class="cs-list">' + rows.map(function (r) {
         return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong><span class="cs-muted">' + esc(r.email) + '</span></span>'
           + '<lex-btn variant="secondary" size="sm" leading-icon="copy" data-cs-copy="' + esc(r.link) + '">Copy link</lex-btn></li>';
@@ -200,10 +217,11 @@
       try {
         var result = typeof o.send === 'function' ? await o.send(checked.body) : await o.api.createClientShare(o.documentId, checked.body);
         var links = S().linkOnlyRecipients(result);
+        var setup = S().emailSetupOf(result);
         done = true;
         if (typeof o.onSent === 'function') o.onSent(result);
-        if (links.length) {
-          body.innerHTML = linksHtml(links);
+        if (links.length || setup) {
+          body.innerHTML = linksHtml(links, setup);
           setFooter('<lex-btn type="button" variant="primary" data-cs-send>Done</lex-btn>');
         } else {
           var n = checked.body.recipients.length;
@@ -224,6 +242,8 @@
       if (t.closest('[data-cs-cancel]')) { close(); return; }
       var copy = t.closest('[data-cs-copy]');
       if (copy) { copyText(copy.getAttribute('data-cs-copy')); return; }
+      var setupBtn = t.closest('[data-cs-setup-email]');
+      if (setupBtn) { openEmailSetup(setupBtn); return; }
       if (t.closest('[data-cs-add]')) {
         readForm();
         form.recipients.push(S().blankRecipient(form.recipients.length ? 'reviewer' : 'signer'));
@@ -256,6 +276,7 @@
     return '<li class="cs-list__item">'
       + '<span class="cs-person"><strong>' + esc(r.name) + '</strong>'
       + '<span class="cs-muted">' + esc([r.email, r.roleLabel].filter(Boolean).join(' · ')) + '</span>'
+      + (r.deliveryText ? '<span class="cs-delivery cs-delivery--' + esc(r.delivery) + '">' + esc(r.deliveryText) + '</span>' : '')
       + (times ? '<span class="cs-muted">' + esc(times) + '</span>' : '') + '</span>'
       + '<span class="cs-person__status cs-person__status--' + esc(r.status) + '">' + esc(r.statusLabel) + '</span>'
       + (actions ? '<span class="cs-actions">' + actions + '</span>' : '')
@@ -307,6 +328,7 @@
       + '<span class="cs-panel__title">' + esc(vm.title) + '</span></header>'
       + '<p class="cs-muted">' + esc([vm.roundText, vm.expiresText].filter(Boolean).join(' · ')) + '</p>'
       + signed
+      + '<div data-cs-setup></div>'
       + '<p class="cs-message" role="status" data-cs-msg></p>'
       + '<section class="cs-section"><h3 class="cs-heading">People</h3><ul class="cs-list">' + vm.recipients.map(function (r) { return personHtml(r, vm); }).join('') + '</ul></section>'
       + editsHtml(vm)
@@ -336,9 +358,11 @@
     async function act(btn, call, notice) {
       setBusy(btn, true);
       try {
-        await call();
+        var result = await call();
         await reload();
         setMessage(msg(), notice);
+        var setupSlot = host.querySelector('[data-cs-setup]');
+        if (setupSlot) setupSlot.innerHTML = setupHtml(S().emailSetupOf(result));
         if (typeof o.onChanged === 'function') o.onChanged(vm);
       } catch (error) {
         setBusy(btn, false);
@@ -353,6 +377,8 @@
         if (!t || !vm) return;
         var copy = t.closest('[data-cs-copy]');
         if (copy) { copyText(copy.getAttribute('data-cs-copy')); return; }
+        var setupBtn = t.closest('[data-cs-setup-email]');
+        if (setupBtn) { openEmailSetup(setupBtn); return; }
         var resend = t.closest('[data-cs-resend]');
         if (resend) {
           act(resend, function () { return o.api.resendClientShareRecipient(vm.id, resend.getAttribute('data-cs-resend')); }, 'Sent again.');

@@ -115,3 +115,61 @@ test('a completed share: the signed copy, no actions', async () => {
   click(w, host.querySelector('[data-cs-open="doc-9"]'));
   expect(onOpenDocument).toHaveBeenCalledWith('doc-9', {});
 });
+
+describe('delivery and email setup', () => {
+  const setup = { required: true, message: 'Connect Gmail or Outlook to email clients from LANA.', connectors: ['gmail', 'outlook'] };
+
+  test('each person shows how they got the link; Copy link only for link_only', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share({ recipients: [
+      { id: 'r-1', name: 'Avery Stone', role: 'signer', status: 'opened', delivery: 'email_connected_account' },
+      { id: 'r-2', name: 'Jordan Stone', role: 'signer', status: 'pending', delivery: 'email_firm_route' },
+      { id: 'r-3', name: 'Sam Ortiz', role: 'cc', status: 'pending', delivery: 'link_only', link: 'https://lanaai.io/doc/a#k=b' },
+    ] }))) };
+    const { host } = await mount(api);
+    expect([...host.querySelectorAll('.cs-delivery')].map((el) => el.textContent)).toEqual([
+      'Emailed from your account', 'Emailed by the firm', 'Copy the link and send it yourself',
+    ]);
+    expect([...host.querySelectorAll('[data-cs-copy]')].map((b) => b.getAttribute('data-cs-copy'))).toEqual(['https://lanaai.io/doc/a#k=b']);
+  });
+
+  test('a resend that needs email setup shows the note and "Set up email" opens Data Connectors', async () => {
+    const api = { getClientShare: jest.fn(() => Promise.resolve(share())), resendClientShareRecipient: jest.fn(() => Promise.resolve({ data: { email_setup: setup } })) };
+    const { host, w } = await mount(api);
+    expect(host.querySelector('.cs-setup')).toBeNull();
+    w.Lex = { Nav: { go: jest.fn() } };
+    click(w, host.querySelector('[data-cs-resend="r-1"]'));
+    await settle();
+    expect(text(host.querySelector('.cs-setup'))).toContain('Connect Gmail or Outlook to email clients from LANA.');
+    click(w, host.querySelector('[data-cs-setup-email]'));
+    expect(w.Lex.Nav.go).toHaveBeenCalledWith('data-connectors.html', {});
+  });
+
+  test('after sending: the setup note beside the links to copy, and the send is not blocked', async () => {
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    for (const rel of ['time-utils.js', 'lex/lex.core.js', 'lex/components/foundation/lex-modal.js', 'shared/client-share.js', 'components/client-share.js']) w.eval(read(rel));
+    const onSent = jest.fn();
+    const api = { createClientShare: jest.fn(() => Promise.resolve({ data: {
+      share: { id: 'sh-1', status: 'sent' },
+      recipients: [{ id: 'r-1', name: 'Avery Stone', email: 'avery@example.com', delivery: 'link_only', link: 'https://lanaai.io/doc/a#k=b' }],
+      email_setup: Object.assign({}, setup, { connectors: ['gmail'] }),
+    } })) };
+    w.LanaClientShareUI.openSendDialog({ api, documentId: 'doc-1', documentTitle: 'Letter.docx', contacts: [{ name: 'Avery Stone', email: 'avery@example.com', role: 'client' }], onSent });
+    await settle();
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    modal.querySelector('[data-cs-name]').value = 'Avery Stone';
+    modal.querySelector('[data-cs-email]').value = 'avery@example.com';
+    modal.querySelector('[data-cs-role]').value = 'signer';
+    modal.querySelectorAll('[data-cs-perm]').forEach((t) => { t.checked = t.hasAttribute('checked'); });
+    click(w, modal.querySelector('[data-cs-send]'));
+    await settle();
+    expect(api.createClientShare).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(text(modal)).toContain('Connect Gmail or Outlook to email clients from LANA.');
+    expect(modal.querySelector('[data-cs-copy]').getAttribute('data-cs-copy')).toBe('https://lanaai.io/doc/a#k=b');
+    w.Lex.Nav = { go: jest.fn() };
+    click(w, modal.querySelector('[data-cs-setup-email]'));
+    expect(w.Lex.Nav.go).toHaveBeenCalledWith('data-connectors.html', { params: { connector: 'gmail' } });
+    expect(w.document.querySelector('[data-testid="client-share-send"]')).toBeNull();
+  });
+});
