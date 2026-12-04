@@ -464,9 +464,13 @@
         if (fillBtn) {
           var fillId = fillBtn.getAttribute('data-el-fill-missing');
           view.open[fillId + ':form'] = true;
-          draw();
-          var first = host.querySelector('[data-el-fold="' + fillId + ':form"] [data-el-value]');
-          if (first && first.focus) first.focus();
+          var foldEl = host.querySelector('[data-el-fold="' + fillId + ':form"]');
+          // Open in place: a redraw would drop what was already typed.
+          if (foldEl) foldEl.open = true; else draw();
+          var boxes = Array.prototype.slice.call(host.querySelectorAll('[data-el-fold="' + fillId + ':form"] [data-el-value]'));
+          var empty = boxes.filter(function (b) { return !String(b.value || '').trim(); })[0] || boxes[0];
+          var target = empty && (empty.querySelector('input, textarea') || empty);
+          if (target && target.focus) target.focus();
           return;
         }
         var sendBtn = target.closest('[data-el-send]');

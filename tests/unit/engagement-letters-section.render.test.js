@@ -28,9 +28,17 @@ const letter = (over) => Object.assign({
 
 const apiError = (status, code, details) => Object.assign(new Error(code), { status, code, data: { error: { code, message: code, details } } });
 
-async function mount({ letters = [letter()], getLetters, put, link, share, extraApi, contacts } = {}) {
+async function mount({ letters = [letter()], getLetters, put, link, share, extraApi, contacts, lexInput } = {}) {
   const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
+  if (lexInput) {
+    // A small stand-in for lex-input: an inner <input> carries the value and the focus.
+    w.customElements.define('lex-input', class extends w.HTMLElement {
+      connectedCallback() { if (!this.querySelector('input')) { const i = w.document.createElement('input'); i.value = this.getAttribute('value') || ''; this.appendChild(i); } }
+      get value() { const i = this.querySelector('input'); return i ? i.value : ''; }
+      set value(v) { const i = this.querySelector('input'); if (i) i.value = v; }
+    });
+  }
   w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/engagement-letters.js'));
   if (share) {
@@ -255,6 +263,19 @@ describe('Send to client (js/components/client-share.js)', () => {
     await settle();
     expect(host.querySelector('[data-el-fold="l-1:form"]').open).toBe(true);
     expect(sendEngagementLetter).not.toHaveBeenCalled();
+  });
+
+  test('"Fill missing values" puts the focus in the first empty field and keeps what was typed', async () => {
+    const { host, w } = await mount({ share: true, lexInput: true, extraApi: { sendEngagementLetter: jest.fn(), getClientShares: jest.fn() } });
+    const fill = () => host.querySelector('[data-el-fill-missing="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    fill();
+    await settle();
+    expect(w.document.activeElement).toBe(host.querySelector('[data-el-value="TOTAL_FEE"] input'));
+    host.querySelector('[data-el-value="TOTAL_FEE"] input').value = '4500';
+    fill();
+    await settle();
+    expect(host.querySelector('[data-el-value="TOTAL_FEE"] input').value).toBe('4500');
+    expect(w.document.activeElement).toBe(host.querySelector('[data-el-value="SIGN_DATE"] input'));
   });
 
   test("an incomplete form is not sent, and the server's refusal shows as given", async () => {
