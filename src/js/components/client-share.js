@@ -50,21 +50,41 @@
     }
   }
 
-  // "Set up email": the app's Data Connectors page (Gmail, Outlook). The
-  // dialog or drawer it was opened from closes first.
+  // Where "Set up email" goes. Mail is sent first from the person's own
+  // connected account, which everyone connects in Settings, Plugins &
+  // Connections (a standalone page; its section comes from the hash and it
+  // has no way to preselect a connector). Admins also get the firm's Data
+  // Connectors page. Replaceable in tests.
+  var nav = {
+    personal: function () { global.location.href = 'settings-v2.html#plugins'; },
+    firm: function (connector) {
+      if (global.Lex && global.Lex.Nav && typeof global.Lex.Nav.go === 'function') {
+        global.Lex.Nav.go('data-connectors.html', connector ? { params: { connector: connector } } : {});
+      }
+    }
+  };
+
+  function isAdmin() {
+    var auth = global.Lex && global.Lex.Auth;
+    return !!(auth && typeof auth.isAdmin === 'function' && auth.isAdmin());
+  }
+
+  // The dialog or drawer it was opened from closes first.
   function openEmailSetup(button) {
     var overlay = button && button.closest ? button.closest('lex-modal, lex-drawer') : null;
     if (overlay) { overlay.open = false; if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
-    var connector = button ? button.getAttribute('data-cs-setup-email') : '';
-    if (global.Lex && global.Lex.Nav && typeof global.Lex.Nav.go === 'function') {
-      global.Lex.Nav.go('data-connectors.html', connector ? { params: { connector: connector } } : {});
-    }
+    if (button.getAttribute('data-cs-setup-email') === 'firm') nav.firm(button.getAttribute('data-cs-connector') || '');
+    else nav.personal();
   }
 
   function setupHtml(setup) {
     if (!setup) return '';
+    var firm = isAdmin()
+      ? '<lex-btn variant="ghost" size="sm" data-cs-setup-email="firm" data-cs-connector="' + esc(setup.connector) + '">Firm email settings</lex-btn>'
+      : '';
     return '<div class="cs-setup" role="status"><p class="cs-setup__text">' + esc(setup.message) + '</p>'
-      + '<lex-btn variant="primary" size="sm" leading-icon="plug" data-cs-setup-email="' + esc(setup.connector) + '">Set up email</lex-btn></div>';
+      + '<span class="cs-setup__actions">' + firm
+      + '<lex-btn variant="primary" size="sm" leading-icon="plug" data-cs-setup-email="personal">Set up email</lex-btn></span></div>';
   }
 
   // ── Shared bits ───────────────────────────────────────────────
@@ -443,7 +463,7 @@
     return openSendDialog(o);
   }
 
-  var api = { openSendDialog: openSendDialog, openPanel: openPanel, mountPanel: mountPanel, openForDocument: openForDocument, badgeHtml: badgeHtml, panelHtml: panelHtml };
+  var api = { nav: nav, openSendDialog: openSendDialog, openPanel: openPanel, mountPanel: mountPanel, openForDocument: openForDocument, badgeHtml: badgeHtml, panelHtml: panelHtml };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   global.LanaClientShareUI = api;
 })(typeof window !== 'undefined' ? window : globalThis);

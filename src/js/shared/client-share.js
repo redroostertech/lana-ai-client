@@ -299,9 +299,9 @@
   /**
    * Chef's "set up email" note on a create, letter send, round or resend
    * answer: { required, message, connectors }. Returns
-   * { message, connectors, connector } or null. connector is the one to open
-   * on the Data Connectors page when exactly one is named. It never stops a
-   * send: the links still work.
+   * { message, connectors, connector } or null. connector is the one the
+   * firm's Data Connectors page opens when exactly one is named. It never
+   * stops a send: the links still work.
    */
   function emailSetupOf(response) {
     var data = unwrap(response) || {};

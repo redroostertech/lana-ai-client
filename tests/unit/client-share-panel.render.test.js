@@ -132,16 +132,27 @@ describe('delivery and email setup', () => {
     expect([...host.querySelectorAll('[data-cs-copy]')].map((b) => b.getAttribute('data-cs-copy'))).toEqual(['https://lanaai.io/doc/a#k=b']);
   });
 
-  test('a resend that needs email setup shows the note and "Set up email" opens Data Connectors', async () => {
+  test.each([
+    ['a user: only "Set up email", which opens their own Plugins & Connections', false, ['personal']],
+    ['an admin: also "Firm email settings"', true, ['firm', 'personal']],
+  ])('a resend that needs email setup shows the note; %s', async (_name, admin, buttons) => {
     const api = { getClientShare: jest.fn(() => Promise.resolve(share())), resendClientShareRecipient: jest.fn(() => Promise.resolve({ data: { email_setup: setup } })) };
     const { host, w } = await mount(api);
     expect(host.querySelector('.cs-setup')).toBeNull();
-    w.Lex = { Nav: { go: jest.fn() } };
+    w.Lex = { Auth: { isAdmin: () => admin } };
+    const personal = jest.fn();
+    w.LanaClientShareUI.nav.personal = personal;
     click(w, host.querySelector('[data-cs-resend="r-1"]'));
     await settle();
     expect(text(host.querySelector('.cs-setup'))).toContain('Connect Gmail or Outlook to email clients from LANA.');
-    click(w, host.querySelector('[data-cs-setup-email]'));
-    expect(w.Lex.Nav.go).toHaveBeenCalledWith('data-connectors.html', {});
+    expect([...host.querySelectorAll('[data-cs-setup-email]')].map((b) => b.getAttribute('data-cs-setup-email'))).toEqual(buttons);
+    click(w, host.querySelector('[data-cs-setup-email="personal"]'));
+    expect(personal).toHaveBeenCalledTimes(1);
+  });
+
+  test('the default "Set up email" target is Settings, Plugins & Connections', () => {
+    const src = read('components/client-share.js');
+    expect(src).toContain("global.location.href = 'settings-v2.html#plugins';");
   });
 
   test('after sending: the setup note beside the links to copy, and the send is not blocked', async () => {
@@ -154,6 +165,7 @@ describe('delivery and email setup', () => {
       recipients: [{ id: 'r-1', name: 'Avery Stone', email: 'avery@example.com', delivery: 'link_only', link: 'https://lanaai.io/doc/a#k=b' }],
       email_setup: Object.assign({}, setup, { connectors: ['gmail'] }),
     } })) };
+    w.Lex.Auth = { isAdmin: () => true };
     w.LanaClientShareUI.openSendDialog({ api, documentId: 'doc-1', documentTitle: 'Letter.docx', contacts: [{ name: 'Avery Stone', email: 'avery@example.com', role: 'client' }], onSent });
     await settle();
     const modal = w.document.querySelector('[data-testid="client-share-send"]');
@@ -167,8 +179,9 @@ describe('delivery and email setup', () => {
     expect(onSent).toHaveBeenCalledTimes(1);
     expect(text(modal)).toContain('Connect Gmail or Outlook to email clients from LANA.');
     expect(modal.querySelector('[data-cs-copy]').getAttribute('data-cs-copy')).toBe('https://lanaai.io/doc/a#k=b');
+    // Admin: "Firm email settings" opens Data Connectors on the one named connector.
     w.Lex.Nav = { go: jest.fn() };
-    click(w, modal.querySelector('[data-cs-setup-email]'));
+    click(w, modal.querySelector('[data-cs-setup-email="firm"]'));
     expect(w.Lex.Nav.go).toHaveBeenCalledWith('data-connectors.html', { params: { connector: 'gmail' } });
     expect(w.document.querySelector('[data-testid="client-share-send"]')).toBeNull();
   });
