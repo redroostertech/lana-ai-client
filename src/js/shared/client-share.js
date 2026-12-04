@@ -282,7 +282,8 @@
       role: text(x.role),
       roleLabel: roleLabel(x.role),
       status: text(x.status) || 'pending',
-      statusLabel: recipientStatusLabel(x.status),
+      // A new round resets everyone to pending; someone who opened an earlier round has still opened the link.
+      statusLabel: (text(x.status) || 'pending') === 'pending' && x.opened_at ? 'Not opened this round' : recipientStatusLabel(x.status),
       openedText: x.opened_at ? 'Opened ' + momentText(x.opened_at) : '',
       signedText: x.signed_at ? 'Signed ' + momentText(x.signed_at) : '',
       delivery: text(x.delivery),
@@ -494,6 +495,13 @@
     };
   }
 
+  // A completed share keeps the signed copy on every link until executed_until.
+  function expiresTextOf(s, summary) {
+    if (s.status === 'completed' && s.executed_until) return 'Signed copy on the links until ' + dayText(s.executed_until);
+    if (!s.expires_at) return '';
+    return (summary.open ? 'Link works until ' : 'Link ended ') + dayText(s.expires_at);
+  }
+
   /**
    * The share panel. Which buttons show follows the share's status only
    * (an ended share has no actions); whether an action is allowed is
@@ -515,7 +523,7 @@
       statusLabel: summary.statusLabel,
       tone: summary.tone,
       open: summary.open,
-      expiresText: s.expires_at ? (summary.open ? 'Link works until ' : 'Link ended ') + dayText(s.expires_at) : '',
+      expiresText: expiresTextOf(s, summary),
       round: current,
       roundText: current ? 'Round ' + current.number + ': ' + current.permissionText : '',
       commentsOn: !!(current && current.permissions.comment),

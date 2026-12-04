@@ -207,6 +207,19 @@ describe("reading Chef's answers", () => {
     expect(done.expiresText).toBe('Link ended Dec 18, 2026');
   });
 
+  test('a completed share says how long the signed copy stays on the links, not that the link ended', () => {
+    const done = S.shareViewModel({ id: 'sh-3', status: 'completed', signed_document_id: 'doc-9', expires_at: '2027-01-03', executed_until: '2027-01-03', recipients: [], rounds: [] });
+    expect(done.expiresText).toBe('Signed copy on the links until Jan 3, 2027');
+  });
+
+  test('a person reset to pending by a new round, who opened an earlier round, is not "Not opened yet"', () => {
+    const vm = S.shareViewModel({ id: 'sh-4', status: 'awaiting_signature', recipients: [
+      { id: 'r-1', name: 'Dana Reyes', status: 'pending', opened_at: '2026-12-05T10:00:00Z' },
+      { id: 'r-2', name: 'Lee Park', status: 'pending' },
+    ], rounds: [] });
+    expect(vm.recipients.map((r) => r.statusLabel)).toEqual(['Not opened this round', 'Not opened yet']);
+  });
+
   test('a list answer: newest share for the badge, null when none', () => {
     const list = { data: { shares: [
       { id: 'old', status: 'cancelled', created_at: '2026-12-01T00:00:00Z' },
