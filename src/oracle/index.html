@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LANA Oracle</title>
+  <script src="../js/lex/lex.theme.js"></script>
+  <link rel="stylesheet" href="../css/tailwind-output.css">
+  <script src="../js/tailwind-loader.js"></script>
+  <link rel="stylesheet" href="../css/lex-tokens.css">
+  <link rel="stylesheet" href="../css/lex-chat.css">
+  <link rel="stylesheet" href="./styles.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
+</head>
+<body>
+  <lex-app
+    id="oracle-shell"
+    logo-src="../img/logo-light.png"
+    logo-alt="LANA AI"
+    logo-href="../dashboard.html"
+    active-nav-id="oracle-search"
+    page-title="LANA Oracle"
+  ></lex-app>
+
+  <template id="page-content">
+    <main class="oracle-shell">
+      <lex-banner
+        variant="light"
+        heading="LANA Oracle"
+        subtitle="Search statutes, rules and court decisions. Every result shows its source."
+        max-actions="0"
+      ></lex-banner>
+
+      <form id="oracle-form" class="oracle-form" role="search" aria-label="Search legal sources">
+        <div class="oracle-query">
+          <lex-input id="oracle-query" label="Legal question" placeholder="For example: limitation period to recover land" leading-icon="search"></lex-input>
+        </div>
+        <div class="oracle-jurisdictions">
+          <lex-select id="oracle-jurisdictions" label="Jurisdictions" multiple placeholder="Choose up to 4"></lex-select>
+        </div>
+        <lex-btn id="oracle-submit" type="submit" variant="primary" size="md" leading-icon="search">Search</lex-btn>
+      </form>
+
+      <p id="oracle-status" class="oracle-status" role="status" aria-live="polite"></p>
+      <ul id="oracle-notes" class="oracle-notes"></ul>
+      <lex-empty id="oracle-empty" class="oracle-hidden" icon="search" message=""></lex-empty>
+      <ol id="oracle-results" class="oracle-results" aria-label="Sources"></ol>
+    </main>
+  </template>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/app-catalog.js"></script>
+  <script src="../js/version.js"></script>
+  <script src="../js/time-utils.js"></script>
+  <script src="../js/shared/request-retry.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/lex/lex.core.js"></script>
+  <script src="../js/lex/lex.icons.js"></script>
+  <script src="../js/lex/lex.utils.js"></script>
+  <script src="../js/lex/lex.state.js"></script>
+  <script src="../js/lex/lex-nav.js"></script>
+  <script src="../js/lex/lex.forms.js"></script>
+  <script src="../js/lex/components/foundation/lex-btn.js"></script>
+  <script src="../js/lex/components/foundation/lex-badge.js"></script>
+  <script src="../js/lex/components/foundation/lex-empty.js"></script>
+  <script src="../js/lex/components/foundation/lex-banner.js"></script>
+  <script src="../js/lex/components/foundation/lex-modal.js"></script>
+  <script src="../js/lex/components/form/lex-input.js"></script>
+  <script src="../js/lex/components/form/lex-select.js"></script>
+  <script src="../js/lex/components/layout/lex-sidebar.js"></script>
+  <script src="../js/lex/components/layout/lex-topbar.js"></script>
+  <script src="../js/lex/components/layout/lex-notification-panel.js"></script>
+  <script src="../js/lex/components/layout/lex-app.js"></script>
+  <script src="../js/lex/index.js"></script>
+  <script src="../js/lex/lex-page-init.js"></script>
+  <script src="../js/sidebar-footer-hydrate.js"></script>
+  <script src="../js/auth-guard.js"></script>
+  <script src="../js/shared/oracle-view.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

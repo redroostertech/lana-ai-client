@@ -2776,7 +2776,9 @@
       const explicitDocId = detail && (detail.documentId || citation.document_id || citation.documentId || citation.doc_id);
       const docId = explicitDocId || (sourceType === 'document' || sourceType === 'chunk' ? citation.sourceRef : null);
 
-      if (!docId || sourceType === 'domain_pack' || source === 'domain_pack') {
+      // A legal authority may carry the document_id of the turn it was cited
+      // in; it is law, not a firm file, so it opens the source panel.
+      if (!docId || sourceType === 'domain_pack' || source === 'domain_pack' || sourceType === 'legal_authority') {
         await this._showCitationSourceDetails(detail);
         return;
       }
@@ -2995,7 +2997,7 @@
       if (source === 'domain_pack' || sourceType === 'domain_pack') {
         return {
           label: 'Legal authority',
-          description: 'External legal authority from the active domain pack. Use it for legal background or law-supported claims; it is not a workspace document, task, contact, or matter record.'
+          description: 'External legal authority (a statute, rule or court decision) from LANA\'s legal sources. Use it for legal background or law-supported claims; it is not a workspace document, task, contact, or matter record.'
         };
       }
       if (sourceType === 'document' || sourceType === 'chunk' || citation.document_id || citation.documentId || citation.doc_id) {
@@ -3012,6 +3014,9 @@
 
     async _showCitationSourceDetails(detail) {
       let citation = detail && detail.citation ? detail.citation : {};
+      if (Chat.Evidence && typeof Chat.Evidence.legalSourceView === 'function') {
+        citation = Chat.Evidence.legalSourceView(citation);
+      }
       citation = await this._hydrateDomainPackCitation(citation);
       const displayName = typeof Chat.documentCitationDisplayName === 'function'
         ? Chat.documentCitationDisplayName(citation) : null;
@@ -3041,14 +3046,22 @@
         ['Authority Level', citation.authority_level || citation.doc_type || ''],
         ['Mapping Status', claimMapping.status || citation.claim_mapping_status || ''],
         ['Claim', citation.claim || claimMapping.claim || ''],
+        ['Status', citation.law_status || ''],
         ['URL', citation.url || ''],
         ['Date Published', citation.date_published || '']
       ].filter((row) => row[1] !== undefined && row[1] !== null && String(row[1]).trim() !== '');
 
+      // The source's own page opens in the system browser (target=_blank,
+      // electron-window-open-policy.js); only an http(s) address is a link.
+      const href = Chat.Evidence && typeof Chat.Evidence.safeExternalHref === 'function'
+        ? Chat.Evidence.safeExternalHref(citation.url) : '';
+      const valueHtml = (row) => (row[0] === 'URL' && href
+        ? `<a class="lex-chat-source-link" href="${h(href)}" target="_blank" rel="noopener noreferrer">${h(row[1])}</a>`
+        : h(row[1]));
       const rowHtml = rows.map((row) => `
         <div style="display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--lex-border-subtle,#eee)">
           <div style="font-size:11px;font-weight:600;color:var(--lex-chat-text-dim,#777)">${h(row[0])}</div>
-          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${h(row[1])}</div>
+          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${valueHtml(row)}</div>
         </div>
       `).join('');
 

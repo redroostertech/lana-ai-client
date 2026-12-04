@@ -58,6 +58,13 @@
       route: 'briefs/dashboard.html',
       colors: ['#7dd3a8', '#2f9e6e', '#155e46', '#0b1f17']
     },
+    'lana-oracle': {
+      id: 'lana-oracle',
+      label: 'Oracle',
+      description: 'Legal research with cited statutes, rules and decisions',
+      route: 'oracle/index.html',
+      colors: ['#65b794', '#3d9a75', '#1f5c45', '#161616']
+    },
     'brainchild': {
       id: 'brainchild',
       label: 'Brainchild',
@@ -92,6 +99,8 @@
     'lana-notes': 'lana-notes',
     briefs: 'lana-notes',
     'lana-briefs': 'lana-notes',
+    oracle: 'lana-oracle',
+    'lana-oracle': 'lana-oracle',
     brainchild: 'brainchild',
     brain: 'brainchild',
     knowledge: 'brainchild'

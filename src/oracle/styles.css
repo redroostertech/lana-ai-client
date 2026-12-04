@@ -1,0 +1,89 @@
+/* LANA Oracle page */
+.oracle-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-lg);
+  padding: var(--lex-space-xl);
+  max-width: 960px;
+}
+
+.oracle-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: var(--lex-space-md);
+  align-items: end;
+}
+
+.oracle-hidden {
+  display: none !important;
+}
+
+.oracle-status {
+  min-height: 1.25rem;
+  margin: 0;
+  font-size: var(--lex-body-sm-size);
+  color: var(--lex-text-secondary);
+}
+
+.oracle-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--lex-body-sm-size);
+  color: var(--lex-text-secondary);
+}
+
+.oracle-results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oracle-result {
+  padding: var(--lex-space-lg);
+  border: 1px solid var(--lex-border);
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-bg-primary);
+}
+
+.oracle-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lex-space-sm);
+}
+
+.oracle-result-citation {
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+a.oracle-result-citation {
+  color: var(--lex-accent);
+  text-decoration: underline;
+}
+
+.oracle-result-title {
+  margin: var(--lex-space-xs) 0 0;
+  font-size: var(--lex-body-sm-size);
+  color: var(--lex-text-secondary);
+}
+
+.oracle-result-excerpt {
+  margin: var(--lex-space-md) 0 0;
+  padding-left: var(--lex-space-md);
+  border-left: 3px solid var(--lex-border);
+  font-size: var(--lex-body-sm-size);
+  line-height: 1.5;
+  color: var(--lex-text-primary);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 720px) {
+  .oracle-form {
+    grid-template-columns: 1fr;
+  }
+}

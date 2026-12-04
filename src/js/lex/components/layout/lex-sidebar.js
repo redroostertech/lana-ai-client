@@ -1755,7 +1755,7 @@
 
     _getAppPrefix() {
       const path = window.location.pathname || '';
-      const nestedDirs = ['/admin/', '/automation/', '/brainchild/', '/briefs/', '/doc-studio/', '/deck-studio/', '/integrations/', '/insights/', '/matters/', '/voice/'];
+      const nestedDirs = ['/admin/', '/automation/', '/brainchild/', '/briefs/', '/doc-studio/', '/deck-studio/', '/integrations/', '/insights/', '/matters/', '/oracle/', '/voice/'];
       return nestedDirs.some((dir) => path.indexOf(dir) !== -1) ? '../' : '';
     }
 
@@ -2051,6 +2051,7 @@
       if (path.indexOf('/briefs/') !== -1) return byId('lana-notes') || items[0];
       if (path.indexOf('/agents/') !== -1) return byId('lana-agents') || items[0];
       if (path.indexOf('/brainchild/') !== -1) return byId('brainchild') || items[0];
+      if (path.indexOf('/oracle/') !== -1) return byId('lana-oracle') || items[0];
       if (path.indexOf('/doc-studio/') !== -1 || path.indexOf('/deck-studio/') !== -1) return byId('doc-studio') || items[0];
       if (path.indexOf('/document-library.html') !== -1 || path.indexOf('document-library.html') !== -1 ||
           path.indexOf('/document-library-templates.html') !== -1 || path.indexOf('document-library-templates.html') !== -1 ||

@@ -68,6 +68,41 @@
     return '';
   }
 
+  /**
+   * A verified legal authority from the runtime (source_type legal_authority)
+   * carries its identity nested under legal_source. Lift what the Sources
+   * list and the source panel show (citation, jurisdiction, link, status,
+   * pack) to the top level. Presentation only; anything else is unchanged.
+   */
+  function legalSourceView(citation) {
+    const c = citation || {};
+    const legal = c.legal_source && typeof c.legal_source === 'object' ? c.legal_source : null;
+    if (!legal) return c;
+    const pack = legal.pack && typeof legal.pack === 'object' ? legal.pack : null;
+    return {
+      ...c,
+      source: 'domain_pack',
+      authority_id: legal.authority_id || c.authority_id,
+      citation: legal.citation || c.citation,
+      label: legal.citation || c.label,
+      jurisdiction: legal.jurisdiction || c.jurisdiction,
+      url: legal.url || c.url,
+      law_status: legal.law_status || c.law_status,
+      domain_pack: c.domain_pack || (pack ? { name: pack.name, version: pack.version } : null)
+    };
+  }
+
+  /** An http(s) address to open in the browser, or '' for anything else. */
+  function safeExternalHref(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      const url = new URL(value.trim());
+      return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+    } catch (_err) {
+      return '';
+    }
+  }
+
   /** 'handbook' | 'authority' | 'document' | 'other' for one citation. */
   function citationKind(citation) {
     const c = citation || {};
@@ -414,6 +449,11 @@
         min-height: 0;
         border: 0;
         background: var(--lex-bg-secondary);
+      }
+      .lex-chat-source-link {
+        color: var(--lex-accent);
+        text-decoration: underline;
+        word-break: break-all;
       }
 
       /* Artifacts section */
@@ -1285,7 +1325,8 @@
 
     _renderCitationItem(c, index) {
       const h = (value) => ChatFormat.escapeHtml(String(value == null ? '' : value));
-      const label = c.label || c.filename || c.citation || c.title || c.name || 'Unknown';
+      const legal = legalSourceView(c);
+      const label = legal.label || c.filename || c.citation || c.title || c.name || 'Unknown';
       const page = citationPage(c);
       const docId = c.document_id || c.documentId || c.doc_id || c.sourceRef || '';
       const passage = citationPassage(c);
@@ -1601,6 +1642,8 @@
   global.Lex.Chat.documentCitationDisplayName = documentCitationDisplayName;
   global.Lex.Chat.Evidence = {
     citationKind,
+    legalSourceView,
+    safeExternalHref,
     isFirmHandbookCitation,
     firmHandbookCitationLabel,
     citationPassage,
