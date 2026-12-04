@@ -3026,6 +3026,20 @@
   white-space: nowrap;
 }
 
+.office-client-share {
+  align-items: center;
+  border: 1px solid var(--office-line);
+  border-radius: var(--lex-radius-lg);
+  color: var(--lex-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+}
+
 .office-signature-grid {
   display: grid;
   gap: 14px;

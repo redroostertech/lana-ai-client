@@ -2846,7 +2846,11 @@
       documents: (documents || []).map(function (doc) {
         return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
       }),
-      onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
+      contacts: (currentMatterData && currentMatterData.contacts) || matter.contacts || [],
+      onOpenDocument: function (documentId, how) {
+        var review = how && how.insights ? 'insights' : (how && how.review) || '';
+        _navToFileViewer(documentId, null, review ? { review: review } : null);
+      },
       // "To fill the missing values" buttons, generated per letter from its field map.
       onSuggest: function (action, detail) { runLetterSuggestion(action, matter, detail); }
     });
@@ -3647,32 +3651,6 @@
     }
   }
 
-  async function requestDocStudioSignatures(documentId, matterId) {
-    try {
-      var signerText = await Lex.Modal.prompt('Request Signatures', {
-        message: 'Enter signer names or emails separated by commas. Leave blank to create a signature request without named signers.',
-        label: 'Signers',
-        placeholder: 'jane@example.com, John Smith',
-        confirmText: 'Request Signatures'
-      });
-      if (signerText === null) return;
-      var signers = signerText.split(',')
-        .map(function (value) { return value.trim(); })
-        .filter(Boolean)
-        .map(function (value) {
-          return value.indexOf('@') !== -1 ? { email: value } : { name: value };
-        });
-      await docStudioApiPost('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/signatures', {
-        signers: signers,
-        notes: 'Signature workflow requested from the matter Documents tab.'
-      });
-      Lex.Toast.success('Signature workflow requested');
-      await refreshDrawerDocuments(matterId);
-    } catch (error) {
-      Lex.Toast.error(error.message || 'Failed to request signatures');
-    }
-  }
-
   async function updateDocStudioLegalReviewStatus(documentId, matterId, status) {
     try {
       await docStudioApiPatch('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/legal-review', {
@@ -3682,18 +3660,6 @@
       await refreshDrawerDocuments(matterId);
     } catch (error) {
       Lex.Toast.error(error.message || 'Failed to update legal review');
-    }
-  }
-
-  async function updateDocStudioSignatureStatus(documentId, matterId, status) {
-    try {
-      await docStudioApiPatch('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/signatures', {
-        status: status
-      });
-      Lex.Toast.success('Signature workflow updated');
-      await refreshDrawerDocuments(matterId);
-    } catch (error) {
-      Lex.Toast.error(error.message || 'Failed to update signature workflow');
     }
   }
 
@@ -4227,14 +4193,11 @@
   window.openDocxTemplateModal = openDocxTemplateModal;
   window.openCreateDocStudioDocumentModal = openCreateDocStudioDocumentModal;
   window.requestDocStudioLegalReview = requestDocStudioLegalReview;
-  window.requestDocStudioSignatures = requestDocStudioSignatures;
   window.updateDocStudioLegalReviewStatus = updateDocStudioLegalReviewStatus;
-  window.updateDocStudioSignatureStatus = updateDocStudioSignatureStatus;
 
   ['refreshDrawerDocuments', 'openDocxTemplateModal',
    'openCreateDocStudioDocumentModal', 'requestDocStudioLegalReview',
-   'requestDocStudioSignatures', 'updateDocStudioLegalReviewStatus',
-   'updateDocStudioSignatureStatus'].forEach(_trackGlobal);
+   'updateDocStudioLegalReviewStatus'].forEach(_trackGlobal);
 
   // =========================================================================
   // Conversations Tab

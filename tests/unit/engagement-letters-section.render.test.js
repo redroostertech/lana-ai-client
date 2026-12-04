@@ -28,13 +28,21 @@ const letter = (over) => Object.assign({
 
 const apiError = (status, code, details) => Object.assign(new Error(code), { status, code, data: { error: { code, message: code, details } } });
 
-async function mount({ letters = [letter()], getLetters, put, link } = {}) {
-  const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only' });
+async function mount({ letters = [letter()], getLetters, put, link, share, extraApi, contacts } = {}) {
+  const dom = new JSDOM('<!doctype html><body><div id="host"></div></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window;
   w.eval(read('js/time-utils.js'));
   w.eval(read('js/shared/engagement-letters.js'));
+  if (share) {
+    // The real modal, so its footer (Send, Cancel) renders.
+    w.eval(read('js/lex/lex.core.js'));
+    w.eval(read('js/lex/components/foundation/lex-modal.js'));
+    w.eval(read('js/shared/client-share.js'));
+    w.eval(read('js/components/client-share.js'));
+  }
   w.eval(read('js/components/engagement-letters-section.js'));
   const api = {
+    ...(extraApi || {}),
     getEngagementLetters: getLetters || jest.fn(() => Promise.resolve({ data: { letters } })),
     getFieldMap: jest.fn(() => Promise.resolve({ data: { fields: [{ key: 'TOTAL_FEE', type: 'currency' }, { key: 'SIGN_DATE', type: 'date' }] } })),
     saveEngagementLetterValues: put || jest.fn(() => Promise.resolve({ data: { letter: letter({ missing_fields: [], values: {} }), missing_fields: [], instructions: [] } })),
@@ -42,7 +50,7 @@ async function mount({ letters = [letter()], getLetters, put, link } = {}) {
   };
   const onOpenDocument = jest.fn();
   const host = w.document.getElementById('host');
-  const result = await w.LanaEngagementLettersSection.mount(host, { api, matterId: 'M-1', documents: [{ id: 'd-1', filename: 'Engagement - Avery Stone.docx' }, { id: 'd-9', filename: 'Signed.pdf' }], onOpenDocument });
+  const result = await w.LanaEngagementLettersSection.mount(host, { api, matterId: 'M-1', contacts, documents: [{ id: 'd-1', filename: 'Engagement - Avery Stone.docx' }, { id: 'd-9', filename: 'Signed.pdf' }], onOpenDocument });
   await settle();
   return { w, host, api, onOpenDocument, result };
 }
@@ -138,7 +146,7 @@ test('the matter page mounts the section on Summary (under Information), not Doc
   const documentsTab = page.slice(page.indexOf('function renderDocumentsTab('), page.indexOf('function placeEngagementSection('));
   expect(documentsTab).not.toContain('engagementLettersHost');
   expect(documentsTab).not.toContain('mountEngagementLetters');
-  expect(page).toContain("how && how.insights ? { review: 'insights' } : null");
+  expect(page).toContain("var review = how && how.insights ? 'insights' : (how && how.review) || '';");
   const viewer = read('js/file-viewer-page.js');
   expect(viewer).toContain("state.openInsights = params.get('review') === 'insights';");
   const html = read('workspace-details.html');
@@ -159,4 +167,87 @@ test('linking: the server types the signed copy; the client sends no file-detail
   expect(text(host)).toContain('Linked. Check the fees it found, then confirm them.');
   expect(read('js/components/engagement-letters-section.js')).not.toContain('setDocumentType');
   expect(read('js/api.js')).not.toContain('async setDocumentType(');
+});
+
+describe('Send to client (js/components/client-share.js)', () => {
+  const filled = () => letter({ missing_fields: [], values: {}, instructions: [] });
+
+  test('a filled draft offers "Send to client"; sending posts the letter send with the prefilled client and the defaults', async () => {
+    const sendEngagementLetter = jest.fn(() => Promise.resolve({ data: { share: { id: 'sh-1', status: 'sent' }, recipients: [{ id: 'r-1', name: 'Avery Stone', delivery: 'email' }] } }));
+    const sentLetter = letter({ status: 'sent', missing_fields: [], values: {}, instructions: [] });
+    const getEngagementLetters = jest.fn()
+      .mockResolvedValueOnce({ data: { letters: [filled()] } })
+      .mockResolvedValue({ data: { letters: [sentLetter] } });
+    const { host, w, api } = await mount({
+      share: true,
+      getLetters: getEngagementLetters,
+      contacts: [{ name: 'Avery Stone', email: 'avery@example.com', role: 'client' }],
+      extraApi: { sendEngagementLetter, getClientShares: jest.fn(() => Promise.resolve({ data: { shares: [{ id: 'sh-1', status: 'sent', created_at: '2026-12-04T10:00:00Z' }] } })) },
+    });
+    expect(text(host)).toContain('All values are filled. Send it to the client to read and sign.');
+    const send = host.querySelector('[data-el-send="l-1"]');
+    expect(send.getAttribute('variant')).toBe('primary');
+    // The old wording that promised a send that did not exist is gone.
+    expect(text(host)).not.toContain('Send it for signing');
+    send.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    expect(modal).not.toBeNull();
+    expect(modal.querySelector('[data-cs-name]').getAttribute('value')).toBe('Avery Stone');
+    expect(modal.querySelector('[data-cs-email]').getAttribute('value')).toBe('avery@example.com');
+    // Defaults on the toggles: comment on, suggest off, sign on.
+    const toggles = [...modal.querySelectorAll('[data-cs-perm]')].map((t) => [t.getAttribute('data-cs-perm'), t.hasAttribute('checked')]);
+    expect(toggles).toEqual([['comment', true], ['suggest', false], ['sign', true]]);
+    // jsdom has no Lex components: give the fields the values Lex would.
+    modal.querySelector('[data-cs-name]').value = 'Avery Stone';
+    modal.querySelector('[data-cs-email]').value = 'avery@example.com';
+    modal.querySelector('[data-cs-role]').value = 'signer';
+    modal.querySelectorAll('[data-cs-perm]').forEach((t) => { t.checked = t.hasAttribute('checked'); });
+    modal.querySelector('[data-cs-expiry]').value = '14';
+    modal.querySelector('[data-cs-message]').value = '';
+    modal.querySelector('[data-cs-send]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(sendEngagementLetter).toHaveBeenCalledWith('M-1', 'l-1', {
+      recipients: [{ name: 'Avery Stone', email: 'avery@example.com', role: 'signer' }],
+      permissions: { comment: true, suggest: false, sign: true },
+      expires_in_days: 14,
+    });
+    expect(w.document.querySelector('[data-testid="client-share-send"]')).toBeNull();
+    expect(api.getEngagementLetters).toHaveBeenCalledTimes(2);
+    expect(text(host)).toContain('Sent to client');
+    expect(text(host)).toContain('Sent to the client. Sent');
+    expect(host.querySelector('[data-el-share-open="l-1"]')).not.toBeNull();
+    // Signed outside LANA still works: the link fold stays.
+    expect(host.querySelector('[data-el-link="l-1"]')).not.toBeNull();
+  });
+
+  test("an incomplete form is not sent, and the server's refusal shows as given", async () => {
+    const sendEngagementLetter = jest.fn(() => Promise.reject(Object.assign(new Error('x'), { status: 409, data: { error: { code: 'NO_EMAIL_ROUTE', message: 'Email is off for this firm. Copy the links instead.' } } })));
+    const { host, w } = await mount({ share: true, letters: [filled()], extraApi: { sendEngagementLetter, getClientShares: jest.fn() } });
+    host.querySelector('[data-el-send="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    modal.querySelector('[data-cs-send]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(sendEngagementLetter).not.toHaveBeenCalled();
+    expect(text(modal.querySelector('[data-cs-errors]'))).toContain('Add at least one person to send it to.');
+    modal.querySelector('[data-cs-name]').value = 'Avery Stone';
+    modal.querySelector('[data-cs-email]').value = 'avery@example.com';
+    modal.querySelector('[data-cs-role]').value = 'signer';
+    modal.querySelectorAll('[data-cs-perm]').forEach((t) => { t.checked = t.getAttribute('data-cs-perm') === 'comment'; });
+    modal.querySelector('[data-cs-send]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(sendEngagementLetter).toHaveBeenCalledTimes(1);
+    expect(text(modal.querySelector('[data-cs-msg]'))).toBe('Email is off for this firm. Copy the links instead.');
+    expect(w.document.querySelector('[data-testid="client-share-send"]')).not.toBeNull();
+  });
+
+  test('a sent letter reads its share from the draft document and shows its status', async () => {
+    const getClientShares = jest.fn(() => Promise.resolve({ data: { shares: [{ id: 'sh-7', status: 'changes_returned', created_at: '2026-12-04T10:00:00Z' }] } }));
+    const { host } = await mount({ share: true, letters: [letter({ status: 'sent', missing_fields: [], values: {}, instructions: [] })], extraApi: { getClientShares } });
+    expect(getClientShares).toHaveBeenCalledWith('d-1', { quietStatuses: [404] });
+    expect(text(host)).toContain('Changes sent back');
+    expect(host.querySelector('[data-el-send]')).toBeNull();
+    expect(host.querySelector('[data-el-share-open="l-1"]')).not.toBeNull();
+  });
 });

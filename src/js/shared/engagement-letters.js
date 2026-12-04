@@ -226,7 +226,7 @@
   }
 
   // ── Letters on a matter ─────────────────────────────────────────
-  var STATUS_LABELS = { draft: 'Draft', signed_uploaded: 'Signed copy uploaded', signed: 'Signed' };
+  var STATUS_LABELS = { draft: 'Draft', sent: 'Sent to client', signed_uploaded: 'Signed copy uploaded', signed: 'Signed' };
   var SEVERAL = 'More than one on this matter: fill it by hand';
   var REASON_NOTES = { no_fee_records: 'No fee records yet', several_client_contacts: SEVERAL, several_participants: SEVERAL,
     several_fee_records: SEVERAL, several_payment_records: SEVERAL };

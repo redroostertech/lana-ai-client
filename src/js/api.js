@@ -4081,6 +4081,46 @@ class ApiClient {
     return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/signed', { document_id: documentId });
   }
 
+  // Send the letter's draft to the client (a client share; defaults: comment on,
+  // sign on, suggest off). Body as createClientShare. Sets the letter to sent.
+  async sendEngagementLetter(matterId, letterId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/send', body || {});
+  }
+
+  // ── Send to client (client shares through the encrypted relay). Views:
+  // js/shared/client-share.js; UI: js/components/client-share.js.
+  // body { recipients: [{ name, email, role }], permissions: { comment, suggest, sign },
+  //   message?, expires_in_days?, engagement_letter_id? }
+  async createClientShare(documentId, body) {
+    return this.post('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', body);
+  }
+
+  async getClientShares(documentId, options) {
+    return this.get('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', options || {});
+  }
+
+  async getClientShare(shareId, options) {
+    return this.get('/api/v1/client-shares/' + encodeURIComponent(shareId), options || {});
+  }
+
+  // body { permissions, message? }: a new round on the document's current version.
+  async createClientShareRound(shareId, body) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/rounds', body);
+  }
+
+  // body { body, in_reply_to? }: a firm reply in the share's conversation.
+  async postClientShareMessage(shareId, body) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/messages', body);
+  }
+
+  async cancelClientShare(shareId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/cancel', {});
+  }
+
+  async resendClientShareRecipient(shareId, recipientId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/resend', {});
+  }
+
   // The copy is inactive and private; copying a letter step needs an admin.
   async duplicateAutomation(automationId, automationName) {
     return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});

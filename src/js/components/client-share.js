@@ -1,0 +1,423 @@
+/**
+ * "Send to client": the send dialog and the share panel (Lex modal and
+ * drawer). Used from the engagement letter section, the matter documents
+ * menu and the File Editor's signatures panel.
+ *
+ * Chef owns every rule (who may sign, when signing is allowed, when the
+ * share is complete) and refuses what breaks them; this module renders
+ * and calls it, and shows each refusal as the server wrote it. Words,
+ * view models and request bodies come from js/shared/client-share.js
+ * (window.LanaClientShare). Styles: css/components/client-share.css.
+ *
+ *   LanaClientShareUI.openSendDialog({ api, documentId, documentTitle, contacts,
+ *     send(body)?, onSent(result) }) -> { modal, close }
+ *   LanaClientShareUI.openPanel({ api, shareId, onOpenDocument(documentId, { review }), onChanged }) -> drawer
+ *   LanaClientShareUI.mountPanel(host, { api, shareId, ... }) -> Promise<{ reload }>
+ *   LanaClientShareUI.badgeHtml(summary, documentId) -> HTML for a status button
+ */
+(function (global) {
+  'use strict';
+
+  function S() { return global.LanaClientShare; }
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .split('&').join('&amp;').split('<').join('&lt;').split('>').join('&gt;')
+      .split('"').join('&quot;').split("'").join('&#39;');
+  }
+
+  function attrJson(value) { return esc(JSON.stringify(value)); }
+
+  function toast(kind, message) {
+    var t = global.Lex && global.Lex.Toast;
+    if (t && typeof t[kind] === 'function') t[kind](message);
+  }
+
+  async function copyText(value) {
+    try {
+      await global.navigator.clipboard.writeText(value);
+      toast('success', 'Link copied');
+    } catch (e) {
+      toast('error', 'The link could not be copied. Select it and copy it by hand.');
+    }
+  }
+
+  function defaultOpenDocument(documentId, how) {
+    var extra = how && how.review ? { review: how.review } : null;
+    if (typeof global._navToFileViewer === 'function') { global._navToFileViewer(documentId, null, extra); return; }
+    if (global.Lex && global.Lex.Nav && typeof global.Lex.Nav.go === 'function') {
+      global.Lex.Nav.go('file-viewer.html', { params: Object.assign({ id: documentId }, extra || {}) });
+    }
+  }
+
+  // ── Shared bits ───────────────────────────────────────────────
+
+  function toggleHtml(perm, checked, scope) {
+    return '<div class="cs-perm"><lex-toggle size="sm" label="' + esc(perm.label) + '" data-cs-perm="' + esc(perm.key) + '"'
+      + ' data-cs-scope="' + esc(scope) + '"' + (checked ? ' checked' : '') + '></lex-toggle>'
+      + '<p class="cs-perm__help">' + esc(perm.help) + '</p></div>';
+  }
+
+  function togglesHtml(permissions, scope) {
+    return '<fieldset class="cs-perms"><legend class="cs-label">What they can do</legend>'
+      + S().PERMISSIONS.map(function (perm) { return toggleHtml(perm, permissions[perm.key] === true, scope); }).join('')
+      + '</fieldset>';
+  }
+
+  function readToggles(root, scope) {
+    var out = {};
+    Array.prototype.forEach.call(root.querySelectorAll('[data-cs-perm][data-cs-scope="' + scope + '"]'), function (el) {
+      out[el.getAttribute('data-cs-perm')] = !!el.checked;
+    });
+    return out;
+  }
+
+  function errorsHtml(errors) {
+    if (!errors || !errors.length) return '';
+    return '<ul class="cs-errors">' + errors.map(function (e) { return '<li>' + esc(e.message) + '</li>'; }).join('') + '</ul>';
+  }
+
+  function setMessage(el, text, isError) {
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'cs-message' + (isError ? ' cs-message--error' : '');
+    el.setAttribute('role', isError ? 'alert' : 'status');
+  }
+
+  function setBusy(btn, busy) {
+    if (!btn) return;
+    if (busy) { btn.setAttribute('loading', ''); btn.setAttribute('disabled', ''); }
+    else { btn.removeAttribute('loading'); btn.removeAttribute('disabled'); }
+  }
+
+  /** A status button for a document row (opens the share panel). */
+  function badgeHtml(summary, documentId) {
+    if (!summary || !summary.id) return '';
+    return '<button type="button" class="cs-badge cs-badge--' + esc(summary.tone) + '" data-action="client-share"'
+      + ' data-doc-id="' + esc(documentId) + '" data-share-id="' + esc(summary.id) + '" title="See who opened, replied or signed">'
+      + 'Client: ' + esc(summary.statusLabel) + '</button>';
+  }
+
+  // ── Send dialog ───────────────────────────────────────────────
+
+  function recipientRowHtml(r, index, count) {
+    return '<div class="cs-recipient" data-cs-row="' + index + '">'
+      + '<lex-input size="sm" label="Name" data-cs-name value="' + esc(r.name) + '" placeholder="Full name"></lex-input>'
+      + '<lex-input size="sm" type="email" label="Email" data-cs-email value="' + esc(r.email) + '" placeholder="name@example.com"></lex-input>'
+      + '<lex-select size="sm" label="Can" data-cs-role options="' + attrJson(S().ROLE_OPTIONS) + '" value="' + esc(r.role) + '"></lex-select>'
+      + (count > 1
+        ? '<lex-btn class="cs-recipient__remove" variant="ghost" size="sm" icon leading-icon="x" aria-label="Remove person ' + (index + 1) + '" data-cs-remove="' + index + '"></lex-btn>'
+        : '<span class="cs-recipient__remove" aria-hidden="true"></span>')
+      + '</div>';
+  }
+
+  function readRecipients(root) {
+    return Array.prototype.map.call(root.querySelectorAll('[data-cs-row]'), function (row) {
+      var name = row.querySelector('[data-cs-name]');
+      var email = row.querySelector('[data-cs-email]');
+      var role = row.querySelector('[data-cs-role]');
+      return { name: name ? name.value : '', email: email ? email.value : '', role: role ? String(role.value || 'signer') : 'signer' };
+    });
+  }
+
+  function linksHtml(rows) {
+    return '<div class="cs-links">'
+      + '<p class="cs-intro">Email is not set up for your firm, so LANA could not email these people. Copy each link and send it to them yourself.</p>'
+      + '<ul class="cs-list">' + rows.map(function (r) {
+        return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong><span class="cs-muted">' + esc(r.email) + '</span></span>'
+          + '<lex-btn variant="secondary" size="sm" leading-icon="copy" data-cs-copy="' + esc(r.link) + '">Copy link</lex-btn></li>';
+      }).join('') + '</ul></div>';
+  }
+
+  function openSendDialog(opts) {
+    var o = opts || {};
+    var doc = global.document;
+    var form = S().defaultSendForm(o.contacts);
+    var busy = false;
+    var done = false;
+
+    var modal = doc.createElement('lex-modal');
+    modal.setAttribute('heading', 'Send to client');
+    modal.setAttribute('size', 'lg');
+    modal.setAttribute('data-testid', 'client-share-send');
+    modal.setAttribute('footer-content',
+      '<lex-btn type="button" variant="secondary" data-cs-cancel>Cancel</lex-btn>'
+      + '<lex-btn type="button" variant="primary" leading-icon="send" data-cs-send>Send</lex-btn>');
+    modal.innerHTML = '<div class="cs-body" data-cs-body>'
+      + '<p class="cs-intro">Send <strong>' + esc(o.documentTitle || 'this document') + '</strong> to people outside your firm. '
+      + 'They get a private link. It opens in a web browser, with no LANA account needed.</p>'
+      + '<div class="cs-section"><span class="cs-label">Send to</span><div class="cs-recipients" data-cs-recipients></div>'
+      + '<lex-btn variant="ghost" size="sm" leading-icon="plus" data-cs-add>Add another person</lex-btn></div>'
+      + togglesHtml(form.permissions, 'send')
+      + '<lex-textarea label="Message (optional)" rows="3" data-cs-message placeholder="A short note they see with the document"></lex-textarea>'
+      + '<lex-input class="cs-expiry" size="sm" type="number" label="Link works for (days)" data-cs-expiry value="' + esc(form.expiresInDays) + '"'
+      + ' help="From 1 to ' + S().MAX_EXPIRY_DAYS + ' days."></lex-input>'
+      + '<div data-cs-errors></div>'
+      + '<p class="cs-message" role="status" data-cs-msg></p>'
+      + '</div>';
+    doc.body.appendChild(modal);
+
+    var body = modal.querySelector('[data-cs-body]');
+    var rowsHost = modal.querySelector('[data-cs-recipients]');
+    var errorsHost = modal.querySelector('[data-cs-errors]');
+    var msg = modal.querySelector('[data-cs-msg]');
+
+    function drawRows() {
+      rowsHost.innerHTML = form.recipients.map(function (r, i) { return recipientRowHtml(r, i, form.recipients.length); }).join('');
+    }
+
+    function readForm() {
+      form.recipients = readRecipients(rowsHost);
+      form.permissions = readToggles(modal, 'send');
+      var m = modal.querySelector('[data-cs-message]');
+      var e = modal.querySelector('[data-cs-expiry]');
+      form.message = m ? m.value : '';
+      form.expiresInDays = e ? e.value : form.expiresInDays;
+      form.engagementLetterId = o.engagementLetterId || '';
+      return form;
+    }
+
+    function close() {
+      modal.open = false;
+      if (modal.parentNode) modal.parentNode.removeChild(modal);
+    }
+
+    function setFooter(html) {
+      if (typeof modal.setFooterContent === 'function') modal.setFooterContent(html);
+      else modal.setAttribute('footer-content', html);
+    }
+
+    async function send() {
+      if (busy) return;
+      if (done) { close(); return; }
+      var checked = S().validateSendForm(readForm());
+      errorsHost.innerHTML = errorsHtml(checked.errors);
+      if (!checked.ok) { setMessage(msg, ''); return; }
+      busy = true;
+      var btn = modal.querySelector('[data-cs-send]');
+      setBusy(btn, true);
+      setMessage(msg, 'Sending...');
+      try {
+        var result = typeof o.send === 'function' ? await o.send(checked.body) : await o.api.createClientShare(o.documentId, checked.body);
+        var links = S().linkOnlyRecipients(result);
+        done = true;
+        if (typeof o.onSent === 'function') o.onSent(result);
+        if (links.length) {
+          body.innerHTML = linksHtml(links);
+          setFooter('<lex-btn type="button" variant="primary" data-cs-send>Done</lex-btn>');
+        } else {
+          var n = checked.body.recipients.length;
+          toast('success', 'Sent to ' + n + (n === 1 ? ' person.' : ' people.'));
+          close();
+        }
+      } catch (error) {
+        setMessage(msg, S().errorText(error), true);
+        setBusy(btn, false);
+      }
+      busy = false;
+    }
+
+    modal.addEventListener('click', function (event) {
+      var t = event.target && event.target.closest ? event.target : null;
+      if (!t) return;
+      if (t.closest('[data-cs-send]')) { send(); return; }
+      if (t.closest('[data-cs-cancel]')) { close(); return; }
+      var copy = t.closest('[data-cs-copy]');
+      if (copy) { copyText(copy.getAttribute('data-cs-copy')); return; }
+      if (t.closest('[data-cs-add]')) {
+        readForm();
+        form.recipients.push(S().blankRecipient(form.recipients.length ? 'reviewer' : 'signer'));
+        drawRows();
+        return;
+      }
+      var remove = t.closest('[data-cs-remove]');
+      if (remove) {
+        readForm();
+        form.recipients.splice(Number(remove.getAttribute('data-cs-remove')), 1);
+        if (!form.recipients.length) form.recipients.push(S().blankRecipient('signer'));
+        drawRows();
+      }
+    });
+    modal.addEventListener('lex-close', close);
+    drawRows();
+    modal.open = true;
+    return { modal: modal, close: close, send: send };
+  }
+
+  // ── Share panel ───────────────────────────────────────────────
+
+  function personHtml(r, vm) {
+    var times = [r.openedText, r.signedText].filter(Boolean).join(' · ');
+    var actions = '';
+    if (r.linkOnly && r.link) actions += '<lex-btn variant="ghost" size="sm" leading-icon="copy" data-cs-copy="' + esc(r.link) + '">Copy link</lex-btn>';
+    if (vm.canResend && r.id && r.status !== 'signed' && r.status !== 'declined') {
+      actions += '<lex-btn variant="ghost" size="sm" leading-icon="refresh-cw" data-cs-resend="' + esc(r.id) + '">Resend</lex-btn>';
+    }
+    return '<li class="cs-list__item">'
+      + '<span class="cs-person"><strong>' + esc(r.name) + '</strong>'
+      + '<span class="cs-muted">' + esc([r.email, r.roleLabel].filter(Boolean).join(' · ')) + '</span>'
+      + (times ? '<span class="cs-muted">' + esc(times) + '</span>' : '') + '</span>'
+      + '<span class="cs-person__status cs-person__status--' + esc(r.status) + '">' + esc(r.statusLabel) + '</span>'
+      + (actions ? '<span class="cs-actions">' + actions + '</span>' : '')
+      + '</li>';
+  }
+
+  function messagesHtml(vm) {
+    var items = vm.messages.length
+      ? '<ul class="cs-thread">' + vm.messages.map(function (m) {
+        return '<li class="cs-msg' + (m.fromFirm ? ' cs-msg--firm' : '') + '">'
+          + '<span class="cs-msg__meta"><strong>' + esc(m.author) + '</strong> ' + esc(m.whenText) + '</span>'
+          + '<p class="cs-msg__body">' + esc(m.body) + '</p></li>';
+      }).join('') + '</ul>'
+      : '<p class="cs-muted">No comments or questions yet.</p>';
+    var reply = vm.canReply
+      ? '<div class="cs-reply"><lex-textarea label="Reply" rows="2" data-cs-reply placeholder="Answer a question or add a note"></lex-textarea>'
+        + '<lex-btn variant="secondary" size="sm" leading-icon="send" data-cs-reply-send>Send reply</lex-btn></div>'
+      : '';
+    return '<section class="cs-section"><h3 class="cs-heading">Comments and questions</h3>' + items + reply + '</section>';
+  }
+
+  function editsHtml(vm) {
+    if (!vm.pendingEdits.length) return '';
+    return '<section class="cs-section"><h3 class="cs-heading">Suggested edits to decide</h3>'
+      + '<p class="cs-muted">Nothing changes in your copy until you accept an edit.</p>'
+      + '<ul class="cs-list">' + vm.pendingEdits.map(function (e) {
+        return '<li class="cs-list__item"><span class="cs-person">' + esc(e.text) + '</span>'
+          + '<lex-btn variant="secondary" size="sm" data-cs-review="' + esc(e.documentId) + '">Review edits</lex-btn></li>';
+      }).join('') + '</ul></section>';
+  }
+
+  function roundHtml(vm) {
+    if (!vm.canSendRound) return '';
+    var permissions = vm.round ? vm.round.permissions : S().DEFAULT_PERMISSIONS;
+    return '<details class="cs-fold" data-cs-round-fold><summary class="cs-fold__summary">Send next round</summary>'
+      + '<div class="cs-fold__body"><p class="cs-muted">Sends the newest version of the document to everyone. Signatures on earlier versions no longer count.</p>'
+      + togglesHtml(permissions, 'round')
+      + '<lex-textarea label="Message (optional)" rows="2" data-cs-round-message></lex-textarea>'
+      + '<lex-btn variant="primary" size="sm" leading-icon="send" data-cs-round-send>Send next round</lex-btn></div></details>';
+  }
+
+  function panelHtml(vm) {
+    var signed = vm.signedDocumentId
+      ? '<div class="cs-done"><span>Everyone signed. The signed copy is saved to this matter.</span>'
+        + '<lex-btn variant="primary" size="sm" leading-icon="file-check" data-cs-open="' + esc(vm.signedDocumentId) + '">Open signed copy</lex-btn></div>'
+      : '';
+    return '<div class="cs-panel" data-testid="client-share-panel">'
+      + '<header class="cs-panel__head"><span class="cs-badge cs-badge--' + esc(vm.tone) + '">' + esc(vm.statusLabel) + '</span>'
+      + '<span class="cs-panel__title">' + esc(vm.title) + '</span></header>'
+      + '<p class="cs-muted">' + esc([vm.roundText, vm.expiresText].filter(Boolean).join(' · ')) + '</p>'
+      + signed
+      + '<p class="cs-message" role="status" data-cs-msg></p>'
+      + '<section class="cs-section"><h3 class="cs-heading">People</h3><ul class="cs-list">' + vm.recipients.map(function (r) { return personHtml(r, vm); }).join('') + '</ul></section>'
+      + editsHtml(vm)
+      + messagesHtml(vm)
+      + roundHtml(vm)
+      + (vm.canCancel ? '<div class="cs-panel__foot"><lex-btn variant="danger" size="sm" data-cs-cancel-share>Stop sharing</lex-btn></div>' : '')
+      + '</div>';
+  }
+
+  async function mountPanel(host, opts) {
+    var o = opts || {};
+    var openDocument = typeof o.onOpenDocument === 'function' ? o.onOpenDocument : defaultOpenDocument;
+    var vm = null;
+
+    function msg() { return host.querySelector('[data-cs-msg]'); }
+
+    async function reload() {
+      try {
+        vm = S().shareViewModel(await o.api.getClientShare(o.shareId));
+        host.innerHTML = panelHtml(vm);
+      } catch (error) {
+        host.innerHTML = '<p class="cs-message cs-message--error" role="alert">' + esc(S().errorText(error)) + '</p>';
+      }
+      return vm;
+    }
+
+    async function act(btn, call, notice) {
+      setBusy(btn, true);
+      try {
+        await call();
+        await reload();
+        setMessage(msg(), notice);
+        if (typeof o.onChanged === 'function') o.onChanged(vm);
+      } catch (error) {
+        setBusy(btn, false);
+        setMessage(msg(), S().errorText(error), true);
+      }
+    }
+
+    if (!host._csBound) {
+      host._csBound = true;
+      host.addEventListener('click', function (event) {
+        var t = event.target && event.target.closest ? event.target : null;
+        if (!t || !vm) return;
+        var copy = t.closest('[data-cs-copy]');
+        if (copy) { copyText(copy.getAttribute('data-cs-copy')); return; }
+        var resend = t.closest('[data-cs-resend]');
+        if (resend) {
+          act(resend, function () { return o.api.resendClientShareRecipient(vm.id, resend.getAttribute('data-cs-resend')); }, 'Sent again.');
+          return;
+        }
+        var review = t.closest('[data-cs-review]');
+        if (review) { openDocument(review.getAttribute('data-cs-review'), { review: 'redlines' }); return; }
+        var open = t.closest('[data-cs-open]');
+        if (open) { openDocument(open.getAttribute('data-cs-open'), {}); return; }
+        var replyBtn = t.closest('[data-cs-reply-send]');
+        if (replyBtn) {
+          var box = host.querySelector('[data-cs-reply]');
+          var body = S().replyBody(box ? box.value : '');
+          if (!body) { setMessage(msg(), 'Write a reply first.', true); return; }
+          act(replyBtn, function () { return o.api.postClientShareMessage(vm.id, body); }, 'Reply sent.');
+          return;
+        }
+        var roundBtn = t.closest('[data-cs-round-send]');
+        if (roundBtn) {
+          var m = host.querySelector('[data-cs-round-message]');
+          var checked = S().validateRoundForm({ permissions: readToggles(host, 'round'), message: m ? m.value : '' });
+          if (!checked.ok) { setMessage(msg(), checked.errors[0].message, true); return; }
+          act(roundBtn, function () { return o.api.createClientShareRound(vm.id, checked.body); }, 'Next round sent.');
+          return;
+        }
+        var cancel = t.closest('[data-cs-cancel-share]');
+        if (cancel) {
+          var confirm = global.Lex && global.Lex.Modal && global.Lex.Modal.confirmAsync;
+          Promise.resolve(confirm ? confirm('Stop sharing?', 'The links stop working. People who have not signed can no longer open it.', { variant: 'danger', confirmText: 'Stop sharing' }) : true)
+            .then(function (yes) {
+              if (yes) act(cancel, function () { return o.api.cancelClientShare(vm.id); }, 'Sharing stopped.');
+            });
+        }
+      });
+    }
+    await reload();
+    return { reload: reload };
+  }
+
+  function openPanel(opts) {
+    var o = opts || {};
+    var drawer = global.Lex.Drawer.open({ heading: 'Sent to client', width: 'lg', content: '<div class="cs-panel-host" data-cs-panel-host><p class="cs-muted">Loading...</p></div>' });
+    drawer.setAttribute('data-testid', 'client-share-drawer');
+    var host = drawer.querySelector('[data-cs-panel-host]');
+    mountPanel(host, o);
+    return drawer;
+  }
+
+  /**
+   * Open the newest share on a document, or the send dialog when it has
+   * none open. opts as openSendDialog plus onOpenDocument, onChanged.
+   */
+  async function openForDocument(opts) {
+    var o = opts || {};
+    var latest = null;
+    try {
+      latest = S().latestShare(await o.api.getClientShares(o.documentId, { quietStatuses: [404] }));
+    } catch (e) { latest = null; }
+    if (latest && latest.open) {
+      return openPanel({ api: o.api, shareId: latest.id, onOpenDocument: o.onOpenDocument, onChanged: o.onChanged });
+    }
+    return openSendDialog(o);
+  }
+
+  var api = { openSendDialog: openSendDialog, openPanel: openPanel, mountPanel: mountPanel, openForDocument: openForDocument, badgeHtml: badgeHtml, panelHtml: panelHtml };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  global.LanaClientShareUI = api;
+})(typeof window !== 'undefined' ? window : globalThis);

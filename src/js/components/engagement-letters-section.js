@@ -4,6 +4,10 @@
  * Viewer), the missing values form (saved with PUT; person values win and
  * the draft gets a new version), instructions for a person, and "Link
  * signed copy", which then opens that document with its Insights panel.
+ * "Send to client" (js/components/client-share.js) sends the draft to the
+ * client for comments and signature (POST .../engagement-letters/:id/send);
+ * a sent letter shows the share's status and opens its panel. "Link signed
+ * copy" stays for letters signed outside LANA.
  * "Draft letter" picks one of the firm's Word templates and drafts it for
  * this matter (POST; a repeat returns the existing letter). When the matter
  * has several linked records of a kind (deals, fee records, people in a
@@ -13,8 +17,8 @@
  * refusal shows in plain words. Words and request bodies come from
  * js/shared/engagement-letters.js (window.LanaEngagementLetters).
  *
- *   LanaEngagementLettersSection.mount(host, { api, matterId, documents, isAdmin,
- *     onSuggest(action), onOpenDocument(documentId, { insights }) }) -> Promise<{ available, letters }>
+ *   LanaEngagementLettersSection.mount(host, { api, matterId, documents, contacts, isAdmin,
+ *     onSuggest(action), onOpenDocument(documentId, { insights, review }) }) -> Promise<{ available, letters }>
  */
 (function (global) {
   'use strict';
@@ -110,7 +114,7 @@
       ? '<div class="el-progress"><p class="el-progress__text">' + esc(plural(missing, 'value', 'values')) + ' still missing'
         + (total ? ' <span class="el-muted">· ' + filled + ' of ' + total + ' filled</span>' : '') + '</p>'
         + (total ? '<div class="el-progress__bar" role="presentation"><span style="width:' + Math.round(100 * filled / total) + '%"></span></div>' : '') + '</div>'
-      : '<p class="el-progress__text">All values are filled. Send it for signing, then link the signed copy.</p>';
+      : '<p class="el-progress__text">All values are filled. Send it to the client to read and sign.</p>';
 
     // Next step: the one that fills the most, preferring one with a button.
     var hints = (model.editable ? L().fillSuggestions(raw, fieldMap) : []).map(function (h, i) { return { h: h, i: i }; })
@@ -132,11 +136,27 @@
       ? fold(view, model.id + ':notes', esc(plural(model.instructions.length, 'note', 'notes')) + ' for the attorney',
         '<ul class="el-instructions">' + model.instructions.map(function (i) { return '<li>' + esc(i.text) + '</li>'; }).join('') + '</ul>')
       : '';
-    var link = fold(view, model.id + ':link', 'Link the signed copy', signedPickerHtml(model, view.documents), !missing && !view.open[model.id + ':link:closed']);
+    var link = fold(view, model.id + ':link', 'Signed outside LANA? Link the signed copy', signedPickerHtml(model, view.documents), false);
     return '<article class="el-letter" data-el-letter-id="' + esc(model.id) + '">'
-      + head + progress + message + next
+      + head + (model.status === 'sent' ? '' : progress) + message + shareHtml(model, view, !missing) + next
       + '<div class="el-folds">' + more + form + notes + link + '</div>'
       + '</article>';
+  }
+
+  // "Send to client" for a draft; the share's status for a sent letter.
+  function shareHtml(model, view, ready) {
+    if (!model.draft || !global.LanaClientShareUI) return '';
+    var share = view.shares[model.id];
+    if (model.status === 'sent' || (share && share.id)) {
+      var badge = share && share.id
+        ? '<span class="cs-badge cs-badge--' + esc(share.tone) + '">' + esc(share.statusLabel) + '</span>'
+        : (share === false ? '' : '<span class="el-muted">Checking...</span>');
+      return '<div class="el-share"><span class="el-share__text">Sent to the client. ' + badge + '</span>'
+        + (share && share.id ? '<lex-btn variant="secondary" size="sm" data-el-share-open="' + esc(model.id) + '">See replies and status</lex-btn>' : '')
+        + '</div>';
+    }
+    return '<div class="el-share">'
+      + '<lex-btn variant="' + (ready ? 'primary' : 'secondary') + '" size="sm" leading-icon="send" data-el-send="' + esc(model.id) + '">Send to client</lex-btn></div>';
   }
 
   function draftHtml(view) {
@@ -191,7 +211,7 @@
     var o = opts || {};
     if (!host || !o.api || typeof o.api.getEngagementLetters !== 'function' || !L()) return { available: false, letters: 0 };
     host._elOpen = host._elOpen || {};
-    var view = { letters: [], fieldMaps: {}, states: {}, documents: o.documents || [], raw: {}, onSuggest: o.onSuggest, open: host._elOpen,
+    var view = { letters: [], fieldMaps: {}, states: {}, shares: {}, documents: o.documents || [], raw: {}, onSuggest: o.onSuggest, open: host._elOpen,
       draft: { templates: [], choices: {}, template: '', busy: false, error: '', notice: '' } };
     var data;
     try {
@@ -284,6 +304,69 @@
     function draw() {
       host.innerHTML = sectionHtml(view);
       host.hidden = false;
+      loadShares();
+    }
+
+    // The newest share on each sent letter's draft (GET /documents/:id/client-shares).
+    function loadShares() {
+      if (typeof o.api.getClientShares !== 'function' || !global.LanaClientShare) return;
+      var pending = view.letters.filter(function (l) {
+        return l.status === 'sent' && l.draft && l.draft.document_id && view.shares[l.id] === undefined;
+      });
+      if (!pending.length) return;
+      pending.forEach(function (l) { view.shares[l.id] = null; });
+      Promise.all(pending.map(function (l) {
+        return o.api.getClientShares(l.draft.document_id, { quietStatuses: [404] })
+          .then(function (r) { view.shares[l.id] = global.LanaClientShare.latestShare(r) || false; }, function () { view.shares[l.id] = false; });
+      })).then(draw);
+    }
+
+    function letterById(letterId) {
+      return view.letters.filter(function (l) { return l.id === letterId; })[0] || null;
+    }
+
+    async function reloadLetters() {
+      try {
+        var fresh = unwrap(await o.api.getEngagementLetters(o.matterId, { quietStatuses: [404] }));
+        if (fresh && Array.isArray(fresh.letters)) view.letters = fresh.letters;
+      } catch (e) { /* keep what is shown */ }
+    }
+
+    function openDocumentFor(documentId, how) {
+      if (typeof o.onOpenDocument === 'function') o.onOpenDocument(documentId, how || {});
+    }
+
+    function sendToClient(letterId) {
+      var letter = letterById(letterId);
+      if (!letter || !letter.draft) return;
+      var model = L().letterModel(letter, null);
+      global.LanaClientShareUI.openSendDialog({
+        api: o.api,
+        documentId: letter.draft.document_id,
+        documentTitle: model.draft.filename,
+        contacts: o.contacts,
+        send: function (body) { return o.api.sendEngagementLetter(o.matterId, letterId, body); },
+        onSent: async function (result) {
+          var share = global.LanaClientShare.shareOf(result);
+          view.shares[letterId] = share && share.id ? global.LanaClientShare.shareSummary(share) : undefined;
+          await reloadLetters();
+          draw();
+        }
+      });
+    }
+
+    function openShare(letterId) {
+      var share = view.shares[letterId];
+      if (!share || !share.id) return;
+      global.LanaClientShareUI.openPanel({
+        api: o.api,
+        shareId: share.id,
+        onOpenDocument: openDocumentFor,
+        onChanged: function (vm) {
+          view.shares[letterId] = vm ? { id: vm.id, status: vm.status, statusLabel: vm.statusLabel, tone: vm.tone, open: vm.open } : share;
+          reloadLetters().then(draw);
+        }
+      });
     }
 
     function replaceLetter(next) {
@@ -346,6 +429,10 @@
           o.onOpenDocument(open.getAttribute('data-el-open'), { insights: open.getAttribute('data-el-insights') === '1' });
           return;
         }
+        var sendBtn = target.closest('[data-el-send]');
+        if (sendBtn) { sendToClient(sendBtn.getAttribute('data-el-send')); return; }
+        var shareBtn = target.closest('[data-el-share-open]');
+        if (shareBtn) { openShare(shareBtn.getAttribute('data-el-share-open')); return; }
         var saveBtn = target.closest('[data-el-save]');
         if (saveBtn) { save(saveBtn.getAttribute('data-el-save')); return; }
         var linkBtn = target.closest('[data-el-link]');

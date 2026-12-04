@@ -1,0 +1,426 @@
+/**
+ * Send to client: pure view models for a document shared with outside
+ * people (comments and questions, suggested edits, signature). Chef decides
+ * everything (who may do what, when signing is allowed, when the share is
+ * done) and refuses what breaks its rules; this module puts its answers in
+ * plain words and builds the request bodies. Every read of the server's
+ * fields lives here, so a rename is one change. No DOM.
+ *
+ * Contract: LANA-AI docs/plans/client-esign-encrypted-relay-plan.md,
+ * "Contract (binding for all three repos)".
+ *
+ * Loaded as a plain script (window.LanaClientShare) and required by Jest
+ * (module.exports).
+ */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.LanaClientShare = api;
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+
+  var DEFAULT_EXPIRY_DAYS = 14;
+  var MAX_EXPIRY_DAYS = 60;
+  var MAX_MESSAGE = 4000;
+
+  var ROLES = ['signer', 'reviewer', 'cc'];
+  var ROLE_OPTIONS = [
+    { value: 'signer', label: 'Signs', description: 'Can sign when signing is on. Can also comment and suggest edits.' },
+    { value: 'reviewer', label: 'Reviews', description: 'Can comment and suggest edits, but does not sign.' },
+    { value: 'cc', label: 'Gets a copy', description: 'Can read it, nothing more.' }
+  ];
+  var ROLE_LABELS = { signer: 'Signs', reviewer: 'Reviews', cc: 'Gets a copy' };
+
+  var PERMISSIONS = [
+    { key: 'comment', label: 'Comments and questions', help: 'They can leave comments and ask you questions.' },
+    { key: 'suggest', label: 'Suggested edits', help: 'They can suggest changes. Nothing changes until you accept them.' },
+    { key: 'sign', label: 'Signature', help: 'People who sign can sign this version.' }
+  ];
+  var DEFAULT_PERMISSIONS = { comment: true, suggest: false, sign: true };
+
+  // tone: the colour family a status shows in (CSS class suffix).
+  var SHARE_STATUS = {
+    sent: { label: 'Sent', tone: 'waiting' },
+    in_review: { label: 'Being reviewed', tone: 'waiting' },
+    changes_returned: { label: 'Changes sent back', tone: 'attention' },
+    awaiting_signature: { label: 'Waiting for signature', tone: 'waiting' },
+    partially_signed: { label: 'Partly signed', tone: 'waiting' },
+    completed: { label: 'Signed by everyone', tone: 'done' },
+    declined: { label: 'Declined', tone: 'stopped' },
+    cancelled: { label: 'Canceled', tone: 'ended' },
+    expired: { label: 'Expired', tone: 'ended' }
+  };
+  var ENDED = { completed: true, declined: true, cancelled: true, expired: true };
+
+  var RECIPIENT_STATUS = {
+    pending: 'Not opened yet',
+    opened: 'Opened',
+    responded: 'Sent a reply',
+    signed: 'Signed',
+    declined: 'Declined'
+  };
+
+  // ── Small readers ─────────────────────────────────────────────
+
+  function text(value) {
+    return value === null || value === undefined ? '' : String(value).trim();
+  }
+
+  function list(value) {
+    return Array.isArray(value) ? value : [];
+  }
+
+  function humanize(key) {
+    var words = text(key).split('_').join(' ').toLowerCase();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : '';
+  }
+
+  function unwrap(response) {
+    return response && response.data !== undefined && response.data !== null ? response.data : response;
+  }
+
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
+  function momentText(value) {
+    if (!value) return '';
+    var t = lanaTime();
+    return (t && t.formatMoment(value)) || String(value);
+  }
+
+  function dayText(value) {
+    if (!value) return '';
+    var t = lanaTime();
+    return (t && t.formatDay(String(value))) || String(value);
+  }
+
+  // api.js errors carry the body in data; some callers use payload.
+  function errorBody(error) {
+    var raw = error && (error.data || error.payload);
+    var data = raw && typeof raw === 'object' ? raw : {};
+    return data.error && typeof data.error === 'object' ? data.error : data;
+  }
+
+  /** The server's refusal, as the server wrote it. */
+  function errorText(error) {
+    var message = text(errorBody(error).message) || text(error && error.message);
+    if (message) return message;
+    if (error && error.status === 403) return "You don't have access to send this document.";
+    return 'Something went wrong. Try again.';
+  }
+
+  // ── Labels ────────────────────────────────────────────────────
+
+  function shareStatus(status) {
+    var known = SHARE_STATUS[status];
+    return known ? { label: known.label, tone: known.tone } : { label: humanize(status) || 'Sent', tone: 'waiting' };
+  }
+
+  function recipientStatusLabel(status) {
+    return RECIPIENT_STATUS[status] || humanize(status) || RECIPIENT_STATUS.pending;
+  }
+
+  function roleLabel(role) {
+    return ROLE_LABELS[role] || humanize(role);
+  }
+
+  /** "Comments and questions, Signature", or a plain "Read only". */
+  function permissionText(permissions) {
+    var p = permissions || {};
+    var on = PERMISSIONS.filter(function (perm) { return p[perm.key] === true; }).map(function (perm) { return perm.label; });
+    return on.length ? on.join(', ') : 'Read only';
+  }
+
+  // ── The send form ─────────────────────────────────────────────
+
+  function blankRecipient(role) {
+    return { name: '', email: '', role: role || 'signer' };
+  }
+
+  /**
+   * The rows the send form starts with: the matter's client contacts that
+   * have an email (primary or client role first). The person can change or
+   * remove them. One blank row when there are none.
+   */
+  function recipientsFromContacts(contacts) {
+    var rows = list(contacts).filter(function (c) { return c && text(c.email); });
+    var clients = rows.filter(function (c) {
+      var role = text(c.role || c.contact_role || c.role_name).toLowerCase();
+      return c.is_primary === true || role === 'client';
+    });
+    var picked = (clients.length ? clients : []).map(function (c) {
+      return { name: text(c.name || c.full_name || [c.first_name, c.last_name].filter(Boolean).join(' ')), email: text(c.email), role: 'signer' };
+    });
+    var seen = {};
+    picked = picked.filter(function (r) {
+      var key = r.email.toLowerCase();
+      if (seen[key]) return false;
+      seen[key] = true;
+      return true;
+    });
+    return picked.length ? picked : [blankRecipient('signer')];
+  }
+
+  /** The form's starting state. */
+  function defaultSendForm(contacts) {
+    return {
+      recipients: recipientsFromContacts(contacts),
+      permissions: { comment: DEFAULT_PERMISSIONS.comment, suggest: DEFAULT_PERMISSIONS.suggest, sign: DEFAULT_PERMISSIONS.sign },
+      message: '',
+      expiresInDays: DEFAULT_EXPIRY_DAYS
+    };
+  }
+
+  // A shape check so a typo is caught before sending; Chef checks again.
+  function looksLikeEmail(value) {
+    var email = text(value);
+    var at = email.indexOf('@');
+    if (at < 1 || at !== email.lastIndexOf('@') || email.indexOf(' ') !== -1) return false;
+    var domain = email.slice(at + 1);
+    var dot = domain.lastIndexOf('.');
+    return dot > 0 && dot < domain.length - 1;
+  }
+
+  function permissionsBody(permissions) {
+    var p = permissions || {};
+    return { comment: p.comment === true, suggest: p.suggest === true, sign: p.sign === true };
+  }
+
+  /**
+   * Check the form before sending. Returns { ok, errors, body }:
+   * errors are [{ field, index?, message }] in plain words; body is the
+   * request body for POST /documents/:id/client-shares (and the letter send).
+   * Only completeness is checked here; the rules (who may sign, when
+   * signing is allowed) are Chef's, and its refusal is shown as given.
+   */
+  function validateSendForm(form) {
+    var f = form || {};
+    var errors = [];
+    var rows = list(f.recipients).map(function (r) {
+      return { name: text(r && r.name), email: text(r && r.email), role: text(r && r.role) || 'signer' };
+    }).filter(function (r) { return r.name || r.email; });
+
+    if (!rows.length) errors.push({ field: 'recipients', message: 'Add at least one person to send it to.' });
+    var seen = {};
+    rows.forEach(function (r, index) {
+      if (!r.name) errors.push({ field: 'name', index: index, message: 'Add a name for person ' + (index + 1) + '.' });
+      if (!r.email) errors.push({ field: 'email', index: index, message: 'Add an email for person ' + (index + 1) + '.' });
+      else if (!looksLikeEmail(r.email)) errors.push({ field: 'email', index: index, message: 'Check the email for person ' + (index + 1) + '. It does not look right.' });
+      if (ROLES.indexOf(r.role) === -1) errors.push({ field: 'role', index: index, message: 'Choose what person ' + (index + 1) + ' can do.' });
+      var key = r.email.toLowerCase();
+      if (key && seen[key]) errors.push({ field: 'email', index: index, message: r.email + ' is on the list twice.' });
+      if (key) seen[key] = true;
+    });
+
+    var permissions = permissionsBody(f.permissions);
+    if (!permissions.comment && !permissions.suggest && !permissions.sign) {
+      errors.push({ field: 'permissions', message: 'Turn on at least one: comments, suggested edits or signature.' });
+    }
+    if (permissions.sign && rows.length && !rows.some(function (r) { return r.role === 'signer'; })) {
+      errors.push({ field: 'permissions', message: 'Signature is on, but nobody is set to sign. Set someone to "Signs" or turn signature off.' });
+    }
+
+    var days = Number(f.expiresInDays === undefined || f.expiresInDays === '' ? DEFAULT_EXPIRY_DAYS : f.expiresInDays);
+    if (!Number.isInteger(days) || days < 1 || days > MAX_EXPIRY_DAYS) {
+      errors.push({ field: 'expires', message: 'The link can last from 1 to ' + MAX_EXPIRY_DAYS + ' days.' });
+    }
+
+    var message = text(f.message);
+    if (message.length > MAX_MESSAGE) errors.push({ field: 'message', message: 'The message is too long. Keep it under ' + MAX_MESSAGE + ' characters.' });
+
+    var body = { recipients: rows, permissions: permissions, expires_in_days: days };
+    if (message) body.message = message;
+    if (f.engagementLetterId) body.engagement_letter_id = String(f.engagementLetterId);
+    return { ok: errors.length === 0, errors: errors, body: errors.length ? null : body };
+  }
+
+  /** Body for "Send next round": POST /client-shares/:id/rounds. */
+  function validateRoundForm(form) {
+    var f = form || {};
+    var errors = [];
+    var permissions = permissionsBody(f.permissions);
+    if (!permissions.comment && !permissions.suggest && !permissions.sign) {
+      errors.push({ field: 'permissions', message: 'Turn on at least one: comments, suggested edits or signature.' });
+    }
+    var message = text(f.message);
+    if (message.length > MAX_MESSAGE) errors.push({ field: 'message', message: 'The message is too long. Keep it under ' + MAX_MESSAGE + ' characters.' });
+    var body = { permissions: permissions };
+    if (message) body.message = message;
+    return { ok: errors.length === 0, errors: errors, body: errors.length ? null : body };
+  }
+
+  /** Body for a firm reply: POST /client-shares/:id/messages. */
+  function replyBody(body, inReplyTo) {
+    var message = text(body);
+    if (!message) return null;
+    var out = { body: message };
+    if (inReplyTo) out.in_reply_to = String(inReplyTo);
+    return out;
+  }
+
+  // ── Reading the server's answers ──────────────────────────────
+
+  function recipientModel(r) {
+    var x = r || {};
+    var link = text(x.link || x.url);
+    return {
+      id: text(x.id || x.recipient_id),
+      name: text(x.name) || text(x.email) || 'Recipient',
+      email: text(x.email),
+      role: text(x.role),
+      roleLabel: roleLabel(x.role),
+      status: text(x.status) || 'pending',
+      statusLabel: recipientStatusLabel(x.status),
+      openedText: x.opened_at ? 'Opened ' + momentText(x.opened_at) : '',
+      signedText: x.signed_at ? 'Signed ' + momentText(x.signed_at) : '',
+      linkOnly: x.delivery === 'link_only',
+      link: link
+    };
+  }
+
+  /** The share object out of a create, list item or detail answer. */
+  function shareOf(response) {
+    var data = unwrap(response) || {};
+    return data.share && typeof data.share === 'object' ? data.share : data;
+  }
+
+  /** The shares in a list answer (newest first). */
+  function sharesOf(response) {
+    var data = unwrap(response);
+    var rows = Array.isArray(data) ? data : list(data && (data.shares || data.client_shares || data.items));
+    return rows.slice().sort(function (a, b) {
+      return String(b && b.created_at || '').localeCompare(String(a && a.created_at || ''));
+    });
+  }
+
+  /** The share a document's badge shows: the newest one, or null. */
+  function latestShare(response) {
+    var rows = sharesOf(response);
+    return rows.length ? shareSummary(rows[0]) : null;
+  }
+
+  /** A share for a badge or a list line. */
+  function shareSummary(share) {
+    var s = share || {};
+    var status = shareStatus(s.status);
+    return {
+      id: text(s.id || s.share_id),
+      status: text(s.status),
+      statusLabel: status.label,
+      tone: status.tone,
+      open: !ENDED[s.status],
+      createdText: s.created_at ? 'Sent ' + dayText(s.created_at) : ''
+    };
+  }
+
+  /** People whose email could not be sent: copy their link by hand. */
+  function linkOnlyRecipients(response) {
+    var data = unwrap(response) || {};
+    var share = shareOf(response);
+    var rows = list(data.recipients).length ? data.recipients : list(share.recipients);
+    return rows.map(recipientModel).filter(function (r) { return r.linkOnly && r.link; });
+  }
+
+  function messageModel(m) {
+    var x = m || {};
+    var fromFirm = x.from === 'firm' || x.author_type === 'firm' || x.direction === 'outbound';
+    return {
+      id: text(x.id),
+      author: text(x.author_name || x.author || x.recipient_name) || (fromFirm ? 'Your firm' : 'Client'),
+      fromFirm: fromFirm,
+      body: text(x.body),
+      whenText: momentText(x.created_at),
+      inReplyTo: text(x.in_reply_to),
+      roundNumber: x.round_number || null
+    };
+  }
+
+  function editModel(e) {
+    var x = e || {};
+    var count = Number(x.change_count || x.changes || 0);
+    var who = text(x.recipient_name || x.author_name);
+    return {
+      id: text(x.id),
+      reviewId: text(x.redline_review_id || x.review_id || x.redline_batch_id),
+      documentId: text(x.document_id),
+      text: (who ? who + ' suggested ' : 'Suggested ') + (count ? count + (count === 1 ? ' change' : ' changes') : 'changes')
+        + (x.created_at ? ' on ' + dayText(x.created_at) : '') + '.'
+    };
+  }
+
+  function roundModel(r, index) {
+    var x = r || {};
+    var number = Number(x.round_number || x.number || index + 1);
+    return {
+      number: number,
+      permissions: permissionsBody(x.permissions),
+      permissionText: permissionText(x.permissions),
+      sentText: x.created_at ? 'Sent ' + momentText(x.created_at) : '',
+      message: text(x.message)
+    };
+  }
+
+  /**
+   * The share panel. Which buttons show follows the share's status only
+   * (an ended share has no actions); whether an action is allowed is
+   * Chef's call, and its refusal is shown as given.
+   */
+  function shareViewModel(response) {
+    var s = shareOf(response) || {};
+    var summary = shareSummary(s);
+    var rounds = list(s.rounds).map(roundModel).sort(function (a, b) { return a.number - b.number; });
+    var current = rounds.length ? rounds[rounds.length - 1] : null;
+    var edits = list(s.pending_suggested_edits || s.pending_edits).map(editModel);
+    var signedId = text(s.signed_document_id || (s.signed_document && s.signed_document.id));
+    var documentId = text(s.document_id);
+    return {
+      id: summary.id,
+      documentId: documentId,
+      title: text(s.document_title || s.title || s.filename) || 'Document',
+      status: summary.status,
+      statusLabel: summary.statusLabel,
+      tone: summary.tone,
+      open: summary.open,
+      expiresText: s.expires_at ? (summary.open ? 'Link works until ' : 'Link ended ') + dayText(s.expires_at) : '',
+      round: current,
+      roundText: current ? 'Round ' + current.number + ': ' + current.permissionText : '',
+      commentsOn: !!(current && current.permissions.comment),
+      recipients: list(s.recipients).map(recipientModel),
+      messages: list(s.messages).map(messageModel),
+      pendingEdits: edits.map(function (e) { if (!e.documentId) e.documentId = documentId; return e; }),
+      signedDocumentId: signedId,
+      canReply: summary.open,
+      canSendRound: summary.open,
+      canCancel: summary.open,
+      canResend: summary.open
+    };
+  }
+
+  return {
+    DEFAULT_EXPIRY_DAYS: DEFAULT_EXPIRY_DAYS,
+    MAX_EXPIRY_DAYS: MAX_EXPIRY_DAYS,
+    ROLE_OPTIONS: ROLE_OPTIONS,
+    PERMISSIONS: PERMISSIONS,
+    DEFAULT_PERMISSIONS: DEFAULT_PERMISSIONS,
+    errorText: errorText,
+    shareStatus: shareStatus,
+    recipientStatusLabel: recipientStatusLabel,
+    roleLabel: roleLabel,
+    permissionText: permissionText,
+    blankRecipient: blankRecipient,
+    recipientsFromContacts: recipientsFromContacts,
+    defaultSendForm: defaultSendForm,
+    validateSendForm: validateSendForm,
+    validateRoundForm: validateRoundForm,
+    replyBody: replyBody,
+    shareOf: shareOf,
+    sharesOf: sharesOf,
+    latestShare: latestShare,
+    shareSummary: shareSummary,
+    linkOnlyRecipients: linkOnlyRecipients,
+    shareViewModel: shareViewModel
+  };
+});

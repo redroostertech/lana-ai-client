@@ -36,6 +36,15 @@ test.each([
   ['linkSignedEngagementLetter', ['M-1', 'L-1', 'D-9'], 'POST', '/api/v1/matters/M-1/engagement-letters/L-1/signed', { document_id: 'D-9' }],
   ['duplicateAutomation', ['A-1', 'Draft letter (copy)'], 'POST', '/api/v1/automations/A-1/duplicate', { automation_name: 'Draft letter (copy)' }],
   ['duplicateAutomation', ['A-1'], 'POST', '/api/v1/automations/A-1/duplicate', {}],
+  ['sendEngagementLetter', ['M-1', 'L 1', { recipients: [] }], 'POST', '/api/v1/matters/M-1/engagement-letters/L%201/send', { recipients: [] }],
+  // Send to client (client shares).
+  ['createClientShare', ['D 1', { recipients: [], permissions: { sign: true } }], 'POST', '/api/v1/documents/D%201/client-shares', { recipients: [], permissions: { sign: true } }],
+  ['getClientShares', ['D-1'], 'GET', '/api/v1/documents/D-1/client-shares', null],
+  ['getClientShare', ['S-1'], 'GET', '/api/v1/client-shares/S-1', null],
+  ['createClientShareRound', ['S-1', { permissions: { sign: true } }], 'POST', '/api/v1/client-shares/S-1/rounds', { permissions: { sign: true } }],
+  ['postClientShareMessage', ['S-1', { body: 'Yes' }], 'POST', '/api/v1/client-shares/S-1/messages', { body: 'Yes' }],
+  ['cancelClientShare', ['S-1'], 'POST', '/api/v1/client-shares/S-1/cancel', {}],
+  ['resendClientShareRecipient', ['S-1', 'R/1'], 'POST', '/api/v1/client-shares/S-1/recipients/R%2F1/resend', {}],
 ])('%s sends %#', async (method, args, verb, url, body) => {
   const api = loadApi();
   await api[method](...args);
