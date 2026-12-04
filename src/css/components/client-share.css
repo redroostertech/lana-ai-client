@@ -511,6 +511,13 @@ button.cs-badge:focus-visible {
   position: relative;
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  /* Box inks are on paper, so they keep these colors in both themes. */
+  --csf-sign-ink: #1d4ed8;
+  --csf-sign-text: #1e3a8a;
+  --csf-sign-fill: rgba(219, 234, 254, 0.8);
+  --csf-date-ink: #15803d;
+  --csf-date-text: #14532d;
+  --csf-date-fill: rgba(220, 252, 231, 0.8);
 }
 
 .csf-page__canvas {
@@ -545,16 +552,16 @@ button.cs-badge:focus-visible {
   align-items: center;
   min-width: 0;
   padding: 0 1.25rem 0 0.25rem;
-  border: 2px solid var(--lex-status-info);
-  background: color-mix(in srgb, var(--lex-status-info-bg) 80%, transparent);
-  color: var(--lex-status-info-text);
+  border: 2px solid var(--csf-sign-ink);
+  background: var(--csf-sign-fill);
+  color: var(--csf-sign-text);
   cursor: move;
 }
 
 .csf-box--date {
-  border-color: var(--lex-status-success);
-  background: color-mix(in srgb, var(--lex-status-success-bg) 80%, transparent);
-  color: var(--lex-status-success-text);
+  border-color: var(--csf-date-ink);
+  background: var(--csf-date-fill);
+  color: var(--csf-date-text);
 }
 
 .csf-box--selected,
@@ -593,7 +600,7 @@ button.cs-badge:focus-visible {
 
 .csf-box__remove:hover,
 .csf-box__remove:focus-visible {
-  background: var(--lex-bg-primary);
+  background: #fff;
 }
 
 .csf-box__remove svg {
@@ -609,12 +616,12 @@ button.cs-badge:focus-visible {
   height: 10px;
   border: 2px solid currentColor;
   border-radius: 2px;
-  background: var(--lex-bg-primary);
+  background: #fff;
   cursor: nwse-resize;
 }
 
 .csf-ghost {
-  border: 2px dashed var(--lex-status-info);
-  background: color-mix(in srgb, var(--lex-status-info-bg) 50%, transparent);
+  border: 2px dashed var(--csf-sign-ink);
+  background: var(--csf-sign-fill);
   pointer-events: none;
 }
