@@ -128,7 +128,7 @@ describe('delivery and email setup', () => {
     ] }))) };
     const { host } = await mount(api);
     expect([...host.querySelectorAll('.cs-delivery')].map((el) => el.textContent)).toEqual([
-      'Emailed from your account', 'Emailed by the firm', 'Copy the link and send it yourself',
+      'Sent from your connected mailbox', "Sent from the firm's email", 'Copy the link and send it yourself',
     ]);
     expect([...host.querySelectorAll('[data-cs-copy]')].map((b) => b.getAttribute('data-cs-copy'))).toEqual(['https://lanaai.io/doc/a#k=b']);
   });
@@ -390,5 +390,56 @@ describe('operations review in the panel', () => {
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1][2]).toEqual(create.mock.calls[0][2]);
     expect(create.mock.calls[0][2].idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('delivery_from in the dialog and the panel', () => {
+  test('after sending, the dialog lists who was emailed and from which mailbox', async () => {
+    const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    for (const rel of ['time-utils.js', 'lex/lex.core.js', 'lex/components/foundation/lex-modal.js', 'shared/client-share.js', 'components/client-share.js']) w.eval(read(rel));
+    const api = { getClientShares: jest.fn(() => Promise.resolve({ data: { shares: [] } })), createClientShare: jest.fn(() => Promise.resolve({ data: {
+      share: { id: 'sh-1', status: 'sent' },
+      recipients: [
+        { id: 'r-1', name: 'Avery Stone', email: 'avery@example.com', delivery: 'email_connected_account', delivery_from: 'pat@firm.example' },
+        { id: 'r-2', name: 'Jordan Stone', email: 'jordan@example.com', delivery: 'email_firm_route', delivery_from: null },
+      ],
+    } })) };
+    w.LanaClientShareUI.openSendDialog({ api, documentId: 'doc-1', documentTitle: 'Letter.docx' });
+    await settle();
+    const modal = w.document.querySelector('[data-testid="client-share-send"]');
+    modal.querySelector('[data-cs-name]').value = 'Avery Stone';
+    modal.querySelector('[data-cs-email]').value = 'avery@example.com';
+    modal.querySelector('[data-cs-role]').value = 'signer';
+    modal.querySelectorAll('[data-cs-perm]').forEach((t) => { t.checked = t.hasAttribute('checked'); });
+    click(w, modal.querySelector('[data-cs-send]'));
+    await settle();
+    expect(api.createClientShare).toHaveBeenCalledTimes(1);
+    expect([...modal.querySelectorAll('[data-cs-emailed] .cs-delivery')].map((el) => el.textContent)).toEqual([
+      'Sent from pat@firm.example', "Sent from the firm's email",
+    ]);
+    expect(modal.querySelector('[data-cs-copy]')).toBeNull();
+  });
+
+  test('each person shows the mailbox; resend and send signed copy say where they went from', async () => {
+    const api = {
+      getClientShare: jest.fn(() => Promise.resolve(share({ recipients: [
+        { id: 'r-1', name: 'Avery Stone', role: 'signer', status: 'pending', delivery: 'email_connected_account', delivery_from: 'pat@firm.example' },
+      ] }))),
+      resendClientShareRecipient: jest.fn(() => Promise.resolve({ data: { recipient: { id: 'r-1', delivery: 'email_connected_account', delivery_from: 'pat@firm.example' } } })),
+    };
+    const { host, w } = await mount(api);
+    expect(text(host.querySelector('.cs-delivery'))).toBe('Sent from pat@firm.example');
+    click(w, host.querySelector('[data-cs-resend="r-1"]'));
+    await settle();
+    expect(text(host.querySelector('[data-cs-msg]'))).toBe('Sent again. Sent from pat@firm.example.');
+
+    const done = await mount({
+      getClientShare: jest.fn(() => Promise.resolve(share({ status: 'completed', signed_document_id: 'doc-9', pending_suggested_edits: [] }))),
+      sendClientShareSignedCopy: jest.fn(() => Promise.resolve({ data: { delivery: 'email_connected_account', delivery_from: null } })),
+    });
+    click(done.w, done.host.querySelector('[data-cs-send-signed]'));
+    await settle();
+    expect(text(done.host.querySelector('[data-cs-msg]'))).toBe('Signed copy sent again. Sent from your connected mailbox.');
   });
 });

@@ -247,8 +247,8 @@ describe("reading Chef's answers", () => {
 
 describe('delivery and email setup', () => {
   test.each([
-    ['email_connected_account', 'Emailed from your account', false],
-    ['email_firm_route', 'Emailed by the firm', false],
+    ['email_connected_account', 'Sent from your connected mailbox', false],
+    ['email_firm_route', "Sent from the firm's email", false],
     ['link_only', 'Copy the link and send it yourself', true],
     [undefined, '', false],
   ])('delivery %s reads "%s"', (delivery, text, linkOnly) => {
@@ -399,4 +399,30 @@ test('a document reads by a plain title, not its stored file name (as the client
   expect(S.titleOf('Rivera_Family_Law_Letter_-_Intake-_Jordan_Ellis_draft_.docx')).toBe('Rivera Family Law Letter - Intake- Jordan Ellis draft');
   expect(S.titleOf('Plain Name.pdf')).toBe('Plain Name.pdf');
   expect(S.titleOf('')).toBe('this document');
+});
+
+describe('delivery_from: which mailbox a send went from', () => {
+  test.each([
+    [{ delivery: 'email_connected_account', delivery_from: 'avery@firm.example' }, 'Sent from avery@firm.example'],
+    [{ delivery: 'email_connected_account', delivery_from: null }, 'Sent from your connected mailbox'],
+    [{ delivery: 'email_firm_route', delivery_from: 'noreply@lanaai.io' }, "Sent from the firm's email"],
+    [{ delivery: 'link_only', delivery_from: null }, 'Copy the link and send it yourself'],
+  ])('%j reads "%s"', (recipient, expected) => {
+    expect(S.deliveryText(recipient)).toBe(expected);
+    expect(S.shareViewModel({ id: 's', recipients: [Object.assign({ id: 'r' }, recipient)] }).recipients[0].deliveryText).toBe(expected);
+  });
+
+  test('emailed people in a create answer, and where one action was sent from', () => {
+    const created = { data: { share: { id: 'sh-1' }, recipients: [
+      { id: 'r-1', name: 'Avery', delivery: 'email_connected_account', delivery_from: 'me@firm.example' },
+      { id: 'r-2', name: 'Sam', delivery: 'link_only', link: 'L' },
+    ] } };
+    expect(S.emailedRecipients(created).map((r) => [r.name, r.deliveryText])).toEqual([['Avery', 'Sent from me@firm.example']]);
+    expect(S.sentFromOf(created, 'r-1')).toBe('Sent from me@firm.example');
+    expect(S.sentFromOf(created, 'r-2')).toBe('Sent from me@firm.example');
+    expect(S.sentFromOf({ data: { recipient: { id: 'r-9', delivery: 'email_firm_route' } } }, 'r-9')).toBe("Sent from the firm's email");
+    expect(S.sentFromOf({ data: { delivery: 'email_connected_account', delivery_from: 'me@firm.example' } })).toBe('Sent from me@firm.example');
+    expect(S.sentFromOf({ data: { delivery: 'link_only' } })).toBe('');
+    expect(S.sentFromOf({})).toBe('');
+  });
 });

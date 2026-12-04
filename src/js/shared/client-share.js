@@ -61,10 +61,10 @@
     declined: 'Declined'
   };
 
-  // How each person got their link.
+  // How each person got their link (email wording comes from deliveryText).
   var DELIVERY = {
-    email_connected_account: 'Emailed from your account',
-    email_firm_route: 'Emailed by the firm',
+    email_connected_account: 'Sent from your connected mailbox',
+    email_firm_route: 'Sent from the firm\'s email',
     link_only: 'Copy the link and send it yourself'
   };
   var CONNECTOR_NAMES = { gmail: 'Gmail', outlook: 'Outlook' };
@@ -287,7 +287,7 @@
       openedText: x.opened_at ? 'Opened ' + momentText(x.opened_at) : '',
       signedText: x.signed_at ? 'Signed ' + momentText(x.signed_at) : '',
       delivery: text(x.delivery),
-      deliveryText: DELIVERY[x.delivery] || '',
+      deliveryText: deliveryText(x),
       linkOnly: x.delivery === 'link_only',
       link: link,
       // Link-only signers get this code by phone (shown to writers only; never logged).
@@ -439,11 +439,54 @@
   }
 
   /** People whose email could not be sent: copy their link by hand. */
-  function linkOnlyRecipients(response) {
+  /**
+   * Which mailbox a send went from (delivery_from, set by Chef after create,
+   * round, resend, replace link and send signed copy).
+   */
+  function deliveryText(x) {
+    var r = x || {};
+    var from = text(r.delivery_from);
+    if (r.delivery === 'email_connected_account' || (!r.delivery && from)) {
+      return from ? 'Sent from ' + from : DELIVERY.email_connected_account;
+    }
+    return DELIVERY[r.delivery] || '';
+  }
+
+  function answerRecipients(response) {
     var data = unwrap(response) || {};
-    var share = shareOf(response);
-    var rows = list(data.recipients).length ? data.recipients : list(share.recipients);
-    return rows.map(recipientModel).filter(function (r) { return r.linkOnly && r.link; });
+    var share = shareOf(response) || {};
+    if (list(data.recipients).length) return data.recipients;
+    if (data.recipient && typeof data.recipient === 'object') return [data.recipient];
+    return list(share.recipients);
+  }
+
+  function linkOnlyRecipients(response) {
+    return answerRecipients(response).map(recipientModel).filter(function (r) { return r.linkOnly && r.link; });
+  }
+
+  // People an answer says were emailed, with where it was sent from.
+  function emailedRecipients(response) {
+    return answerRecipients(response).map(recipientModel).filter(function (r) { return !r.linkOnly && r.deliveryText; });
+  }
+
+  /**
+   * Where an action's email went from, for its notice: the named person's,
+   * or the answer's own (send signed copy), or the one mailbox everyone in
+   * the answer shared. '' when unknown or not emailed.
+   */
+  function sentFromOf(response, recipientId) {
+    var data = unwrap(response) || {};
+    var emailed = emailedRecipients(response);
+    if (recipientId) {
+      var one = emailed.filter(function (r) { return r.id === String(recipientId); })[0];
+      if (one) return one.deliveryText;
+    }
+    if (data.delivery !== 'link_only' && (data.delivery_from || data.delivery)) {
+      var own = deliveryText(data);
+      if (own) return own;
+    }
+    var texts = emailed.map(function (r) { return r.deliveryText; }).filter(function (t, i, all) { return all.indexOf(t) === i; });
+    return texts.length === 1 ? texts[0] : '';
   }
 
   function messageModel(m) {
@@ -584,6 +627,9 @@
     linkOnlyRecipients: linkOnlyRecipients,
     emailSetupOf: emailSetupOf,
     signGateOf: signGateOf,
+    deliveryText: deliveryText,
+    emailedRecipients: emailedRecipients,
+    sentFromOf: sentFromOf,
     suggestModeOf: suggestModeOf,
     referenceText: referenceText,
     isNoAnswer: isNoAnswer,

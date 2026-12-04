@@ -149,6 +149,14 @@
     return Object.assign({}, S().signGateOf(response), { suggestMode: S().suggestModeOf(response) });
   }
 
+  // "Sent again. Sent from avery@firm.com." when the answer says where from.
+  function withSentFrom(notice, recipientId) {
+    return function (result) {
+      var from = S().sentFromOf(result, recipientId);
+      return from ? notice + ' ' + from + '.' : notice;
+    };
+  }
+
   function setBusy(btn, busy) {
     if (!btn) return;
     if (busy) { btn.setAttribute('loading', ''); btn.setAttribute('disabled', ''); }
@@ -193,15 +201,22 @@
       : '';
   }
 
-  function linksHtml(rows, setup) {
-    return '<div class="cs-links">' + setupHtml(setup)
+  // After a send: who was emailed and from where, then the links to copy.
+  function linksHtml(rows, setup, emailed) {
+    var sent = emailed && emailed.length
+      ? '<p class="cs-intro">Emailed:</p><ul class="cs-list" data-cs-emailed>' + emailed.map(function (r) {
+        return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong><span class="cs-muted">' + esc(r.email) + '</span>'
+          + '<span class="cs-delivery cs-delivery--' + esc(r.delivery) + '">' + esc(r.deliveryText) + '</span></span></li>';
+      }).join('') + '</ul>'
+      : '';
+    return '<div class="cs-links">' + setupHtml(setup) + sent
       + (rows.length ? '<p class="cs-intro">These people did not get an email. Copy each link and send it to them yourself.</p>' : '')
-      + '<ul class="cs-list">' + rows.map(function (r) {
+      + (rows.length ? '<ul class="cs-list">' : '') + rows.map(function (r) {
         return '<li class="cs-list__item"><span class="cs-person"><strong>' + esc(r.name) + '</strong><span class="cs-muted">' + esc(r.email) + '</span>'
           + codeHtml(r)
           + '</span>'
           + '<lex-btn variant="secondary" size="sm" leading-icon="copy" data-cs-copy="' + esc(r.link) + '">Copy link</lex-btn></li>';
-      }).join('') + '</ul></div>';
+      }).join('') + (rows.length ? '</ul>' : '') + '</div>';
   }
 
   function openSendDialog(opts) {
@@ -279,10 +294,11 @@
         var result = typeof o.send === 'function' ? await o.send(checked.body, sendOpts) : await o.api.createClientShare(o.documentId, checked.body, sendOpts);
         var links = S().linkOnlyRecipients(result);
         var setup = S().emailSetupOf(result);
+        var emailed = S().emailedRecipients(result);
         done = true;
         if (typeof o.onSent === 'function') o.onSent(result);
-        if (links.length || setup) {
-          body.innerHTML = linksHtml(links, setup);
+        if (links.length || setup || emailed.length) {
+          body.innerHTML = linksHtml(links, setup, emailed);
           setFooter('<lex-btn type="button" variant="primary" data-cs-send>Done</lex-btn>');
         } else {
           var n = checked.body.recipients.length;
@@ -486,7 +502,7 @@
         var result = await call(name ? { idempotencyKey: keys[name] } : undefined);
         if (name) delete keys[name];
         await reload();
-        setMessage(msg(), notice);
+        setMessage(msg(), typeof notice === 'function' ? notice(result) : notice);
         var setupSlot = host.querySelector('[data-cs-setup]');
         if (setupSlot) setupSlot.innerHTML = setupHtml(S().emailSetupOf(result));
         if (typeof o.onChanged === 'function') o.onChanged(vm);
@@ -511,7 +527,7 @@
         var resend = t.closest('[data-cs-resend]');
         if (resend) {
           var resendId = resend.getAttribute('data-cs-resend');
-          act(resend, function (k) { return o.api.resendClientShareRecipient(vm.id, resendId, k); }, 'Sent again.', 'resend:' + resendId);
+          act(resend, function (k) { return o.api.resendClientShareRecipient(vm.id, resendId, k); }, withSentFrom('Sent again.', resendId), 'resend:' + resendId);
           return;
         }
         var replace = t.closest('[data-cs-replace]');
@@ -520,13 +536,13 @@
           Promise.resolve(ask ? ask('Replace their link?', 'Their old link stops working. They get a new one.', { confirmText: 'Replace link' }) : true)
             .then(function (yes) {
               var replaceId = replace.getAttribute('data-cs-replace');
-              if (yes) act(replace, function (k) { return o.api.replaceClientShareRecipientLink(vm.id, replaceId, k); }, 'Link replaced. Their old link no longer works.', 'replace:' + replaceId);
+              if (yes) act(replace, function (k) { return o.api.replaceClientShareRecipientLink(vm.id, replaceId, k); }, withSentFrom('Link replaced. Their old link no longer works.', replaceId), 'replace:' + replaceId);
             });
           return;
         }
         var sendSigned = t.closest('[data-cs-send-signed]');
         if (sendSigned) {
-          act(sendSigned, function (k) { return o.api.sendClientShareSignedCopy(vm.id, k); }, 'Signed copy sent again.', 'send-signed');
+          act(sendSigned, function (k) { return o.api.sendClientShareSignedCopy(vm.id, k); }, withSentFrom('Signed copy sent again.'), 'send-signed');
           return;
         }
         var dismiss = t.closest('[data-cs-dismiss]');
@@ -551,7 +567,7 @@
           var m = host.querySelector('[data-cs-round-message]');
           var checked = S().validateRoundForm({ permissions: readToggles(host, 'round'), message: m ? m.value : '' });
           if (!checked.ok) { setMessage(msg(), checked.errors[0].message, true); return; }
-          act(roundBtn, function (k) { return o.api.createClientShareRound(vm.id, checked.body, k); }, 'Next round sent.', 'round:' + JSON.stringify(checked.body));
+          act(roundBtn, function (k) { return o.api.createClientShareRound(vm.id, checked.body, k); }, withSentFrom('Next round sent.'), 'round:' + JSON.stringify(checked.body));
           return;
         }
         var cancel = t.closest('[data-cs-cancel-share]');
