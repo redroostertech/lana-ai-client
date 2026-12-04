@@ -43,7 +43,8 @@
     return '<div class="el-field">'
       + '<lex-input size="sm" label="' + esc(label) + '" type="' + (INPUT_TYPES[field.type] || 'text') + '"'
       + ' data-el-value="' + esc(field.key) + '" data-el-type="' + esc(field.type) + '" data-el-letter="' + esc(letterId) + '"'
-      + (field.required ? ' required' : '') + '></lex-input>'
+      + (field.required ? ' required' : '')
+      + (field.current !== undefined ? ' value="' + esc(field.current) + '" data-el-original="' + esc(field.current) + '"' : '') + '></lex-input>'
       + (field.note ? '<p class="el-field__note">' + esc(field.note) + '</p>' : '')
       + '</div>';
   }
@@ -83,6 +84,23 @@
   // Calm by default: status, one progress line and the single next step.
   // Everything else (other ways to fill, the form, notes for the attorney,
   // linking the signed copy) is folded until someone opens it.
+  // A filled draft can still be corrected (a misspelt name, a new fee): each
+  // value shows as it is now, and only the ones a person changes are sent.
+  function changeFormHtml(model, raw, fieldMap, view, state) {
+    if (!model.editable || !fieldMap || !Array.isArray(fieldMap.fields)) return '';
+    var values = (raw && raw.values) || {};
+    var fields = fieldMap.fields.filter(function (f) { return f && f.key && f.kind !== 'instruction'; }).map(function (f) {
+      var type = L().letterModel({ missing_fields: [{ key: f.key }] }, fieldMap).missing[0].type;
+      var held = values[f.key] && values[f.key].value;
+      var now = L().typedValue(type, held);
+      return { key: f.key, label: f.label || L().humanize(f.key), type: type, current: now === null ? '' : String(now) };
+    });
+    if (!fields.length) return '';
+    return fold(view, model.id + ':change', 'Change a value',
+      '<div class="el-fields">' + fields.map(function (f) { return fieldHtml(model.id, f); }).join('') + '</div>'
+      + '<lex-btn variant="primary" size="sm" data-el-save="' + esc(model.id) + '">Save values</lex-btn>', !!state.error);
+  }
+
   function letterHtml(model, view) {
     var state = view.states[model.id] || {};
     var raw = view.raw[model.id];
@@ -131,7 +149,7 @@
       ? fold(view, model.id + ':form', 'Fill in by hand <span class="el-muted">' + missing + '</span>',
         '<div class="el-fields">' + model.missing.map(function (f) { return fieldHtml(model.id, f); }).join('') + '</div>'
         + '<lex-btn variant="primary" size="sm" data-el-save="' + esc(model.id) + '">Save values</lex-btn>', !hints.length || !!state.error)
-      : '';
+      : changeFormHtml(model, raw, fieldMap, view, state);
     var notes = model.instructions.length
       ? fold(view, model.id + ':notes', esc(plural(model.instructions.length, 'note', 'notes')) + ' for the attorney',
         '<ul class="el-instructions">' + model.instructions.map(function (i) { return '<li>' + esc(i.text) + '</li>'; }).join('') + '</ul>')
@@ -200,7 +218,11 @@
   function readValues(host, letterId, letter) {
     var model = L().letterModel(letter, null);
     var fields = Array.prototype.slice.call(host.querySelectorAll('[data-el-letter="' + letterId + '"][data-el-value]'));
-    return fields.map(function (input) {
+    return fields.filter(function (input) {
+      // A shown value nobody changed stays as LANA fills it (not pinned as a person's).
+      var original = input.getAttribute('data-el-original');
+      return original === null || (input.value !== undefined && String(input.value) !== original);
+    }).map(function (input) {
       var key = input.getAttribute('data-el-value');
       var known = model.missing.filter(function (f) { return f.key === key; })[0];
       return { key: key, type: input.getAttribute('data-el-type') || (known ? known.type : 'text'), value: input.value };

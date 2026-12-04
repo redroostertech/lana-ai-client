@@ -601,6 +601,8 @@
     STATUS_LABELS: STATUS_LABELS,
     letterModel: letterModel,
     valuesPayload: valuesPayload,
+    typedValue: typedValue,
+    humanize: humanize,
     targetGroups: targetGroups,
     targetLabel: targetLabel,
     targetValue: targetValue,

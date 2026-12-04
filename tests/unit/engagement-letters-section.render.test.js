@@ -90,8 +90,27 @@ test('saving sends typed values through PUT and redraws the letter', async () =>
   host.querySelector('[data-el-save="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   await settle();
   expect(api.saveEngagementLetterValues).toHaveBeenCalledWith('M-1', 'l-1', { values: { TOTAL_FEE: 4500, SIGN_DATE: null } });
-  expect(host.querySelector('[data-el-value="TOTAL_FEE"]')).toBeNull();
+  // The missing-values form is done; the values can still be changed, folded away.
+  expect(text(host)).not.toContain('Fill in by hand');
+  expect(host.querySelector('[data-el-value="TOTAL_FEE"]').closest('details').open).toBe(false);
   expect(text(host)).toContain('Saved. The draft has a new version.');
+});
+
+test('a filled draft can still be corrected: "Change a value" shows each value, and only the changed one is sent', async () => {
+  const filled = letter({
+    missing_fields: [], instructions: [],
+    values: { TOTAL_FEE: { value: '$3,500.00', source: 'person' }, SIGN_DATE: { value: '2026-12-04', source: 'date' } },
+  });
+  const put = jest.fn(() => Promise.resolve({ data: { letter: filled, missing_fields: [], instructions: [] } }));
+  const { host, api, w } = await mount({ letters: [filled], put });
+  expect(text(host)).toContain('Change a value');
+  const fee = host.querySelector('[data-el-value="TOTAL_FEE"]');
+  expect(fee.getAttribute('value')).toBe('3500');
+  expect(host.querySelector('[data-el-value="SIGN_DATE"]').getAttribute('value')).toBe('2026-12-04');
+  fee.value = '3750';
+  host.querySelector('[data-el-save="l-1"]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  await settle();
+  expect(api.saveEngagementLetterValues).toHaveBeenCalledWith('M-1', 'l-1', { values: { TOTAL_FEE: 3750 } });
 });
 
 test.each([
