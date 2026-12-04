@@ -212,6 +212,8 @@ describe('Send to client (js/components/client-share.js)', () => {
     await settle();
     const modal = w.document.querySelector('[data-testid="client-share-send"]');
     expect(modal).not.toBeNull();
+    // Named by its plain title, as the client will see it.
+    expect(text(modal.querySelector('.cs-intro'))).toContain('Send Engagement - Avery Stone to people outside your firm.');
     expect(modal.querySelector('[data-cs-name]').getAttribute('value')).toBe('Avery Stone');
     expect(modal.querySelector('[data-cs-email]').getAttribute('value')).toBe('avery@example.com');
     // Defaults on the toggles: comment on, suggest off, sign on.

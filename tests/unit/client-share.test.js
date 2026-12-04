@@ -394,3 +394,9 @@ describe('operations review: refusals, suggest mode, reference, retries', () => 
     expect(S.isNoAnswer(error)).toBe(expected);
   });
 });
+
+test('a document reads by a plain title, not its stored file name (as the client sees it)', () => {
+  expect(S.titleOf('Rivera_Family_Law_Letter_-_Intake-_Jordan_Ellis_draft_.docx')).toBe('Rivera Family Law Letter - Intake- Jordan Ellis draft');
+  expect(S.titleOf('Plain Name.pdf')).toBe('Plain Name.pdf');
+  expect(S.titleOf('')).toBe('this document');
+});

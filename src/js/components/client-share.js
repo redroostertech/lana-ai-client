@@ -220,7 +220,7 @@
       '<lex-btn type="button" variant="secondary" data-cs-cancel>Cancel</lex-btn>'
       + '<lex-btn type="button" variant="primary" leading-icon="send" data-cs-send>Send</lex-btn>');
     modal.innerHTML = '<div class="cs-body" data-cs-body>'
-      + '<p class="cs-intro">Send <strong>' + esc(o.documentTitle || 'this document') + '</strong> to people outside your firm. '
+      + '<p class="cs-intro">Send <strong>' + esc(S().titleOf(o.documentTitle)) + '</strong> to people outside your firm. '
       + 'They get a private link. It opens in a web browser, with no LANA account needed.</p>'
       + '<div class="cs-section"><span class="cs-label">Send to</span><div class="cs-recipients" data-cs-recipients></div>'
       + '<lex-btn variant="ghost" size="sm" leading-icon="plus" data-cs-add>Add another person</lex-btn></div>'

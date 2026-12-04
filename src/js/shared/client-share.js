@@ -552,6 +552,13 @@
     };
   }
 
+  // The title people read (the client's page uses the same rule): the stored
+  // file name writes spaces as _ and the .docx is not part of the name.
+  function titleOf(filename) {
+    var text = String(filename || '').replace(/\.docx$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text || 'this document';
+  }
+
   return {
     DEFAULT_EXPIRY_DAYS: DEFAULT_EXPIRY_DAYS,
     MAX_EXPIRY_DAYS: MAX_EXPIRY_DAYS,
@@ -573,6 +580,7 @@
     sharesOf: sharesOf,
     latestShare: latestShare,
     shareSummary: shareSummary,
+    titleOf: titleOf,
     linkOnlyRecipients: linkOnlyRecipients,
     emailSetupOf: emailSetupOf,
     signGateOf: signGateOf,
