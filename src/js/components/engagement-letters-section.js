@@ -365,7 +365,8 @@
       global.LanaClientShareUI.openSendDialog({
         api: o.api,
         documentId: letter.draft.document_id,
-        documentTitle: model.draft.filename,
+        // What the client sees: Chef sends a letter under its template's name.
+        documentTitle: model.templateName,
         contacts: o.contacts,
         send: function (body, sendOpts) { return o.api.sendEngagementLetter(o.matterId, letterId, body, sendOpts); },
         onSent: async function (result) {

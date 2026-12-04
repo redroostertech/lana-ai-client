@@ -306,7 +306,8 @@
       id: l.id,
       status: l.status,
       statusLabel: STATUS_LABELS[l.status] || humanize(l.status),
-      templateName: template.filename || 'Engagement letter',
+      // In words: the stored file name writes each space as _.
+      templateName: String(template.filename || 'Engagement letter').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim(),
       templateVersion: template.release_number ? 'Version ' + template.release_number : '',
       templateDocumentId: template.document_id || '',
       fieldMapVersion: l.field_map ? l.field_map.version : null,

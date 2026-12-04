@@ -221,3 +221,9 @@ test("the automations app's errors (error.payload) read the same way", () => {
   const appError = Object.assign(new Error('Request failed'), { status: 403, payload: { error: { code: 'FORBIDDEN', message: 'Only system admins and org admins can change which letter an automation drafts.' } } });
   expect(L.errorText(appError)).toBe('Only system admins and org admins can change which letter an automation drafts.');
 });
+
+test('a letter reads by its template name in words (storage writes spaces as _)', () => {
+  const L = require('../../src/js/shared/engagement-letters.js');
+  const model = L.letterModel({ id: 'l-1', status: 'signed', template: { filename: 'Rivera_Family_Law_Letter.docx' } }, null);
+  expect(model.templateName).toBe('Rivera Family Law Letter.docx');
+});
