@@ -74,3 +74,19 @@ test("each row shows its newest share's status; a row without a share shows none
   ]);
   expect(root.querySelector('[data-share-slot]')).toBeNull();
 });
+
+test('"Set up as engagement letter" hands setup the name people see, not the stored file name', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(read('time-utils.js'));
+  w.eval(read('components/matter-documents-view.js'));
+  const open = jest.fn();
+  const root = w.document.getElementById('root');
+  const tpl = file('tpl-1', { is_template: true, filename: 'Rivera_Family_Law_Letter.docx', original_filename: 'Rivera Family Law Letter.docx', metadata: {} });
+  w.MatterDocumentsView.mount(root, { matterId: 'MATT-1', files: [tpl], api: { getClientShares: () => Promise.resolve({ data: { shares: [] } }) },
+    enableSearch: false, enableDocStudio: false, engagementSetup: { available: () => true, open } });
+  await settle();
+  const menu = root.querySelector('lex-dropdown-btn[data-doc-id="tpl-1"]');
+  menu.dispatchEvent(new w.CustomEvent('lex-select', { bubbles: true, detail: { value: 'engagement-setup' } }));
+  expect(open).toHaveBeenCalledWith('tpl-1', expect.objectContaining({ id: 'tpl-1' }), 'Rivera Family Law Letter.docx');
+});

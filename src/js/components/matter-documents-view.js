@@ -1639,7 +1639,11 @@
         case 'template-unmark': toggleTemplate(fileId, false); return true;
         case 'template-generate': openTemplateModal(fileId); return true;
         case 'engagement-setup':
-          if (engagementSetup) engagementSetup.open(fileId, state.files.filter(function (f) { return String(f.id) === String(fileId); })[0] || null);
+          if (engagementSetup) {
+            var setupFile = state.files.filter(function (f) { return String(f.id) === String(fileId); })[0] || null;
+            // The name people see (the stored filename writes spaces as _).
+            engagementSetup.open(fileId, setupFile, setupFile ? fileName(setupFile) : '');
+          }
           return true;
         case 'request-review': requestLegalReview(fileId); return true;
         case 'send-to-client': sendToClient(fileId); return true;
