@@ -412,3 +412,206 @@ button.cs-badge:focus-visible {
   font-family: var(--lex-font-mono, ui-monospace, monospace);
   font-size: 0.75rem;
 }
+
+/* "Mark where people sign": the button and summary under the Signature
+   toggle (js/components/client-share-fields.js). */
+.cs-marks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: -0.5rem 0 0 0;
+  padding: 0 0.75rem;
+}
+
+.cs-marks__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.cs-marks__summary {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.cs-marks__help {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--lex-text-secondary);
+}
+
+/* The placement view: tools on top, then each page with its boxes. */
+.csf {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.csf-tools {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 10rem) minmax(0, 1fr);
+  align-items: end;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  background: var(--lex-bg-primary);
+  border-bottom: 1px solid var(--lex-border-subtle);
+}
+
+.csf-tools__help {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--lex-text-secondary);
+}
+
+@media (max-width: 720px) {
+  .csf-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .csf-tools__help {
+    grid-column: 1 / -1;
+  }
+}
+
+.csf-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border-radius: 10px;
+  background: var(--lex-bg-secondary);
+}
+
+.csf-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 816px;
+}
+
+.csf-page__number {
+  font-size: 0.75rem;
+  color: var(--lex-text-secondary);
+}
+
+/* The page stays paper white in both themes: it is the document. */
+.csf-page__sheet {
+  position: relative;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.csf-page__canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.csf-page__layer {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+/* A box: position and size are fractions of the page set as custom
+   properties from JS. */
+.csf-box,
+.csf-ghost {
+  position: absolute;
+  left: var(--csf-x, 0);
+  top: var(--csf-y, 0);
+  width: var(--csf-w, 0);
+  height: var(--csf-h, 0);
+  box-sizing: border-box;
+  border-radius: 3px;
+}
+
+.csf-box {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 1.25rem 0 0.25rem;
+  border: 2px solid var(--lex-status-info);
+  background: color-mix(in srgb, var(--lex-status-info-bg) 80%, transparent);
+  color: var(--lex-status-info-text);
+  cursor: move;
+}
+
+.csf-box--date {
+  border-color: var(--lex-status-success);
+  background: color-mix(in srgb, var(--lex-status-success-bg) 80%, transparent);
+  color: var(--lex-status-success-text);
+}
+
+.csf-box--selected,
+.csf-box:focus-visible {
+  outline: 2px solid var(--lex-border-focus, var(--lex-status-info));
+  outline-offset: 2px;
+}
+
+.csf-box__label {
+  overflow: hidden;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.csf-box__remove {
+  position: absolute;
+  top: 50%;
+  right: 0.125rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.csf-box__remove:hover,
+.csf-box__remove:focus-visible {
+  background: var(--lex-bg-primary);
+}
+
+.csf-box__remove svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+
+.csf-box__handle {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-radius: 2px;
+  background: var(--lex-bg-primary);
+  cursor: nwse-resize;
+}
+
+.csf-ghost {
+  border: 2px dashed var(--lex-status-info);
+  background: color-mix(in srgb, var(--lex-status-info-bg) 50%, transparent);
+  pointer-events: none;
+}

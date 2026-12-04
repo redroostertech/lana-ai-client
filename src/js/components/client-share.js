@@ -8,6 +8,8 @@
  * and calls it, and shows each refusal as the server wrote it. Words,
  * view models and request bodies come from js/shared/client-share.js
  * (window.LanaClientShare). Styles: css/components/client-share.css.
+ * With Signature on, the send dialog and "Send next round" offer "Mark where
+ * people sign" (js/components/client-share-fields.js).
  *
  *   LanaClientShareUI.openSendDialog({ api, documentId, documentTitle, contacts,
  *     send(body)?, onSent(result) }) -> { modal, close }
@@ -19,6 +21,27 @@
   'use strict';
 
   function S() { return global.LanaClientShare; }
+  function FieldsUI() { return global.LanaClientShareFields && global.LanaClientShareFieldsUI; }
+
+  // Marks for where people sign, when the page loaded the placement view and
+  // the api can fetch the preview (method name on api).
+  function marksFor(api, method, id) {
+    var ui = FieldsUI();
+    if (!ui || !api || typeof api[method] !== 'function' || !id) return null;
+    return ui.createMarks(function () { return api[method](id); });
+  }
+
+  // The button and summary under the Signature toggle (empty when it is off).
+  function drawMarks(root, scope, marks, recipients) {
+    var slot = root.querySelector('[data-cs-marks-slot="' + scope + '"]');
+    if (!slot || !marks) return;
+    var sign = root.querySelector('[data-cs-perm="sign"][data-cs-scope="' + scope + '"]');
+    var on = !!sign && !sign.hasAttribute('disabled') && (typeof sign.checked === 'boolean' ? sign.checked : sign.hasAttribute('checked'));
+    marks.prune(recipients);
+    var html = on ? FieldsUI().marksHtml(scope, marks, global.LanaClientShareFields.signersOf(recipients)) : '';
+    // Unchanged: keep the button, so a blur that redraws cannot eat the click.
+    if (slot._csHtml !== html) { slot._csHtml = html; slot.innerHTML = html; }
+  }
 
   function esc(value) {
     return String(value === null || value === undefined ? '' : value)
@@ -226,6 +249,7 @@
     var busy = false;
     var sendKey = null;
     var done = false;
+    var marks = marksFor(o.api, 'getClientSharePreview', o.documentId);
 
     var modal = doc.createElement('lex-modal');
     modal.setAttribute('heading', 'Send to client');
@@ -240,6 +264,7 @@
       + '<div class="cs-section"><span class="cs-label">Send to</span><div class="cs-recipients" data-cs-recipients></div>'
       + '<lex-btn variant="ghost" size="sm" leading-icon="plus" data-cs-add>Add another person</lex-btn></div>'
       + togglesHtml(form.permissions, 'send', o.signGate)
+      + '<div data-cs-marks-slot="send"></div>'
       + '<lex-textarea label="Message (optional)" rows="3" data-cs-message placeholder="A short note they see with the document"></lex-textarea>'
       + '<lex-input class="cs-expiry" size="sm" type="number" label="Link works for (days)" data-cs-expiry value="' + esc(form.expiresInDays) + '"'
       + ' help="From 1 to ' + S().MAX_EXPIRY_DAYS + ' days."></lex-input>'
@@ -273,6 +298,10 @@
       if (modal.parentNode) modal.parentNode.removeChild(modal);
     }
 
+    function redrawMarks() {
+      if (!done) drawMarks(modal, 'send', marks, readRecipients(rowsHost));
+    }
+
     function setFooter(html) {
       if (typeof modal.setFooterContent === 'function') modal.setFooterContent(html);
       else modal.setAttribute('footer-content', html);
@@ -284,6 +313,8 @@
       var checked = S().validateSendForm(readForm());
       errorsHost.innerHTML = errorsHtml(checked.errors);
       if (!checked.ok) { setMessage(msg, ''); return; }
+      redrawMarks();
+      var sendBody = marks ? marks.body(checked.body, checked.body.permissions.sign) : checked.body;
       busy = true;
       var btn = modal.querySelector('[data-cs-send]');
       setBusy(btn, true);
@@ -291,7 +322,7 @@
       if (!sendKey) sendKey = newKey();
       var sendOpts = { idempotencyKey: sendKey };
       try {
-        var result = typeof o.send === 'function' ? await o.send(checked.body, sendOpts) : await o.api.createClientShare(o.documentId, checked.body, sendOpts);
+        var result = typeof o.send === 'function' ? await o.send(sendBody, sendOpts) : await o.api.createClientShare(o.documentId, sendBody, sendOpts);
         var links = S().linkOnlyRecipients(result);
         var setup = S().emailSetupOf(result);
         var emailed = S().emailedRecipients(result);
@@ -307,7 +338,9 @@
         }
       } catch (error) {
         if (!S().isNoAnswer(error)) sendKey = null;
-        setMessage(msg, sendErrorText(error), true);
+        var changed = marks && global.LanaClientShareFields.isDocumentChanged(error);
+        if (changed) { marks.reset(); redrawMarks(); }
+        setMessage(msg, changed ? global.LanaClientShareFields.DOCUMENT_CHANGED_TEXT : sendErrorText(error), true);
         setBusy(btn, false);
       }
       busy = false;
@@ -322,6 +355,10 @@
       if (copy) { copyText(copy.getAttribute('data-cs-copy')); return; }
       var setupBtn = t.closest('[data-cs-setup-email]');
       if (setupBtn) { openEmailSetup(setupBtn); return; }
+      if (marks && t.closest('[data-cs-mark="send"]')) {
+        marks.edit(global.LanaClientShareFields.signersOf(readRecipients(rowsHost))).then(redrawMarks);
+        return;
+      }
       if (t.closest('[data-cs-add]')) {
         readForm();
         form.recipients.push(S().blankRecipient(form.recipients.length ? 'reviewer' : 'signer'));
@@ -334,10 +371,16 @@
         form.recipients.splice(Number(remove.getAttribute('data-cs-remove')), 1);
         if (!form.recipients.length) form.recipients.push(S().blankRecipient('signer'));
         drawRows();
+        redrawMarks();
       }
     });
+    // The Signature toggle, a role or an email changed: show or hide the
+    // button and drop the boxes of anyone who no longer signs.
+    modal.addEventListener('lex-change', redrawMarks);
+    modal.addEventListener('change', redrawMarks);
     modal.addEventListener('lex-close', close);
     drawRows();
+    redrawMarks();
     modal.open = true;
     // Whether this document may be signed, before any share exists.
     if (!o.signGate && o.api && typeof o.api.getClientShares === 'function' && o.documentId) {
@@ -351,6 +394,7 @@
       if (!perms || done || (gate.allowed && !gate.warning && gate.suggestMode !== 'copies')) return;
       var current = readToggles(modal, 'send');
       perms.outerHTML = togglesHtml(current, 'send', gate);
+      redrawMarks();
     }
 
     return { modal: modal, close: close, send: send, applyGate: applyGate };
@@ -439,6 +483,7 @@
     return '<details class="cs-fold" data-cs-round-fold><summary class="cs-fold__summary">Send next round</summary>'
       + '<div class="cs-fold__body"><p class="cs-muted">Sends the newest version of the document to everyone. Signatures on earlier versions no longer count.</p>'
       + togglesHtml(permissions, 'round', Object.assign({}, vm.signGate, { suggestMode: vm.suggestMode }))
+      + '<div data-cs-marks-slot="round"></div>'
       + '<lex-textarea label="Message (optional)" rows="2" data-cs-round-message></lex-textarea>'
       + '<lex-btn variant="primary" size="sm" leading-icon="send" data-cs-round-send>Send next round</lex-btn></div></details>';
   }
@@ -472,13 +517,19 @@
     var o = opts || {};
     var openDocument = typeof o.onOpenDocument === 'function' ? o.onOpenDocument : defaultOpenDocument;
     var vm = null;
+    var marks = marksFor(o.api, 'getClientShareRoundPreview', o.shareId);
 
     function msg() { return host.querySelector('[data-cs-msg]'); }
+
+    function redrawRoundMarks() {
+      if (vm) drawMarks(host, 'round', marks, vm.recipients);
+    }
 
     async function reload() {
       try {
         vm = S().shareViewModel(await o.api.getClientShare(o.shareId));
         host.innerHTML = panelHtml(vm);
+        redrawRoundMarks();
       } catch (error) {
         host.innerHTML = '<p class="cs-message cs-message--error" role="alert">' + esc(S().errorText(error)) + '</p>';
       }
@@ -510,7 +561,9 @@
       } catch (error) {
         setBusy(btn, false);
         if (name && !S().isNoAnswer(error)) delete keys[name];
-        setMessage(msg(), name ? sendErrorText(error) : S().errorText(error), true);
+        var changed = marks && name.indexOf('round:') === 0 && global.LanaClientShareFields.isDocumentChanged(error);
+        if (changed) { marks.reset(); redrawRoundMarks(); }
+        setMessage(msg(), changed ? global.LanaClientShareFields.DOCUMENT_CHANGED_TEXT : name ? sendErrorText(error) : S().errorText(error), true);
       } finally {
         if (name) delete running[name];
       }
@@ -568,7 +621,19 @@
           var m = host.querySelector('[data-cs-round-message]');
           var checked = S().validateRoundForm({ permissions: readToggles(host, 'round'), message: m ? m.value : '' });
           if (!checked.ok) { setMessage(msg(), checked.errors[0].message, true); return; }
-          act(roundBtn, function (k) { return o.api.createClientShareRound(vm.id, checked.body, k); }, withSentFrom('Next round sent.'), 'round:' + JSON.stringify(checked.body));
+          redrawRoundMarks();
+          var roundBody = marks ? marks.body(checked.body, checked.body.permissions.sign) : checked.body;
+          act(roundBtn, function (k) {
+            return o.api.createClientShareRound(vm.id, roundBody, k).then(function (result) {
+              // The next round starts with no marks of its own.
+              if (marks) marks.reset();
+              return result;
+            });
+          }, withSentFrom('Next round sent.'), 'round:' + JSON.stringify(roundBody));
+          return;
+        }
+        if (marks && t.closest('[data-cs-mark="round"]')) {
+          marks.edit(global.LanaClientShareFields.signersOf(vm.recipients)).then(redrawRoundMarks);
           return;
         }
         var cancel = t.closest('[data-cs-cancel-share]');
@@ -580,6 +645,9 @@
             });
         }
       });
+      // The round's Signature toggle: show or hide "Mark where people sign".
+      host.addEventListener('lex-change', redrawRoundMarks);
+      host.addEventListener('change', redrawRoundMarks);
     }
     await reload();
     return { reload: reload };

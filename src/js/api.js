@@ -4107,6 +4107,45 @@ class ApiClient {
     return this.post('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', body, this.clientShareSendOptions(opts));
   }
 
+  // The PDF a new share of this document sends, for marking where people
+  // sign: { bytes: ArrayBuffer, sha256, pageCount }. sha256 goes back as
+  // fields_document_sha256 with the marks.
+  async getClientSharePreview(documentId) {
+    return this.fetchClientSharePreview('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares/preview');
+  }
+
+  // The same for the document the next round of a share would send.
+  async getClientShareRoundPreview(shareId) {
+    return this.fetchClientSharePreview('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/rounds/next/preview');
+  }
+
+  async fetchClientSharePreview(endpoint) {
+    if (this.isInvalidUrl(this.baseUrl)) throw new ApiError('No server connection available', 0, null);
+    const headers = { Accept: 'application/pdf, application/json' };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const controller = new AbortController();
+    // Chef converts the Word file before it answers, like a send.
+    const timeoutId = setTimeout(() => controller.abort(), ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(this.baseUrl + endpoint, { method: 'GET', headers, cache: 'no-store', signal: controller.signal });
+    } catch (error) {
+      throw new ApiError('No answer from LANA. Check your connection and try again.', 0, null);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    if (!response.ok) {
+      let body = null;
+      try { body = JSON.parse(await response.text()); } catch (_) { body = null; }
+      throw new ApiError(extractApiErrorMessage(body || {}, 'The document could not be shown.'), response.status, body);
+    }
+    return {
+      bytes: await response.arrayBuffer(),
+      sha256: response.headers.get('X-Document-Sha256') || '',
+      pageCount: Number(response.headers.get('X-Page-Count')) || 0
+    };
+  }
+
   async getClientShares(documentId, options) {
     return this.get('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', options || {});
   }
