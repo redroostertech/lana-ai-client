@@ -1148,7 +1148,7 @@
     html += '<label style="' + labelStyle + '">Time</label>';
     html += '<div role="tablist" style="display:flex;gap:0.25rem;margin-bottom:0.5rem;">';
     html += '<button type="button" id="manualEntryModeDuration" data-mode="duration" style="flex:1;padding:0.375rem;font-size:0.75rem;font-weight:600;border:1px solid var(--lex-border-default,#e5e7eb);border-radius:0.375rem;background:var(--lex-color-blue-600,#2563eb);color:white;cursor:pointer;">Duration</button>';
-    html += '<button type="button" id="manualEntryModeRange"    data-mode="range"    style="flex:1;padding:0.375rem;font-size:0.75rem;font-weight:600;border:1px solid var(--lex-border-default,#e5e7eb);border-radius:0.375rem;background:white;color:var(--lex-text-secondary);cursor:pointer;">Start / End</button>';
+    html += '<button type="button" id="manualEntryModeRange"    data-mode="range"    style="flex:1;padding:0.375rem;font-size:0.75rem;font-weight:600;border:1px solid var(--lex-border-default,#e5e7eb);border-radius:0.375rem;background:var(--lex-bg-primary);color:var(--lex-text-secondary);cursor:pointer;">Start / End</button>';
     html += '</div>';
 
     // Duration pane

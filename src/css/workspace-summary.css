@@ -651,7 +651,7 @@
 .ws-import-step.is-active span {
   border-color: var(--lex-color-brand-500, #2563eb);
   background: var(--lex-color-brand-500, #2563eb);
-  color: #fff;
+  color: var(--lex-text-on-accent);
 }
 
 .ws-import-step.is-complete span {
@@ -801,7 +801,7 @@
 .ws-import-map-table input:focus {
   outline: none;
   border-color: var(--lex-color-brand-500, #2563eb);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 2px var(--lex-focus-ring-color);
 }
 
 .ws-import-summary {
@@ -1253,7 +1253,7 @@
 .ws-import-plan-confirmation input:focus {
   outline: none;
   border-color: var(--lex-color-brand-500, #2563eb);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 2px var(--lex-focus-ring-color);
 }
 
 .ws-import-row-status {
