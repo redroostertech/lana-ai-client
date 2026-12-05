@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>File Editor - LANA AI</title>
 
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/lex-chat.css">
   <link rel="stylesheet" href="css/file-editor.css">
+  <link rel="stylesheet" href="css/components/client-share.css">
   <link rel="stylesheet" href="css/tailwind-output.css">
   <link rel="stylesheet" href="css/companion-bridge-consent.css">
   <script src="js/tailwind-loader.js"></script>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
   <lex-loader theme="light"></lex-loader>
@@ -154,9 +158,19 @@
   <script src="js/services/file-editor-collaboration-api.service.js"></script>
   <script src="js/services/file-editor-content-api.service.js"></script>
   <script src="js/services/rich-document-guard.js"></script>
-  <script src="js/shared/document-type-labels.js"></script>
+  <script src="js/shared/document-type-names.js"></script>
+  <script src="js/lex/components/form/lex-input.js"></script>
+  <script src="js/lex/components/form/lex-toggle.js"></script>
+  <script src="js/lex/components/form/lex-textarea.js"></script>
+  <script src="js/shared/client-share.js"></script>
+  <script src="js/components/client-share.js"></script>
+  <script src="js/shared/client-share-fields.js"></script>
+  <script src="js/components/client-share-fields.js"></script>
   <script src="js/file-editor.js"></script>
   <script src="js/companion-bridge-consent.js"></script>
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
+  <script src="js/shared/page-fit.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>

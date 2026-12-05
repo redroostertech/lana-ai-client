@@ -2,6 +2,14 @@
    data-connectors.html.
    Columns: Pin, Name, Category, Auth, Scope, Status, Version, Created, Actions */
 
+/* The search, sort and filter bar: a surface token, so it follows the theme. */
+.connector-table-toolbar {
+  background: var(--lex-bg-elevated);
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-radius-lg);
+  box-shadow: var(--lex-shadow-sm);
+}
+
 .connector-table table { min-width: 1310px; table-layout: fixed; }
 .connector-table th { white-space: nowrap; }
 .connector-table td { overflow: hidden; }
@@ -88,4 +96,18 @@
   display: flex;
   gap: 6px;
   justify-content: flex-end;
+}
+
+/* The health reason after a Needs attention badge, for screen readers only;
+   sighted users get it as the badge tooltip. */
+.connector-table-sr-only {
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
 }

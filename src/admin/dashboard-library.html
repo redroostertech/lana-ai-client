@@ -3,14 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Library - LANA AI</title>
+  <title>All dashboards - LANA AI</title>
 
+  <script src="../js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="../css/lex-tokens.css">
   <link rel="stylesheet" href="../css/components.css">
   <link rel="stylesheet" href="../css/tailwind-output.css">
   <link rel="stylesheet" href="../css/admin/insights-dashboard.css">
   <script src="../js/tailwind-loader.js"></script>
   <link rel="stylesheet" href="../css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body>
   <lex-loader theme="light"></lex-loader>
@@ -19,21 +22,23 @@
     logo-src="../img/logo-light.png"
     logo-alt="LANA AI"
     logo-href="../dashboard.html"
-    active-nav-id="insights-library"
-    page-title="Library"
+    active-nav-id="insights-dashboards"
+    page-title="All dashboards"
   ></lex-app>
 
   <template id="page-content">
     <main>
       <lex-banner
         variant="light"
-        heading="Library"
-        subtitle="Search and open completed dashboards"
+        heading="All dashboards"
+        subtitle="Saved views of your numbers for the people who need them."
         lana
         lana-context-type="full_chat"
       >
         <lex-btn id="createDashboardBtn" variant="primary" size="sm">Create Dashboard</lex-btn>
       </lex-banner>
+
+      <lex-breadcrumb id="dashboardLibraryBreadcrumb" class="dash-crumbs"></lex-breadcrumb>
 
       <section id="dashboardLibraryPinnedSection" class="insights-pinned-section" aria-label="Pinned dashboards" hidden>
         <div class="insights-pinned-header">
@@ -58,7 +63,7 @@
             <label class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)">Sort by:</label>
             <lex-select
               id="dashboardLibrarySort"
-              options='[{"value":"updated_at","label":"Last edited"},{"value":"created_at","label":"Created"},{"value":"name","label":"Name"},{"value":"audience","label":"Audience"},{"value":"category","label":"Category"}]'
+              options='[{"value":"updated_at","label":"Last edited"},{"value":"created_at","label":"Created"},{"value":"name","label":"Name"},{"value":"who","label":"Who can see it"},{"value":"category","label":"Area"}]'
               value="updated_at"
             ></lex-select>
           </div>
@@ -68,7 +73,7 @@
             </svg>
           </lex-btn>
           <div class="flex items-center gap-2">
-            <label class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)">Audience:</label>
+            <label class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)">Who can see it:</label>
             <lex-select id="dashboardLibraryAudienceFilter" options='[{"value":"all","label":"All"}]' value="all"></lex-select>
           </div>
           <div id="dashboardLibraryCount" class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)"></div>
@@ -85,9 +90,9 @@
           id="dashboardLibraryTable"
           class="lex-table--card"
           column-filters
-          columns="pin,name,audience,category,scope,visibility,state,created_at,updated_at,actions"
-          labels=" ,Name,Audience,Category,Scope,Visibility,State,Created,Last edited,Actions"
-          sortable-columns="name,audience,category,scope,visibility,state,created_at,updated_at"
+          columns="pin,name,who,category,state,created_at,updated_at,actions"
+          labels=" ,Name,Who can see it,Area,State,Created,Last edited,Actions"
+          sortable-columns="name,who,category,state,created_at,updated_at"
           sort-by="updated_at"
           sort-dir="desc"
           limit="20"
@@ -145,10 +150,16 @@
   <script src="../js/shared/library-column-filters.js"></script>
   <script src="../js/shared/metric-tables.js"></script>
   <script src="../js/admin/dashboard-catalog.js"></script>
+  <script src="../js/shared/data-state.js"></script>
+  <script src="../js/lex/components/foundation/lex-breadcrumb.js"></script>
+  <script src="../js/shared/insights-breadcrumbs.js"></script>
+  <script src="../js/shared/dashboard-library-columns.js"></script>
   <script src="../js/admin/dashboard-library.js"></script>
   <script src="../js/auth-guard.js"></script>
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="../js/shared/safe-url.js"></script>
+  <script src="../js/shared/safe-html.js"></script>
   <script src="../js/lex/chat/lex-chat.format.js"></script>
   <script src="../js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="../js/lex/chat/lex-chat.source.js"></script>

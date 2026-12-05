@@ -5,7 +5,7 @@
  * Get the correct relative path from any page
  * Handles being in subdirectories like /integrations/
  *
- * @param {string} targetPage - The target HTML file (e.g., 'login.html', 'matters.html')
+ * @param {string} targetPage - The target HTML file (e.g., 'login.html', 'workspaces.html')
  * @returns {string} The correct relative path
  */
 function getPagePath(targetPage) {
@@ -19,7 +19,7 @@ function getPagePath(targetPage) {
   // For http:// protocol: /integrations/connectors.html
 
   // For file:// protocol, find the base directory (public_html or src)
-  if (window.location.protocol === 'file:') {
+  if ((window.location.protocol === 'file:' || window.location.protocol === 'lana-app:')) {
     // Check if we're in a subdirectory within public_html or src
     if (currentPath.includes('/integrations/') ||
         currentPath.includes('/admin/') ||
@@ -104,8 +104,54 @@ function extractApiErrorMessage(result, fallback) {
   return fallback || 'Request failed';
 }
 
+// The token store: this window's preload bridge, or, in a same-origin iframe
+// (where the preload does not run), the top window's. See
+// shared/auth-token-bridge.js; pages that do not load it use their own bridge.
+function authTokenStore() {
+  if (typeof window === 'undefined') return null;
+  if (window.LanaAuthTokenBridge) return window.LanaAuthTokenBridge.resolve(window);
+  return window.lanaAuthToken || null;
+}
+
+// True in an iframe. A framed page borrows the top window's session: it never
+// refreshes (the backend rotates the token on refresh, which would invalidate
+// the top window's token) and never owns sign out.
+function isFramedWindow() {
+  if (typeof window === 'undefined') return false;
+  if (window.LanaAuthTokenBridge) return window.LanaAuthTokenBridge.isFramed(window);
+  try { return !!window.top && window.top !== window; } catch (_e) { return true; }
+}
+
+// An upload refusal in plain words: 413 = too large; LIMIT_UNEXPECTED_FILE =
+// the file went under the wrong form field (an app bug, not the person's).
+// Error bodies are { error: { code, message } } or { detail }.
+function uploadFailure(status, body, fallback) {
+  const err = body && typeof body.error === 'object' && body.error ? body.error : {};
+  const code = err.code || (body && body.code) || '';
+  let message = (body && body.detail) || err.message || (body && typeof body.error === 'string' ? body.error : '') || fallback;
+  if (status === 413) message = 'This file is too large to upload.';
+  else if (code === 'LIMIT_UNEXPECTED_FILE') message = "The file couldn't be uploaded. Try again; if it keeps happening, tell support.";
+  const failure = new Error(message);
+  failure.status = status;
+  failure.code = code;
+  failure.data = body;
+  return failure;
+}
+
 class ApiClient {
   constructor() {
+    // In a frame, read the token from the top window's bridge on every use
+    // instead of caching it, so a refresh done by the top window is picked up.
+    // Writes are ignored: the frame never sets the top window's token.
+    this.framed = isFramedWindow();
+    if (this.framed) {
+      Object.defineProperty(this, 'token', {
+        configurable: true,
+        enumerable: true,
+        get: () => authTokenStore()?.get() || null,
+        set: () => {}
+      });
+    }
     // Get configuration from config.js (must be loaded before this script)
     this.config = window.LanaConfig || {};
 
@@ -172,7 +218,7 @@ class ApiClient {
       // Electron (preload-exposed APIs aren't propagated to subframes by default).
       // For browsers, fall back to current origin when no other URL is set.
       const origin = window.location.origin;
-      if (!this.baseUrl && window.location.protocol !== 'file:' && origin && origin !== 'null') {
+      if (!this.baseUrl && (window.location.protocol !== 'file:' && window.location.protocol !== 'lana-app:') && origin && origin !== 'null') {
         this.baseUrl = origin;
       }
       this._ready = true;
@@ -192,15 +238,17 @@ class ApiClient {
       // In demo mode, set up fake authentication
       this.token = 'demo-token-' + LanaTime.nowMs();
       this.user = this.config.DEMO_USER || { id: 'demo', email: 'demo@lana.ai' };
-      window.lanaAuthToken?.set(this.token);
+      authTokenStore()?.set(this.token);
       localStorage.setItem('user', JSON.stringify(this.user));
       this.log('Demo mode enabled - using mock data');
     } else {
       // Load from the main-process token store, but invalidate demo tokens when not in demo mode
-      const storedToken = window.lanaAuthToken?.get();
+      const storedToken = authTokenStore()?.get();
       if (storedToken && storedToken.startsWith('demo-token-')) {
-        // Clear demo credentials when switching to live mode
-        window.lanaAuthToken?.clear();
+        // Clear demo credentials when switching to live mode. Run in a frame
+        // this would clear the top window's session; the top window's own
+        // ApiClient runs first and clears it, so a frame never sees a demo token.
+        authTokenStore()?.clear();
         localStorage.removeItem('user');
         this.token = null;
         this.user = null;
@@ -266,6 +314,8 @@ class ApiClient {
   }
 
   static redactForLog(value, depth = 0) {
+    // Client share links carry their key after "#k=" (a format LANA makes).
+    if (typeof value === 'string') return value.indexOf('#k=') === -1 ? value : value.replace(/#k=[^\s"']*/g, '#k=[removed]');
     if (value === null || typeof value !== 'object') return value;
     if (typeof FormData !== 'undefined' && value instanceof FormData) return '[form data]';
     if (depth > 6) return '[nested]';
@@ -293,7 +343,7 @@ class ApiClient {
     if (!url || url === 'null' || url === 'undefined') {
       return true;
     }
-    if (url.startsWith('file:')) {
+    if (url.startsWith('file:') || url.startsWith('lana-app:')) {
       return true;
     }
     return false;
@@ -355,6 +405,7 @@ class ApiClient {
    * Refreshes token periodically before it expires
    */
   startTokenRefresh() {
+    if (this.framed) return;
     // Clear any existing timer
     this.stopTokenRefresh();
 
@@ -399,6 +450,7 @@ class ApiClient {
    * Perform token refresh and reschedule next refresh
    */
   async performTokenRefresh() {
+    if (this.framed) return;
     if (this.isRefreshing) {
       this.log('Token refresh already in progress');
       return;
@@ -437,6 +489,7 @@ class ApiClient {
    * Refreshes token if user is active and token is near expiration
    */
   setupActivityListener() {
+    if (this.framed) return;
     const activityEvents = ['mousedown', 'keydown', 'scroll', 'touchstart'];
     const refreshThreshold = LanaTime.MS_PER_HOUR; // 1 hour
     const activityCheckInterval = 5 * LanaTime.MS_PER_MINUTE; // Check every 5 minutes
@@ -506,7 +559,7 @@ class ApiClient {
     if (document.getElementById('sessionExpiredModal')) return;
 
     // Clear local storage
-    window.lanaAuthToken?.clear();
+    authTokenStore()?.clear();
     localStorage.removeItem('user');
     this.token = null;
     this.user = null;
@@ -606,7 +659,7 @@ class ApiClient {
       // In Electron with file:// protocol, this won't help, but in browser it will
       if (!window.electronAPI) {
         const origin = window.location.origin;
-        if (origin && origin !== 'null' && !origin.startsWith('file:')) {
+        if (origin && origin !== 'null' && !origin.startsWith('file:') && !origin.startsWith('lana-app:')) {
           baseUrl = origin;
         }
       }
@@ -651,20 +704,26 @@ class ApiClient {
 
     this.log(`${method} ${endpoint}`, ApiClient.redactForLog(data));
 
+    const callerSignal = options.signal;
+    let timeoutId;
+    let abortFromCaller;
     try {
       const controller = new AbortController();
       // A caller may extend the limit for a request that legitimately runs
       // long (a PDF conversion waits on layout analysis and OCR, about half a
       // minute per five scanned pages); options.signal can only shorten it.
       const requestTimeout = Number(options.timeout) > 0 ? Number(options.timeout) : this.timeout;
-      const timeoutId = setTimeout(() => controller.abort(), requestTimeout);
+      timeoutId = setTimeout(() => controller.abort(), requestTimeout);
       // Honor a caller-supplied AbortSignal (e.g. a per-request timeout) in
       // addition to the internal request timeout: abort the fetch if either
       // fires. Without this, a caller's signal passed via options would be
       // silently overwritten by config.signal below.
-      if (options.signal) {
-        if (options.signal.aborted) controller.abort();
-        else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+      if (callerSignal) {
+        if (callerSignal.aborted) controller.abort();
+        else {
+          abortFromCaller = () => controller.abort();
+          callerSignal.addEventListener('abort', abortFromCaller, { once: true });
+        }
       }
       config.signal = controller.signal;
 
@@ -781,7 +840,7 @@ class ApiClient {
         throw new ApiError(finalErrorMessage, response.status, result);
       }
 
-      this.log(`Response:`, result);
+      this.log(`Response:`, ApiClient.redactForLog(result));
       return result;
     } catch (error) {
       if (error.name === 'AbortError') {
@@ -802,6 +861,12 @@ class ApiClient {
       // For non-ApiError exceptions, provide more context
       console.error('[LanaAPI] Unexpected error:', error);
       throw new ApiError(error.message || 'Network error occurred', 0, null);
+    } finally {
+      // Rejected fetches must release their deadline too. The successful
+      // fetch path still clears it before reading the body; caller aborts
+      // remain connected until the body and response handling finish.
+      clearTimeout(timeoutId);
+      if (abortFromCaller) callerSignal.removeEventListener('abort', abortFromCaller);
     }
   }
 
@@ -1754,7 +1819,7 @@ class ApiClient {
       // Demo mode: accept any credentials
       this.token = 'demo-token-' + LanaTime.nowMs();
       this.user = this.config.DEMO_USER;
-      window.lanaAuthToken?.set(this.token);
+      authTokenStore()?.set(this.token);
       localStorage.setItem('user', JSON.stringify(this.user));
       return { token: this.token, user: this.user };
     }
@@ -1768,7 +1833,7 @@ class ApiClient {
     this.user = LanaSessionGate.needsMfaEnrollment(result) && result.user
       ? { ...result.user, mfaEnrollmentRequired: true }
       : result.user;
-    window.lanaAuthToken?.set(result.token);
+    authTokenStore()?.set(result.token);
     localStorage.setItem('user', JSON.stringify(this.user));
 
     // Token refresh, activity monitoring and session tracking. A user who must
@@ -1786,13 +1851,17 @@ class ApiClient {
    * @returns {Promise<void>} settles once session tracking has started (or failed)
    */
   startSessionServices() {
+    // A frame borrows the top window's session: no refresh timer, no activity
+    // listener, no session tracking. The top window runs them.
+    if (this.framed) return Promise.resolve();
     this.startTokenRefresh();
     this.setupActivityListener();
     if (!window.electronAPI) return Promise.resolve();
     return Promise.resolve(this._readyPromise).then(async () => {
       try {
-        await window.electronAPI.invoke('session-tracker:initialize', this.baseUrl, this.token);
-        await window.electronAPI.invoke('session-tracker:start');
+        // The main process uses its own API base and login token (electron-main.js).
+        await window.electronAPI.sessionTracking.initialize();
+        await window.electronAPI.sessionTracking.start();
         this.log('Session tracking initialized and started');
       } catch (error) {
         console.warn('[LanaAPI] Failed to start session tracking:', error);
@@ -1818,6 +1887,9 @@ class ApiClient {
    * before they are discarded (LanaOfflineCopy.beforeSignOut).
    * @returns {Promise<{ cancelled: boolean }>} cancelled when the person chose to stay signed in
    */
+  // Called inside a frame, this clears the top window's session (the frame
+  // shares its token bridge). No frame path calls logout today; sign out is
+  // the top window's.
   async logout() {
     var offline = typeof window !== 'undefined' ? window.LanaOfflineCopy : null;
     // Only the local engine keeps an offline copy; without it there is nothing to send first.
@@ -1842,19 +1914,21 @@ class ApiClient {
 
       this.token = null;
       this.user = null;
-      window.lanaAuthToken?.clear();
+      authTokenStore()?.clear();
       localStorage.removeItem('user');
     }
     return { cancelled: false };
   }
 
   async refreshToken() {
-    if (this.demoMode) {
+    // Never refresh from a frame: refresh rotates the token and would sign the
+    // top window out. The frame reads whatever token the top window holds.
+    if (this.demoMode || this.framed) {
       return { token: this.token };
     }
     const result = await this.get('/api/v1/auth/refresh');
     this.token = result.token;
-    window.lanaAuthToken?.set(result.token);
+    authTokenStore()?.set(result.token);
     return result;
   }
 
@@ -1887,6 +1961,15 @@ class ApiClient {
       organizationId: profile.org_id,
       organization_name: profile.organization_name,
       organization_timezone: profile.organization_timezone,
+      // The zone firm report periods are bounded in (Lex.Utils.getFirmTimezone).
+      firm_timezone: profile.firm_timezone,
+      // False when the firm never chose a zone (admins are asked to set one).
+      firm_timezone_set: profile.firm_timezone_set,
+      // The firm's currency, "USD" when unset (Lex.Utils.getFirmCurrency).
+      default_currency: profile.default_currency || 'USD',
+      // The person's own zone (users.time_zone), null when they have none;
+      // read first by Lex.Utils.getOrganizationTimezone.
+      timezone: profile.timezone || null,
       department_id: profile.department_id,
       department_name: profile.department_name,
       role_id: profile.role_id,
@@ -1903,6 +1986,41 @@ class ApiClient {
     localStorage.setItem('user', JSON.stringify(this.user));
     
     return { user: this.user, profile };
+  }
+
+  /**
+   * Keep the person's own time zone on the stored user after the server
+   * saved it (the first-run computer zone, js/shared/device-time-zone.js).
+   */
+  rememberUserTimezone(timezone) {
+    if (!this.user) return;
+    this.user = { ...this.user, timezone: timezone || null };
+    localStorage.setItem('user', JSON.stringify(this.user));
+  }
+
+  /**
+   * Report presets pick the firm's days (Lex.Utils.getFirmTimezone reads
+   * firm_timezone on the stored user). A user stored before the profile
+   * named firm_timezone refetches the profile first; calls at once share one
+   * fetch. A failed fetch is logged and presets keep the stored zone.
+   */
+  async ensureFirmTimezone() {
+    if (this.demoMode) return;
+    const storedZone = () => {
+      let stored = null;
+      try { stored = JSON.parse(localStorage.getItem('user') || 'null'); } catch (_e) { stored = null; }
+      return stored && (stored.firm_timezone || stored.firmTimezone);
+    };
+    // Same keys as Lex.Utils.getFirmTimezone. A profile that names no zone is
+    // asked for once per session, not on every preset click.
+    if (storedZone() || this._firmTimezoneMissing) return;
+    if (!this._firmTimezoneLoad) {
+      this._firmTimezoneLoad = this.loadUserProfile()
+        .then(() => { if (!storedZone()) this._firmTimezoneMissing = true; })
+        .catch((err) => { console.warn('[API] Could not load the firm time zone:', err && err.message); })
+        .then(() => { this._firmTimezoneLoad = null; });
+    }
+    await this._firmTimezoneLoad;
   }
 
   async requestPasswordReset(email) {
@@ -2150,6 +2268,14 @@ class ApiClient {
 
   async updateMatter(matterId, matterData) {
     return this.put(`/api/v1/matters/${matterId}`, matterData);
+  }
+
+  /**
+   * Set or clear a matter's service stage in LANA (Medicaid): { service, stage } with stage
+   * one of stage_edit.allowed_values, or null to clear. Answers { changed, stage_edit }.
+   */
+  async setMatterStage(matterId, body) {
+    return this.put(`/api/v1/matters/${encodeURIComponent(matterId)}/stage`, body);
   }
 
   async deleteMatter(matterId) {
@@ -2455,8 +2581,8 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.detail || error.error || 'Upload failed');
+      const error = await response.json().catch(() => ({}));
+      throw uploadFailure(response.status, error, 'Upload failed');
     }
 
     const data = await response.json();
@@ -2501,7 +2627,9 @@ class ApiClient {
    * @param {Function} onProgress - Progress callback (completed, total)
    * @returns {Promise<Object>} Upload result with stats and results array
    */
-  async uploadDocuments(files, matterId, onProgress = null) {
+  // options: { isTemplate, accessScope ('organization' admins only |
+  // 'workspace' | 'private') }. Each results[] entry reports its own outcome.
+  async uploadDocuments(files, matterId, onProgress = null, options = {}) {
     await this._readyPromise;
 
     const fileArray = Array.from(files);
@@ -2532,6 +2660,8 @@ class ApiClient {
       formData.append('files', file);
     });
     formData.append('matter_id', matterId);
+    if (options && options.isTemplate) formData.append('is_template', 'true');
+    if (options && options.accessScope) formData.append('access_scope', options.accessScope);
 
     const response = await fetch(`${this.baseUrl}/api/v1/storage/files/upload`, {
       method: 'POST',
@@ -2542,8 +2672,8 @@ class ApiClient {
     });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Batch upload failed' }));
-      throw new Error(error.detail || error.error || 'Failed to upload documents');
+      const error = await response.json().catch(() => ({}));
+      throw uploadFailure(response.status, error, 'Failed to upload documents');
     }
 
     const result = await response.json();
@@ -2597,12 +2727,23 @@ class ApiClient {
   }
 
   /**
-   * Get tasks for a matter
+   * Get every task on a matter. The route pages (50 by default, at most 100
+   * a page); the Board places each task in a column and counts them, so it
+   * needs them all: every page is read and the tasks are joined.
    * @param {string} matterId - The matter ID
-   * @returns {Promise<Object>} Tasks list
+   * @returns {Promise<Object>} the first page's response with `tasks` holding every page's tasks
    */
   async getMatterTasks(matterId) {
-    return this.get(`/api/v1/matters/${matterId}/tasks`);
+    const base = `/api/v1/matters/${matterId}/tasks?limit=100`;
+    const first = await this.get(`${base}&page=1`);
+    const tasks = Array.isArray(first && first.tasks) ? first.tasks.slice() : [];
+    const totalPages = Math.min(Number(first && first.pagination && first.pagination.total_pages) || 1, 50);
+    for (let page = 2; page <= totalPages; page += 1) {
+      const next = await this.get(`${base}&page=${page}`);
+      if (!next || !Array.isArray(next.tasks) || next.tasks.length === 0) break;
+      tasks.push(...next.tasks);
+    }
+    return { ...first, tasks };
   }
 
   async getMyTasks(filters = {}) {
@@ -2808,6 +2949,18 @@ class ApiClient {
    * @param {Object} updates - Task updates (title, description, notes, status, priority, due_date, assigned_to_user_id)
    * @returns {Promise<Object>} Updated task
    */
+  /**
+   * What assigning a task on this matter to this person does about their
+   * access: whether saving also shares the matter with them, and whether the
+   * caller may (js/shared/task-assignee-access.js words it).
+   * @param {string} matterId
+   * @param {string} userId
+   * @returns {Promise<Object>} { status, data: { share_needed, can_assign, user_name, notice } }
+   */
+  async getTaskAssigneeAccess(matterId, userId) {
+    return this.get(`/api/v1/matters/${encodeURIComponent(matterId)}/tasks/assignee-access?user_id=${encodeURIComponent(userId)}`);
+  }
+
   async updateTask(taskId, updates) {
     return this.patch(`/api/v1/matters/tasks/${taskId}`, updates);
   }
@@ -3498,6 +3651,20 @@ class ApiClient {
     return this.get(`/api/v1/organizations/${orgId}/stats`);
   }
 
+  /**
+   * Organization settings, organization admins only (admin:manage_organization).
+   * GET -> { settings: { ..., firm_timezone: string|null, firm_timezone_set: boolean } }.
+   * A 403 or 404 (not an admin, or an older server) is not logged.
+   */
+  async getOrganizationSettings(orgId) {
+    return this.get(`/api/v1/organizations/${encodeURIComponent(orgId)}/settings`, { quietStatuses: [403, 404] });
+  }
+
+  /** PUT a partial settings body, e.g. { firm_timezone: 'America/New_York' } -> { message, settings }. 400 on an unknown zone. */
+  async updateOrganizationSettings(orgId, body) {
+    return this.put(`/api/v1/organizations/${encodeURIComponent(orgId)}/settings`, body);
+  }
+
   // ============================================================
   // Activity
   // ============================================================
@@ -3799,6 +3966,7 @@ class ApiClient {
     if (params.compareToPrevious !== undefined) queryParts.push('compareToPrevious=' + encodeURIComponent(String(params.compareToPrevious)));
     if (params.compareMode) queryParts.push('compareMode=' + encodeURIComponent(params.compareMode));
     if (params.periodType) queryParts.push('periodType=' + encodeURIComponent(params.periodType));
+    if (params.metric_keys) queryParts.push('metric_keys=' + encodeURIComponent(params.metric_keys));
     if (queryParts.length > 0) url += '?' + queryParts.join('&');
     return this.get(url);
   }
@@ -3816,15 +3984,290 @@ class ApiClient {
     return this.post('/api/v1/modules/metric-snapshots/capture', data);
   }
 
+  // ── Report objects: the record side panel ──
+  // GET /api/v1/report-objects/:object/:id?periodStart&periodEnd -> one shape
+  // for every object (person, deal, contact, appointment, message, form_fill,
+  // survey_fill). period = { start, end } plain firm days, optional.
+  // options: { timeline_limit, timeline_offset } to page a long deal timeline
+  // (newest first; the response carries timeline_total).
+  async getReportObject(object, id, period, options) {
+    const query = new URLSearchParams();
+    if (period && period.start) query.set('periodStart', period.start);
+    if (period && period.end) query.set('periodEnd', period.end);
+    if (options && options.timeline_limit !== undefined) query.set('timeline_limit', String(options.timeline_limit));
+    if (options && options.timeline_offset !== undefined) query.set('timeline_offset', String(options.timeline_offset));
+    // Deal timeline filters: an event kind, and team or client.
+    if (options && options.timeline_event_kind) query.set('timeline_event_kind', String(options.timeline_event_kind));
+    if (options && options.timeline_actor) query.set('timeline_actor', String(options.timeline_actor));
+    const suffix = query.toString() ? '?' + query.toString() : '';
+    return this.get('/api/v1/report-objects/' + encodeURIComponent(object) + '/' + encodeURIComponent(id) + suffix);
+  }
+
+  // ── Fix data in LANA (fixes stay in LANA; syncs never undo them) ──
+  // POST { fields: [{ standard_key|field_key, value }], outcome?: { status, decided_on } }
+  // Responses: { record, refresh: { queued, expected_within_seconds } }.
+  async createCorrection(dataId, body) {
+    return this.post('/api/v1/connected-data/' + encodeURIComponent(dataId) + '/corrections', body || {});
+  }
+
+  async updateCorrection(dataId, annotationId, body) {
+    return this.put('/api/v1/connected-data/' + encodeURIComponent(dataId) + '/corrections/' + encodeURIComponent(annotationId), body || {});
+  }
+
+  async deleteCorrection(dataId, annotationId) {
+    return this.delete('/api/v1/connected-data/' + encodeURIComponent(dataId) + '/corrections/' + encodeURIComponent(annotationId));
+  }
+
+  // keep: 'lana' | 'source'
+  async resolveConflict(dataId, flagId, keep) {
+    return this.post('/api/v1/connected-data/' + encodeURIComponent(dataId) + '/conflicts/' + encodeURIComponent(flagId) + '/resolve', { keep: keep });
+  }
+
+  // ── Mappings (Settings > Mappings): source values to governed keys ──
+  // GET /api/v1/mappings/summary -> per vocabulary { mapped_records, unmapped_records, unmapped_values }
+  // options.quietStatuses: statuses the caller handles itself (setup-banner.js).
+  async getMappingSummary(options) {
+    return this.get('/api/v1/mappings/summary', options || {});
+  }
+
+  // The firm's matter types: { configured, matter_types: [{ key, label,
+  // service_offering_key, connector_ids }] } (matters:read).
+  async getMatterTypes(options) {
+    return this.get('/api/v1/matter-intake/matter-types', options || {});
+  }
+
+  // Feature switches for this firm (js/shared/feature-flags.js caches them).
+  async getFeatures(options) {
+    return this.get('/api/v1/config/features', options || {});
+  }
+
+  // ── Engagement letters (every firm). Views: js/shared/engagement-letters.js.
+  async scanTemplate(matterId, documentId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/documents/' + encodeURIComponent(documentId) + '/template/scan', body || {});
+  }
+
+  async getFieldMapVersions(templateId) {
+    return this.get('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps');
+  }
+
+  // version: a number or 'latest'.
+  async getFieldMap(templateId, version) {
+    return this.get('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps/' + encodeURIComponent(version === undefined ? 'latest' : version));
+  }
+
+  async saveFieldMap(templateId, body) {
+    return this.post('/api/v1/document-templates/fill/' + encodeURIComponent(templateId) + '/field-maps', body);
+  }
+
+  async getEngagementLetters(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', options || {});
+  }
+
+  // 201 new draft / 200 already drafted ({ success, data: { ...letter, created, missing_count } }).
+  async createEngagementLetter(matterId, body) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters', body);
+  }
+
+  // Firm Word templates (rows carry is_template) for the draft picker.
+  // { setUpOnly: true } lists only templates with a field map (non-admins).
+  async getLetterTemplates(options) {
+    const setUpOnly = options && options.setUpOnly ? '&has_field_map=true' : '';
+    return this.get('/api/v1/storage/library/files?is_template=true&extensions=docx' + setUpOnly + '&page=1&page_size=100&sort_by=updated_at&sort_order=desc');
+  }
+
+  async saveEngagementLetterValues(matterId, letterId, body) {
+    return this.put('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/values', body);
+  }
+
+  async linkSignedEngagementLetter(matterId, letterId, documentId) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/signed', { document_id: documentId });
+  }
+
+  // Send the letter's draft to the client (a client share; defaults: comment on,
+  // sign on, suggest off). Body as createClientShare. Sets the letter to sent.
+  async sendEngagementLetter(matterId, letterId, body, opts) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/send', body || {}, this.clientShareSendOptions(opts));
+  }
+
+  // Calls that send to a client wait up to 180 s (Chef converts the document
+  // and uploads it before answering) and carry an Idempotency-Key, so a retry
+  // of the same action never sends twice. opts.idempotencyKey: one key per
+  // user action, reused when that action is tried again.
+  clientShareSendOptions(opts) {
+    const key = (opts && opts.idempotencyKey)
+      || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2));
+    return { timeout: ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS, headers: { 'Idempotency-Key': key } };
+  }
+
+  // ── Send to client (client shares through the encrypted relay). Views:
+  // js/shared/client-share.js; UI: js/components/client-share.js.
+  // body { recipients: [{ name, email, role }], permissions: { comment, suggest, sign },
+  //   message?, expires_in_days?, engagement_letter_id? }
+  async createClientShare(documentId, body, opts) {
+    return this.post('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', body, this.clientShareSendOptions(opts));
+  }
+
+  // The PDF a new share of this document sends, for marking where people
+  // sign: { bytes: ArrayBuffer, sha256, pageCount }. sha256 goes back as
+  // fields_document_sha256 with the marks.
+  async getClientSharePreview(documentId) {
+    return this.fetchClientSharePreview('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares/preview');
+  }
+
+  // The same for the document the next round of a share would send.
+  async getClientShareRoundPreview(shareId) {
+    return this.fetchClientSharePreview('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/rounds/next/preview');
+  }
+
+  async fetchClientSharePreview(endpoint) {
+    if (this.isInvalidUrl(this.baseUrl)) throw new ApiError('No server connection available', 0, null);
+    const headers = { Accept: 'application/pdf, application/json' };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const controller = new AbortController();
+    // Chef converts the Word file before it answers, like a send.
+    const timeoutId = setTimeout(() => controller.abort(), ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(this.baseUrl + endpoint, { method: 'GET', headers, cache: 'no-store', signal: controller.signal });
+    } catch (error) {
+      throw new ApiError('No answer from LANA. Check your connection and try again.', 0, null);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    if (!response.ok) {
+      let body = null;
+      try { body = JSON.parse(await response.text()); } catch (_) { body = null; }
+      throw new ApiError(extractApiErrorMessage(body || {}, 'The document could not be shown.'), response.status, body);
+    }
+    return {
+      bytes: await response.arrayBuffer(),
+      sha256: response.headers.get('X-Document-Sha256') || '',
+      pageCount: Number(response.headers.get('X-Page-Count')) || 0
+    };
+  }
+
+  async getClientShares(documentId, options) {
+    return this.get('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', options || {});
+  }
+
+  async getClientShare(shareId, options) {
+    return this.get('/api/v1/client-shares/' + encodeURIComponent(shareId), options || {});
+  }
+
+  // body { permissions, message? }: a new round on the document's current version.
+  async createClientShareRound(shareId, body, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/rounds', body, this.clientShareSendOptions(opts));
+  }
+
+  // body { body, in_reply_to? }: a firm reply in the share's conversation.
+  async postClientShareMessage(shareId, body, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/messages', body, this.clientShareSendOptions(opts));
+  }
+
+  // A new link for one person (new relay id and key); their old link stops working.
+  async replaceClientShareRecipientLink(shareId, recipientId, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/replace-link', {}, this.clientShareSendOptions(opts));
+  }
+
+  // Email every signer the executed copy again (a completed share).
+  async sendClientShareSignedCopy(shareId, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/send-signed-copy', {}, this.clientShareSendOptions(opts));
+  }
+
+  // A returned edit LANA could not turn into redlines, read and set aside.
+  async dismissClientShareSuggestion(shareId, suggestionId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/suggestions/' + encodeURIComponent(suggestionId) + '/dismiss', {});
+  }
+
+  async cancelClientShare(shareId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/cancel', {});
+  }
+
+  async resendClientShareRecipient(shareId, recipientId, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/resend', {}, this.clientShareSendOptions(opts));
+  }
+
+  // The copy is inactive and private; copying a letter step needs an admin.
+  async duplicateAutomation(automationId, automationName) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});
+  }
+
+  // ── Payment schedules, milestones and fees on a matter (behind
+  // FEATURE_PAYMENT_SCHEDULES; a hidden matter or the feature off answers
+  // 404). Views: js/shared/matter-payments.js.
+  async getPaymentSchedule(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/payment-schedule', options || {});
+  }
+
+  // Idempotent: { outcome: ok | no_product | no_schedule | type_missing | type_not_attached | has_payments | disabled }.
+  async generatePaymentSchedule(matterId) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/payment-schedule/generate', {});
+  }
+
+  async getMilestones(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones', options || {});
+  }
+
+  async markMilestone(matterId, trigger, occurredOn) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones/' + encodeURIComponent(trigger), { occurred_on: occurredOn });
+  }
+
+  async undoMilestone(matterId, trigger) {
+    return this.delete('/api/v1/matters/' + encodeURIComponent(matterId) + '/milestones/' + encodeURIComponent(trigger));
+  }
+
+  async getMatterFees(matterId, options) {
+    return this.get('/api/v1/matters/' + encodeURIComponent(matterId) + '/fees', options || {});
+  }
+
+  // GET /api/v1/vocabularies/:vocabulary -> [{ key, label, parent, description }]
+  async getVocabulary(vocabulary) {
+    return this.get('/api/v1/vocabularies/' + encodeURIComponent(vocabulary));
+  }
+
+  // GET /api/v1/mappings/:vocabulary?status=unmapped|mapped|all
+  async getMappings(vocabulary, status = 'all') {
+    return this.get('/api/v1/mappings/' + encodeURIComponent(vocabulary) + '?status=' + encodeURIComponent(status));
+  }
+
+  // PUT /api/v1/mappings/:vocabulary { items: [{ connector, source_value, canonical_key }] } -> { saved, records_to_update }
+  async saveMappings(vocabulary, items) {
+    return this.request('PUT', '/api/v1/mappings/' + encodeURIComponent(vocabulary), { items: items });
+  }
+
+  // DELETE /api/v1/mappings/:vocabulary/:id
+  async deleteMapping(vocabulary, id) {
+    return this.request('DELETE', '/api/v1/mappings/' + encodeURIComponent(vocabulary) + '/' + encodeURIComponent(id));
+  }
+
   async getMetricDetail(metricKey, params = {}, options = {}) {
     let url = '/api/v1/modules/metric-detail/' + encodeURIComponent(metricKey);
     const queryParts = [];
-    if (params.periodStart) queryParts.push('periodStart=' + encodeURIComponent(params.periodStart));
-    if (params.periodEnd) queryParts.push('periodEnd=' + encodeURIComponent(params.periodEnd));
-    if (params.periodType) queryParts.push('periodType=' + encodeURIComponent(params.periodType));
-    if (params.compareBy) queryParts.push('compareBy=' + encodeURIComponent(params.compareBy));
-    if (params.compareToPrevious !== undefined) queryParts.push('compareToPrevious=' + encodeURIComponent(String(params.compareToPrevious)));
-    if (params.compareMode) queryParts.push('compareMode=' + encodeURIComponent(params.compareMode));
+    // An as-of card (an as-of report): asOf alone. Any range or comparison
+    // sent with it is a 400, so none is sent.
+    if (params.asOf) {
+      queryParts.push('asOf=' + encodeURIComponent(params.asOf));
+    } else {
+      if (params.periodStart) queryParts.push('periodStart=' + encodeURIComponent(params.periodStart));
+      if (params.periodEnd) queryParts.push('periodEnd=' + encodeURIComponent(params.periodEnd));
+      if (params.periodType) queryParts.push('periodType=' + encodeURIComponent(params.periodType));
+      if (params.compareBy) queryParts.push('compareBy=' + encodeURIComponent(params.compareBy));
+      if (params.compareToPrevious !== undefined) queryParts.push('compareToPrevious=' + encodeURIComponent(String(params.compareToPrevious)));
+      if (params.compareMode) queryParts.push('compareMode=' + encodeURIComponent(params.compareMode));
+    }
+    // rawLimit caps the source rows; 0 skips them (a sparkline needs only the history).
+    if (params.rawLimit !== undefined && params.rawLimit !== null) queryParts.push('raw_limit=' + encodeURIComponent(String(params.rawLimit)));
+    // Server-side rows: raw_offset pages; raw_q searches; raw_sort_by and
+    // raw_sort_dir sort; raw_filter[col] (and col_from / col_to) filter.
+    if (params.rawOffset !== undefined && params.rawOffset !== null) queryParts.push('raw_offset=' + encodeURIComponent(String(params.rawOffset)));
+    if (params.rawQ) queryParts.push('raw_q=' + encodeURIComponent(params.rawQ));
+    if (params.rawSortBy) queryParts.push('raw_sort_by=' + encodeURIComponent(params.rawSortBy));
+    if (params.rawSortDir) queryParts.push('raw_sort_dir=' + encodeURIComponent(params.rawSortDir));
+    if (params.rawFilters && typeof params.rawFilters === 'object') {
+      Object.keys(params.rawFilters).forEach((col) => {
+        queryParts.push(encodeURIComponent('raw_filter[' + col + ']') + '=' + encodeURIComponent(String(params.rawFilters[col])));
+      });
+    }
     if (queryParts.length > 0) url += '?' + queryParts.join('&');
     // options may carry { signal } so callers (e.g. the Metric Catalog "Run All"
     // batch runner) can cancel the in-flight request on a per-metric timeout.
@@ -3905,6 +4348,7 @@ class ApiClient {
     if (params.sort) queryParts.push('sort=' + encodeURIComponent(params.sort));
     if (params.order) queryParts.push('order=' + encodeURIComponent(params.order));
     if (params.sharedWithMe !== undefined) queryParts.push('sharedWithMe=' + encodeURIComponent(String(params.sharedWithMe)));
+    if (params.writable !== undefined) queryParts.push('writable=' + encodeURIComponent(String(params.writable)));
     if (queryParts.length > 0) url += '?' + queryParts.join('&');
     return this.get(url, options);
   }
@@ -3919,6 +4363,11 @@ class ApiClient {
 
   async updateBIDashboard(id, data) {
     return this.put('/api/v1/business-intelligence/dashboards/' + encodeURIComponent(id), data);
+  }
+
+  // Add to dashboard: the server appends one catalog key to the tiles.
+  async addBIDashboardTile(id, metricKey) {
+    return this.post('/api/v1/business-intelligence/dashboards/' + encodeURIComponent(id) + '/tiles', { metric_key: metricKey });
   }
 
   async deleteBIDashboard(id) {
@@ -4040,6 +4489,7 @@ class ApiClient {
 // About 10 seconds in all (0.5 + 1 + 1.5 + 2 + 2.5 + 3 s): longer than an engine restart.
 ApiClient.LOCAL_ENGINE_RETRIES = 6;
 ApiClient.LOCAL_ENGINE_RETRY_MS = 500;
+ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS = 180000;
 
 class ApiError extends Error {
   constructor(message, status, data) {
@@ -4164,6 +4614,6 @@ window.LanaSessionGate = LanaSessionGate;
 // Global instance — also exposed on window so IIFEs (Lex components) can access it
 const api = new ApiClient();
 // Key fragments that mark a request body value as a secret in debug logs.
-ApiClient.SECRET_KEY_HINTS = ['secret', 'password', 'passwd', 'token', 'api_key', 'apikey', 'private_key', 'credential', 'authorization'];
+ApiClient.SECRET_KEY_HINTS = ['secret', 'password', 'passwd', 'token', 'api_key', 'apikey', 'private_key', 'credential', 'authorization', 'signing_code'];
 
 window.api = api;

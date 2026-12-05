@@ -7,7 +7,13 @@
 (function (global) {
   'use strict';
 
-  const monthDayTime = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    const g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+    return g.LanaTime;
+  }
+
 
   function parsed(iso) {
     return iso ? Date.parse(iso) : Number.NaN;
@@ -39,8 +45,11 @@
     const answer = latestAnswer(phone);
     if (answer !== null) return { title, status: answer === 'declined' ? 'Declined' : 'Not now', action: 'send' };
     const synced = parsed(phone.lastSyncedAt);
-    const status = Number.isNaN(synced) ? (phone.shared ? 'Shared' : 'Not sent yet') : `Last synced ${monthDayTime.format(new Date(synced))}`;
-    return { title, status, action: phone.shared ? 'sent' : 'send' };
+    const status = Number.isNaN(synced) ? (phone.shared ? 'Shared' : 'Not sent yet') : `Last synced ${lanaTime().formatMoment(synced)}`;
+    // The set-aside parts could not be taken out of the audio, so the phone got the meeting without it.
+    const row = { title, status, action: phone.shared ? 'sent' : 'send' };
+    if (phone.shared && phone.audioWithheld) row.note = `This meeting went to ${phoneLabel(phone)} without audio because LANA could not take the set-aside parts out.`;
+    return row;
   }
 
   /** The line under a waiting send, or why it is no longer waiting. Null when there is nothing to say. */

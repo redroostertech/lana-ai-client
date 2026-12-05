@@ -3,6 +3,12 @@
  * Search for existing contacts across the organization and link them to a matter.
  * Supports role selection when linking via a lex-select per result.
  * Rendered in a lex-modal (requires lex-modal.js and lex-select.js on the page).
+ *
+ * open(matterId, { role, isPrimary, onCreateNew }) links for one role (an
+ * engagement letter's missing client, for example): results default to that
+ * role, contacts already linked with it are left out (the matter's own direct
+ * contact stays pickable), the link is primary when isPrimary, and a
+ * "Create a new contact" button hands over to onCreateNew.
  */
 
 const ContactSearchModal = {
@@ -14,6 +20,10 @@ const ContactSearchModal = {
   roles: [],
   selectedRoles: {},
   isOpen: false,
+  linkRole: null,
+  linkPrimary: false,
+  onCreateNew: null,
+  createButton: null,
 
   /**
    * Initialize the modal (call once on page load)
@@ -31,6 +41,22 @@ const ContactSearchModal = {
     this.modal = document.getElementById('contactSearchModal');
     this.searchInput = document.getElementById('contactSearchInput');
     this.resultsContainer = document.getElementById('contactSearchResults');
+    this.createButton = document.getElementById('contactSearchCreateNew');
+    if (this.createButton) {
+      this.createButton.addEventListener('click', () => {
+        const createNew = this.onCreateNew;
+        this.close();
+        if (typeof createNew === 'function') createNew();
+      });
+    }
+    // Link buttons use one delegated listener (inline handlers are blocked by the page CSP).
+    if (this.resultsContainer) {
+      this.resultsContainer.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-link-contact]');
+        if (!button || !this.resultsContainer.contains(button)) return;
+        this.linkContact(button.getAttribute('data-link-contact'));
+      });
+    }
 
     this.setupEventListeners();
     return true;
@@ -64,6 +90,9 @@ const ContactSearchModal = {
       </div>
       <div id="contactSearchResults">
         <p class="text-gray-500 text-sm text-center py-8">Type at least 2 characters to search...</p>
+      </div>
+      <div class="flex justify-end mt-4">
+        <lex-btn id="contactSearchCreateNew" variant="secondary" size="sm" hidden>Not listed? Create a new contact</lex-btn>
       </div>
     `;
     document.body.appendChild(modal);
@@ -106,15 +135,19 @@ const ContactSearchModal = {
   /**
    * Open the modal for a specific matter
    * @param {string} matterId - The matter to link contacts to
+   * @param {{ role?: string, isPrimary?: boolean, onCreateNew?: Function }} [options] - link for one role
    */
-  async open(matterId) {
+  async open(matterId, options = {}) {
     if (!this.modal && !this.init()) {
       console.warn('[ContactSearchModal] lex-modal is not loaded on this page');
+      if (typeof options.onCreateNew === 'function') options.onCreateNew();
       return;
     }
 
     this.currentMatterId = matterId;
     this.selectedRoles = {};
+    this.setLinkOptions(options);
+    if (this.createButton) this.createButton.hidden = typeof this.onCreateNew !== 'function';
     this.modal.open = true;
     this.isOpen = true;
 
@@ -141,9 +174,47 @@ const ContactSearchModal = {
     if (this.modal.open) this.modal.open = false;
     this.isOpen = false;
     this.selectedRoles = {};
+    this.setLinkOptions({});
 
     this.searchInput.value = '';
     this.renderEmpty('Type at least 2 characters to search...');
+  },
+
+  /**
+   * Remember what this opening links for (see open)
+   * @param {{ role?: string, isPrimary?: boolean, onCreateNew?: Function }} options
+   */
+  setLinkOptions(options) {
+    const o = options || {};
+    this.linkRole = o.role ? String(o.role) : null;
+    this.linkPrimary = Boolean(this.linkRole && o.isPrimary);
+    this.onCreateNew = typeof o.onCreateNew === 'function' ? o.onCreateNew : null;
+  },
+
+  /**
+   * The search request: contacts not yet on the matter, or, when linking for
+   * one role, not yet linked with that role
+   * @param {string} query - Search query
+   * @returns {string} API path
+   */
+  searchPath(query) {
+    let path = '/api/v1/contacts/search?q=' + encodeURIComponent(query)
+      + '&exclude_matter_id=' + encodeURIComponent(this.currentMatterId) + '&limit=20';
+    if (this.linkRole) path += '&exclude_role=' + encodeURIComponent(this.linkRole);
+    return path;
+  },
+
+  /**
+   * The link request body for one contact: its chosen role, primary when this
+   * opening links the primary contact of that role
+   * @param {string} contactId - Contact UUID
+   * @returns {{ contact_id: string, role: string, is_primary?: boolean }}
+   */
+  linkRequest(contactId) {
+    const role = this.selectedRoles[contactId] || this.linkRole || 'client';
+    const body = { contact_id: contactId, role };
+    if (this.linkPrimary && role === this.linkRole) body.is_primary = true;
+    return body;
   },
 
   /**
@@ -184,11 +255,7 @@ const ContactSearchModal = {
     try {
       this.renderLoading();
 
-      const encodedQuery = encodeURIComponent(query);
-      const encodedMatterId = encodeURIComponent(this.currentMatterId);
-      const response = await api.get(
-        `/api/v1/contacts/search?q=${encodedQuery}&exclude_matter_id=${encodedMatterId}&limit=20`
-      );
+      const response = await api.get(this.searchPath(query));
 
       const contacts = response.contacts || [];
 
@@ -250,7 +317,7 @@ const ContactSearchModal = {
 
     // Set default selected role if not already chosen
     if (!this.selectedRoles[contact.id]) {
-      this.selectedRoles[contact.id] = 'client';
+      this.selectedRoles[contact.id] = this.linkRole || 'client';
     }
     const currentRole = this.selectedRoles[contact.id];
     const currentRoleLabel = this.getRoleLabel(currentRole);
@@ -298,7 +365,8 @@ const ContactSearchModal = {
               options="${this.escapeAttr(JSON.stringify(roleOptions))}"
             ></lex-select>
             <button
-              onclick="ContactSearchModal.linkContact('${escapedContactId}')"
+              type="button"
+              data-link-contact="${escapedContactId}"
               class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white text-xs rounded-lg hover:bg-indigo-700 font-medium transition-colors shadow-sm"
             >
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -328,7 +396,6 @@ const ContactSearchModal = {
    */
   async linkContact(contactId) {
     try {
-      const role = this.selectedRoles[contactId] || 'client';
 
       // Disable the link button to prevent double-clicks
       const card = document.querySelector('[data-contact-id="' + contactId + '"]');
@@ -339,10 +406,7 @@ const ContactSearchModal = {
         linkBtn.classList.add('opacity-50');
       }
 
-      await api.post('/api/v1/matters/' + this.currentMatterId + '/contacts/link', {
-        contact_id: contactId,
-        role
-      });
+      await api.post('/api/v1/matters/' + this.currentMatterId + '/contacts/link', this.linkRequest(contactId));
 
       if (typeof Toast !== 'undefined' && Toast.success) {
         Toast.success('Contact linked successfully');
@@ -382,37 +446,26 @@ const ContactSearchModal = {
   highlightText(text, query) {
     if (!query || !text) return this.escapeHtml(text || '');
 
-    const escaped = this.escapeHtml(text);
-    const escapedQuery = this.escapeHtml(query);
-    const lowerEscaped = escaped.toLowerCase();
-    const lowerQuery = escapedQuery.toLowerCase();
+    // Match against the raw text, then escape each slice, so a query never
+    // lands inside an entity such as &quot;.
+    const raw = String(text);
+    const needle = String(query).toLowerCase();
+    const lowerRaw = raw.toLowerCase();
 
     // Find all occurrences without regex
-    const parts = [];
+    let html = '';
     let lastIndex = 0;
-    let searchFrom = 0;
 
-    while (searchFrom < lowerEscaped.length) {
-      const idx = lowerEscaped.indexOf(lowerQuery, searchFrom);
+    while (lastIndex <= lowerRaw.length) {
+      const idx = lowerRaw.indexOf(needle, lastIndex);
       if (idx === -1) break;
-
-      // Add text before match
-      if (idx > lastIndex) {
-        parts.push(escaped.substring(lastIndex, idx));
-      }
-      // Add highlighted match (preserving original case)
-      parts.push('<mark class="bg-yellow-200 font-medium">' + escaped.substring(idx, idx + escapedQuery.length) + '</mark>');
-
-      lastIndex = idx + escapedQuery.length;
-      searchFrom = lastIndex;
+      // Text before the match, then the highlighted match (original case)
+      html += this.escapeHtml(raw.substring(lastIndex, idx));
+      html += '<mark class="bg-yellow-200 font-medium">' + this.escapeHtml(raw.substring(idx, idx + needle.length)) + '</mark>';
+      lastIndex = idx + needle.length;
     }
 
-    // Add remaining text
-    if (lastIndex < escaped.length) {
-      parts.push(escaped.substring(lastIndex));
-    }
-
-    return parts.length > 0 ? parts.join('') : escaped;
+    return html + this.escapeHtml(raw.substring(lastIndex));
   },
 
   /**
@@ -484,9 +537,7 @@ const ContactSearchModal = {
    * @returns {string} Escaped HTML
    */
   escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return window.Lex.escapeHtml(text);
   },
 
   /**
@@ -495,11 +546,7 @@ const ContactSearchModal = {
    * @returns {string} Escaped attribute value
    */
   escapeAttr(text) {
-    const div = document.createElement('div');
-    div.textContent = String(text);
-    const escaped = div.innerHTML;
-    // Also escape quotes for attribute context
-    return escaped.split('"').join('&quot;').split("'").join('&#39;');
+    return window.Lex.escapeHtml(String(text));
   }
 };
 

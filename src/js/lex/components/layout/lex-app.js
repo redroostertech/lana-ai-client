@@ -310,10 +310,64 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Account menus (pure; exposed as LexApp.buildUserMenuItems /
+  // LexApp.buildTopbarMenuItems for tests)
+  // ---------------------------------------------------------------------------
+
+  function buildUserMenuItems(options) {
+    const showAdmin = !!(options && options.showAdmin);
+    const isLanaOne = !!(options && options.isLanaOne);
+    const menuItems = [];
+    if (showAdmin) {
+      menuItems.push({ id: 'admin', label: 'Administration', icon: 'users', href: 'admin/index.html' });
+    }
+    // Data Connectors is admin-only: the connector endpoints sit behind the
+    // API permission middleware, so a non-admin following this link lands on
+    // a page that cannot load. Gated on the same showAdmin flag as
+    // Administration above.
+    if (showAdmin) {
+      menuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug', href: 'data-connectors.html' });
+    }
+    // Firm Handbook is for every member: members read what is published to
+    // them, admins also manage it (the backend enforces both).
+    menuItems.push({ id: 'firm-handbook', label: 'Firm Handbook', icon: 'book-open', href: 'firm-handbook.html' });
+    if (isLanaOne) {
+      menuItems.push({ id: 'billing', label: 'Plan and billing', icon: 'credit-card', href: 'settings-v2.html#billing' });
+    }
+    menuItems.push({ id: 'settings', label: 'Settings', icon: 'settings', href: 'settings-v2.html' });
+    menuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle', href: 'help.html' });
+    menuItems.push({ id: 'tour', label: 'Replay the tour', icon: 'play', href: 'dashboard.html?tour=replay' });
+    menuItems.push({ id: 'signout', label: 'Sign Out', icon: 'log-out', action: 'signout', danger: true });
+    return menuItems;
+  }
+
+  // Topbar settings menu: mirrors the sidebar user menu links.
+  function buildTopbarMenuItems(options) {
+    const showAdmin = !!(options && options.showAdmin);
+    const topbarMenuItems = [];
+    if (showAdmin) {
+      topbarMenuItems.push({ id: 'admin', label: 'Administration', icon: 'users' });
+    }
+    if (showAdmin) {
+      topbarMenuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug' });
+    }
+    topbarMenuItems.push({ id: 'firm-handbook', label: 'Firm Handbook', icon: 'book-open' });
+    topbarMenuItems.push({ id: 'settings', label: 'Settings', icon: 'settings' });
+    topbarMenuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle' });
+    topbarMenuItems.push({ divider: true });
+    topbarMenuItems.push({ id: 'logout', label: 'Sign out', icon: 'log-out', variant: 'danger' });
+    return topbarMenuItems;
+  }
+
+  // ---------------------------------------------------------------------------
   // LexApp Component
   // ---------------------------------------------------------------------------
 
   class LexApp extends LexElement {
+
+    static buildUserMenuItems(options) { return buildUserMenuItems(options); }
+
+    static buildTopbarMenuItems(options) { return buildTopbarMenuItems(options); }
 
     static get properties() {
       return {
@@ -683,6 +737,7 @@
         var routes = {
           admin: 'admin/index.html',
           connectors: 'data-connectors.html',
+          'firm-handbook': 'firm-handbook.html',
           settings: 'settings-v2.html',
           help: 'help.html'
         };
@@ -900,40 +955,9 @@
         }
         this._applyBriefsStatus();
 
-        // User menu items (role-gated)
-        const menuItems = [];
-        if (showAdmin) {
-          menuItems.push({ id: 'admin', label: 'Administration', icon: 'users', href: 'admin/index.html' });
-        }
-        // Data Connectors is admin-only: the connector endpoints sit behind the
-        // API permission middleware, so a non-admin following this link lands on
-        // a page that cannot load. Gated on the same showAdmin flag as
-        // Administration above.
-        if (showAdmin) {
-          menuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug', href: 'data-connectors.html' });
-        }
-        if (this._isLanaOne) {
-          menuItems.push({ id: 'billing', label: 'Plan and billing', icon: 'credit-card', href: 'settings-v2.html#billing' });
-        }
-        menuItems.push({ id: 'settings', label: 'Settings', icon: 'settings', href: 'settings-v2.html' });
-        menuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle', href: 'help.html' });
-        menuItems.push({ id: 'tour', label: 'Replay the tour', icon: 'play', href: 'dashboard.html?tour=replay' });
-        menuItems.push({ id: 'signout', label: 'Sign Out', icon: 'log-out', action: 'signout', danger: true });
-        this.setUserMenuItems(menuItems);
-
-        // Topbar settings menu — mirror the sidebar user menu links
-        const topbarMenuItems = [];
-        if (showAdmin) {
-          topbarMenuItems.push({ id: 'admin', label: 'Administration', icon: 'users' });
-        }
-        if (showAdmin) {
-          topbarMenuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug' });
-        }
-        topbarMenuItems.push({ id: 'settings', label: 'Settings', icon: 'settings' });
-        topbarMenuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle' });
-        topbarMenuItems.push({ divider: true });
-        topbarMenuItems.push({ id: 'logout', label: 'Sign out', icon: 'log-out', variant: 'danger' });
-        this.setTopbarMenuItems(topbarMenuItems);
+        // User menu items (role-gated) and the topbar settings menu that mirrors them.
+        this.setUserMenuItems(buildUserMenuItems({ showAdmin: showAdmin, isLanaOne: this._isLanaOne }));
+        this.setTopbarMenuItems(buildTopbarMenuItems({ showAdmin: showAdmin }));
       }
     }
 
@@ -952,8 +976,10 @@
         path.indexOf('admin/dashboard-builder.html') !== -1 ||
         path.indexOf('/admin/metric_detail.html') !== -1 ||
         path.indexOf('admin/metric_detail.html') !== -1 ||
-        path.indexOf('/admin/reporting.html') !== -1 ||
-        path.indexOf('admin/reporting.html') !== -1 ||
+        path.indexOf('/admin/reports-list.html') !== -1 ||
+        path.indexOf('admin/reports-list.html') !== -1 ||
+        path.indexOf('/admin/report.html') !== -1 ||
+        path.indexOf('admin/report.html') !== -1 ||
         path.indexOf('/admin/billable-hours.html') !== -1 ||
         path.indexOf('admin/billable-hours.html') !== -1 ||
         path.indexOf('/admin/data-visualization.html') !== -1 ||
@@ -977,7 +1003,7 @@
           isStaticTop: true,
           items: [
             { id: 'briefs-new', label: 'New meeting', icon: 'plus', href: 'briefs/index.html?new=1', isButton: true, variant: 'create-chat', onClick: 'briefsNewMeeting' },
-            { id: 'briefs-dashboard', label: 'Dashboard', icon: 'layout-dashboard', href: 'briefs/dashboard.html' }
+            { id: 'briefs-dashboard', home: true, href: 'briefs/dashboard.html' }
           ]
         }, {
           id: 'briefs-meetings',
@@ -991,15 +1017,17 @@
       }
       const mainItems = appContext === 'insights'
         ? [
-            { id: 'insights-create', label: 'New Dashboard', icon: 'plus', href: 'admin/dashboard-builder.html', isButton: true, variant: 'create-chat' },
-            { id: 'insights-dashboard', label: 'Dashboard', icon: 'home', href: 'admin/analytics.html' },
-            { id: 'insights-library', label: 'Library', icon: 'book-open', href: 'admin/dashboard-library.html' },
-            { id: 'firm-reporting', label: 'Firm Reporting', icon: 'bar-chart-2', href: 'admin/reporting.html' },
+            // Reports run an analysis for a period; All dashboards lists the saved views.
+            { id: 'insights-dashboard', home: true, href: 'admin/analytics.html' }, // Dashboard, grid icon (Lex.SidebarNav.HOME)
+            { id: 'insights-reports', label: 'Reports', icon: 'bar-chart-2', href: 'admin/reports-list.html' },
+            { id: 'insights-dashboards', label: 'All dashboards', icon: 'book-open', href: 'admin/dashboard-library.html' },
             { id: 'billable-hours', label: 'Billable Hours', icon: 'clock', href: 'admin/billable-hours.html' }
           ]
         : [
             // New Chat moved into the LANA dock (rail bubble + RECENTS "+")
-            { id: 'dashboard', label: 'Dashboard', icon: 'home', href: 'dashboard.html' },
+            { id: 'dashboard', home: true, href: 'dashboard.html' }, // Dashboard, grid icon (Lex.SidebarNav.HOME)
+            // Calendar: the person's agenda from LANA and connected apps (every member).
+            { id: 'calendar', label: 'Calendar', icon: 'calendar', href: 'calendar.html' },
             { id: 'library', label: 'Library', icon: 'folder', href: 'drive.html', children: [
               { id: 'library-all-sources', label: 'All Sources', href: 'drive.html' },
               { id: 'document-library', label: 'Documents', href: 'document-library.html' },
@@ -1075,13 +1103,12 @@
       } catch (_) {
         meetings = [];
       }
-      const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       this._briefsMeetingItems = meetings.map((meeting) => {
         const unread = Number(meeting.unreadActions) || 0;
         return {
           id: 'briefs-meeting-' + meeting.id,
           label: meeting.title || 'Untitled meeting',
-          detail: meeting.startedAt ? when.format(new Date(meeting.startedAt)) : '',
+          detail: meeting.startedAt ? window.LanaTime.formatMoment(meeting.startedAt) : '',
           icon: 'file-text',
           badge: unread > 0 ? String(unread) : '',
           href: 'briefs/index.html?meeting=' + encodeURIComponent(meeting.id)
@@ -1390,7 +1417,7 @@
       // 3. Browser origin fallback (non-Electron, non-file)
       if (!window.electronAPI) {
         var origin = window.location.origin;
-        if (window.location.protocol !== 'file:' && origin && origin !== 'null') {
+        if ((window.location.protocol !== 'file:' && window.location.protocol !== 'lana-app:') && origin && origin !== 'null') {
           if (window.api) window.api.baseUrl = origin;
           return origin;
         }

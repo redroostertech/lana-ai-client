@@ -298,3 +298,79 @@ describe('approval for a tool on a third-party MCP server', () => {
     dom.window.close();
   });
 });
+
+// 2026-12-02, "one card after another": answering the first card's reply
+// stream brings the next change's card; it is shown under the first and
+// answered on its own, once (side panel and full chat share lex-chat).
+test('a second card arriving on the first card\'s reply stream is shown and answered on its own', async () => {
+  const { dom, w, chat, container, render, interaction } = setup();
+  chat._insertRuntimeInteraction(interaction);
+  render.mock.calls[0][0].dispatchEvent(new w.CustomEvent('lex-decision', { bubbles: true, detail: { value: 'approve' } }));
+  await new Promise(resolve => setImmediate(resolve));
+  const next = { id: 'int-2', task_id: 'runtime-1', kind: 'approval', status: 'pending', prompt: 'Create task "Call Jordan"?' };
+  chat._handleEvent({ type: 'interaction_required', interaction: next }, true);
+  expect(container.querySelectorAll('[data-runtime-interaction]')).toHaveLength(2);
+  expect(render.mock.calls[1][1][0]).toMatchObject({ prompt: next.prompt });
+  render.mock.calls[1][0].dispatchEvent(new w.CustomEvent('lex-decision', { bubbles: true, detail: { value: 'reject' } }));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(chat.send).toHaveBeenCalledTimes(2);
+  expect(chat.send).toHaveBeenLastCalledWith('Decline', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-2', value: { decision: 'reject' } } });
+  dom.window.close();
+});
+
+// 2026-12-02: the backend asks "Which task do you mean for ...?" with each
+// matching task and "None of these" (LANA-AI runtime task_choice question).
+test('a which-task question shows every task and "None of these", and sends the pick by its id', async () => {
+  const { dom, w, chat, render, interaction } = setup();
+  chat._insertRuntimeInteraction({ ...interaction, kind: 'question', prompt: 'Which task do you mean for "Give Riley the funding instructions task"?',
+    choices: [{ id: 't1', label: 'Send written funding instructions to financial institutions' }, { id: 't2', label: 'Draft initial funding instructions document' }, { id: 'none', label: 'None of these' }] });
+  expect(render.mock.calls[0][1][0]).toMatchObject({ type: 'decision', prompt: 'Which task do you mean for "Give Riley the funding instructions task"?',
+    options: [{ label: 'Send written funding instructions to financial institutions', value: 't1' }, { label: 'Draft initial funding instructions document', value: 't2' }, { label: 'None of these', value: 'none' }] });
+  render.mock.calls[0][0].dispatchEvent(new w.CustomEvent('lex-decision', { bubbles: true, detail: { value: 'none' } }));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(chat.send).toHaveBeenCalledWith('None of these', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-1', value: { choice_id: 'none' } } });
+  dom.window.close();
+});
+
+test('a page without the block renderer loads it and the two blocks next to lex-chat, then draws the approval', async () => {
+  const dom = new JSDOM('<!doctype html><head></head><body></body>', { runScripts: 'outside-only', url: 'lana-app://app/public_html/workspace-details.html' });
+  const w = dom.window;
+  class LexElement extends w.EventTarget { emit() {} }
+  w.Lex = { LexElement, Chat: { assetBase: 'lana-app://app/public_html/js/lex/' }, ChatFormat: {} };
+  w.eval(fs.readFileSync(path.resolve(__dirname, '../../src/js/lex/chat/lex-chat.js'), 'utf8'));
+  const chat = new w.Lex.Chat.LexChat();
+  const container = w.document.createElement('div');
+  chat._threadEl = { _container: container, scrollToBottom: jest.fn() };
+  chat.conversationId = 'conversation-1';
+  chat.send = jest.fn().mockResolvedValue(true);
+  chat._insertRuntimeInteraction({ id: 'int-1', task_id: 'runtime-1', kind: 'approval', status: 'pending', prompt: 'Schedule "Signing"?' });
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  const scripts = () => [...w.document.head.querySelectorAll('script')];
+  // Each script is asked for in turn; "loading" one here registers what the real file does.
+  await flush();
+  expect(scripts().map(s => s.src)).toEqual(['lana-app://app/public_html/js/lex/lex.ai.js']);
+  const registry = { _s: {}, register(type) { this._s[type] = {}; }, get(type) { return this._s[type] || null; } };
+  const render = jest.fn();
+  w.Lex.SchemaRegistry = registry; w.Lex.BlockRenderer = { render };
+  scripts()[0].onload(); await flush();
+  expect(scripts()[1].src).toBe('lana-app://app/public_html/js/lex/blocks/decision.block.js');
+  registry.register('decision'); scripts()[1].onload(); await flush();
+  expect(scripts()[2].src).toBe('lana-app://app/public_html/js/lex/blocks/form-collect.block.js');
+  expect(render).not.toHaveBeenCalled();
+  registry.register('form_collect'); scripts()[2].onload(); await flush(); await flush();
+  expect(container.children).toHaveLength(1);
+  expect(render.mock.calls[0][1][0]).toMatchObject({ type: 'decision', options: [{ label: 'Approve', value: 'approve' }, { label: 'Decline', value: 'reject' }] });
+  dom.window.close();
+});
+
+test('an approval decided from the Outputs panel goes through its card, so the paused answer resumes', async () => {
+  const { dom, chat, interaction } = setup();
+  chat._insertRuntimeInteraction({ ...interaction, approval: { approval_id: 'appr-1' } });
+  expect(chat.decideRuntimeApproval('appr-other', 'approve')).toBe(false);
+  expect(chat.decideRuntimeApproval('appr-1', 'approve')).toBe(true);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(chat.send).toHaveBeenCalledWith('Approve', { runtimeTaskId: 'runtime-1', runtimeReply: { interaction_id: 'int-1', value: { decision: 'approve' } } });
+  // Decided once: the card is no longer offered for it.
+  expect(chat.decideRuntimeApproval('appr-1', 'approve')).toBe(false);
+  dom.window.close();
+});

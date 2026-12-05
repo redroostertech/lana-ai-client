@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lex-theme="auto">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Data Connectors - LANA AI</title>
 
   <!-- ── CSS + Tailwind in head — behavioral scripts at end of body ── -->
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/lex-motion.css">
   <link rel="stylesheet" href="css/app-walkthrough.css">
@@ -87,6 +88,15 @@
       font-size: 0.875rem;
       color: var(--lex-text-secondary);
     }
+    .dc-attention-more {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.5rem;
+    }
+    .dc-attention-item[hidden] {
+      display: none;
+    }
     .dc-reauth {
       display: flex;
       align-items: center;
@@ -104,6 +114,8 @@
   </style>
 
   <link rel="stylesheet" href="css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -555,6 +567,7 @@
   <script src="js/shared/library-column-filters.js"></script>
   <script src="js/shared/connector-table.js"></script>
   <script src="js/shared/connector-health-view.js"></script>
+  <script src="js/shared/dom-actions.js"></script>
   <script src="js/data_connectors.js"></script>
 
   <!-- PAC bridge consent handler (Lex modal for token requests) -->
@@ -562,6 +575,8 @@
 
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>

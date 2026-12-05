@@ -283,7 +283,7 @@ Status: ✓ meets the standard. ~ close. ✗ needs migration.
 | Template Library | dstTable | ✓ | Same chef branch |
 | Library (drive) | listView / filesListView | ~ / ✗ | Some scopes feed the whole set as one page plus an outside pager; the search-results table has no sort or filters |
 | Workspaces | mattersListView | ✗ | Sorts and filters one server page in the browser, outside pager, `compact`, raw status; "Created Date" label |
-| Automation: Library | libraryAutomationsTable | ✗ | Capped at `limit=100` with client sort; pre-formatted dates; raw slugs; no toolbar. Chef: the automations list ignores `page`, drops `automation_type`/`is_active`, and has no sort |
+| Automation: Dashboard | libraryAutomationsTable | ✗ | Capped at `limit=100` with client sort; pre-formatted dates; raw slugs; no toolbar. Chef: the automations list ignores `page`, drops `automation_type`/`is_active`, and has no sort |
 | Automation: Run History | automationRunsTable | ✗ | Server-paged API wrapped in a client-paged table plus outside Prev/Next; pre-formatted dates; plain-text status; matter isn't a link. The chef endpoint already pages, sorts and searches |
 | Automation: Approvals | automationApprovalsTable | ✗ | Capped at `limit=100`; priority sorts alphabetically; no badges; no Created column. Chef: the inbox has no search or sort |
 | Automation shared helper | `automation/js/shared/ui.js` `lexDataTable` | ✗ | Forces `searchable filterable compact` on every automation table |
@@ -320,7 +320,6 @@ Report-card tables inside generated documents and chat blocks are exempt.
 | admin/task-plans.html | js/admin/task-plans.js:291 | Task plans (`limit=50`) |
 | approvals.html | js/approvals.js:542 | Approvals inbox |
 | recordings.html | js/recordings.js:277 | Recordings |
-| matters.html | inline :1411 | Matters (copy the grid/table switch from workspaces) |
 | workflows/active.html | inline :288 | Workflows (the API call in js/workflows.js:227 is commented out) |
 | workspace-details billable drafts | js/workspace-billable-hours.js:220 | Billable drafts |
 
@@ -363,7 +362,6 @@ Kept as cards, because they're launchers or galleries:
 5. Doc Studio (including `prompt` for rename and share), voice, agents and BrainChild (which writes into `.lex-modal-body`).
 6. Automation: `template-modal` x5, library-detail modals, and the builder's 16 selects plus its publish modal.
 7. Hardest, last:
-   - matters.html: 18 selects and about 17 modals.
    - insights/module-execution.html and insights/dashboard.html: duplicated code, to convert together.
    - connector-viewer, actionstep and leadly.
    - drilldown-renderer.

@@ -83,6 +83,15 @@
   // Models whose shape differs from their family's: the 35B-A3B has 10 attention layers x 2 heads
   // (20 KiB a token) and about 140 MiB of recurrent state per slot (engine measurements).
   var MODEL_SHAPES = { 'qwen3.5-35b-a3b-q4km': { kvBytesPerToken: 20480, recurrentBytesPerSlot: 140 * MIB } };
+  /**
+   * The system prompts the chat runtime (LANA-AI agent-runtime) sends in one turn, held at once
+   * in the engine's shared prompts (prefixShareMb): the request reader about 7,900 tokens, the
+   * step planner about 4,300, the records answer about 1,100 and the document obligations reader
+   * about 600, measured 2026-12-03 on the 9B. At 512 MiB the engine held one of them, so every
+   * turn read the 9,000-token request reader again (about 20 s on a 24 GB Mac).
+   */
+  var RUNTIME_PREFIX_TOKENS = 16384;
+  var RUNTIME_PREFIXES = 4;
   var SCRATCH_BYTES = 0.8 * GIB;
   var VISION_WORKING_BYTES = 0.25 * GIB;
   // Embedding: context and ubatch 2048, one slot (Pip Desktop embedModelSettings).
@@ -144,12 +153,15 @@
    * Apple silicon shares them on the graphics chip only with more than one slot (under
    * --gpu-inexact): 1024 MiB from 64 GB up, else 512. On a processor-only computer sharing is
    * exact, so it is always on at the engine's default 256. NVIDIA and other graphics chips do not
-   * share (unmeasured there).
+   * share (unmeasured there). Given the chat model, never less than the chat runtime's system
+   * prompts take at once (RUNTIME_PREFIX_TOKENS), rounded up to 256 MiB.
    */
-  function prefixShareMb(backend, slots, totalMemoryBytes) {
-    if (backend === 'metal') {return slots > 1 ? (totalMemoryBytes >= 64 * GIB ? 1024 : 512) : 0;}
-    if (backend === 'cpu') {return 256;}
-    return 0;
+  function prefixShareMb(backend, slots, totalMemoryBytes, model) {
+    var tier = backend === 'metal' ? (slots > 1 ? (totalMemoryBytes >= 64 * GIB ? 1024 : 512) : 0) : (backend === 'cpu' ? 256 : 0);
+    if (!tier || !model) {return tier;}
+    var shape = shapeOf(model);
+    var need = RUNTIME_PREFIX_TOKENS * shape.kvBytesPerToken + RUNTIME_PREFIXES * shape.recurrentBytesPerSlot;
+    return Math.max(tier, Math.ceil(need / (256 * MIB)) * 256);
   }
 
   /**
@@ -159,7 +171,7 @@
   function chatBytes(model, contextTokens, slots, backend, totalMemoryBytes, pool) {
     var count = slots || PRICED_SLOTS;
     var shape = shapeOf(model);
-    var share = backend ? prefixShareMb(backend, count, totalMemoryBytes || 0) * MIB : 0;
+    var share = backend ? prefixShareMb(backend, count, totalMemoryBytes || 0, model) * MIB : 0;
     var tokens = count > 1 && pool ? pool : poolTokens(contextTokens, count, backend, totalMemoryBytes);
     return model.sizeBytes + tokens * shape.kvBytesPerToken + shape.recurrentBytesPerSlot * count + SCRATCH_BYTES + share;
   }
@@ -407,6 +419,7 @@
       });
       plan.chat.parallel = slots.slots;
       plan.chat.poolTokens = slots.poolTokens;
+      plan.chat.prefixShareMb = prefixShareMb(pool.backend, slots.slots, pool.systemBytes, model);
     }
 
     // 4b. Docling, after chat and vision in memory and on the disk, and before speech on the disk.
@@ -489,6 +502,8 @@
     poolTokens: poolTokens,
     perConversationTokens: perConversationTokens,
     prefixShareMb: prefixShareMb,
+    RUNTIME_PREFIX_TOKENS: RUNTIME_PREFIX_TOKENS,
+    RUNTIME_PREFIXES: RUNTIME_PREFIXES,
     CTX_CHUNK: CTX_CHUNK,
     MAX_SLOTS: MAX_SLOTS,
     CONTEXT_STEPS: CONTEXT_STEPS,

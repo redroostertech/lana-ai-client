@@ -192,13 +192,13 @@
 
     var matterName = folderState.currentMatterName || folderState.currentMatterId;
 
-    var html = '<a href="#" onclick="navigateToRoot(); return false;" class="cursor-pointer" style="color: var(--lex-text-secondary)">Home</a>';
+    var html = '<a href="#"' + window.LanaDomActions.on('click', 'navigateToRoot', [], { prevent: true }) + ' class="cursor-pointer" style="color: var(--lex-text-secondary)">Home</a>';
 
     html += '<span class="breadcrumb-separator">/</span>';
     if (!folderState.currentFolderId) {
       html += '<span class="font-medium" style="color: var(--lex-text-primary)">' + escapeHtml(matterName) + '</span>';
     } else {
-      html += '<a href="#" onclick="navigateToMatterBreadcrumb(' + JSON.stringify(folderState.currentMatterId) + ', ' + JSON.stringify(matterName) + '); return false;" class="cursor-pointer" style="color: var(--lex-text-secondary)">' + escapeHtml(matterName) + '</a>';
+      html += '<a href="#"' + window.LanaDomActions.on('click', 'navigateToMatterBreadcrumb', [folderState.currentMatterId, matterName], { prevent: true }) + ' class="cursor-pointer" style="color: var(--lex-text-secondary)">' + escapeHtml(matterName) + '</a>';
     }
 
     folderState.currentFolderPath.forEach(function (folder, index) {
@@ -206,7 +206,7 @@
       if (index === folderState.currentFolderPath.length - 1) {
         html += '<span class="font-medium" style="color: var(--lex-text-primary)">' + escapeHtml(folder.name) + '</span>';
       } else {
-        html += '<a href="#" style="color: var(--lex-text-secondary)" onclick="navigateToFolder(' + JSON.stringify(folder.id) + ', ' + JSON.stringify(folder.name) + '); return false;">' + escapeHtml(folder.name) + '</a>';
+        html += '<a href="#" style="color: var(--lex-text-secondary)"' + window.LanaDomActions.on('click', 'navigateToFolder', [folder.id, folder.name], { prevent: true }) + '>' + escapeHtml(folder.name) + '</a>';
       }
     });
 
@@ -553,7 +553,7 @@
    */
   function folderCardHtml(folder) {
     return [
-      '<div class="lf-card" data-folder-id="' + escapeHtml(folder.id) + '" data-name="' + escapeHtml(folder.name) + '" onclick="handleFolderClick(this)">',
+      '<div class="lf-card" data-folder-id="' + escapeHtml(folder.id) + '" data-name="' + escapeHtml(folder.name) + '"' + window.LanaDomActions.on('click', 'handleFolderClick', [window.LanaDomActions.ELEMENT]) + '>',
       '  ' + folderMenuHtml(folder, 'lf-card-menu'),
       '  <div class="lf-card-body">',
       '    <svg class="lf-card-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">',
@@ -572,7 +572,7 @@
    */
   function folderRowHtml(folder) {
     return [
-      '<div class="lf-row" data-folder-id="' + escapeHtml(folder.id) + '" data-name="' + escapeHtml(folder.name) + '" onclick="handleFolderClick(this)">',
+      '<div class="lf-row" data-folder-id="' + escapeHtml(folder.id) + '" data-name="' + escapeHtml(folder.name) + '"' + window.LanaDomActions.on('click', 'handleFolderClick', [window.LanaDomActions.ELEMENT]) + '>',
       '  <div class="lf-row-name">',
       '    <svg class="lf-row-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">',
       '      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path>',
@@ -726,6 +726,7 @@
     var CONCURRENT_UPLOADS = 3;
     var folderId = folderState.currentFolderId || null;
     var successCount = 0;
+    var uploaded = [];
 
     Lex.Toast.info('Uploading ' + fileArray.length + ' document' + (fileArray.length === 1 ? '' : 's') + '...');
 
@@ -734,7 +735,8 @@
 
       for (var i = 0; i < fileArray.length; i += CONCURRENT_UPLOADS) {
         var batch = fileArray.slice(i, i + CONCURRENT_UPLOADS);
-        var batchPromises = batch.map(function (file) {
+        var batchPromises = batch.map(function (file, idx) {
+          var index = i + idx;
           var uploadOptions = {
             folder_id: folderId || undefined
           };
@@ -743,6 +745,7 @@
           }
           return api.uploadDocument(file, matterId, uploadOptions).then(function (result) {
             successCount++;
+            uploaded[index] = result;
             return result;
           }).catch(function (error) {
             console.error('[Folder] Failed to upload file:', file.name, error);
@@ -771,6 +774,16 @@
           }
         }
 
+        // The new file opens beside its live processing steps; a duplicate of
+        // a stored file made nothing new to open.
+        var created = uploaded.filter(function (result) { return result && result.file_id && !result.skipped; });
+        if (created.length) {
+          // Uploaded together: the viewer shows a strip to move between them.
+          _navToFileViewer(created[0].file_id, created.map(function (result) {
+            return { id: result.file_id, name: result.filename || '' };
+          }));
+          return;
+        }
         await loadFolderContents({ silent: true });
       }
     } catch (error) {
@@ -1022,7 +1035,7 @@
   function folderMenuHtml(folder, className) {
     return '<lex-dropdown-btn class="' + className + '" data-folder-menu data-folder-id="' + escapeHtml(folder.id) + '"' +
       ' icon="more-vertical" icon-only variant="ghost" align="end" floating aria-label="Folder actions"' +
-      ' options="' + jsonAttr(FOLDER_ITEM_MENU) + '" onclick="event.stopPropagation()"></lex-dropdown-btn>';
+      ' options="' + jsonAttr(FOLDER_ITEM_MENU) + '"' + window.LanaDomActions.on('click', null, [], { stop: true }) + '></lex-dropdown-btn>';
   }
 
   function findFolder(folderId) {
@@ -1230,7 +1243,7 @@
    * can navigate back to this exact folder.
    * @param {string} fileId
    */
-  function _navToFileViewer(fileId) {
+  function _navToFileViewer(fileId, uploads) {
     var referrerParts = ['folder.html?matter_id=' + encodeURIComponent(folderState.currentMatterId || '')];
     if (folderState.currentMatterName) {
       referrerParts.push('&matter_name=' + encodeURIComponent(folderState.currentMatterName));
@@ -1238,9 +1251,11 @@
     if (folderState.currentFolderId) {
       referrerParts.push('&folder_id=' + encodeURIComponent(folderState.currentFolderId));
     }
+    var context = { referrer: referrerParts.join('') };
+    if (uploads && uploads.length > 1) context.uploads = uploads;
     Lex.Nav.go('file-viewer.html', {
       params: { id: fileId },
-      context: { referrer: referrerParts.join('') }
+      context: context
     });
   }
 
@@ -1360,3 +1375,11 @@
   }
 
 })();
+
+// Actions named by this file's markup (js/shared/dom-actions.js).
+window.LanaDomActions.registerGlobals([
+  'handleFolderClick',
+  'navigateToFolder',
+  'navigateToMatterBreadcrumb',
+  'navigateToRoot'
+]);

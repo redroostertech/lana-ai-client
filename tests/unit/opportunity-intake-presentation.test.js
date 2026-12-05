@@ -31,11 +31,12 @@ function page(file, names) {
   if (end < 0) throw Error('Expected actual initialization seam');
   source = source.slice(0, end) + `  window.testExports = { ${names} };` + source.slice(end + '  init();'.length);
   const window = { OpportunityIntakePresentation: helper, addEventListener() {} };
+  require('./helpers/report-shared-scripts').withReportSharedScripts(window);
   vm.runInNewContext(source, { window, document: { addEventListener() {}, getElementById: () => null }, console,
     Intl, URLSearchParams, setTimeout: jest.fn(), clearTimeout: jest.fn(), LanaTime: { nowMs: () => 0 } });
   return window.testExports;
 }
-test.each([['dashboard-detail.js', 'renderMetricCard'], ['reporting.js', 'createMetricCard']])('%s displays actual intake denominators and null rate, not a generic scalar/share', (file, fn) => {
+test.each([['dashboard-detail.js', 'renderMetricCard'], ['report.js', 'createMetricCard']])('%s displays actual intake denominators and null rate, not a generic scalar/share', (file, fn) => {
   const html = page(file, fn)[fn](metric());
   expect(html).toContain('Closed (won + lost)');
   expect(html).toContain('66.67%'); expect(html).toContain('Unavailable');
@@ -104,7 +105,7 @@ test('actual drilldown summary retains full-window denominators independently of
 });
 test('router loads the intake helper before every existing report/dashboard consumer', () => {
   const source = fs.readFileSync(path.join(__dirname, '../../src/js/lex/lex-router.pages.js'), 'utf8');
-  expect(source.split("'js/shared/opportunity-intake-presentation.js'")).toHaveLength(4);
+  expect(source.split("'js/shared/opportunity-intake-presentation.js'")).toHaveLength(3);
   const windows = source.split("'js/shared/acquisition-source-presentation.js'").slice(1);
   for (const part of windows) expect(part.indexOf("'js/shared/opportunity-intake-presentation.js'")).toBeLessThan(100);
 });

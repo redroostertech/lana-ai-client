@@ -44,6 +44,11 @@
   var currentEditFieldsMatter = null;
   var customFieldDefinitions = [];
   var customFieldValues = [];
+  var customFieldsBaseline = null;
+  var customFieldsLibrary = null;      // last field-library response while the picker is open
+  var customFieldsSectionSeq = 0;      // guards the dock card against a stale await
+  var customFieldsOpenSeq = 0;         // guards the drawer against a late load for another matter
+  var customFieldsLibrarySearch = null; // debounced server search for the library picker
   var _navContext = null;              // navigation context (source, conversationId, etc.)
   var matterTabs = null;               // tabs from the matter's makeup (LanaMatterTabRegistry.buildTabs)
   var makeupClient = null;             // MatterMakeupAPIClient
@@ -182,29 +187,6 @@
     ).map(normalizeMentionUser);
   }
 
-  // Escape a string for safe inclusion inside a single-quoted JS string literal
-  // that itself lives in an HTML double-quoted attribute (e.g. onclick="..."
-  // where args are wrapped in '...'). NO regex — per LEX-COMPONENT-RULES.
-  function escapeJsForHtmlAttr(text) {
-    if (text === null || text === undefined) return '';
-    var str = String(text);
-    var result = '';
-    for (var i = 0; i < str.length; i++) {
-      var ch = str[i];
-      if (ch === '\\') result += '\\\\';
-      else if (ch === "'") result += "\\'";
-      else if (ch === '"') result += '&quot;'; // safe inside double-quoted attr
-      else if (ch === '&') result += '&amp;';
-      else if (ch === '<') result += '&lt;';
-      else if (ch === '>') result += '&gt;';
-      else if (ch === '\n') result += '\\n';
-      else if (ch === '\r') result += '\\r';
-      else if (ch === '\t') result += '\\t';
-      else result += ch;
-    }
-    return result;
-  }
-
   function formatDate(dateStr) {
     if (!dateStr) return 'N/A';
     var date = parseApiUtcDate(dateStr);
@@ -258,19 +240,12 @@
     return parts.join(' ');
   }
 
-  function formatFieldValue(value) {
-    if (value === null || value === undefined) return 'Not set';
-    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
-  }
-
   function buildUserChip(person, index) {
     var firstName = person.first_name || 'User';
     var lastInitial = (person.last_name || '')[0] || '';
     var label = firstName + (lastInitial ? ' ' + lastInitial + '.' : '');
     var initial = (firstName[0] || 'U');
-    return '<button onclick="showSharedUserInfo(' + index + ')" class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all hover:shadow-sm lex-bg-accent-muted lex-text-accent">' +
+    return '<button' + window.LanaDomActions.on('click', 'showSharedUserInfo', [index]) + ' class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all hover:shadow-sm lex-bg-accent-muted lex-text-accent">' +
       '<span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white lex-bg-accent">' + initial + '</span>' +
       escapeHtml(label) +
     '</button>';
@@ -332,7 +307,7 @@
     var actions = options.actions || '';
 
     return '<div class="mb-4" id="section-' + sectionId + '">' +
-      '<button onclick="toggleSection(\'' + sectionId + '\')" class="w-full flex items-center justify-between py-2 text-left group">' +
+      '<button' + window.LanaDomActions.on('click', 'toggleSection', [String(sectionId)]) + ' class="w-full flex items-center justify-between py-2 text-left group">' +
         '<div class="flex items-center gap-2">' +
           '<svg class="w-4 h-4 text-gray-400 transition-transform ' + (isExpanded ? 'rotate-90' : '') + '" id="chevron-' + sectionId + '" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
             '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>' +
@@ -736,6 +711,10 @@
           openMakeupSwitch();
           return;
         }
+        if (id === 'headerOptionsObjectTypes') {
+          openObjectTypes();
+          return;
+        }
         if (id === 'headerOptionsEdit') {
           openEditMatterModal(matter);
           return;
@@ -962,6 +941,21 @@
     window.LanaMakeupSwitchDialog.open(deps);
   }
 
+  // Object types on this matter (js/matter-object-types.js): after a type is
+  // added or removed, the makeup view (which lists the tabs) is read again.
+  function openObjectTypes() {
+    var matterId = currentMatterData && currentMatterData.matter && currentMatterData.matter.matter_id;
+    if (!matterId || !window.LanaMatterObjectTypes) return;
+    window.LanaMatterObjectTypes.open({
+      matterId: matterId,
+      onChanged: async function () {
+        await refreshMakeupView();
+        matterTabs = window.LanaMatterTabRegistry.buildTabs(currentMatterData && currentMatterData.makeup && currentMatterData.makeup.tabs);
+        applyMatterTabs();
+      }
+    });
+  }
+
   // A skill toggle changes the makeup view model's `enabled` flags only.
   async function refreshMakeupView() {
     var matterId = currentMatterData && currentMatterData.matter && currentMatterData.matter.matter_id;
@@ -1141,7 +1135,7 @@
     var descriptionBlock = '<div class="pb-2.5 mb-2.5 border-b border-gray-100">' +
         '<div class="flex items-center justify-between gap-3 mb-1.5">' +
           '<span class="text-gray-500">Description</span>' +
-          '<button type="button" onclick="openMatterDescriptionEditor()" class="text-xs font-medium lex-text-accent hover:underline">Edit</button>' +
+          '<button type="button"' + window.LanaDomActions.on('click', 'openMatterDescriptionEditor', []) + ' class="text-xs font-medium lex-text-accent hover:underline">Edit</button>' +
         '</div>' +
         (descriptionText
           ? '<p class="text-gray-900" style="white-space:pre-wrap;line-height:1.5;margin:0;">' + escapeHtml(descriptionText) + '</p>'
@@ -1161,6 +1155,26 @@
 
     // Visibility from the sharing block: "Private", "Organization-wide",
     // or just title-cased fallback if the backend ever adds new values.
+    // Assigned to: shown only when the server sends the assignee fields.
+    var MAi = window.LanaMatterAssignee;
+    var assigneeKnown = !!(MAi && MAi.known(matter));
+    var assigneeLine = assigneeKnown ? MAi.assigneeOf(matter) : null;
+    var assigneeHtml = assigneeKnown
+      ? '<div class="flex justify-between items-center gap-2" data-ma-line><span class="text-gray-500">Assigned to</span><span class="ma-line"><span class="text-gray-900">' + escapeHtml(assigneeLine ? assigneeLine.name : 'Nobody yet') + '</span>' +
+        '<button type="button" class="ma-line__change"' + window.LanaDomActions.on('click', 'changeMatterAssignee', []) + '>' + (assigneeLine ? 'Change' : 'Assign') + '</button>' +
+        (MAi.actions(matter).indexOf('clear') !== -1
+          ? '<button type="button" class="ma-line__change" title="Nobody will be assigned. They keep access."' + window.LanaDomActions.on('click', 'clearMatterAssignee', []) + '>Remove</button>'
+          : '') +
+        '</span></div>'
+      : '';
+
+    // Stage (Medicaid): set in LANA, shown only when the server sends matter.stage_edit
+    // (js/shared/data-fixes.js; the picker is wired in renderSummaryTab).
+    var stageControl = matter.stage_edit && window.DataFixes ? window.DataFixes.matterStageHtml(matter.stage_edit, matter.matter_id) : '';
+    var stageHtml = stageControl
+      ? '<div class="flex justify-between items-start gap-2" data-stage-line><span class="text-gray-500">Stage</span>' + stageControl + '</div>'
+      : '';
+
     var sharing = matter.sharing || {};
     var rawVisibility = String(sharing.visibility || (matter.visibility || '')).toLowerCase();
     var visibilityLabel;
@@ -1177,6 +1191,7 @@
       visibility: visibilityLabel,
       created: matter.created_at || '',
       created_by: creatorName,
+      assigned_to: assigneeLine ? assigneeLine.name : '',
       last_updated: matter.updated_at || ''
     }) + '>' +
       '<div class="space-y-2.5 text-sm">' +
@@ -1187,6 +1202,8 @@
         '<div class="flex justify-between"><span class="text-gray-500">Visibility</span><span class="text-gray-900">' + escapeHtml(visibilityLabel) + '</span></div>' +
         '<div class="flex justify-between"><span class="text-gray-500">Created</span><span class="text-gray-900">' + formatDate(matter.created_at) + '</span></div>' +
         '<div class="flex justify-between"><span class="text-gray-500">Created By</span><span class="text-gray-900">' + escapeHtml(creatorName) + '</span></div>' +
+        assigneeHtml +
+        stageHtml +
         '<div class="flex justify-between"><span class="text-gray-500">Last Updated</span><span class="text-gray-900">' + formatDate(matter.updated_at) + '</span></div>' +
       '</div>' +
     '</lex-card>';
@@ -1199,26 +1216,30 @@
 
     var html = '<div class="flex flex-col gap-4">';
 
-    // Shared With card (the Information card lives in the Summary overview grid)
-    var shareActions = JSON.stringify([{icon:'plus',label:'Manage sharing'}]).split('"').join('&quot;');
-    html += '<lex-card id="sharedWithCard" heading="Shared With" variant="flat" padding="compact" actions=\'' + shareActions + '\'' + wsumLanaCardAttrs('shared_with', 'Shared With', {
+    // Watchers card: everyone the matter is shared with besides the person it
+    // is assigned to (the Information card lives in the Summary overview grid).
+    var MAw = window.LanaMatterAssignee;
+    var watcherRows = (Array.isArray(permissions) ? permissions : []).map(function (p, i) { return { p: p, i: i }; })
+      .filter(function (row) { return !(MAw && MAw.isAssignee(matter, row.p && (row.p.user_id || row.p.id))); });
+    var shareActions = JSON.stringify([{icon:'plus',label:'Manage watchers'}]).split('"').join('&quot;');
+    html += '<lex-card id="sharedWithCard" heading="Watchers" variant="flat" padding="compact" actions=\'' + shareActions + '\'' + wsumLanaCardAttrs('shared_with', 'Watchers', {
       visibility: matter.visibility || '',
       permission_count: Array.isArray(permissions) ? permissions.length : 0
     }) + '>';
     if (matter.visibility === 'organization') {
       html += '<p class="text-sm text-gray-500">Visible to entire organization</p>';
-    } else if (permissions && permissions.length > 0) {
+    } else if (watcherRows.length > 0) {
       html += '<div class="flex items-center flex-wrap gap-2">';
-      var showCount = Math.min(permissions.length, 3);
+      var showCount = Math.min(watcherRows.length, 3);
       for (var si = 0; si < showCount; si++) {
-        html += buildUserChip(permissions[si], si);
+        html += buildUserChip(watcherRows[si].p, watcherRows[si].i);
       }
-      if (permissions.length > 3) {
-        html += '<button onclick="openSharedWithDrawer()" class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (permissions.length - 3) + ' more</button>';
+      if (watcherRows.length > 3) {
+        html += '<button' + window.LanaDomActions.on('click', 'openSharedWithDrawer', []) + ' class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (watcherRows.length - 3) + ' more</button>';
       }
       html += '</div>';
     } else {
-      html += '<p class="text-sm text-gray-500">Private — only you have access</p>';
+      html += '<p class="text-sm text-gray-500">No watchers yet. This matter is private.</p>';
     }
     html += '</lex-card>';
 
@@ -1582,7 +1603,7 @@
     var lastInitial = (contact.last_name || '')[0] || '';
     var label = firstName + (lastInitial ? ' ' + lastInitial + '.' : '');
     var initial = (firstName[0] || 'C');
-    return '<button onclick="openContactDetail(\'' + contact.id + '\', \'' + matterId + '\')" class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all hover:shadow-sm" style="background: var(--lex-color-blue-50, #eff6ff); color: var(--lex-color-blue-700, #1d4ed8)">' +
+    return '<button' + window.LanaDomActions.on('click', 'openContactDetail', [String(contact.id), String(matterId)]) + ' class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all hover:shadow-sm" style="background: var(--lex-color-blue-50, #eff6ff); color: var(--lex-color-blue-700, #1d4ed8)">' +
       '<span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white" style="background: var(--lex-color-blue-600, #2563eb)">' + initial + '</span>' +
       escapeHtml(label) +
     '</button>';
@@ -1603,7 +1624,7 @@
     var name = link.linked_name || 'Unknown';
     var linkedId = link.linked_entity_id || '';
     var initial = (name[0] || 'M');
-    return '<button onclick="navigateToMatter(\'' + linkedId + '\')" class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all hover:shadow-sm" style="background: var(--lex-color-green-50, #f0fdf4); color: var(--lex-color-green-700, #15803d)">' +
+    return '<button' + window.LanaDomActions.on('click', 'navigateToMatter', [String(linkedId)]) + ' class="inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all hover:shadow-sm" style="background: var(--lex-color-green-50, #f0fdf4); color: var(--lex-color-green-700, #15803d)">' +
       '<span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white" style="background: var(--lex-color-green-600, #16a34a)">' + initial + '</span>' +
       escapeHtml(name) +
     '</button>';
@@ -1664,7 +1685,7 @@
           html += buildLinkedMatterChip(allLinks[si]);
         }
         if (allLinks.length > 3) {
-          html += '<button onclick="openLinkedMattersDrawer()" class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (allLinks.length - 3) + ' more</button>';
+          html += '<button' + window.LanaDomActions.on('click', 'openLinkedMattersDrawer', []) + ' class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (allLinks.length - 3) + ' more</button>';
         }
         html += '</div>';
       }
@@ -1713,7 +1734,7 @@
         var c = contacts[i];
         var name = c.display_name || ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || 'Unknown';
         var initial = (c.first_name || name)[0] || 'C';
-        html += '<button onclick="openContactDetail(\'' + c.id + '\', \'' + matterId + '\')" class="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-gray-50 text-left transition-colors">' +
+        html += '<button' + window.LanaDomActions.on('click', 'openContactDetail', [String(c.id), String(matterId)]) + ' class="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-gray-50 text-left transition-colors">' +
           '<div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style="background: var(--lex-color-blue-600, #2563eb)">' + initial + '</div>' +
           '<div class="flex-1 min-w-0">' +
             '<p class="text-sm text-gray-900 truncate font-medium">' + escapeHtml(name) + '</p>' +
@@ -1753,7 +1774,7 @@
         var linkedId = link.linked_entity_id || '';
         var initial = (name[0] || 'M');
         var typeLabel = link.link_type ? link.link_type.split('_').join(' ') : '';
-        html += '<button onclick="navigateToMatter(\'' + linkedId + '\')" class="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-gray-50 text-left transition-colors">' +
+        html += '<button' + window.LanaDomActions.on('click', 'navigateToMatter', [String(linkedId)]) + ' class="w-full flex items-center gap-3 p-2.5 rounded-lg hover:bg-gray-50 text-left transition-colors">' +
           '<div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style="background: var(--lex-color-green-600, #16a34a)">' + initial + '</div>' +
           '<div class="flex-1 min-w-0">' +
             '<p class="text-sm text-gray-900 truncate font-medium">' + escapeHtml(name) + '</p>' +
@@ -1899,7 +1920,15 @@
       var task = list.find(function (item) {
         return String(item.id || item.task_id || '') === id;
       });
-      if (task) return task;
+      if (task) {
+        // Every task found here is on this matter, whichever card opened it
+        // (the Summary's lists skip the Board's name fill), so the drawer shows
+        // the matter's name, never "Organization-level".
+        var matter = currentMatterData && currentMatterData.matter;
+        var matterName = matter && (matter.matter_name || matter.name || matter.title);
+        if (!task.matter_name && matterName) task.matter_name = matterName;
+        return task;
+      }
     }
     return null;
   }
@@ -2187,6 +2216,7 @@
         '</div>' +
         '<div class="wsum-col">' +
           buildInformationCardHtml(matter) +
+          '<div id="wsumEngagementSlot"></div>' +
           activityCardHtml +
           '<lex-card heading="Types of work" subtitle="Distribution of work items by type"' + wsumLanaCardAttrs('types_of_work', 'Types of work', {
             type_counts: typeCounts,
@@ -2199,6 +2229,14 @@
       '</div>';
 
     container.innerHTML = kpiHtml + chipsHtml + gridHtml;
+    // The stage picker on the Information card: save, then reload the matter.
+    if (window.DataFixes) {
+      window.DataFixes.bind(container, { onSaved: function (info) {
+        if (info.action !== 'stage' || info.delayMs === null) return;
+        trackTimeout(setTimeout(function () { refreshCurrentMatter(); }, 300));
+      } });
+    }
+    placeEngagementSection(matter);
 
     // Fill the Details/Context placeholders so their cards (Shared With,
     // Custom Fields, Linked Matters, Connected Data) flow into the columns.
@@ -2425,7 +2463,12 @@
 
     // Use display_message if provided
     if (activity.display_message) {
-      return '<strong>' + escapeHtml(userName) + '</strong> ' + escapeHtml(activity.display_message.toLowerCase());
+      // The message follows the name ("<name> assigned this matter to ..."), so
+      // only a sentence-start capital is lowered; names, matter names and
+      // acronyms keep their own capitals.
+      var msg = String(activity.display_message);
+      if (/^[A-Z][a-z]/.test(msg)) msg = msg.charAt(0).toLowerCase() + msg.slice(1);
+      return '<strong>' + escapeHtml(userName) + '</strong> ' + escapeHtml(msg);
     }
 
     // Handle comments (old format)
@@ -2659,7 +2702,10 @@
               '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
               '<p class="text-xs text-gray-500 mt-0.5">Upload source files and review generated work product for this workspace.</p>' +
             '</div>' +
-            '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+            '<div class="flex items-center gap-2">' +
+              '<lex-btn id="workspaceUploadTemplatesBtn" variant="secondary" size="sm" leading-icon="upload">Upload templates</lex-btn>' +
+              '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+            '</div>' +
           '</div>' +
           '<div id="drawerEmptyDropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-6 hover:lex-border-accent transition-colors cursor-pointer mb-6">' +
             '<input type="file" id="drawerEmptyFileInput" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pptx,.ppt" class="hidden">' +
@@ -2692,7 +2738,10 @@
             '<h4 class="text-sm font-semibold text-gray-900">Workspace documents</h4>' +
             '<p class="text-xs text-gray-500 mt-0.5">Manage uploaded files, templates, and generated work product.</p>' +
           '</div>' +
-          '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+          '<div class="flex items-center gap-2">' +
+            '<lex-btn id="workspaceUploadTemplatesBtn" variant="secondary" size="sm" leading-icon="upload">Upload templates</lex-btn>' +
+            '<lex-btn id="workspaceNewDocumentBtn" variant="secondary" size="sm">New Document</lex-btn>' +
+          '</div>' +
         '</div>' +
         '<div id="drawerDocDropZone" class="border-2 border-dashed border-gray-300 rounded-lg p-4 hover:lex-border-accent transition-colors cursor-pointer">' +
           '<input type="file" id="drawerDocFileInput" multiple accept=".pdf,.doc,.docx,.txt,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.pptx,.ppt" class="hidden">' +
@@ -2715,9 +2764,123 @@
     mountMatterDocumentsView(matter, documents, orphanedFiles);
   }
 
+  // Engagement letters on this matter (js/components/engagement-letters-
+  // section.js) show by data; every firm has them.
+
+  // Fees and payment steps (js/components/matter-payments-section.js),
+  // beside the engagement letters; hidden when the routes answer 404.
+  function mountMatterPayments(matter) {
+    var host = document.getElementById('matterPaymentsHost');
+    if (!host || !window.LanaMatterPaymentsSection || !matter) return;
+    // Shown by data, not by a switch: the card appears when the matter has a
+    // fee record, payments or payment steps (a route the server doesn't
+    // serve for this firm answers 404 and the card stays hidden).
+    window.LanaMatterPaymentsSection.mount(host, {
+      api: api,
+      matterId: matter.matter_id,
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin())
+    });
+  }
+
+  // The engagement letter and "Fees and payments" live on the Summary tab
+  // (right column, under Information). The section's node is kept across
+  // Summary redraws and mounted once per matter; a documents refresh remounts
+  // it so "Link signed copy" lists the new files. Each part hides itself when
+  // its feature is off or there is nothing to show.
+  var _engagementNode = null;
+  var _engagementMatterId = null;
+
+  function placeEngagementSection(matter) {
+    var slot = document.getElementById('wsumEngagementSlot');
+    if (!slot || !matter) return;
+    var fresh = !_engagementNode || _engagementMatterId !== matter.matter_id;
+    if (fresh) {
+      _engagementNode = document.createElement('div');
+      _engagementNode.className = 'wsum-engagement';
+      _engagementNode.setAttribute('data-testid', 'workspace-summary-engagement');
+      _engagementNode.innerHTML = '<div id="engagementLettersHost" class="el-host" hidden></div>'
+        + '<div id="matterPaymentsHost" class="mp-host" hidden></div>';
+      _engagementMatterId = matter.matter_id;
+    }
+    slot.replaceWith(_engagementNode);
+    if (fresh) mountEngagementLetters(matter, (currentMatterData && currentMatterData.documents) || []);
+  }
+
+
+  function runLetterSuggestion(action, matter, detail) {
+    var payments = document.getElementById('matterPaymentsHost');
+    if (action === 'add_contact') { addLetterContact(matter.matter_id, (detail && detail.role) || 'client'); return; }
+    if (action === 'edit_matter') { openEditMatterModal(matter); return; }
+    if (action === 'assign_matter') {
+      var current = (currentMatterData && currentMatterData.matter) || matter;
+      pickMatterAssignee(current, function (userId) { assignMatterTo(current, userId); });
+      return;
+    }
+    if (action === 'create_steps' || action === 'show_fees') {
+      if (!payments || payments.hidden) {
+        if (Lex.Toast && Lex.Toast.info) Lex.Toast.info('Fees and payments are not set up for this firm yet.');
+        return;
+      }
+      payments.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      var generate = action === 'create_steps' ? payments.querySelector('[data-mp-generate]') : null;
+      if (generate) generate.click();
+    }
+  }
+
+  function mountEngagementLetters(matter, documents) {
+    // No switch to wait for: each card asks its own routes and shows by data.
+    mountLetterSections(matter, documents);
+  }
+
+  function mountLetterSections(matter, documents) {
+    mountMatterPayments(matter);
+    var host = document.getElementById('engagementLettersHost');
+    if (!host || !window.LanaEngagementLettersSection || !matter) return;
+    // Shown by data: the card appears when the matter has a letter or the
+    // firm has a letter template.
+    window.LanaEngagementLettersSection.mount(host, {
+      api: api,
+      matterId: matter.matter_id,
+      // Admins (system and org) also see templates that still need setup.
+      isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+      documents: (documents || []).map(function (doc) {
+        return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
+      }),
+      contacts: (currentMatterData && currentMatterData.contacts) || matter.contacts || [],
+      onOpenDocument: function (documentId, how) {
+        var review = how && how.insights ? 'insights' : (how && how.review) || '';
+        _navToFileViewer(documentId, null, review ? { review: review } : null);
+      },
+      // "To fill the missing values" buttons, generated per letter from its field map.
+      onSuggest: function (action, detail) { runLetterSuggestion(action, matter, detail); }
+    });
+  }
+
   // "New Document" opens the shared creation modal fixed to this workspace,
   // then hands the created file to the LANA File Editor.
+  // "Upload templates" (js/components/template-upload.js): several .docx
+  // templates at once; admins can share them with the whole firm.
+  function bindUploadTemplatesButton(matter) {
+    var button = document.getElementById('workspaceUploadTemplatesBtn');
+    if (!button) return;
+    if (!window.LanaTemplateUpload) { button.hidden = true; return; }
+    button.addEventListener('click', function () {
+      window.LanaTemplateUpload.open({
+        api: api,
+        matterId: matter && matter.matter_id,
+        isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
+        onDone: function () { refreshDrawerDocuments(matter.matter_id); },
+        // A new template's "Set up as engagement letter" opens setup here.
+        onSetup: function (documentId, filename) {
+          if (!window.LanaEngagementTemplateSetup) return;
+          window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: documentId, filename: filename || '' });
+        }
+      });
+    });
+  }
+
   function bindWorkspaceNewDocumentButton(matter) {
+    bindUploadTemplatesButton(matter);
     var button = document.getElementById('workspaceNewDocumentBtn');
     if (!button) return;
     button.addEventListener('click', function () {
@@ -2771,7 +2934,16 @@
       },
       // The Matter documents header already renders its own "Create with Doc
       // Studio" button, so suppress the component's duplicate one here.
-      enableDocStudio: false
+      enableDocStudio: false,
+      // Admins (system and org) set up template documents as engagement letters.
+      engagementSetup: {
+        available: function () { return !!(Lex.Auth && Lex.Auth.isAdmin()); },
+        open: function (fileId, file, displayName) {
+          if (!window.LanaEngagementTemplateSetup) return;
+          window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,
+            filename: displayName || (file ? (file.original_filename || file.filename || file.name || '') : '') });
+        }
+      }
     });
     openPendingArtifactDeepLink();
   }
@@ -2841,6 +3013,7 @@
     if (uploadProgress) uploadProgress.classList.remove('hidden');
 
     var successCount = 0;
+    var uploaded = [];
 
     for (var i = 0; i < fileArray.length; i += CONCURRENT_UPLOADS) {
       var batch = fileArray.slice(i, i + CONCURRENT_UPLOADS);
@@ -2849,6 +3022,7 @@
         if (uploadText) uploadText.textContent = 'Uploading ' + (fileIndex + 1) + '/' + fileArray.length + ': ' + file.name;
         return api.uploadDocument(file, matterId).then(function (result) {
           successCount++;
+          uploaded[fileIndex] = result;
           return result;
         }).catch(function (error) {
           Lex.Toast.error('Failed to upload ' + file.name + ': ' + error.message);
@@ -2868,6 +3042,17 @@
 
     if (successCount > 0) {
       Lex.Toast.success('Uploaded ' + successCount + ' document(s) - processing started');
+      // The new file opens beside its live processing steps (the rest stay in
+      // the list, each showing its steps when opened). A duplicate of a stored
+      // file made nothing new, so there is nothing to open.
+      var created = uploaded.filter(function (result) { return result && result.file_id && !result.skipped; });
+      if (created.length) {
+        // Uploaded together: the viewer shows a strip to move between them.
+        _navToFileViewer(created[0].file_id, created.map(function (result) {
+          return { id: result.file_id, name: result.filename || '' };
+        }));
+        return;
+      }
       await refreshDrawerDocuments(matterId);
     }
   }
@@ -2911,6 +3096,10 @@
         currentMatterData.documents = documents;
         currentMatterData.docPagination = pagination;
         currentMatterData.orphanedFiles = orphanedFiles;
+      }
+      if (_engagementNode && currentMatterData && currentMatterData.matter && _engagementMatterId === currentMatterData.matter.matter_id
+          && _engagementNode.isConnected) {
+        mountEngagementLetters(currentMatterData.matter, documents);
       }
 
       if (currentMatterData && currentMatterData.matter && getCurrentActiveTab() === 'documents') {
@@ -3467,32 +3656,6 @@
     }
   }
 
-  async function requestDocStudioSignatures(documentId, matterId) {
-    try {
-      var signerText = await Lex.Modal.prompt('Request Signatures', {
-        message: 'Enter signer names or emails separated by commas. Leave blank to create a signature request without named signers.',
-        label: 'Signers',
-        placeholder: 'jane@example.com, John Smith',
-        confirmText: 'Request Signatures'
-      });
-      if (signerText === null) return;
-      var signers = signerText.split(',')
-        .map(function (value) { return value.trim(); })
-        .filter(Boolean)
-        .map(function (value) {
-          return value.indexOf('@') !== -1 ? { email: value } : { name: value };
-        });
-      await docStudioApiPost('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/signatures', {
-        signers: signers,
-        notes: 'Signature workflow requested from the matter Documents tab.'
-      });
-      Lex.Toast.success('Signature workflow requested');
-      await refreshDrawerDocuments(matterId);
-    } catch (error) {
-      Lex.Toast.error(error.message || 'Failed to request signatures');
-    }
-  }
-
   async function updateDocStudioLegalReviewStatus(documentId, matterId, status) {
     try {
       await docStudioApiPatch('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/legal-review', {
@@ -3502,18 +3665,6 @@
       await refreshDrawerDocuments(matterId);
     } catch (error) {
       Lex.Toast.error(error.message || 'Failed to update legal review');
-    }
-  }
-
-  async function updateDocStudioSignatureStatus(documentId, matterId, status) {
-    try {
-      await docStudioApiPatch('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/signatures', {
-        status: status
-      });
-      Lex.Toast.success('Signature workflow updated');
-      await refreshDrawerDocuments(matterId);
-    } catch (error) {
-      Lex.Toast.error(error.message || 'Failed to update signature workflow');
     }
   }
 
@@ -3579,16 +3730,30 @@
     if (modal) modal.open = false;
   }
 
+  // Backend preview links are framed and opened only when they are the app's
+  // own Doc Studio page or on the configured API origin, and always as the
+  // parsed URL that passed the check (js/shared/safe-url.js). '' refuses.
+  function safeDocStudioUrl(url) {
+    var api = window.api;
+    return window.LanaSafeUrl ? window.LanaSafeUrl.safeDocStudioUrl(url, api && api.baseUrl) : '';
+  }
+
   function openDocStudioDocumentViewer(url, title, meta) {
+    var safeUrl = safeDocStudioUrl(url);
+    if (!safeUrl) {
+      docStudioDocumentState.activeUrl = null;
+      Lex.Toast.error('This Doc Studio preview link is not one LANA can open safely. Open the document from Doc Studio instead.');
+      return;
+    }
     var modal = document.getElementById('docStudioDocumentViewerModal');
     var frame = document.getElementById('docStudioDocumentViewerFrame');
     var titleEl = document.getElementById('docStudioViewerTitle');
     var metaEl = document.getElementById('docStudioViewerMeta');
-    docStudioDocumentState.activeUrl = url;
+    docStudioDocumentState.activeUrl = safeUrl;
     docStudioDocumentState.activeTitle = title || 'Generated document';
     if (titleEl) titleEl.textContent = docStudioDocumentState.activeTitle;
     if (metaEl) metaEl.textContent = meta || 'Generated by Doc Studio';
-    if (frame) frame.src = url;
+    if (frame) frame.src = safeUrl;
     if (modal) modal.open = true;
   }
 
@@ -3601,7 +3766,12 @@
 
   function openDocStudioDocumentInTab() {
     if (!docStudioDocumentState.activeUrl) return;
-    window.open(docStudioDocumentState.activeUrl, '_blank', 'noopener,noreferrer');
+    var safeUrl = safeDocStudioUrl(docStudioDocumentState.activeUrl);
+    if (!safeUrl) {
+      Lex.Toast.error('This Doc Studio preview link is not one LANA can open safely. Open the document from Doc Studio instead.');
+      return;
+    }
+    window.open(safeUrl, '_blank', 'noopener');
   }
 
   function buildDocStudioDocumentRequest(format, style, title, prompt, matterContext) {
@@ -4028,14 +4198,11 @@
   window.openDocxTemplateModal = openDocxTemplateModal;
   window.openCreateDocStudioDocumentModal = openCreateDocStudioDocumentModal;
   window.requestDocStudioLegalReview = requestDocStudioLegalReview;
-  window.requestDocStudioSignatures = requestDocStudioSignatures;
   window.updateDocStudioLegalReviewStatus = updateDocStudioLegalReviewStatus;
-  window.updateDocStudioSignatureStatus = updateDocStudioSignatureStatus;
 
   ['refreshDrawerDocuments', 'openDocxTemplateModal',
    'openCreateDocStudioDocumentModal', 'requestDocStudioLegalReview',
-   'requestDocStudioSignatures', 'updateDocStudioLegalReviewStatus',
-   'updateDocStudioSignatureStatus'].forEach(_trackGlobal);
+   'updateDocStudioLegalReviewStatus'].forEach(_trackGlobal);
 
   // =========================================================================
   // Conversations Tab
@@ -4135,18 +4302,13 @@
       : '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>';
     var pinColor = isPinned ? 'text-yellow-500 hover:text-yellow-600' : 'text-gray-400 hover:text-yellow-600';
 
-    // Safe attribute payload for the kebab. The ConversationActionsModal
-    // implements rename/archive/delete-permanent through the canonical
-    // conversation API. The title comes from user input so it MUST be escaped
-    // for both HTML-attribute context and JS-string-literal context.
-    var matterAttr = matterId ? "'" + escapeJsForHtmlAttr(matterId) + "'" : 'null';
-    var convIdAttr = escapeJsForHtmlAttr(conversationId);
-    var titleAttr = escapeJsForHtmlAttr(rawTitle);
-    var kebabOnClick = "event.stopPropagation(); " +
-      "if (typeof window.openConversationActionsModal === 'function') { " +
-      "window.openConversationActionsModal('" + convIdAttr + "', '" + titleAttr + "', " + matterAttr + ", " + (isPinned ? 'true' : 'false') + "); }";
+    // The kebab opens ConversationActionsModal (rename/archive/delete through
+    // the canonical conversation API). The title comes from user input; it
+    // travels as JSON data in the action's arguments, never as script.
+    var kebabAction = window.LanaDomActions.on('click', 'openConversationActionsModal',
+      [String(conversationId), String(rawTitle == null ? '' : rawTitle), matterId ? String(matterId) : null, Boolean(isPinned)], { stop: true });
 
-    return '<div data-thread-id="' + escapeHtml(conversationId) + '" onclick="NavigationHelpers.navigateToConversation(\'' + conversationId + '\', \'' + matterId + '\')" class="block bg-white border border-gray-200 hover:lex-border-accent hover:shadow-sm rounded-lg p-4 transition-all group cursor-pointer">' +
+    return '<div data-thread-id="' + escapeHtml(conversationId) + '"' + window.LanaDomActions.on('click', 'NavigationHelpers.navigateToConversation', [String(conversationId), String(matterId)]) + ' class="block bg-white border border-gray-200 hover:lex-border-accent hover:shadow-sm rounded-lg p-4 transition-all group cursor-pointer">' +
       '<div class="flex items-start gap-3">' +
         '<div class="w-10 h-10 bg-gradient-to-br lex-bg-accent rounded-lg flex items-center justify-center flex-shrink-0">' +
           '<svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
@@ -4160,10 +4322,10 @@
             msgCount +
           '</p>' +
         '</div>' +
-        '<button type="button" onclick="event.stopPropagation(); toggleConversationPin(\'' + matterId + '\', \'' + conversationId + '\', ' + (isPinned ? 'true' : 'false') + ')" class="' + pinColor + ' transition-colors flex-shrink-0 p-1" title="' + pinTitle + '" aria-label="' + pinTitle + '">' +
+        '<button type="button"' + window.LanaDomActions.on('click', 'toggleConversationPin', [String(matterId), String(conversationId), Boolean(isPinned)], { stop: true }) + ' class="' + pinColor + ' transition-colors flex-shrink-0 p-1" title="' + pinTitle + '" aria-label="' + pinTitle + '">' +
           pinSvg +
         '</button>' +
-        '<button type="button" onclick="' + kebabOnClick + '" class="text-gray-400 hover:text-gray-700 transition-colors flex-shrink-0 p-1 rounded hover:bg-gray-100" title="More actions — rename, archive, delete" aria-label="Conversation actions">' +
+        '<button type="button"' + kebabAction + ' class="text-gray-400 hover:text-gray-700 transition-colors flex-shrink-0 p-1 rounded hover:bg-gray-100" title="More actions — rename, archive, delete" aria-label="Conversation actions">' +
           '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
             '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"></path>' +
           '</svg>' +
@@ -4256,7 +4418,7 @@
       '<div class="space-y-4">' +
         '<div class="flex items-center justify-between">' +
           '<p class="text-sm text-gray-500">' + total + ' conversation' + (total !== 1 ? 's' : '') + '</p>' +
-          '<button onclick="createMatterConversation(\'' + matter.matter_id + '\')" class="inline-flex items-center gap-2 px-3 py-1.5 lex-bg-accent hover:lex-bg-accent text-white text-sm rounded-lg font-medium">' +
+          '<button' + window.LanaDomActions.on('click', 'createMatterConversation', [String(matter.matter_id)]) + ' class="inline-flex items-center gap-2 px-3 py-1.5 lex-bg-accent hover:lex-bg-accent text-white text-sm rounded-lg font-medium">' +
             '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
               '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>' +
             '</svg>' +
@@ -5286,7 +5448,7 @@
             '<p class="text-sm text-gray-500">' + lanaCount + ' LANA tasks, ' + externalCount + ' external tasks</p>' +
           '</div>' +
           '<div class="flex flex-wrap gap-2">' +
-            '<button onclick="openCreateTaskModal(\'' + matterId + '\')" class="px-4 py-2 lex-bg-accent text-white rounded-lg hover:lex-bg-accent transition-colors text-sm font-medium flex items-center gap-2">' +
+            '<button' + window.LanaDomActions.on('click', 'openCreateTaskModal', [String(matterId)]) + ' class="px-4 py-2 lex-bg-accent text-white rounded-lg hover:lex-bg-accent transition-colors text-sm font-medium flex items-center gap-2">' +
               '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>' +
               'Create Task' +
             '</button>' +
@@ -5329,11 +5491,11 @@
 
     var paginationHtml = totalPages > 1
       ? '<div class="bg-white border-2 border-t-0 ' + borderClass + ' rounded-b-lg px-3 py-2 flex items-center justify-between text-xs">' +
-          '<button onclick="changeKanbanPage(\'' + status + '\', ' + (pagination.page - 1) + ')" class="px-2 py-1 rounded ' + (hasPrevious ? 'lex-text-accent hover:bg-gray-50' : 'text-gray-300 cursor-not-allowed') + '" ' + (!hasPrevious ? 'disabled' : '') + '>' +
+          '<button' + window.LanaDomActions.on('click', 'changeKanbanPage', [String(status), (pagination.page - 1)]) + ' class="px-2 py-1 rounded ' + (hasPrevious ? 'lex-text-accent hover:bg-gray-50' : 'text-gray-300 cursor-not-allowed') + '" ' + (!hasPrevious ? 'disabled' : '') + '>' +
             '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>' +
           '</button>' +
           '<span class="text-gray-600">Page ' + formatNumber(pagination.page) + ' of ' + formatNumber(totalPages) + '</span>' +
-          '<button onclick="changeKanbanPage(\'' + status + '\', ' + (pagination.page + 1) + ')" class="px-2 py-1 rounded ' + (hasMore ? 'lex-text-accent hover:bg-gray-50' : 'text-gray-300 cursor-not-allowed') + '" ' + (!hasMore ? 'disabled' : '') + '>' +
+          '<button' + window.LanaDomActions.on('click', 'changeKanbanPage', [String(status), (pagination.page + 1)]) + ' class="px-2 py-1 rounded ' + (hasMore ? 'lex-text-accent hover:bg-gray-50' : 'text-gray-300 cursor-not-allowed') + '" ' + (!hasMore ? 'disabled' : '') + '>' +
             '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>' +
           '</button>' +
         '</div>'
@@ -5346,7 +5508,7 @@
           '<span class="px-2 py-0.5 text-xs font-medium ' + textClass + ' bg-white rounded-full">' + tasks.length + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="flex-1 bg-gray-50 border-x-2 border-b-2 ' + borderClass + ' rounded-b-lg overflow-y-auto p-3 space-y-3" data-status="' + status + '" ondrop="handleKanbanDrop(event, \'' + status + '\')" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)">' +
+      '<div class="flex-1 bg-gray-50 border-x-2 border-b-2 ' + borderClass + ' rounded-b-lg overflow-y-auto p-3 space-y-3" data-status="' + status + '"' + window.LanaDomActions.on('drop', 'handleKanbanDrop', [window.LanaDomActions.EVENT, String(status)]) + '' + window.LanaDomActions.on('dragover', 'handleKanbanDragOver', [window.LanaDomActions.EVENT]) + '' + window.LanaDomActions.on('dragleave', 'handleKanbanDragLeave', [window.LanaDomActions.EVENT]) + '>' +
         taskCardsHtml +
       '</div>' +
       paginationHtml +
@@ -5380,7 +5542,7 @@
   // The "..." menu shown on hover over a LANA task card.
   function _kanbanTaskMenuHtml(task) {
     var items = LanaBoardWorkItems.taskMenuItems(task);
-    return '<div class="kanban-card__menu" onclick="event.stopPropagation()">' +
+    return '<div class="kanban-card__menu"' + window.LanaDomActions.on('click', null, [], { stop: true }) + '>' +
       '<lex-dropdown-btn floating icon="more-horizontal" icon-only variant="ghost" align="end" aria-label="Task actions"' +
         ' data-board-task-menu="' + escapeHtml(String(task.id)) + '" options="' + escapeHtml(JSON.stringify(items)) + '"></lex-dropdown-btn>' +
     '</div>';
@@ -5388,7 +5550,7 @@
 
   function _kanbanSubtaskMenuHtml(item) {
     var items = LanaBoardWorkItems.subtaskMenuItems(item);
-    return '<div class="kanban-card__menu" onclick="event.stopPropagation()">' +
+    return '<div class="kanban-card__menu"' + window.LanaDomActions.on('click', null, [], { stop: true }) + '>' +
       '<lex-dropdown-btn floating icon="more-horizontal" icon-only variant="ghost" align="end" aria-label="Subtask actions"' +
         ' data-board-subtask-menu="' + escapeHtml(item.id) + '" data-parent-task-id="' + escapeHtml(item.parent_id) + '"' +
         ' options="' + escapeHtml(JSON.stringify(items)) + '"></lex-dropdown-btn>' +
@@ -5401,7 +5563,7 @@
       ? '<div class="flex items-center gap-1 text-xs text-gray-500 mt-2">' + formatDueDate(item.due_date) + '</div>'
       : '';
     return '<div class="kanban-card kanban-card--has-menu bg-white border border-gray-200 rounded-lg p-3 shadow-sm hover:shadow-md transition-all cursor-move" draggable="true" ' + dataAttr +
-      ' ondragstart="handleKanbanDragStart(event)" ondragend="handleKanbanDragEnd(event)" onclick="openTaskQuickView(\'' + escapeHtml(item.parent_id) + '\')">' +
+      '' + window.LanaDomActions.on('dragstart', 'handleKanbanDragStart', [window.LanaDomActions.EVENT]) + '' + window.LanaDomActions.on('dragend', 'handleKanbanDragEnd', [window.LanaDomActions.EVENT]) + '' + window.LanaDomActions.on('click', 'openTaskQuickView', [String(item.parent_id)]) + '>' +
       _kanbanSubtaskMenuHtml(item) +
       _kanbanTitleHtml(item.title) +
       _kanbanCapsulesHtml('Subtask', item.priority || 'normal') +
@@ -5440,7 +5602,7 @@
     var taskDataAttr = 'data-task-id="' + task.id + '" data-task-status="' + escapeHtml(task.status) + '"';
 
     var hasMenu = isLana && task.editable !== false;
-    return '<div class="kanban-card' + (hasMenu ? ' kanban-card--has-menu' : '') + ' bg-white border border-gray-200 rounded-lg p-3 shadow-sm hover:shadow-md transition-all ' + (isLana ? 'cursor-move' : 'cursor-default') + '" draggable="' + isLana + '" ' + taskDataAttr + ' ondragstart="handleKanbanDragStart(event)" ondragend="handleKanbanDragEnd(event)" onclick="openTaskQuickView(\'' + task.id + '\')">' +
+    return '<div class="kanban-card' + (hasMenu ? ' kanban-card--has-menu' : '') + ' bg-white border border-gray-200 rounded-lg p-3 shadow-sm hover:shadow-md transition-all ' + (isLana ? 'cursor-move' : 'cursor-default') + '" draggable="' + isLana + '" ' + taskDataAttr + '' + window.LanaDomActions.on('dragstart', 'handleKanbanDragStart', [window.LanaDomActions.EVENT]) + '' + window.LanaDomActions.on('dragend', 'handleKanbanDragEnd', [window.LanaDomActions.EVENT]) + '' + window.LanaDomActions.on('click', 'openTaskQuickView', [String(task.id)]) + '>' +
       (hasMenu ? _kanbanTaskMenuHtml(task) : '') +
       _kanbanTitleHtml(task.title || task.task_name || '') +
       _kanbanCapsulesHtml(isLana ? 'Task' : '', task.priority || 'normal', externalBadge) +
@@ -5727,7 +5889,7 @@
         '<div class="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">' +
           '<div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between">' +
             '<h3 class="text-lg font-semibold text-gray-900">' + title + '</h3>' +
-            '<button onclick="closeTaskReadonlyModal()" class="text-gray-400 hover:text-gray-600">' +
+            '<button' + window.LanaDomActions.on('click', 'closeTaskReadonlyModal', []) + ' class="text-gray-400 hover:text-gray-600">' +
               '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>' +
             '</button>' +
           '</div>' +
@@ -5743,7 +5905,7 @@
             notesHtml +
           '</div>' +
           '<div class="px-6 py-4 border-t border-gray-200 flex justify-end">' +
-            '<button onclick="closeTaskReadonlyModal()" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg font-medium transition-colors">Close</button>' +
+            '<button' + window.LanaDomActions.on('click', 'closeTaskReadonlyModal', []) + ' class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg font-medium transition-colors">Close</button>' +
           '</div>' +
         '</div>' +
       '</div>';
@@ -5816,6 +5978,18 @@
   // =========================================================================
   // Contact Modal Handlers
   // =========================================================================
+
+  // A letter's missing person: link a contact the firm already has, with the
+  // letter's role (the client as primary); creating a new one is the fallback.
+  function addLetterContact(matterId, role) {
+    var picker = window.ContactSearchModal;
+    if (!picker || typeof picker.open !== 'function') { openAddContactModal(matterId); return; }
+    picker.open(matterId, {
+      role: role,
+      isPrimary: role === 'client',
+      onCreateNew: function () { openAddContactModal(matterId); }
+    });
+  }
 
   function openAddContactModal(matterId) {
     var modal = document.getElementById('contactModal');
@@ -6017,11 +6191,11 @@
           '</div>' +
           connectorNote +
           '<div class="flex justify-end gap-3 pt-6 border-t border-gray-200">' +
-            '<button onclick="confirmDeleteContact(\'' + escapeHtml(contact.id) + '\', \'' + escapeHtml(displayName) + '\')" class="px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg font-medium transition-colors flex items-center gap-2">' +
+            '<button' + window.LanaDomActions.on('click', 'confirmDeleteContact', [String(contact.id), String(displayName)]) + ' class="px-4 py-2 text-red-600 bg-red-50 hover:bg-red-100 rounded-lg font-medium transition-colors flex items-center gap-2">' +
               '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>' +
               'Delete Contact' +
             '</button>' +
-            '<button onclick="openEditContactModal(\'' + escapeHtml(contact.id) + '\')" class="px-4 py-2 lex-bg-accent hover:lex-bg-accent text-white rounded-lg font-medium transition-colors flex items-center gap-2">' +
+            '<button' + window.LanaDomActions.on('click', 'openEditContactModal', [String(contact.id)]) + ' class="px-4 py-2 lex-bg-accent hover:lex-bg-accent text-white rounded-lg font-medium transition-colors flex items-center gap-2">' +
               '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>' +
               'Edit Contact' +
             '</button>' +
@@ -6240,10 +6414,10 @@
     if (isWorkspace) {
       linkedMattersActions =
         '<div class="flex items-center gap-1">' +
-          '<button onclick="openCreateLinkModal(\'' + matter.matter_id + '\', true)" class="inline-flex items-center justify-center w-6 h-6 text-white rounded lex-bg-accent hover:lex-bg-accent transition-colors" title="Link Existing Matter">' +
+          '<button' + window.LanaDomActions.on('click', 'openCreateLinkModal', [String(matter.matter_id), true]) + ' class="inline-flex items-center justify-center w-6 h-6 text-white rounded lex-bg-accent hover:lex-bg-accent transition-colors" title="Link Existing Matter">' +
             '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>' +
           '</button>' +
-          '<button onclick="openCreateMatterDrawer(\'' + matter.matter_id + '\')" class="inline-flex items-center justify-center w-6 h-6 text-white rounded lex-bg-accent hover:lex-bg-accent transition-colors" title="Create New Matter">' +
+          '<button' + window.LanaDomActions.on('click', 'openCreateMatterDrawer', [String(matter.matter_id)]) + ' class="inline-flex items-center justify-center w-6 h-6 text-white rounded lex-bg-accent hover:lex-bg-accent transition-colors" title="Create New Matter">' +
             '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>' +
           '</button>' +
         '</div>';
@@ -6254,11 +6428,11 @@
       if (isWorkspace) {
         emptyContent +=
           '<div class="flex items-center justify-center gap-2 pb-2">' +
-            '<button onclick="openCreateLinkModal(\'' + matter.matter_id + '\', true)" class="px-3 py-1.5 lex-bg-accent hover:lex-bg-accent text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1">' +
+            '<button' + window.LanaDomActions.on('click', 'openCreateLinkModal', [String(matter.matter_id), true]) + ' class="px-3 py-1.5 lex-bg-accent hover:lex-bg-accent text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1">' +
               '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>' +
               'Link Matter' +
             '</button>' +
-            '<button onclick="openCreateMatterDrawer(\'' + matter.matter_id + '\')" class="px-3 py-1.5 lex-bg-accent hover:lex-bg-accent text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1">' +
+            '<button' + window.LanaDomActions.on('click', 'openCreateMatterDrawer', [String(matter.matter_id)]) + ' class="px-3 py-1.5 lex-bg-accent hover:lex-bg-accent text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1">' +
               '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>' +
               'New Matter' +
             '</button>' +
@@ -6353,7 +6527,7 @@
       : '';
 
     var actionBtn = canDelete
-      ? '<button onclick="deleteLinkConfirm(\'' + escapeHtml(linkId) + '\', \'' + escapeHtml(linkedName) + '\')" class="flex-shrink-0 text-red-500 hover:text-red-700 p-1 rounded transition-colors" title="Remove link">' +
+      ? '<button' + window.LanaDomActions.on('click', 'deleteLinkConfirm', [String(linkId), String(linkedName)]) + ' class="flex-shrink-0 text-red-500 hover:text-red-700 p-1 rounded transition-colors" title="Remove link">' +
           '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>' +
         '</button>'
       : '<span class="flex-shrink-0 text-gray-300 p-1" title="' + (isReadOnly ? 'System-generated link' : 'Link ID missing') + '">' +
@@ -6362,7 +6536,7 @@
 
     return '<div class="bg-white border border-gray-200 hover:lex-border-accent rounded-lg p-2 flex items-center justify-between gap-2 transition-all">' +
       '<div class="flex-1 min-w-0">' +
-        '<button onclick="refreshCurrentMatter()" class="text-xs font-medium lex-text-accent hover:lex-text-accent truncate block">' + escapeHtml(linkedName) + '</button>' +
+        '<button' + window.LanaDomActions.on('click', 'refreshCurrentMatter', []) + ' class="text-xs font-medium lex-text-accent hover:lex-text-accent truncate block">' + escapeHtml(linkedName) + '</button>' +
         '<span class="text-xs text-gray-400 font-mono">' + escapeHtml(linkedId || '') + '</span>' +
         metaLine +
       '</div>' +
@@ -6763,8 +6937,6 @@
     var clientName = matter.client_name || (matter.client && matter.client.name) || '';
     var matterName = matter.name || matter.matter_name || 'Untitled Matter';
     var status = matter.status || 'Active';
-    // Escape single quotes in name for onclick attribute: no regex — use split/join
-    var safeName = matterName.split("'").join('&apos;');
 
     var pinIcon = isPinned
       ? '<svg class="w-4 h-4 text-yellow-500 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>'
@@ -6772,7 +6944,7 @@
 
     var statusClass = status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-700';
 
-    return '<button type="button" onclick="selectLinkMatter(\'' + escapeHtml(matter.matter_id) + '\', \'' + safeName + '\', \'' + escapeHtml(matter.matter_type) + '\')" class="w-full text-left px-4 py-3 hover:bg-gray-50 border-b border-gray-100 last:border-b-0 transition-colors">' +
+    return '<button type="button"' + window.LanaDomActions.on('click', 'selectLinkMatter', [String(matter.matter_id), String(matterName), String(matter.matter_type)]) + ' class="w-full text-left px-4 py-3 hover:bg-gray-50 border-b border-gray-100 last:border-b-0 transition-colors">' +
       '<div class="flex items-start gap-2">' +
         pinIcon +
         '<div class="flex-1 min-w-0">' +
@@ -6981,11 +7153,54 @@
       if (dropdown) {
         dropdown.options = optionsList;
         dropdown.value = selectedUserId || currentUserId || '';
+        taskAssigneeInitial = dropdown.value;
+        showTaskAssigneeNotice(null);
+        if (!dropdown.dataset.accessCheck) {
+          dropdown.dataset.accessCheck = '1';
+          dropdown.addEventListener('lex-change', checkTaskAssigneeAccess);
+        }
       }
     } catch (err) {
       console.error('Failed to load users for task assignment:', err);
       Lex.Toast.error('Failed to load users');
     }
+  }
+
+  // The assignee's access to the matter (js/shared/task-assignee-access.js):
+  // the server says whether saving also shares the matter with them, and
+  // the form says so before the person saves.
+  var taskAssigneeInitial = '';
+  var taskAssigneeCheck = 0;
+  function showTaskAssigneeNotice(notice) {
+    var box = document.getElementById('taskAssigneeAccessNotice');
+    if (!box) return;
+    box.replaceChildren();
+    box.hidden = !notice;
+    if (!notice) return;
+    var line = document.createElement('lex-text');
+    line.setAttribute('tag', 'p');
+    line.setAttribute('size', 'body-sm');
+    line.setAttribute('variant', notice.blocking ? 'danger' : 'secondary');
+    line.setAttribute('icon', notice.blocking ? 'alert-triangle' : 'info');
+    line.textContent = notice.text;
+    box.appendChild(line);
+  }
+  async function checkTaskAssigneeAccess() {
+    var access = window.LanaTaskAssigneeAccess;
+    var dropdown = document.getElementById('taskAssignedTo');
+    var next = dropdown ? dropdown.value : '';
+    var check = ++taskAssigneeCheck;
+    if (!access || !currentTaskMatterId || !access.needsCheck(taskAssigneeInitial, next)) { showTaskAssigneeNotice(null); return; }
+    try {
+      var answer = await api.getTaskAssigneeAccess(currentTaskMatterId, next);
+      if (check === taskAssigneeCheck) showTaskAssigneeNotice(access.noticeFor(answer));
+    } catch (err) {
+      console.warn('Could not check the assignee access:', err);
+      if (check === taskAssigneeCheck) showTaskAssigneeNotice(null);
+    }
+  }
+  function taskSavedMessage(base, response) {
+    return window.LanaTaskAssigneeAccess ? window.LanaTaskAssigneeAccess.savedMessage(base, response) : base;
   }
 
   function setTaskModalMode(isEdit) {
@@ -7262,7 +7477,7 @@
 
       closeTaskModal();
       if (!generateSuggestions) {
-        Lex.Toast.success('Task created');
+        Lex.Toast.success(taskSavedMessage('Task created.', createdResponse));
       } else if (suggestionState && suggestionState.status === 'failed') {
         Lex.Toast.error('Task created, but LANA could not start suggestions. You can add subtasks yourself.');
       } else {
@@ -7317,8 +7532,8 @@
     setTaskButtonsBusy(document.getElementById('taskSubmitBtn'), 'Updating...');
 
     try {
-      await api.updateTask(taskId, taskData);
-      Lex.Toast.success('Task updated successfully');
+      var updatedResponse = await api.updateTask(taskId, taskData);
+      Lex.Toast.success(taskSavedMessage('Task updated.', updatedResponse));
       var modal = document.getElementById('taskModal');
       if (modal) modal.open = false;
       await refreshCurrentMatter();
@@ -7427,7 +7642,7 @@
             'value="' + escapeAttr(item.title || '') + '" ' +
             'style="flex:1;">' +
           '</lex-input>' +
-          '<button type="button" onclick="removeTaskPlanItem(' + idx + ')" ' +
+          '<button type="button"' + window.LanaDomActions.on('click', 'removeTaskPlanItem', [idx]) + ' ' +
             'class="p-2 text-gray-400 hover:text-red-600 transition-colors" title="Remove item">' +
             '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
               '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>' +
@@ -7595,13 +7810,16 @@
     var listEl = document.getElementById('sharedWithDrawerList');
     if (!listEl) return;
 
+    var MAd = window.LanaMatterAssignee;
     var html = '';
-    if (permissions.length === 0) {
-      html = '<p class="text-sm text-gray-500 text-center py-4">No one has been shared access yet.</p>';
+    var drawerRows = permissions.map(function (p, i) { return { p: p, i: i }; })
+      .filter(function (row) { return !(MAd && MAd.isAssignee(currentMatterData.matter, row.p && (row.p.user_id || row.p.id))); });
+    if (drawerRows.length === 0) {
+      html = '<p class="text-sm text-gray-500 text-center py-4">No watchers yet.</p>';
     } else {
       html = '<div class="flex items-center flex-wrap gap-2">';
-      for (var di = 0; di < permissions.length; di++) {
-        html += buildUserChip(permissions[di], di);
+      for (var di = 0; di < drawerRows.length; di++) {
+        html += buildUserChip(drawerRows[di].p, drawerRows[di].i);
       }
       html += '</div>';
     }
@@ -7695,7 +7913,8 @@
         var rows = '';
         for (var ri = 0; ri < filteredUsers.length; ri++) {
           var usr = filteredUsers[ri];
-          var isChecked = sharedUserIds.indexOf(usr.id) !== -1;
+          var isAssignedUser = !!(window.LanaMatterAssignee && window.LanaMatterAssignee.isAssignee((currentMatterData && currentMatterData.matter) || matter, usr.id));
+          var isChecked = isAssignedUser || sharedUserIds.indexOf(usr.id) !== -1;
           var fullName = ((usr.first_name || '') + ' ' + (usr.last_name || '')).trim();
           var displayName = fullName || usr.email || '';
           var initials = ((usr.first_name ? usr.first_name[0] : '') + (usr.last_name ? usr.last_name[0] : '')).toUpperCase() || (usr.email ? usr.email[0].toUpperCase() : 'U');
@@ -7713,7 +7932,7 @@
 
           rows +=
             '<label class="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 cursor-pointer border-b border-gray-100 last:border-b-0">' +
-              '<input type="checkbox" name="shareUser" value="' + escapeHtml(usr.id) + '"' + (isChecked ? ' checked' : '') +
+              '<input type="checkbox" name="shareUser" value="' + escapeHtml(usr.id) + '"' + (isChecked ? ' checked' : '') + (isAssignedUser ? ' disabled data-ma-assignee title="Assigned to this matter, so they keep access"' : '') +
                 ' class="w-4 h-4 lex-text-accent border-gray-300 rounded lex-ring-focus focus:ring-2"/>' +
               '<div class="flex-1 min-w-0">' +
                 '<div class="flex items-center gap-2">' +
@@ -7721,7 +7940,7 @@
                     '<span class="text-xs font-medium lex-text-accent">' + escapeHtml(initials) + '</span>' +
                   '</div>' +
                   '<div class="min-w-0 flex-1">' +
-                    '<p class="text-sm font-medium text-gray-900 truncate">' + escapeHtml(displayName) + '</p>' +
+                    '<p class="text-sm font-medium text-gray-900 truncate">' + escapeHtml(displayName) + (isAssignedUser ? ' <span class="ma-tag">Assigned</span>' : '') + '</p>' +
                     '<p class="text-xs text-gray-500 truncate">' + escapeHtml(usr.email || '') + '</p>' +
                   '</div>' +
                 '</div>' +
@@ -7742,7 +7961,7 @@
             shareSection.style.opacity = '0.5';
             shareSection.style.pointerEvents = 'none';
             var cbs = document.querySelectorAll('input[name="shareUser"]');
-            for (var ci = 0; ci < cbs.length; ci++) cbs[ci].checked = false;
+            for (var ci = 0; ci < cbs.length; ci++) { if (!cbs[ci].hasAttribute('data-ma-assignee')) cbs[ci].checked = false; }
           } else {
             shareSection.style.opacity = '1';
             shareSection.style.pointerEvents = 'auto';
@@ -7871,8 +8090,11 @@
       // Step 3: Reconcile user sharing
       var newUserIds = visibility === 'organization' ? [] : selectedUsers;
 
+      // The assigned person keeps access (the server refuses to unshare them).
+      var shareMatter = currentMatterData && currentMatterData.matter;
       for (var ri = 0; ri < currentUserIds.length; ri++) {
         var uid = currentUserIds[ri];
+        if (window.LanaMatterAssignee && window.LanaMatterAssignee.isAssignee(shareMatter, uid)) continue;
         if (newUserIds.indexOf(uid) === -1) {
           await api.removeMatterShare(matterId, uid).catch(function (err) {
             console.warn('Failed to remove share for user', uid, err);
@@ -8080,7 +8302,7 @@
           '<p class="text-xs text-gray-500 mt-1">' + escapeHtml(subtitle) + '</p>' +
           '<p class="text-xs text-gray-400 mt-1">ID: ' + escapeHtml(item.external_id || '') + '</p>' +
         '</div>' +
-        '<button onclick="linkConnectorData(\'' + escapeHtml(item.id) + '\')" ' +
+        '<button' + window.LanaDomActions.on('click', 'linkConnectorData', [String(item.id)]) + ' ' +
           'class="ml-4 flex-shrink-0 inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-md text-white lex-bg-accent hover:lex-bg-accent focus:outline-none focus:ring-2 focus:ring-offset-2 lex-ring-focus">' +
           '<svg class="-ml-0.5 mr-1 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
             '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>' +
@@ -8376,9 +8598,13 @@
   // Custom Fields Modal (adapted from workspace.js lines 9942-10385)
   // =========================================================================
 
+  function matterFieldsClient() {
+    return new MatterFieldsAPIClient(api);
+  }
+
   /**
    * Open the edit custom fields modal for a matter.
-   * Loads matter data, populates state, renders modal.
+   * Loads the org field definitions and this matter's values, renders modal.
    * @param {string} matterId - The matter ID
    */
   async function openEditCustomFieldsModal(matterId) {
@@ -8389,52 +8615,24 @@
     }
 
     currentEditFieldsMatter = matterId;
+    var openSeq = ++customFieldsOpenSeq;
 
-    var matter = window.currentViewedMatter;
-
-    if (!matter || matter.matter_id !== matterId) {
-      try {
-        var result = await api.getMatter(matterId, { bustCache: true });
-
-        if (result && result.error) {
-          console.error('[openEditCustomFieldsModal] API error:', result.error);
-          Lex.Toast.error(result.error.message || 'Failed to load matter details');
-          return;
-        }
-
-        if (result && result.matter) {
-          matter = result.matter;
-          window.currentViewedMatter = matter;
-        } else {
-          console.error('[openEditCustomFieldsModal] Invalid API response:', result);
-          Lex.Toast.error('Failed to load matter details');
-          return;
-        }
-      } catch (error) {
-        console.error('[openEditCustomFieldsModal] Error loading matter:', error);
-        Lex.Toast.error(error.message || 'Failed to load matter details');
-        return;
-      }
+    // This matter's attached fields and their values (typed matter fields).
+    var loaded;
+    try {
+      loaded = await matterFieldsClient().loadDrawer(matterId);
+    } catch (error) {
+      if (openSeq !== customFieldsOpenSeq) return;
+      console.error('[openEditCustomFieldsModal] Error loading custom fields:', error);
+      Lex.Toast.error(LanaMatterFields.errorMessage(error));
+      return;
     }
-
-    customFieldDefinitions = [];
-    customFieldValues = [];
-
-    if (matter && matter.metadata && matter.metadata.custom_field_definitions && Array.isArray(matter.metadata.custom_field_definitions)) {
-      customFieldDefinitions = JSON.parse(JSON.stringify(matter.metadata.custom_field_definitions));
-    }
-
-    if (matter && matter.metadata && matter.metadata.custom_fields && Array.isArray(matter.metadata.custom_fields)) {
-      customFieldValues = JSON.parse(JSON.stringify(matter.metadata.custom_fields));
-    }
-
-    // Initialize values for fields that do not have them yet
-    customFieldDefinitions.forEach(function (def) {
-      var hasValue = customFieldValues.some(function (v) { return v.key === def.key; });
-      if (!hasValue) {
-        customFieldValues.push({ key: def.key, value: def.default_value || '' });
-      }
-    });
+    // The drawer was opened again (another matter) while this load waited.
+    if (openSeq !== customFieldsOpenSeq || currentEditFieldsMatter !== matterId) return;
+    customFieldsBaseline = loaded;
+    var drawerState = LanaMatterFields.cloneState(customFieldsBaseline);
+    customFieldDefinitions = drawerState.definitions;
+    customFieldValues = drawerState.values;
 
     renderCustomFieldsModal();
 
@@ -8465,6 +8663,10 @@
     currentEditFieldsMatter = null;
     customFieldDefinitions = [];
     customFieldValues = [];
+    customFieldsBaseline = null;
+    customFieldsLibrary = null;
+    customFieldsLibrarySearch = null;
+    customFieldsOpenSeq++;
   }
 
   /**
@@ -8474,11 +8676,19 @@
   function bindCustomFieldSelects(container) {
     if (container.dataset.customFieldSelectsBound === 'true') return;
     container.dataset.customFieldSelectsBound = 'true';
+    // The picker's search box: ask the server (debounced) so every library
+    // field is reachable, not only the first page.
+    container.addEventListener('input', function (e) {
+      var picker = e.target && e.target.closest ? e.target.closest('lex-select[data-library-pick]') : null;
+      if (picker && customFieldsLibrarySearch) customFieldsLibrarySearch.query(e.target.value || '');
+    });
     container.addEventListener('lex-change', function (e) {
       var target = e.target;
       if (!target || !target.dataset) return;
       var value = e.detail ? e.detail.value : target.value;
-      if (target.dataset.fieldDefIndex !== undefined) {
+      if (target.dataset.libraryPick !== undefined) {
+        useLibraryField(value);
+      } else if (target.dataset.fieldDefIndex !== undefined) {
         updateFieldDefinition(Number(target.dataset.fieldDefIndex), target.dataset.fieldDefProp, value);
       } else if (target.dataset.fieldValueKey !== undefined) {
         updateFieldValue(target.dataset.fieldValueKey, value);
@@ -8495,46 +8705,62 @@
     if (!container) return;
     bindCustomFieldSelects(container);
 
+    var pickerHtml = '';
+    if (customFieldsLibrary) {
+      var libraryOptions = LanaMatterFields.libraryOptions(customFieldsLibrary,
+        { definitions: customFieldDefinitions });
+      pickerHtml =
+        '<div class="mb-4 p-4 rounded-lg border border-gray-200">' +
+          '<label class="block text-xs font-medium text-gray-700 mb-1">Use an existing field</label>' +
+          (libraryOptions.length
+            ? '<lex-select size="sm" searchable="true" data-library-pick="true"' +
+                ' placeholder="Search your field library"' +
+                ' options="' + escapeHtml(JSON.stringify(libraryOptions)) + '"></lex-select>'
+            : '<p class="text-sm text-gray-500">Your field library is empty. Create a new field instead.</p>') +
+          '<p class="mt-2 text-xs text-gray-500">Adding a field here uses it on this matter only. Other matters keep their own fields.</p>' +
+        '</div>';
+    }
+
     if (customFieldDefinitions.length === 0) {
-      container.innerHTML =
+      container.innerHTML = pickerHtml +
         '<div class="text-center py-8 text-gray-500">' +
           '<svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
             '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>' +
           '</svg>' +
-          '<p class="mt-2 text-sm">No custom fields yet. Click "Add Field" to create one.</p>' +
+          '<p class="mt-2 text-sm">No custom fields on this matter yet. Create a new field, or use one from your library.</p>' +
         '</div>';
       return;
     }
 
-    var html = '<div class="space-y-4">';
+    var html = pickerHtml + '<div class="space-y-4">';
+
+    var canManageLibrary = !!(customFieldsBaseline && customFieldsBaseline.canManageLibrary);
 
     for (var i = 0; i < customFieldDefinitions.length; i++) {
       var def = customFieldDefinitions[i];
+      // A library field's name, required flag and options apply to every
+      // matter using it: read only unless this person manages the library.
+      var lockProps = !!def.id && !canManageLibrary;
+      var libraryNote = !def.id ? '' : (canManageLibrary
+        ? '<p class="mb-3 text-xs text-gray-500">Changes apply to every matter using this field.</p>'
+        : '<p class="mb-3 text-xs text-gray-500">Library field. Ask an admin to change its name, required setting or options.</p>');
       var valueObj = null;
       for (var j = 0; j < customFieldValues.length; j++) {
         if (customFieldValues[j].key === def.key) { valueObj = customFieldValues[j]; break; }
       }
       var currentValue = valueObj ? valueObj.value : (def.default_value || '');
 
-      var selectTypeOptions = [
-        { value: 'text', label: 'Text' },
-        { value: 'textarea', label: 'Long text' },
-        { value: 'number', label: 'Number' },
-        { value: 'currency', label: 'Currency' },
-        { value: 'date', label: 'Date' },
-        { value: 'datetime', label: 'Date and time' },
-        { value: 'boolean', label: 'Yes/No' },
-        { value: 'select', label: 'Dropdown' }
-      ];
+      var selectTypeOptions = LanaMatterFields.typeOptions(def);
 
       var optionsRowHtml = '';
-      if (def.type === 'select') {
+      if (LanaMatterFields.hasOptions(def.type)) {
         var optionsJoined = (def.options || []).join(', ');
         optionsRowHtml =
           '<div class="mb-3">' +
             '<label class="block text-xs font-medium text-gray-700 mb-1">Dropdown Options (comma-separated)</label>' +
             '<input type="text" value="' + escapeHtml(optionsJoined) + '"' +
-              ' onchange="updateFieldDefinition(' + i + ', \'options\', this.value.split(\',\').map(function(s){return s.trim();}).filter(function(s){return s;}))"' +
+              (lockProps ? ' readonly' : '') +
+              window.LanaDomActions.on('change', 'updateFieldOptions', [i, window.LanaDomActions.VALUE]) +
               ' placeholder="e.g., Active, Pending, Closed"' +
               ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />' +
           '</div>';
@@ -8542,24 +8768,28 @@
 
       html +=
         '<div class="p-4 bg-gray-50 rounded-lg border border-gray-200">' +
+          libraryNote +
           '<div class="grid grid-cols-12 gap-3 mb-3">' +
             '<div class="col-span-3">' +
               '<label class="block text-xs font-medium text-gray-700 mb-1">Field Key</label>' +
               '<input type="text" value="' + escapeHtml(def.key || '') + '"' +
-                ' onchange="updateFieldDefinition(' + i + ', \'key\', this.value)"' +
+                (def.id ? ' readonly title="A saved field key cannot change"' : '') +
+                '' + window.LanaDomActions.on('change', 'updateFieldDefinition', [i, 'key', window.LanaDomActions.VALUE]) + '' +
                 ' placeholder="e.g., case_number"' +
                 ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />' +
             '</div>' +
             '<div class="col-span-4">' +
               '<label class="block text-xs font-medium text-gray-700 mb-1">Display Name</label>' +
               '<input type="text" value="' + escapeHtml(def.display_name || '') + '"' +
-                ' onchange="updateFieldDefinition(' + i + ', \'display_name\', this.value)"' +
+                (lockProps ? ' readonly' : '') +
+                '' + window.LanaDomActions.on('change', 'updateFieldDefinition', [i, 'display_name', window.LanaDomActions.VALUE]) + '' +
                 ' placeholder="e.g., Case Number"' +
                 ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />' +
             '</div>' +
             '<div class="col-span-2">' +
               '<label class="block text-xs font-medium text-gray-700 mb-1">Type</label>' +
               '<lex-select size="sm" data-field-def-index="' + i + '" data-field-def-prop="type"' +
+                (def.id ? ' disabled="true" title="A saved field type cannot change"' : '') +
                 ' options="' + escapeHtml(JSON.stringify(selectTypeOptions)) + '"' +
                 ' value="' + escapeHtml(def.type || 'text') + '"></lex-select>' +
             '</div>' +
@@ -8567,13 +8797,14 @@
               '<label class="block text-xs font-medium text-gray-700 mb-1">Required</label>' +
               '<label class="flex items-center px-3 py-2">' +
                 '<input type="checkbox"' + (def.required ? ' checked' : '') +
-                  ' onchange="updateFieldDefinition(' + i + ', \'required\', this.checked)"' +
+                  (lockProps ? ' disabled' : '') +
+                  '' + window.LanaDomActions.on('change', 'updateFieldDefinition', [i, 'required', window.LanaDomActions.CHECKED]) + '' +
                   ' class="rounded border-gray-300 lex-text-accent lex-ring-focus" />' +
                 '<span class="ml-2 text-sm text-gray-700">Yes</span>' +
               '</label>' +
             '</div>' +
             '<div class="col-span-1 flex items-end">' +
-              '<button onclick="removeCustomField(' + i + ')"' +
+              '<button' + window.LanaDomActions.on('click', 'removeCustomField', [i]) + '' +
                 ' class="p-2 text-red-600 hover:text-red-800 hover:bg-red-100 rounded-md transition-colors" title="Remove field">' +
                 '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
                   '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>' +
@@ -8604,17 +8835,17 @@
     var key = escapeHtml(def.key || '');
     var displayName = escapeHtml(def.display_name || def.key || '');
 
-    switch (def.type) {
-      case 'textarea':
-        return '<textarea onchange="updateFieldValue(\'' + key + '\', this.value)"' +
-          ' placeholder="Enter ' + displayName + '" rows="3"' +
-          ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus">' +
-          escapeHtml(currentValue || '') + '</textarea>';
+    if (LanaMatterFields.isReadOnlyValue(def.type)) {
+      return '<p class="text-sm text-gray-500">' +
+        escapeHtml(currentValue === '' || currentValue == null ? 'Not set' : JSON.stringify(currentValue)) +
+        '</p>';
+    }
 
+    switch (def.type) {
       case 'number':
         return '<input type="number" value="' + escapeHtml(currentValue || '') + '"' +
-          ' onchange="updateFieldValue(\'' + key + '\', this.value)"' +
-          ' placeholder="Enter ' + displayName + '"' +
+          '' + window.LanaDomActions.on('change', 'updateFieldValue', [String(def.key || ''), window.LanaDomActions.VALUE]) + '' +
+          ' placeholder="' + escapeHtml(LanaMatterFields.placeholderFor(def)) + '"' +
           ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />';
 
       case 'currency':
@@ -8623,25 +8854,20 @@
             '<span class="text-gray-500 sm:text-sm">$</span>' +
           '</div>' +
           '<input type="number" step="0.01" value="' + escapeHtml(currentValue || '') + '"' +
-            ' onchange="updateFieldValue(\'' + key + '\', this.value)"' +
-            ' placeholder="0.00"' +
+            '' + window.LanaDomActions.on('change', 'updateFieldValue', [String(def.key || ''), window.LanaDomActions.VALUE]) + '' +
+            ' placeholder="' + escapeHtml(def.default_value != null && def.default_value !== '' ? LanaMatterFields.placeholderFor(def) : '0.00') + '"' +
             ' class="w-full pl-7 pr-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />' +
         '</div>';
 
       case 'date':
         return '<input type="date" value="' + escapeHtml(currentValue || '') + '"' +
-          ' onchange="updateFieldValue(\'' + key + '\', this.value)"' +
-          ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />';
-
-      case 'datetime':
-        return '<input type="datetime-local" value="' + escapeHtml(currentValue || '') + '"' +
-          ' onchange="updateFieldValue(\'' + key + '\', this.value)"' +
+          '' + window.LanaDomActions.on('change', 'updateFieldValue', [String(def.key || ''), window.LanaDomActions.VALUE]) + '' +
           ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />';
 
       case 'boolean':
         return '<label class="flex items-center px-3 py-2">' +
           '<input type="checkbox"' + (currentValue === true || currentValue === 'true' ? ' checked' : '') +
-            ' onchange="updateFieldValue(\'' + key + '\', this.checked)"' +
+            '' + window.LanaDomActions.on('change', 'updateFieldValue', [String(def.key || ''), window.LanaDomActions.CHECKED]) + '' +
             ' class="rounded border-gray-300 lex-text-accent lex-ring-focus" />' +
           '<span class="ml-2 text-sm text-gray-700">' + displayName + '</span>' +
         '</label>';
@@ -8658,13 +8884,70 @@
           ' options="' + escapeHtml(JSON.stringify(selectOptions)) + '"' +
           ' value="' + escapeHtml(currentValue == null ? '' : String(currentValue)) + '"></lex-select>';
 
+      case 'multiselect':
+        var multiOptions = (def.options || []).map(function (opt) { return { value: String(opt), label: String(opt) }; });
+        return '<lex-select size="sm" multiple="true" data-field-value-key="' + key + '"' +
+          ' placeholder="' + escapeHtml('Select ' + (def.display_name || def.key || '')) + '"' +
+          ' options="' + escapeHtml(JSON.stringify(multiOptions)) + '"' +
+          ' value="' + escapeHtml(JSON.stringify(Array.isArray(currentValue) ? currentValue : [])) + '"></lex-select>';
+
       case 'text':
       default:
         return '<input type="text" value="' + escapeHtml(currentValue || '') + '"' +
-          ' onchange="updateFieldValue(\'' + key + '\', this.value)"' +
-          ' placeholder="Enter ' + displayName + '"' +
+          '' + window.LanaDomActions.on('change', 'updateFieldValue', [String(def.key || ''), window.LanaDomActions.VALUE]) + '' +
+          ' placeholder="' + escapeHtml(LanaMatterFields.placeholderFor(def)) + '"' +
           ' class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:ring-2 lex-ring-focus lex-border-focus" />';
     }
+  }
+
+  /**
+   * Open the "Use an existing field" picker over the organization library.
+   */
+  async function openCustomFieldLibrary() {
+    if (!currentEditFieldsMatter) return;
+    var matterId = currentEditFieldsMatter;
+    try {
+      customFieldsLibrary = await matterFieldsClient().searchLibrary(matterId, '');
+    } catch (error) {
+      console.error('[openCustomFieldLibrary] Error:', error);
+      Lex.Toast.error(LanaMatterFields.errorMessage(error));
+      return;
+    }
+    if (currentEditFieldsMatter !== matterId) return;
+    customFieldsLibrarySearch = LanaMatterFields.createLibrarySearch({
+      search: function (q) { return matterFieldsClient().searchLibrary(matterId, q); },
+      onResults: function (response) {
+        if (currentEditFieldsMatter !== matterId || !customFieldsLibrary) return;
+        customFieldsLibrary = response;
+        // Update the open picker in place so the search box keeps focus.
+        var picker = document.querySelector('#customFieldsContainer lex-select[data-library-pick]');
+        if (picker) {
+          picker.options = LanaMatterFields.libraryOptions(response, { definitions: customFieldDefinitions });
+        }
+      }
+    });
+    renderCustomFieldsModal();
+  }
+
+  /**
+   * Add the library field chosen in the picker; it is attached to this
+   * matter when the drawer is saved.
+   * @param {string} definitionId
+   */
+  function useLibraryField(definitionId) {
+    var defs = (customFieldsLibrary && customFieldsLibrary.data && customFieldsLibrary.data.definitions) || [];
+    var picked = null;
+    for (var i = 0; i < defs.length; i++) {
+      if (defs[i].id === definitionId) { picked = defs[i]; break; }
+    }
+    if (!picked) return;
+    var next = LanaMatterFields.addLibraryField(
+      { definitions: customFieldDefinitions, values: customFieldValues }, picked);
+    customFieldDefinitions = next.definitions;
+    customFieldValues = next.values;
+    customFieldsLibrary = null;
+    customFieldsLibrarySearch = null;
+    renderCustomFieldsModal();
   }
 
   /**
@@ -8737,6 +9020,23 @@
    * @param {number} index - Definition index to remove
    */
   function removeCustomField(index) {
+    var def = customFieldDefinitions[index];
+    var saved = def && def.id && customFieldsBaseline && customFieldsBaseline.definitions.some(function (d) { return d.id === def.id; });
+    if (saved) {
+      Lex.Modal.confirm(
+        'Remove field from this matter',
+        '"' + escapeHtml(def.display_name || def.key) + '" will be removed from this matter when you save. ' +
+          'It stays in your field library and on any other matter that uses it. ' +
+          'This matter\'s value is kept and comes back if you add the field again.',
+        function () { dropCustomField(index); },
+        { variant: 'danger', confirmText: 'Remove' }
+      );
+      return;
+    }
+    dropCustomField(index);
+  }
+
+  function dropCustomField(index) {
     if (customFieldDefinitions[index]) {
       var key = customFieldDefinitions[index].key;
       customFieldDefinitions.splice(index, 1);
@@ -8757,28 +9057,6 @@
    */
   async function saveCustomFields() {
     try {
-      var validDefinitions = customFieldDefinitions.filter(function (def) {
-        return def.key && def.key.trim() !== '' && def.display_name && def.display_name.trim() !== '';
-      });
-
-      if (validDefinitions.length === 0 && customFieldDefinitions.length > 0) {
-        Lex.Toast.error('Please fill in Key and Display Name for all fields');
-        return;
-      }
-
-      // Check for duplicate keys — NO regex, use string compare
-      var keys = validDefinitions.map(function (f) { return f.key.toLowerCase().trim(); });
-      var duplicates = keys.filter(function (k, idx) { return keys.indexOf(k) !== idx; });
-      if (duplicates.length > 0) {
-        Lex.Toast.error('Duplicate field keys: ' + duplicates.join(', '));
-        return;
-      }
-
-      var definitionKeys = validDefinitions.map(function (d) { return d.key; });
-      var validValues = customFieldValues.filter(function (v) {
-        return definitionKeys.indexOf(v.key) !== -1;
-      });
-
       if (!currentEditFieldsMatter) {
         Lex.Toast.error('Matter ID not found');
         return;
@@ -8786,10 +9064,20 @@
 
       var matterId = currentEditFieldsMatter;
 
-      await api.put('/api/v1/matters/' + matterId + '/settings', {
-        custom_field_definitions: validDefinitions,
-        custom_fields: validValues
-      });
+      try {
+        await matterFieldsClient().saveDrawer(matterId, customFieldsBaseline,
+          { definitions: customFieldDefinitions, values: customFieldValues });
+      } catch (saveError) {
+        console.error('[saveCustomFields] Error:', saveError);
+        if (saveError.baseline) {
+          // Part of the save may have landed; diff the next try against the server.
+          customFieldsBaseline = saveError.baseline;
+          LanaMatterFields.adoptIds({ definitions: customFieldDefinitions }, customFieldsBaseline);
+          renderCustomFieldsModal();
+        }
+        Lex.Toast.error(saveError.userMessage || LanaMatterFields.errorMessage(saveError));
+        return;
+      }
 
       Lex.Toast.success('Custom fields updated successfully!');
       closeEditCustomFieldsModal();
@@ -8819,13 +9107,18 @@
   window.renderCustomFieldsModal = renderCustomFieldsModal;
   window.addCustomField = addCustomField;
   window.updateFieldDefinition = updateFieldDefinition;
+  // Dropdown options typed as "a, b, c" (comma-separated, blanks dropped).
+  window.LanaDomActions.register('updateFieldOptions', function (index, text) {
+    updateFieldDefinition(index, 'options', String(text || '').split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; }));
+  });
   window.updateFieldValue = updateFieldValue;
   window.removeCustomField = removeCustomField;
+  window.openCustomFieldLibrary = openCustomFieldLibrary;
   window.saveCustomFields = saveCustomFields;
 
   ['openEditCustomFieldsModal', 'closeEditCustomFieldsModal', 'renderCustomFieldsModal',
    'addCustomField', 'updateFieldDefinition', 'updateFieldValue',
-   'removeCustomField', 'saveCustomFields'].forEach(_trackGlobal);
+   'removeCustomField', 'saveCustomFields', 'openCustomFieldLibrary'].forEach(_trackGlobal);
 
   // =========================================================================
   // Custom Fields Section — dock panel rendering
@@ -8834,7 +9127,7 @@
 
   /**
    * Render the custom fields section inside the dock details panel.
-   * Reads definitions and values from matter.metadata and builds the
+   * Reads this matter's typed field values (label and type ride along) and builds the
    * collapsible section with an edit button.
    * @param {Object} matter - The current matter object
    */
@@ -8848,15 +9141,23 @@
       return;
     }
 
-    var customFieldDefs = (matter.metadata && matter.metadata.custom_field_definitions) || [];
-    var customFieldVals = (matter.metadata && matter.metadata.custom_fields) || [];
+    var seq = ++customFieldsSectionSeq;
+    var fieldsToDisplay = [];
+    try {
+      fieldsToDisplay = LanaMatterFields.displayFields(await matterFieldsClient().listValues(matter.matter_id));
+    } catch (error) {
+      console.warn('[renderCustomFieldsSection] Could not load custom field values:', error && error.message);
+    }
+    // A newer render (another matter, or a refresh) started while this one waited.
+    if (seq !== customFieldsSectionSeq) return;
 
     // Build lookup maps
     var defsMap = {};
-    customFieldDefs.forEach(function (def) { defsMap[def.key] = def; });
-
     var valuesMap = {};
-    customFieldVals.forEach(function (field) { valuesMap[field.key] = field.value; });
+    fieldsToDisplay.forEach(function (field) {
+      defsMap[field.key] = { display_name: field.displayName, type: field.type };
+      valuesMap[field.key] = field.value;
+    });
 
     function isValidValue(value) {
       if (value === null || value === undefined || value === '') return false;
@@ -8866,20 +9167,6 @@
       }
       return true;
     }
-
-    var fieldsToDisplay = [];
-
-    customFieldDefs.forEach(function (def) {
-      var value = valuesMap[def.key];
-      if (isValidValue(value)) {
-        fieldsToDisplay.push({
-          key: def.key,
-          displayName: def.display_name || def.key,
-          value: value,
-          type: def.type
-        });
-      }
-    });
 
     // Legacy shadow_table data
     if (matter.shadow_table && typeof matter.shadow_table === 'object') {
@@ -8923,7 +9210,7 @@
       }
       html += '</dl>';
       if (fieldsToDisplay.length > 6) {
-        html += '<button onclick="openCustomFieldsDrawer()" class="mt-2 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (fieldsToDisplay.length - 6) + ' more</button>';
+        html += '<button' + window.LanaDomActions.on('click', 'openCustomFieldsDrawer', []) + ' class="mt-2 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium cursor-pointer lex-bg-neutral lex-text-neutral transition-all hover:shadow-sm">+' + (fieldsToDisplay.length - 6) + ' more</button>';
       }
     }
     html += '</lex-card>';
@@ -8942,20 +9229,11 @@
   }
 
   function buildCustomFieldRow(field) {
-    var displayValue;
-    if (field.type === 'currency' && field.value !== null && field.value !== undefined && field.value !== '') {
-      var numVal = parseFloat(field.value);
-      if (!isNaN(numVal)) {
-        displayValue = '$' + numVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      } else {
-        displayValue = formatFieldValue(field.value);
-      }
-    } else {
-      displayValue = formatFieldValue(field.value);
-    }
+    // Values are user and AI written: always escaped (LanaMatterFields.displayHtml).
     return '<div class="flex justify-between">' +
       '<dt class="text-gray-500">' + escapeHtml(field.displayName) + '</dt>' +
-      '<dd class="text-gray-900 text-right max-w-[180px] truncate" title="' + escapeHtml(String(field.value)) + '">' + displayValue + '</dd>' +
+      '<dd class="text-gray-900 text-right max-w-[180px] truncate" title="' + escapeHtml(LanaMatterFields.displayText(field)) + '">' +
+        LanaMatterFields.displayHtml(field) + '</dd>' +
     '</div>';
   }
 
@@ -9090,7 +9368,7 @@
             '</div>' +
           '</div>' +
           '<div class="mt-3">' +
-            '<lex-btn onclick="generateMatterIntelligence(\'' + matter.matter_id + '\')" variant="lana" size="sm">Generate insights</lex-btn>' +
+            '<lex-btn' + window.LanaDomActions.on('click', 'generateMatterIntelligence', [String(matter.matter_id)]) + ' variant="lana" size="sm">Generate insights</lex-btn>' +
           '</div>';
       } else if (!hasContent) {
         // Profile exists but empty
@@ -9106,7 +9384,7 @@
             '</div>' +
           '</div>' +
           '<div class="mt-3">' +
-            '<lex-btn onclick="generateMatterIntelligence(\'' + matter.matter_id + '\')" variant="lana" size="sm">Regenerate insights</lex-btn>' +
+            '<lex-btn' + window.LanaDomActions.on('click', 'generateMatterIntelligence', [String(matter.matter_id)]) + ' variant="lana" size="sm">Regenerate insights</lex-btn>' +
           '</div>';
       } else {
         // Has content — render brand voice + themes
@@ -9242,7 +9520,7 @@
                   '<p class="text-xs text-gray-500 mt-0.5">Could not generate matter intelligence. Please try again.</p>' +
                 '</div>' +
               '</div>' +
-              '<button onclick="generateMatterIntelligence(\'' + matterId + '\')"' +
+              '<button' + window.LanaDomActions.on('click', 'generateMatterIntelligence', [String(matterId)]) + '' +
                 ' class="inline-flex items-center gap-1.5 px-4 py-2 lex-bg-accent hover:lex-bg-accent text-white text-sm rounded-lg font-medium transition-colors shadow-sm flex-shrink-0 ml-4">' +
                 '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
                   '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>' +
@@ -9291,7 +9569,7 @@
           }
           throw new Error('Session expired');
         }
-        throw new Error('Failed to download: ' + response.status);
+        throw new Error(await window.LanaFileContentErrors.failureMessage(response, 'Failed to download: ' + response.status));
       }
 
       var blob = await response.blob();
@@ -9318,7 +9596,14 @@
    * @param {string} contentType - MIME type
    * @param {number} fileSize - File size in bytes
    */
+  // The preview's object URL, revoked when the next preview opens.
+  var viewerObjectUrl = null;
+
   async function viewOrphanedDocument(storageKey, fileName, contentType, fileSize) {
+    if (viewerObjectUrl) {
+      URL.revokeObjectURL(viewerObjectUrl);
+      viewerObjectUrl = null;
+    }
     var matterId = currentMatterData ? currentMatterData.matter_id : null;
 
     var viewerModal = document.getElementById('documentViewerModal');
@@ -9373,7 +9658,6 @@
       }
 
       var blob = await response.blob();
-      var objectUrl = URL.createObjectURL(blob);
 
       if (viewerLoading) viewerLoading.classList.add('hidden');
 
@@ -9381,9 +9665,11 @@
       var lowerName = (fileName || '').toLowerCase();
 
       if (type.indexOf('image/') === 0) {
-        if (viewerImage) { viewerImage.src = objectUrl; viewerImage.classList.remove('hidden'); }
+        if (viewerImage) { viewerObjectUrl = URL.createObjectURL(blob); viewerImage.src = viewerObjectUrl; viewerImage.classList.remove('hidden'); }
       } else if (type === 'application/pdf') {
-        if (viewerIframe) { viewerIframe.src = objectUrl; viewerIframe.classList.remove('hidden'); }
+        // Retyped as PDF: the blob takes the response's type, and HTML or SVG
+        // bytes would run script in this unsandboxed frame.
+        if (viewerIframe) { viewerObjectUrl = URL.createObjectURL(window.LanaPreviewFrame.pdfBlob(blob)); viewerIframe.src = viewerObjectUrl; viewerIframe.classList.remove('hidden'); }
       } else if (type.indexOf('csv') !== -1 || lowerName.indexOf('.csv') !== -1) {
         var csvText = await blob.text();
         if (typeof renderCSVTable === 'function') renderCSVTable(csvText);
@@ -9421,7 +9707,8 @@
                 "table => table.docx-table"
               ]
             });
-            if (viewerDocx) { viewerDocx.innerHTML = result.value; viewerDocx.classList.remove('hidden'); }
+            // A DOCX can carry javascript: links and handlers: sanitize first.
+            if (viewerDocx) { viewerDocx.innerHTML = window.LanaSafeHtml.sanitize(result.value); viewerDocx.classList.remove('hidden'); }
           } else {
             if (viewerError) viewerError.classList.remove('hidden');
             var errMsg = document.getElementById('viewerErrorMsg');
@@ -9498,13 +9785,16 @@
    * Navigate to the dedicated file viewer page with referrer context.
    * @param {string} fileId
    */
-  function _navToFileViewer(fileId) {
+  // extraParams: { review: 'insights' } opens the document's Insights panel.
+  function _navToFileViewer(fileId, uploads, extraParams) {
     var params = Lex.Nav.getParams();
     var matterId = params.get('id') || '';
     var referrer = 'workspace-details.html?id=' + encodeURIComponent(matterId);
+    var context = { referrer: referrer };
+    if (uploads && uploads.length > 1) context.uploads = uploads;
     Lex.Nav.go('file-viewer.html', {
-      params: { id: fileId },
-      context: { referrer: referrer }
+      params: Object.assign({ id: fileId }, extraParams || {}),
+      context: context
     });
   }
 
@@ -9551,8 +9841,77 @@
     var practiceEl = document.getElementById('detailPracticeArea');
     if (practiceEl) practiceEl.value = matter.practice_area || '';
 
+    // Assigned to: shown only when the server sends the assignee fields.
+    var assigneeRow = document.getElementById('detailAssigneeRow');
+    if (assigneeRow) {
+      var MA = window.LanaMatterAssignee;
+      var showsAssignee = !!(MA && MA.known(matter));
+      assigneeRow.hidden = !showsAssignee;
+      var assignee = showsAssignee ? MA.assigneeOf(matter) : null;
+      setEditAssignee(assignee ? assignee.id : '', assignee ? assignee.name : '');
+    }
+
     modal.open = true;
   }
+
+  // ── Assigned to (js/shared/matter-assignee.js) ──
+  // One person is assigned; the server shares the matter with them and
+  // sends them a notification. The picker lists people the matter is
+  // shared with first.
+  function setEditAssignee(userId, name) {
+    var idEl = document.getElementById('detailAssigneeId');
+    var nameEl = document.getElementById('detailAssigneeName');
+    var meBtn = document.getElementById('detailAssigneeMe');
+    var me = api.user && api.user.id ? String(api.user.id) : '';
+    if (idEl) idEl.value = userId || '';
+    if (nameEl) nameEl.textContent = userId ? (name || 'Someone at your firm') : 'Nobody yet';
+    if (meBtn) meBtn.hidden = !me || String(userId || '') === me;
+    var clearBtn = document.getElementById('detailAssigneeClear');
+    if (clearBtn) clearBtn.hidden = !userId;
+  }
+
+  function pickMatterAssignee(matter, onPick) {
+    if (!window.UserPickerModal || typeof window.UserPickerModal.open !== 'function') {
+      Lex.Toast.error('The list of people could not be opened. Reload the page and try again.');
+      return;
+    }
+    window.UserPickerModal.open({
+      heading: 'Assign this matter',
+      footerHint: 'They get access to this matter and a notification.',
+      matterId: matter && matter.matter_id,
+      onSelect: function (userId, label) { onPick(userId, label); }
+    });
+  }
+
+  // Assign straight from the page (Information card, letter suggestion).
+  async function assignMatterTo(matter, userId) {
+    var MA = window.LanaMatterAssignee;
+    var body = MA ? MA.changeBody(matter, userId) : null;
+    if (!body || !matter || !matter.matter_id) return;
+    try {
+      await api.updateMatter(matter.matter_id, body);
+      Lex.Toast.success(body.assigned_to_user_id ? 'Matter assigned' : 'Matter unassigned');
+      await refreshCurrentMatter();
+    } catch (error) {
+      console.error('[assignMatterTo] Error:', error);
+      Lex.Toast.error(MA.errorText(error));
+    }
+  }
+
+  function changeMatterAssignee() {
+    var matter = currentMatterData && currentMatterData.matter;
+    if (!matter) return;
+    pickMatterAssignee(matter, function (userId) { assignMatterTo(matter, userId); });
+  }
+  window.changeMatterAssignee = changeMatterAssignee;
+
+  // Nobody assigned; the previous assignee keeps access and gets a notice.
+  function clearMatterAssignee() {
+    var matter = currentMatterData && currentMatterData.matter;
+    if (!matter) return;
+    assignMatterTo(matter, '');
+  }
+  window.clearMatterAssignee = clearMatterAssignee;
 
   function openMatterDescriptionEditor() {
     if (!currentMatterData || !currentMatterData.matter) {
@@ -9617,6 +9976,12 @@
       if (practiceArea) {
         payload.metadata = { practice_area: practiceArea };
       }
+      var assigneeRowEl = document.getElementById('detailAssigneeRow');
+      var assigneeIdEl = document.getElementById('detailAssigneeId');
+      if (window.LanaMatterAssignee && assigneeRowEl && !assigneeRowEl.hidden && assigneeIdEl) {
+        var assigneeChange = window.LanaMatterAssignee.changeBody(currentMatterData && currentMatterData.matter, assigneeIdEl.value);
+        if (assigneeChange) Object.assign(payload, assigneeChange);
+      }
 
       await api.updateMatter(matterId, payload);
 
@@ -9628,7 +9993,8 @@
       await refreshCurrentMatter();
     } catch (error) {
       console.error('[saveEditMatter] Error:', error);
-      Lex.Toast.error(error.message || 'Failed to update matter');
+      var MAe = window.LanaMatterAssignee;
+      Lex.Toast.error(MAe && MAe.ERROR_TEXT[MAe.errorCode(error)] ? MAe.errorText(error) : (error.message || 'Failed to update matter'));
     }
   }
 
@@ -9644,6 +10010,22 @@
       cancelBtn.onclick = function () {
         var modal = document.getElementById('detailMatterModal');
         if (modal) modal.open = false;
+      };
+    }
+    var changeBtn = document.getElementById('detailAssigneeChange');
+    if (changeBtn) {
+      changeBtn.onclick = function () {
+        pickMatterAssignee(currentMatterData && currentMatterData.matter, function (userId, label) { setEditAssignee(userId, label); });
+      };
+    }
+    var clearBtn = document.getElementById('detailAssigneeClear');
+    if (clearBtn) {
+      clearBtn.onclick = function () { setEditAssignee('', ''); };
+    }
+    var meBtn = document.getElementById('detailAssigneeMe');
+    if (meBtn) {
+      meBtn.onclick = function () {
+        if (api.user && api.user.id) setEditAssignee(String(api.user.id), 'You (' + userDisplayLabel(api.user) + ')');
       };
     }
   }
@@ -9859,7 +10241,7 @@
               '</div>' +
               '<div class="flex items-center gap-3">' +
                 '<div class="flex gap-2">' + connectorBadges + '</div>' +
-                '<button onclick="showManualConnectModal(\'' + matter.matter_id + '\')"' +
+                '<button' + window.LanaDomActions.on('click', 'showManualConnectModal', [String(matter.matter_id)]) + '' +
                   ' class="inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-md lex-text-accent bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 lex-ring-focus">' +
                   '<svg class="-ml-0.5 mr-1.5 h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
                     '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>' +
@@ -9883,7 +10265,7 @@
           '<div class="space-y-3">' +
             '<div class="flex items-center justify-between">' +
               '<h4 class="text-lg font-semibold text-gray-900">' + escapeHtml(entityLabel) + ' (' + records.length + ')</h4>' +
-              '<button onclick="toggleEntityGroup(\'' + entityType + '\')" class="text-sm lex-text-accent hover:lex-text-accent">' +
+              '<button' + window.LanaDomActions.on('click', 'toggleEntityGroup', [String(entityType)]) + ' class="text-sm lex-text-accent hover:lex-text-accent">' +
                 '<span id="toggle-' + entityType + '">Collapse All</span>' +
               '</button>' +
             '</div>' +
@@ -9964,7 +10346,7 @@
               '<span>' + timeAgo(record.created_at) + '</span>' +
             '</div>' +
           '</div>' +
-          '<button onclick="toggleConnectorDetails(\'' + detailsId + '\')" class="lex-text-accent hover:lex-text-accent p-1" title="Toggle details">' +
+          '<button' + window.LanaDomActions.on('click', 'toggleConnectorDetails', [String(detailsId)]) + ' class="lex-text-accent hover:lex-text-accent p-1" title="Toggle details">' +
             '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
               '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>' +
             '</svg>' +
@@ -10129,11 +10511,11 @@
           '</div>' +
         '</div>' +
         '<div class="flex flex-col gap-2 flex-shrink-0">' +
-          '<button onclick="showApprovePendingMatchModal(\'' + id + '\', \'' + matterId + '\')"' +
+          '<button' + window.LanaDomActions.on('click', 'showApprovePendingMatchModal', [String(id), String(matterId)]) + '' +
             ' class="px-3 py-1.5 bg-green-600 text-white text-xs font-medium rounded hover:bg-green-700 transition-colors" title="Approve this match">' +
             'Approve' +
           '</button>' +
-          '<button onclick="showDeclinePendingMatchModal(\'' + id + '\', \'' + matterId + '\')"' +
+          '<button' + window.LanaDomActions.on('click', 'showDeclinePendingMatchModal', [String(id), String(matterId)]) + '' +
             ' class="px-3 py-1.5 bg-gray-200 text-gray-700 text-xs font-medium rounded hover:bg-gray-300 transition-colors" title="Decline this match">' +
             'Decline' +
           '</button>' +
@@ -10197,8 +10579,8 @@
               ' class="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 lex-ring-focus"' +
               ' placeholder="E.g., Wrong client, Different matter, Incorrect data..."></textarea>' +
             '<div class="mt-6 flex gap-3 justify-end">' +
-              '<button onclick="closeDeclineMatchModal()" class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200">Cancel</button>' +
-              '<button onclick="confirmDeclinePendingMatch(\'' + matchId + '\', \'' + matterId + '\')" class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700">Decline Match</button>' +
+              '<button' + window.LanaDomActions.on('click', 'closeDeclineMatchModal', []) + ' class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-md hover:bg-gray-200">Cancel</button>' +
+              '<button' + window.LanaDomActions.on('click', 'confirmDeclinePendingMatch', [String(matchId), String(matterId)]) + ' class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700">Decline Match</button>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -10330,7 +10712,7 @@
 
     // Section 1: Learned Document Types
     var typesHtml = buildDocumentTypesContent(docGenState.documentTypes);
-    var analyzeBtn = '<span onclick="event.stopPropagation(); analyzeDocumentStructure()" class="text-xs font-medium px-2 py-1 rounded cursor-pointer transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">Analyze Documents</span>';
+    var analyzeBtn = '<span' + window.LanaDomActions.on('click', 'analyzeDocumentStructure', [], { stop: true }) + ' class="text-xs font-medium px-2 py-1 rounded cursor-pointer transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">Analyze Documents</span>';
     var typesBadge = docGenState.documentTypes.length > 0
       ? '<span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded-full" style="background: var(--lex-bg-accent-muted); color: var(--lex-text-accent)">' + docGenState.documentTypes.length + '</span>'
       : '';
@@ -10342,7 +10724,7 @@
 
     // Section 2: Template Sets
     var setsHtml = buildTemplateSetsContent(docGenState.templateSets);
-    var createSetBtn = '<span onclick="event.stopPropagation(); openTemplateSetModal()" class="text-xs font-medium px-2 py-1 rounded cursor-pointer transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">Create Set</span>';
+    var createSetBtn = '<span' + window.LanaDomActions.on('click', 'openTemplateSetModal', [], { stop: true }) + ' class="text-xs font-medium px-2 py-1 rounded cursor-pointer transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">Create Set</span>';
     var setsBadge = docGenState.templateSets.length > 0
       ? '<span class="ml-2 text-xs font-medium px-1.5 py-0.5 rounded-full" style="background: var(--lex-bg-accent-muted); color: var(--lex-text-accent)">' + docGenState.templateSets.length + '</span>'
       : '';
@@ -10459,10 +10841,10 @@
         '<p class="text-xs text-gray-500 mb-3">' + docCount + ' document' + (docCount !== 1 ? 's' : '') + '</p>' +
         (s.description ? '<p class="text-xs text-gray-400 mb-3 line-clamp-2">' + escapeHtml(s.description) + '</p>' : '') +
         '<div class="flex items-center gap-2 flex-wrap">' +
-          '<button onclick="manageSetDocuments(\'' + s.id + '\', \'' + escapeHtml(s.name) + '\')" class="text-xs font-medium px-2 py-1 rounded transition-colors text-blue-700 bg-blue-50 hover:bg-blue-100">Documents</button>' +
-          '<button onclick="editTemplateSet(\'' + s.id + '\')" class="text-xs font-medium px-2 py-1 rounded transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">Edit</button>' +
-          '<button onclick="analyzeTemplateSet(\'' + s.id + '\')" class="text-xs font-medium px-2 py-1 rounded transition-colors text-gray-600 bg-gray-100 hover:bg-gray-200">Analyze</button>' +
-          '<button onclick="deleteTemplateSet(\'' + s.id + '\')" class="text-xs font-medium px-2 py-1 rounded transition-colors text-red-600 bg-red-50 hover:bg-red-100">Delete</button>' +
+          '<button' + window.LanaDomActions.on('click', 'manageSetDocuments', [String(s.id), String(s.name)]) + ' class="text-xs font-medium px-2 py-1 rounded transition-colors text-blue-700 bg-blue-50 hover:bg-blue-100">Documents</button>' +
+          '<button' + window.LanaDomActions.on('click', 'editTemplateSet', [String(s.id)]) + ' class="text-xs font-medium px-2 py-1 rounded transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">Edit</button>' +
+          '<button' + window.LanaDomActions.on('click', 'analyzeTemplateSet', [String(s.id)]) + ' class="text-xs font-medium px-2 py-1 rounded transition-colors text-gray-600 bg-gray-100 hover:bg-gray-200">Analyze</button>' +
+          '<button' + window.LanaDomActions.on('click', 'deleteTemplateSet', [String(s.id)]) + ' class="text-xs font-medium px-2 py-1 rounded transition-colors text-red-600 bg-red-50 hover:bg-red-100">Delete</button>' +
         '</div>' +
       '</div>';
     }
@@ -10495,7 +10877,7 @@
       }
     }
 
-    return '<form id="docGenForm" onsubmit="submitDocGeneration(event)" class="space-y-4">' +
+    return '<form id="docGenForm"' + window.LanaDomActions.on('submit', 'submitDocGeneration', [window.LanaDomActions.EVENT]) + ' class="space-y-4">' +
       '<div>' +
         '<label class="block text-sm font-medium text-gray-700 mb-1">Document Type</label>' +
         '<lex-select id="dgDocType" searchable required placeholder="Select document type" options="' + escapeHtml(JSON.stringify(docTypeOptions)) + '" value=""></lex-select>' +
@@ -10512,7 +10894,7 @@
       '<div>' +
         '<label class="block text-sm font-medium text-gray-700 mb-1">Custom Variables</label>' +
         '<div id="dgCustomVars" class="space-y-2"></div>' +
-        '<button type="button" onclick="addDocGenCustomVar()" class="mt-2 text-xs font-medium px-2 py-1 rounded transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">+ Add Variable</button>' +
+        '<button type="button"' + window.LanaDomActions.on('click', 'addDocGenCustomVar', []) + ' class="mt-2 text-xs font-medium px-2 py-1 rounded transition-colors" style="color: var(--lex-text-accent); background: var(--lex-bg-accent-muted)">+ Add Variable</button>' +
       '</div>' +
       '<div class="flex items-center gap-2">' +
         '<input type="checkbox" id="dgStream" checked class="rounded border-gray-300">' +
@@ -10535,7 +10917,7 @@
     row.innerHTML =
       '<input type="text" placeholder="Variable name" class="flex-1 px-2 py-1.5 border border-gray-300 rounded text-sm" data-var-key="' + idx + '">' +
       '<input type="text" placeholder="Value" class="flex-1 px-2 py-1.5 border border-gray-300 rounded text-sm" data-var-val="' + idx + '">' +
-      '<button type="button" onclick="removeDocGenCustomVar(' + idx + ')" class="text-gray-400 hover:text-red-500 p-1">' +
+      '<button type="button"' + window.LanaDomActions.on('click', 'removeDocGenCustomVar', [idx]) + ' class="text-gray-400 hover:text-red-500 p-1">' +
         '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>' +
       '</button>';
     container.appendChild(row);
@@ -10698,17 +11080,17 @@
 
       overlay = document.createElement('div');
       overlay.id = 'tsDocOverlay';
-      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--lex-modal-overlay);display:flex;align-items:center;justify-content:center;';
 
       var panel = document.createElement('div');
-      panel.style.cssText = 'background:white;border-radius:12px;width:90%;max-width:640px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);';
+      panel.style.cssText = 'background:var(--lex-bg-elevated);border-radius:12px;width:90%;max-width:640px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--lex-shadow-xl);';
 
       // Header
       var header = document.createElement('div');
-      header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #e5e7eb;';
-      header.innerHTML = '<div><h3 style="font-size:16px;font-weight:600;color:#111827;">Documents in ' + escapeHtml(setName) + '</h3>' +
-        '<p style="font-size:12px;color:#6b7280;margin-top:2px;">' + docs.length + ' document' + (docs.length !== 1 ? 's' : '') + '</p></div>' +
-        '<button id="tsDocCloseBtn" style="padding:4px;border-radius:6px;border:none;background:none;cursor:pointer;color:#6b7280;" title="Close">' +
+      header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--lex-border-default);';
+      header.innerHTML = '<div><h3 style="font-size:16px;font-weight:600;color:var(--lex-text-primary);">Documents in ' + escapeHtml(setName) + '</h3>' +
+        '<p style="font-size:12px;color:var(--lex-text-secondary);margin-top:2px;">' + docs.length + ' document' + (docs.length !== 1 ? 's' : '') + '</p></div>' +
+        '<button id="tsDocCloseBtn" style="padding:4px;border-radius:6px;border:none;background:none;cursor:pointer;color:var(--lex-text-secondary);" title="Close">' +
           '<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>' +
         '</button>';
       panel.appendChild(header);
@@ -10718,7 +11100,7 @@
       listContainer.style.cssText = 'flex:1;overflow-y:auto;padding:12px 20px;';
 
       if (docs.length === 0) {
-        listContainer.innerHTML = '<div style="text-align:center;padding:24px;color:#9ca3af;font-size:14px;">No documents in this set yet</div>';
+        listContainer.innerHTML = '<div style="text-align:center;padding:24px;color:var(--lex-text-tertiary);font-size:14px;">No documents in this set yet</div>';
       } else {
         var listHtml = '';
         for (var i = 0; i < docs.length; i++) {
@@ -10729,7 +11111,7 @@
               '<p class="text-sm text-gray-800 truncate">' + escapeHtml(fname) + '</p>' +
               '<p class="text-xs text-gray-400">' + escapeHtml(d.content_type || '') + '</p>' +
             '</div>' +
-            '<button onclick="removeDocFromSet(\'' + setId + '\', \'' + d.document_id + '\', this)" class="ml-2 text-xs font-medium px-2 py-1 rounded text-red-600 bg-red-50 hover:bg-red-100 transition-colors flex-shrink-0">Remove</button>' +
+            '<button' + window.LanaDomActions.on('click', 'removeDocFromSet', [String(setId), String(d.document_id), window.LanaDomActions.ELEMENT]) + ' class="ml-2 text-xs font-medium px-2 py-1 rounded text-red-600 bg-red-50 hover:bg-red-100 transition-colors flex-shrink-0">Remove</button>' +
           '</div>';
         }
         listContainer.innerHTML = listHtml;
@@ -10738,11 +11120,11 @@
 
       // Add document section
       var addSection = document.createElement('div');
-      addSection.style.cssText = 'border-top:1px solid #e5e7eb;padding:12px 20px;';
-      addSection.innerHTML = '<p style="font-size:12px;font-weight:600;color:#374151;margin-bottom:8px;">Add Document from Matter</p>' +
+      addSection.style.cssText = 'border-top:1px solid var(--lex-border-default);padding:12px 20px;';
+      addSection.innerHTML = '<p style="font-size:12px;font-weight:600;color:var(--lex-text-primary);margin-bottom:8px;">Add Document from Matter</p>' +
         '<div style="display:flex;gap:8px;">' +
           '<lex-select id="tsDocSelect" size="sm" searchable style="flex:1;" placeholder="Loading documents..." options="[]" value=""></lex-select>' +
-          '<button id="tsDocAddBtn" onclick="addDocToSet(\'' + setId + '\')" style="padding:6px 14px;border-radius:6px;border:none;background:#7c3aed;color:white;font-size:13px;font-weight:500;cursor:pointer;">Add</button>' +
+          '<button id="tsDocAddBtn"' + window.LanaDomActions.on('click', 'addDocToSet', [String(setId)]) + ' style="padding:6px 14px;border-radius:6px;border:none;background:#7c3aed;color:white;font-size:13px;font-weight:500;cursor:pointer;">Add</button>' +
         '</div>';
       panel.appendChild(addSection);
 
@@ -11064,12 +11446,9 @@
 
   function renderStreamedContent(el, fullText) {
     if (!el) return;
-    // Use marked.parse if available (loaded for matter notes), else escape and use pre
-    if (window.marked && window.marked.parse) {
-      el.innerHTML = window.marked.parse(fullText);
-    } else {
-      el.innerHTML = '<pre class="whitespace-pre-wrap text-sm">' + escapeHtml(fullText) + '</pre>';
-    }
+    // Model output: markdown through LanaSafeHtml (marked when loaded, then
+    // the markdown allowlist); without it, escaped text in a pre.
+    el.innerHTML = window.LanaSafeHtml ? window.LanaSafeHtml.renderMarkdown(fullText) : '<pre class="whitespace-pre-wrap text-sm">' + escapeHtml(fullText) + '</pre>';
   }
 
   async function nonStreamDocGeneration(matterId, payload) {
@@ -11169,9 +11548,9 @@
   function _buildMatterAnalyticsPlaceholders() {
     var html = '';
     for (var i = 0; i < 7; i++) {
-      html += '<div style="background:white;border:1px solid #e5e7eb;border-radius:0.5rem;padding:1rem;">';
-      html += '<div style="height:0.75rem;width:60%;background:#e5e7eb;border-radius:0.25rem;margin-bottom:0.5rem;"></div>';
-      html += '<div style="height:1.5rem;width:40%;background:#e5e7eb;border-radius:0.25rem;"></div>';
+      html += '<div style="background:var(--lex-card-bg);border:1px solid var(--lex-border-default);border-radius:0.5rem;padding:1rem;">';
+      html += '<div style="height:0.75rem;width:60%;background:var(--lex-bg-hover, #e5e7eb);border-radius:0.25rem;margin-bottom:0.5rem;"></div>';
+      html += '<div style="height:1.5rem;width:40%;background:var(--lex-bg-hover, #e5e7eb);border-radius:0.25rem;"></div>';
       html += '</div>';
     }
     return html;
@@ -11193,13 +11572,13 @@
     var html = '';
 
     cards.forEach(function (card) {
-      var borderStyle = card.highlight ? 'border-color:#ef4444;' : '';
-      var valueColor = card.highlight ? 'color:#ef4444;' : 'color:#111827;';
-      html += '<div style="background:white;border:1px solid #e5e7eb;border-radius:0.5rem;padding:1rem;' + borderStyle + '">';
-      html += '<p style="font-size:0.75rem;color:#6b7280;margin:0 0 0.25rem 0;">' + escapeHtml(card.label) + '</p>';
+      var borderStyle = card.highlight ? 'border-color:var(--lex-status-danger);' : '';
+      var valueColor = card.highlight ? 'color:var(--lex-status-danger-text);' : 'color:var(--lex-text-primary);';
+      html += '<div style="background:var(--lex-card-bg);border:1px solid var(--lex-border-default);border-radius:0.5rem;padding:1rem;' + borderStyle + '">';
+      html += '<p style="font-size:0.75rem;color:var(--lex-text-secondary);margin:0 0 0.25rem 0;">' + escapeHtml(card.label) + '</p>';
       html += '<p style="font-size:1.5rem;font-weight:600;margin:0;' + valueColor + '">' + escapeHtml(card.value) + '</p>';
       if (card.sublabel) {
-        html += '<p style="font-size:0.675rem;color:#9ca3af;margin:0.125rem 0 0 0;">' + escapeHtml(card.sublabel) + '</p>';
+        html += '<p style="font-size:0.675rem;color:var(--lex-text-tertiary);margin:0.125rem 0 0 0;">' + escapeHtml(card.sublabel) + '</p>';
       }
       html += '</div>';
     });
@@ -11207,9 +11586,9 @@
     // Last activity card
     if (data.last_activity_at) {
       var lastActivityLabel = Lex.Utils.formatRelativeDate(data.last_activity_at);
-      html += '<div style="background:white;border:1px solid #e5e7eb;border-radius:0.5rem;padding:1rem;">';
-      html += '<p style="font-size:0.75rem;color:#6b7280;margin:0 0 0.25rem 0;">Last Activity</p>';
-      html += '<p style="font-size:1.5rem;font-weight:600;margin:0;color:#111827;">' + escapeHtml(lastActivityLabel) + '</p>';
+      html += '<div style="background:var(--lex-card-bg);border:1px solid var(--lex-border-default);border-radius:0.5rem;padding:1rem;">';
+      html += '<p style="font-size:0.75rem;color:var(--lex-text-secondary);margin:0 0 0.25rem 0;">Last Activity</p>';
+      html += '<p style="font-size:1.5rem;font-weight:600;margin:0;color:var(--lex-text-primary);">' + escapeHtml(lastActivityLabel) + '</p>';
       html += '</div>';
     }
 
@@ -11473,8 +11852,8 @@
     // 0. Put the plain topbar heading back — the lex-app shell (and its
     // topbar) persists across SPA routes, so the switcher must not leak
     // onto other pages.
-    if (window.WorkspaceSwitcher) {
-      window.WorkspaceSwitcher.restore();
+    if (window.TitleSwitcher) {
+      window.TitleSwitcher.restore();
     }
 
     // 1. Close any open lex-modals and lex-drawers (in-page and hoisted)
@@ -11572,3 +11951,61 @@
   }
 
 })();
+
+// Actions named by this file's markup (js/shared/dom-actions.js).
+window.LanaDomActions.registerGlobals([
+  'NavigationHelpers.navigateToConversation',
+  'addDocGenCustomVar',
+  'addDocToSet',
+  'analyzeDocumentStructure',
+  'analyzeTemplateSet',
+  'changeKanbanPage',
+  'changeMatterAssignee',
+  'clearMatterAssignee',
+  'closeDeclineMatchModal',
+  'closeTaskReadonlyModal',
+  'confirmDeclinePendingMatch',
+  'confirmDeleteContact',
+  'createMatterConversation',
+  'deleteLinkConfirm',
+  'deleteTemplateSet',
+  'editTemplateSet',
+  'generateMatterIntelligence',
+  'handleKanbanDragEnd',
+  'handleKanbanDragLeave',
+  'handleKanbanDragOver',
+  'handleKanbanDragStart',
+  'handleKanbanDrop',
+  'linkConnectorData',
+  'manageSetDocuments',
+  'navigateToMatter',
+  'openContactDetail',
+  'openConversationActionsModal',
+  'openCreateLinkModal',
+  'openCreateMatterDrawer',
+  'openCreateTaskModal',
+  'openCustomFieldsDrawer',
+  'openEditContactModal',
+  'openLinkedMattersDrawer',
+  'openMatterDescriptionEditor',
+  'openSharedWithDrawer',
+  'openTaskQuickView',
+  'openTemplateSetModal',
+  'refreshCurrentMatter',
+  'removeCustomField',
+  'removeDocFromSet',
+  'removeDocGenCustomVar',
+  'removeTaskPlanItem',
+  'selectLinkMatter',
+  'showApprovePendingMatchModal',
+  'showDeclinePendingMatchModal',
+  'showManualConnectModal',
+  'showSharedUserInfo',
+  'submitDocGeneration',
+  'toggleConnectorDetails',
+  'toggleConversationPin',
+  'toggleEntityGroup',
+  'toggleSection',
+  'updateFieldDefinition',
+  'updateFieldValue'
+]);

@@ -6,18 +6,20 @@
   <title>Workspaces - LANA AI</title>
 
   <!-- ── CSS + Tailwind in head — behavioral scripts at end of body ── -->
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/components/document-metadata.css">
   <link rel="stylesheet" href="css/matter-notes.css">
   <link rel="stylesheet" href="css/workspaces-list.css">
   <link rel="stylesheet" href="css/matter-type-diagram.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/drawflow@0.0.60/dist/drawflow.min.css">
   <link rel="stylesheet" href="css/tailwind-output.css">
   <link rel="stylesheet" href="css/companion-bridge-consent.css">
   <script src="js/tailwind-loader.js"></script>
 
   <link rel="stylesheet" href="css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -121,7 +123,7 @@
             <label class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)">Status:</label>
             <lex-select
               id="statusFilter"
-              options='[{"value":"all","label":"All"},{"value":"active","label":"Active"},{"value":"inactive","label":"Inactive"},{"value":"closed","label":"Closed"},{"value":"archived","label":"Archived"}]'
+              options='[{"value":"all","label":"All"},{"value":"active","label":"Active"},{"value":"inactive","label":"Inactive"},{"value":"closed","label":"Closed"},{"value":"archived","label":"Archived"},{"value":"shared","label":"Shared with me"}]'
               value="all"
             ></lex-select>
           </div>
@@ -157,8 +159,18 @@
         <div id="listPinnedCards" class="flex gap-4 overflow-x-auto pb-4 scrollbar-thin"></div>
       </div>
 
-      <!-- Section header — title + count, Library-style -->
-      <div class="flex items-center justify-between mb-3">
+      <!-- Grid view selection (the list view selects through the table) -->
+      <div id="gridSelectionControls" class="matters-grid-selection hidden">
+        <lex-checkbox id="selectAllMatters" label="Select all"></lex-checkbox>
+        <div id="bulkActions" class="matters-grid-selection__bulk hidden">
+          <span id="selectedCount" class="matters-grid-selection__count">0 selected</span>
+          <lex-btn id="bulkDeleteBtn" variant="danger" size="sm" leading-icon="trash-2">Delete Selected</lex-btn>
+          <lex-btn id="clearSelectionBtn" variant="ghost" size="sm">Clear</lex-btn>
+        </div>
+      </div>
+      <!-- Section header: title and count, Library-style. List view only:
+           the grid draws its own Pinned and All Workspaces headers. -->
+      <div id="mattersListHeader" class="flex items-center justify-between mb-3">
         <h2 class="text-lg font-semibold" style="color: var(--lex-text-primary)">All Workspaces</h2>
         <span id="mattersSectionCount" class="text-sm" style="color: var(--lex-text-secondary)"></span>
       </div>
@@ -181,8 +193,8 @@
           server-paging
           column-filters
           selectable
-          columns="name,matter_id,status,matter_type,created_at,updated_at"
-          labels="Name,Matter ID,Status,Type,Created,Last edited"
+          columns="name,client_name,matter_id,status,matter_type,created_at,updated_at,actions"
+          labels="Name,Client,Matter ID,Status,Type,Created,Last edited,Actions"
           sortable-columns="name,status,matter_type,created_at,updated_at"
           sort-by="created_at"
           sort-dir="desc"
@@ -449,11 +461,12 @@
   <!-- Page dependencies -->
   <script src="js/services/feature-tracker.js"></script>
   <script src="js/vendor/mammoth.min.js"></script>
+  <script src="js/shared/dom-actions.js"></script>
   <script src="js/conflict-detection.js"></script>
   <script src="js/similar-matters-widget.js"></script>
   <script src="js/analytics.js"></script>
   <script src="js/utils/document-lifecycle.js"></script>
-  <script src="js/shared/document-type-labels.js"></script>
+  <script src="js/shared/document-type-names.js"></script>
   <script src="js/utils/metadata-formatter.js"></script>
   <script src="js/services/metadata-service.js"></script>
   <script src="js/vendor/marked.min.js"></script>
@@ -466,11 +479,6 @@
   <script src="js/components/note-list.component.js"></script>
   <script src="js/components/note-editor.component.js"></script>
   <script src="js/matter-notes.js"></script>
-  <script src="js/shared/event-catalog.js"></script>
-  <script src="js/shared/event-browser.js"></script>
-  <script src="js/matter-skills.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/drawflow@0.0.60/dist/drawflow.min.js"></script>
-  <script src="js/workflow-builder.js"></script>
 
   <!-- Page controller (MUST be last) -->
   <script src="js/workspace.js"></script>
@@ -481,6 +489,8 @@
   <lex-lana-dock page-scope="workspace" context-type="full_chat" placeholder="Ask about your workspaces..." thread-title="LANA Chat"></lex-lana-dock>
 
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>
@@ -508,7 +518,8 @@
        product. Hide the billable "Client Workspace" type (keep only the
        collaborative Workspace), the Client Name field, and "Share with Team
        Members" (no collaboration at launch). Edition-gated + inline !important so it
-       wins over the modal's own show/hide; the org / LANA AI build keeps all fields. -->
+       wins over the modal's own show/hide; the org / LANA AI build keeps all fields.
+       The matters list drops its Client column (and that column's filter) too. -->
   <script>
     (function () {
       if (!window.electronAPI || typeof window.electronAPI.getConfig !== 'function') return;
@@ -525,6 +536,21 @@
         // "Create matter in workspace" modal.
         var wsClientName = byId('workspaceClientName'); fullRow(wsClientName); hideEl(wsClientName);
         hideEl(byId('workspaceShareWithSection'));
+        // Matters list: no Client column. The --no-client class keeps the
+        // column widths in step (css/workspaces-list.css).
+        var table = byId('mattersListView');
+        if (table) {
+          var cols = (table.getAttribute('columns') || '').split(',');
+          var labels = (table.getAttribute('labels') || '').split(',');
+          var at = cols.indexOf('client_name');
+          if (at !== -1) {
+            cols.splice(at, 1);
+            labels.splice(at, 1);
+            table.classList.add('matters-list-table--no-client');
+            table.setAttribute('labels', labels.join(','));
+            table.setAttribute('columns', cols.join(','));
+          }
+        }
       }).catch(function () { /* inert */ });
     })();
   </script>

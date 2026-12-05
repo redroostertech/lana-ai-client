@@ -147,8 +147,8 @@ window width, so it keeps a wide layout while the component itself is squeezed.
 **Every navigation must go through `Lex.Nav.go()`.** Never use `window.location.href`.
 
 ```javascript
-Lex.Nav.go('matters.html');
-Lex.Nav.go('matters.html', { params: { matter_id: 'abc-123' } });
+Lex.Nav.go('workspaces.html');
+Lex.Nav.go('workspace-details.html', { params: { id: 'abc-123' } });
 Lex.Nav.go('dashboard.html', { replace: true });
 
 // Reading on destination page
@@ -264,6 +264,31 @@ Lex.state.onAuthChange(callback); // subscribe
 
 **RULE:** Never write auth data directly to `localStorage`. Use `Lex.state.setAuth()`.
 
+### 2.9 LexTheme: Light and Dark
+
+`js/lex/lex.theme.js` is the one theme resolver. It runs on its own (no Lex core needed), so load it in `<head>` before the stylesheets:
+
+```html
+<html lang="en" data-lex-theme="auto">
+<script src="js/lex/lex.theme.js"></script>
+```
+
+**The setting.** Light, Dark or System, default System. In the desktop app the main process owns it (`electron-appearance.js`, `window.electronAPI.appearance`, saved as `appearance.theme`, applied to `nativeTheme.themeSource` and kept in step with LANA Briefs). `setPreference` goes there; changes from any window or from Briefs come back to every page. The localStorage copy under `LexTheme.SETTING_KEY` (`lana:appearance.theme`) only paints the first frame right. Settings > General > Appearance is the control (`js/pages/settings-appearance.js`). System follows the computer (`prefers-color-scheme`). Never dark by default; live.
+
+**Pages opt in.** A page checked in both themes has `data-lex-theme="auto"` on `<html>`; the script keeps that attribute at `light` or `dark` before the first paint, and `lex-tokens.css` swaps every color token under `:root[data-lex-theme="dark"]` (screen only, so print stays light). A page without the marker stays light while components (`lex-sidebar`, `lex-onboarding`) still follow the theme. SPA fragments share the shell's `<html>`: mark the descriptor `themed: true` in `lex-router.pages.js` and lex-router turns the theme on while that fragment shows (`LexTheme.setRootThemed`).
+
+```javascript
+LexTheme.current();               // 'light' | 'dark'
+LexTheme.preference();            // 'system' | 'light' | 'dark'
+LexTheme.setPreference('dark');   // saves (main process in the app); every open window follows
+const stop = LexTheme.subscribe((theme, preference) => { ... });
+document.addEventListener('lex-theme-change', (e) => e.detail.theme);
+```
+
+**Surfaces that do not change:** `--lex-paper-*` (and `.lex-paper`) for PDF pages, the editor page, the doc-studio canvas, DOCX and HTML previews; `--lex-qr-*` for QR codes (dark on white); `--lex-hero-*` (and `.lex-hero-surface`) for banners that are dark by design (`lex-banner variant="dark"`, `lex-card bg="dark"`); the sidebar's own `--lex-sidebar-*` set.
+
+**RULE:** Never read `prefers-color-scheme` or write the theme setting yourself. Use `LexTheme`. Use semantic tokens (`--lex-bg-*`, `--lex-text-*`, `--lex-border-*`, `--lex-status-*`), never literal colors, so the dark set applies; any theme fade stops under `prefers-reduced-motion: reduce`.
+
 ---
 
 ## 3. Foundation Components
@@ -344,17 +369,19 @@ There is no `href`; for navigation use a link or `Lex.Nav.go()` in a click handl
 | `flush` | Boolean | `false` | No body padding (tables, lists, editors edge to edge) |
 | `width` | String | `''` | Any CSS length (`720px`, `60rem`, `90vw`); overrides the `size` max-width |
 | `palette` | Boolean | `false` | Command-palette layout: top-aligned at 12vh, no header, flush body, 640px wide unless `width` is set, no built-in confirm/cancel. Focus trap and Escape still apply; `heading` becomes the dialog's `aria-label`. Set before the first render. |
+| `expandable` | Boolean | `true` | Expand toggle left of the close X (see **Expand toggle** below). `expandable="false"` hides it. Set before the first render. |
 
-**Instance API:** `modal.contentRoot` (the element body content lives in; use it instead of querying `.lex-modal-body`), `setFooterContent(html)`, `setHeaderActions(html)`, `keepOpen()`.
+**Instance API:** `modal.contentRoot` (the element body content lives in; use it instead of querying `.lex-modal-body`), `setFooterContent(html)`, `setHeaderActions(html)`, `keepOpen()`, `expanded`, `setExpanded(bool)`, `toggleExpanded()`.
 
-**Events:** `lex-confirm`, `lex-cancel`, `lex-close`
+**Events:** `lex-confirm`, `lex-cancel`, `lex-close`, `lex-expand-change { expanded }`
 
 **Static API:**
 ```javascript
 if (await Lex.Modal.confirmAsync('Delete?', 'This cannot be undone.', { variant: 'danger' })) { ... }
 const modal = Lex.Modal.open({
   heading, content, size, hideActions, footerContent,
-  hideClose: true, closeOnEscape: false, flush: true, width: '720px'
+  hideClose: true, closeOnEscape: false, flush: true, width: '720px',
+  expandable: false   // optional: hide the expand toggle
 });
 const palette = Lex.Modal.open({ heading: 'Command palette', palette: true, content: paletteEl });
 ```
@@ -380,13 +407,26 @@ const palette = Lex.Modal.open({ heading: 'Command palette', palette: true, cont
 | `cancelText` | String | `'Cancel'` | Footer cancel button |
 | `showFooter` | Boolean | `false` | Show footer with actions |
 | `flush` | Boolean | `false` | No body padding; also `Lex.Drawer.open({ flush: true })` |
+| `expandable` | Boolean | `true` | Expand toggle left of the close X (see **Expand toggle** below). `expandable="false"` or `Lex.Drawer.open({ expandable: false })` hides it. |
 
-**Events:** `lex-confirm`, `lex-cancel`, `lex-close`
+**Instance API:** `expanded`, `setExpanded(bool)`, `toggleExpanded()` (plus the header/footer API above).
+
+**Events:** `lex-confirm`, `lex-cancel`, `lex-close`, `lex-expand-change { expanded }`
 
 **Rules:**
 - **IMPORTANT:** Drawer confirm does NOT auto-close (unlike modal). You must manually set `drawer.open = false` after handling `lex-confirm`.
 - Use drawers for editing forms, detail panels, settings panels
 - Use modals for confirmations, alerts, focused decisions
+
+### Expand toggle (`<lex-modal>` and `<lex-drawer>`)
+
+Every modal and drawer with a header gets an icon button directly left of the close X that grows the overlay to fill the app window (inside the safe area insets) and back. It uses the LANA dock's full screen arrows, is a real `<button>` with `aria-pressed` and the same `Full screen` / `Exit full screen` label (aria-label and tooltip) as the LANA chat, and Escape still closes. Rules and storage live in `Lex.OverlayExpand` (`lex.core.js`).
+
+- **Default on.** Small dialogs never expand: no toggle for `Lex.Modal.confirm/alert/confirmAsync/alertAsync/prompt`, `size="sm"` modals, `width="sm"` drawers, a `palette` modal, `size="full"` modals, `width="full"` drawers, or any overlay with `expandable="false"`. Add `expandable="false"` to larger confirm-like dialogs (for example a `size="md"` delete confirmation) and other fixed dialogs whose content cannot use the space.
+- **Session memory:** an overlay with an `id` reopens expanded or not as the user last left it this session (`sessionStorage`, key `lex-overlay-expanded:<id>`). Overlays without an `id` start collapsed.
+- **Styling:** the expanded panel gets `lex-modal-panel--expanded` / `lex-drawer-panel--expanded` (and the overlay `--expanded`). These win over `size`, the `width` attribute and page width overrides, so pages do not need their own fullscreen CSS. Width animates with `--lex-duration-slide`; reduced motion turns it off.
+- Initial focus skips the toggle (it goes where it did before, usually Close), so Enter right after opening keeps its old behaviour.
+- Header actions (`setHeaderActions`, `data-slot="header-actions"`) stay left of the toggle. Never query the toggle by class from page code; call `toggleExpanded()`.
 
 ### `<lex-toast>` (Static API Only)
 
@@ -478,6 +518,8 @@ Lex.Toast.warning('Token expires in 5 minutes');
 | `<lex-text>` | Typography wrapper | `content`, `variant` |
 | `<lex-detail-panel>` | Expandable detail below KPI | `open`, `heading`, `actionLabel` |
 | `<lex-action-menu>` | Full-screen action sheet | `actions`, `open` |
+| `<lex-run-status>` | Run status mark for automations and agents (running breathes, ended pops); needs `js/shared/run-status.js` and `css/lex-run-status.css` | `status`, `label`, `time`, `bar`, `compact`, `settled`, `.lastRun` |
+| `<lex-run-trace>` | Live step-by-step trace of one run (active step pulses, new steps rise in); same dependencies | `live`, `empty`, `.steps` |
 
 ### Foundation Decision Guides
 
@@ -558,6 +600,7 @@ All form components use the `withFormField` mixin, providing: `name`, `label`, `
 - `multiple`: `select.value` is an array of strings; the setter takes an array, a JSON array string or a comma-separated string.
 - `multiple` pills: a long label truncates with an ellipsis inside `.lex-select-pill-label`, the remove mark always shows, and the pill's `title` is the full label. The trigger carries `.lex-select-trigger--multiple`, so a page's CSS can let pills wrap (`height: auto`) and widen them.
 - `.options` / `.value` assigned before the element upgrades are kept.
+- Setting `.options` while the dropdown is open (search results loaded as the person types) keeps the search text, focus and caret in the search box.
 - `select.focus()` focuses the trigger. Inside a native `<form>`, the form's `reset` restores the value the select had when it first connected.
 - Option, clear and pill-remove clicks call `preventDefault`, so a lex-select inside a `<label>` does not reopen.
 - Keyboard (non-searchable): ArrowDown/Enter/Space opens; ArrowUp/ArrowDown move; Enter/Space selects; Escape closes.
@@ -798,6 +841,7 @@ table.addEventListener('lex-query-change', async (e) => {
 });
 table.requestServerQuery();                      // first load
 table.requestServerQuery({ resetPage: true });   // after a filter outside the table changes
+table.requestServerQuery({ quiet: true });       // background refresh: keeps the shown rows, no skeleton
 ```
 **RULE:** with `server-paging`, list in `sortable-columns` only what the API can sort, and keep filters outside the table (column filters would only see one page).
 
@@ -926,6 +970,12 @@ app.setTopbarMenuItems(items);      // Topbar action items
 
 Collapsible navigation sidebar with sections, items, dynamic task/workspace lists, and version footer.
 
+**Light and dark:** follows `LexTheme` (2.9). The element carries `data-lex-theme`, which picks the light or dark `--lex-sidebar-*` set in `lex-tokens.css` (dark is the `:root` default when no theme is loaded). `logo-src` names the light logo; the light sidebar shows `logo-dark.png`. Pages with the sidebar load `lex.theme.js` in `<head>`.
+
+**Light surface and divider:** the light sidebar is white (`--lex-sidebar-bg: #FFFFFF`, the window's title bar color), so it stands apart from the off-white content. `--lex-sidebar-edge` is the 1px divider on its right edge (gray-200 in light, `transparent` in dark), drawn as a full-height `::after` above the footer and the scroll fades.
+
+**Home item:** every app shell's first nav item is its home, written `{ id: '...', home: true, href: '...' }` with no label or icon. lex-sidebar renders it from `Lex.SidebarNav.HOME`: "Dashboard" with the four-squares grid icon (`layout-dashboard`), never a house. Do not give an app's home its own label or icon.
+
 **Fast-path rendering:** Uses generation counters (`_sectionsGen`, `_menuItemsGen`) to skip full re-render when data hasn't changed. If all counters match, `render()` returns `null` to preserve dynamic sidebar state.
 
 ### `<lex-topbar>`
@@ -983,7 +1033,7 @@ The codebase has two parallel UI architectures:
 | **Menu** | `renderMenu('#mainNav')` per page | `<lex-app>` calls `setSections()` with nav structure |
 | **Auth** | Per-page `checkAuthWithRetry()` | `lex.auth.js` + router auth guard |
 
-**Rule: All new pages MUST use the V2 architecture.** V1 pages (`index.html`, `matters.html`, `storage.html`, etc.) are legacy and listed in `FULL_RELOAD_PAGES`.
+**Rule: All new pages MUST use the V2 architecture.** V1 pages (`index.html`, `storage.html`, etc.) are legacy and listed in `FULL_RELOAD_PAGES`.
 
 ### V2 Shell Hierarchy
 
@@ -1170,7 +1220,7 @@ Pages listed in `FULL_RELOAD_PAGES` bypass the SPA router entirely — clicking 
 'onboarding.html', 'demo.html', 'update-dialog.html',
 'app.html',     // The SPA entry point itself
 'index.html',   // V1 legacy dashboard
-'matters.html', 'storage.html', 'connectors.html'  // V1 legacy pages
+'storage.html', 'connectors.html'  // V1 legacy pages
 ```
 
 **Rule:** When migrating a V1 page to V2, remove it from `FULL_RELOAD_PAGES` and add a page descriptor.

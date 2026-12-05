@@ -122,6 +122,10 @@
         + '.lct-chevron{width:14px;height:14px;color:var(--lex-text-tertiary, #9ca3af);'
         + 'transform:rotate(-90deg);transition:transform var(--lex-transition-fast, 0.15s ease);}'
         + '.lct-chevron.open{transform:rotate(0deg);}'
+        + '.lct-fold-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;'
+        + 'border:none;background:none;border-radius:4px;cursor:pointer;}'
+        + '.lct-fold-btn:hover{background:var(--lex-bg-hover, #f3f4f6);}'
+        + '.lct-fold-btn:focus-visible{outline:2px solid var(--lex-border-accent, #6366f1);outline-offset:1px;}'
         + '.lct-actions{display:flex;align-items:center;gap:6px;}'
         + '.lct-new-btn{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;font-size:10.5px;font-weight:600;'
         + 'color:var(--lex-text-accent, #4f46e5);background:var(--lex-bg-accent-soft, #eef2ff);border:none;border-radius:4px;'
@@ -166,7 +170,12 @@
         + '.lct-loading{padding:12px 14px;font-size:11.5px;color:var(--lex-text-tertiary, #9ca3af);text-align:center;}'
         + '</style>';
 
-      var chevronSvg = '<svg class="lct-chevron' + (this.collapsed ? '' : ' open') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+      // The fold control is a real button with a label that says what it
+      // does; the whole header still toggles on click.
+      var chevronSvg = '<button type="button" class="lct-fold-btn" data-fold'
+        + ' aria-label="' + this.escapeHtml(this._foldLabel(this.collapsed)) + '" aria-expanded="' + (this.collapsed ? 'false' : 'true') + '">'
+        + '<svg class="lct-chevron' + (this.collapsed ? '' : ' open') + '" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+        + '</button>';
 
       var plusSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
       var searchSvg = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>';
@@ -227,6 +236,31 @@
       return style + '<div class="lct-root">' + headerHtml + listWrapper + '</div>';
     }
 
+    _foldLabel(collapsed) {
+      var name = String(this.heading || 'Threads').toLowerCase();
+      return (collapsed ? 'Show ' : 'Hide ') + name;
+    }
+
+    /**
+     * Fold or open the list. Class changes are applied to the live DOM so the
+     * soft close animates; hosts use this too (full screen folds the list so
+     * the conversation gets the height).
+     */
+    setCollapsed(next) {
+      next = Boolean(next);
+      this._props.collapsed = next;
+      this._reflectToAttribute('collapsed', next);
+      var list = this.querySelector('.lct-list');
+      var chevron = this.querySelector('.lct-chevron');
+      var fold = this.querySelector('[data-fold]');
+      if (list) list.classList.toggle('collapsed', next);
+      if (chevron) chevron.classList.toggle('open', !next);
+      if (fold) {
+        fold.setAttribute('aria-expanded', next ? 'false' : 'true');
+        fold.setAttribute('aria-label', this._foldLabel(next));
+      }
+    }
+
     updated() {
       // Toggle collapse. Class changes are applied to the live DOM instead
       // of going through a re-render: a rebuilt list can't animate, and the
@@ -235,13 +269,7 @@
         // Don't toggle if clicking the new-thread or search button
         if (e.target.closest('[data-new-thread]') || e.target.closest('[data-search-threads]')) return;
         this._userToggledCollapsed = true;
-        var next = !this.collapsed;
-        this._props.collapsed = next;
-        this._reflectToAttribute('collapsed', next);
-        var list = this.querySelector('.lct-list');
-        var chevron = this.querySelector('.lct-chevron');
-        if (list) list.classList.toggle('collapsed', next);
-        if (chevron) chevron.classList.toggle('open', !next);
+        this.setCollapsed(!this.collapsed);
       });
 
       // New thread button

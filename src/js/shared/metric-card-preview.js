@@ -3,7 +3,7 @@
  *
  * Pure, side-effect-free string renderers for the Metric Catalog Playground.
  * They mirror the live dashboard card (dashboard-detail.js renderMetricCard)
- * and the reporting card (reporting.js createMetricCard) so an admin can preview
+ * and the reporting card (report.js createMetricCard) so an admin can preview
  * how a single metric would read on a dashboard and in a report, plus the goal
  * rules and a drilldown of the underlying rows.
  *
@@ -15,6 +15,13 @@
  */
 (function (global) {
   'use strict';
+
+  // The firm's currency (Lex.Utils.getFirmCurrency, from /auth/me), else USD.
+  function firmCurrency() {
+    var host = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+    var utils = host.Lex && host.Lex.Utils;
+    return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
+  }
 
   function escapeHtml(value) {
     return String(value == null ? '' : value)
@@ -92,7 +99,7 @@
   function formatNumberByType(num, format) {
     var fmt = (formatToken(format) || 'number').toLowerCase();
     if (fmt === 'currency' || fmt === 'currency_breakdown') {
-      return num.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+      return num.toLocaleString('en-US', { style: 'currency', currency: firmCurrency(), maximumFractionDigits: 0 });
     }
     if (fmt === 'percentage' || fmt === 'percent') {
       return num.toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
@@ -192,7 +199,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Report preview card (mirrors reporting.js createMetricCard visual: a
+  // Report preview card (mirrors report.js createMetricCard visual: a
   // status-color background, Current value, change indicator, Prior/Target +
   // attainment grid). Input metric: { name, current, format, goal, comparison }.
   // Omits the override/drilldown/info action buttons (the Playground has its

@@ -878,7 +878,7 @@ class NoteListComponent {
       });
 
       if (node.tagName === 'A' && node.getAttribute('target') === '_blank') {
-        node.setAttribute('rel', 'noopener noreferrer');
+        node.setAttribute('rel', 'noopener');
       }
     });
 
@@ -1581,9 +1581,7 @@ class NoteListComponent {
    */
   escapeHtml(text) {
     if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return window.Lex.escapeHtml(text);
   }
 
   /**

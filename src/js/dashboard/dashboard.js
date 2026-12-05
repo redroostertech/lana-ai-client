@@ -356,7 +356,7 @@
    */
   function wireWorkspacesHero() {
     var openBtn = el('ccOpenWorkspacesBtn');
-    if (openBtn) openBtn.addEventListener('click', function () { Lex.Nav.go('matters.html'); });
+    if (openBtn) openBtn.addEventListener('click', function () { Lex.Nav.go('workspaces.html'); });
     var tourBtn = el('ccTourBtn');
     if (tourBtn) tourBtn.addEventListener('click', function () {
       if (window.LanaAppWalkthrough) window.LanaAppWalkthrough.show('workspaces');
@@ -364,7 +364,7 @@
     var loop = el('ccLoop');
     if (loop) loop.addEventListener('lex-app-loop-select', function (event) {
       var step = event.detail && event.detail.value;
-      if (step === 'open') Lex.Nav.go('matters.html');
+      if (step === 'open') Lex.Nav.go('workspaces.html');
       else if (step === 'tasks') Lex.Nav.go('my-tasks.html');
       else if (step === 'ask') {
         var dock = document.querySelector('lex-lana-dock');
@@ -375,7 +375,7 @@
       window.LanaAppWalkthrough.register('workspaces', {
         brand: 'WORKSPACES.',
         pages: window.WorkspacesWalkthrough.pages,
-        onAction: function (action) { if (action === 'open') Lex.Nav.go('matters.html'); }
+        onAction: function (action) { if (action === 'open') Lex.Nav.go('workspaces.html'); }
       });
       window.LanaAppWalkthrough.showFirstRun('workspaces');
     }
@@ -956,34 +956,7 @@
   }
 
   function dashboardTaskMatterName(task) {
-    if (!task) return '';
-    return (
-      task.matter_name ||
-      task.matterName ||
-      task.client_matter_name ||
-      task.workspace_name ||
-      task.workspaceName ||
-      (task.matter && (task.matter.matter_name || task.matter.name)) ||
-      (task.workspace && task.workspace.name) ||
-      splitDashboardTaskTitle(task.title || task.name || task.task_title || '').matterName ||
-      ''
-    );
-  }
-
-  function splitDashboardTaskTitle(title) {
-    var value = String(title || '').trim();
-    var separators = [' — ', ' – ', ' - '];
-    for (var i = 0; i < separators.length; i += 1) {
-      var separator = separators[i];
-      var index = value.lastIndexOf(separator);
-      if (index > 0 && index < value.length - separator.length) {
-        return {
-          taskTitle: value.slice(0, index).trim(),
-          matterName: value.slice(index + separator.length).trim()
-        };
-      }
-    }
-    return { taskTitle: value, matterName: '' };
+    return Lex.Utils.taskWorkspaceName(task);
   }
 
   function renderDashboardTaskMatterKv(task, matterName) {
@@ -1075,9 +1048,7 @@
 
   function formatDashboardTaskDate(dateStr) {
     if (!dateStr) return '';
-    var d = new Date(dateStr);
-    if (isNaN(d.getTime())) return '';
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    return window.LanaTime.formatDay(dateStr);
   }
 
   function getTaskId(task) {
@@ -3028,6 +2999,20 @@
 
     // ── 1b. First-run onboarding (needs roles for first-step gating) ─────
     launchOnboarding();
+
+    // ── 1c. Admins whose firm has no time zone are asked once to set it ──
+    if (window.LanaFirmTimezonePrompt) {
+      window.LanaFirmTimezonePrompt.mount(el('ccFirmTimezonePrompt'), { user: api.user, isAdmin: isAdmin() });
+    }
+
+    // ── 1d. A person with no time zone gets the computer's, once ─────────
+    if (window.LanaDeviceTimeZone) {
+      window.LanaDeviceTimeZone.ensure({
+        user: api.user,
+        api: api,
+        onSaved: function (zone) { api.rememberUserTimezone(zone); }
+      });
+    }
 
     // ── 2. Initialize shell-level components ──────────────────────────────
     if (typeof ConversationActionsModal !== 'undefined') {

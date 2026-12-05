@@ -76,7 +76,7 @@ describe('AdminTableKit', () => {
   });
 
   test('Created cells use Lex.Utils.formatDateTime; empty cells are a muted dash', () => {
-    expect(kit.timeCell('2026-01-20T20:16:00Z')).toContain('>1/20/2026 3:16 PM</time>');
+    expect(kit.timeCell('2026-01-20T20:16:00Z')).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(kit.timeCell('')).toBe('<span class="admin-table-muted">—</span>');
     expect(kit.matterLink('MATT-1', 'Smith v. Jones')).toContain('data-matter-id="MATT-1"');
     expect(kit.badge('Active', 'green')).toBe('<lex-badge label="Active" color="green" size="sm"></lex-badge>');
@@ -135,7 +135,7 @@ describe('Users table', () => {
     expect(row.created_at).toBe('2026-01-20T20:16:00Z');
     expect(row.status).toBe('active');
     const r = t.cellRenderers();
-    expect(r.created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(r.status('active')).toContain('label="Active"');
     expect(r.role(row.role, row)).toContain('Org admin');
     expect(r.name(row.name, row)).toContain('admin-table-name');
@@ -177,7 +177,7 @@ describe('Sessions table', () => {
     expect(active.created_at).toBe('2026-10-20T14:00:00Z');
     const r = t.cellRenderers();
     expect(r.status('idle')).toContain('label="Idle"');
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(Object.keys(t.filterOptions()).sort()).toEqual(['created_at', 'device', 'expires_at', 'ip_address', 'last_activity', 'status', 'user']);
   });
 });
@@ -220,7 +220,7 @@ describe('Audit table', () => {
     const row = t.mapLog({ id: 'l1', event_type: 'user.login', timestamp: '2026-01-20T20:16:00Z', user_email: 'a@x.io' });
     expect(row.created_at).toBe('2026-01-20T20:16:00Z');
     const r = t.cellRenderers();
-    expect(r.created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(r.event_type('user.login')).toContain('User login');
     const map = t.filterOptions(['user.login', 'auth.failed']);
     expect(Object.keys(map).sort()).toEqual(['created_at', 'event_type', 'ip_address', 'user_email']);
@@ -272,7 +272,7 @@ describe('Traces table', () => {
     expect(r.status('completed')).toContain('label="Completed"');
     expect(r.chat_mode('text_transform')).toContain('label="Text transform"');
     expect(r.duration(1500)).toContain('1.50s');
-    expect(r.created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(Object.keys(t.filterOptions()).sort()).toEqual(['chat_mode', 'created_at', 'duration', 'llm_calls', 'status', 'user_message']);
   });
 });
@@ -294,7 +294,7 @@ describe('User details sessions table', () => {
   test('rows stay raw; every column filters', () => {
     const row = t.mapSession({ session_id: 's1', user_agent: 'Mozilla', created_at: '2026-01-20T20:16:00Z', expires_at: '2026-01-21T20:16:00Z' });
     expect(row.created_at).toBe('2026-01-20T20:16:00Z');
-    expect(t.cellRenderers().created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(t.cellRenderers().created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(Object.keys(t.filterOptions()).sort()).toEqual(['created_at', 'device', 'expires_at', 'ip_address', 'last_activity']);
   });
 });
@@ -326,7 +326,7 @@ describe('Data Visualization table', () => {
     expect(r.matter_name(row.matter_name, row)).toContain('data-matter-id="MATT-9"');
     expect(r.status(row.status)).toContain('label="In progress"');
     expect(r.is_active_matter(true)).toContain('Yes');
-    expect(r.created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     const actions = t.getRecordActions('mcp_client_matters', { matter_id: 'MATT-9' });
     expect(actions[0].href).toBe('../workspace-details.html?id=MATT-9');
   });

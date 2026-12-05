@@ -6,7 +6,8 @@
  *
  * The backend decides health and re-auth. This module only maps its
  * payloads to short copy and markup:
- *   - GET /api/v1/integrations/connectors/health   -> healthView(payload)
+ *   - GET /api/v1/integrations/connectors/health   -> healthView(payload),
+ *     rowAttention (the row badge reason) and viewerNotice (the viewer notice)
  *   - write_access on rows of GET /connectors       -> reauthNotices(rows, dismissed)
  *   - POST /connectors/:slug/instances              -> validateInstanceKey, submitInstance
  *
@@ -18,13 +19,58 @@
 
   // ── Connection health ───────────────────────────────────────────────
 
+  // The backend reason code picks the copy (connector-health.model). Not
+  // signed in is one of: auth_expired (OAuth: sign in again),
+  // api_key_invalid (check the API key), credentials_invalid (check the
+  // connection details), firm_app_credentials_invalid (the firm's own OAuth
+  // app: fix it in Configuration, then sign in again),
+  // app_credentials_invalid (LANA's OAuth app: contact support) or
+  // not_connected (the kind is unknown: neutral copy).
   var REASON_COPY = {
-    auth_expired: 'Not signed in. Connect to keep syncing.',
+    auth_expired: 'Not signed in. Sign in again to keep syncing.',
+    api_key_invalid: 'The API key is missing or was not accepted.',
+    credentials_invalid: 'The connection details are missing or were not accepted.',
+    firm_app_credentials_invalid: 'Your OAuth app credentials for this connector were not accepted.',
+    app_credentials_invalid: 'The app credentials for this connector need fixing. Signing in again will not help.',
+    not_connected: 'This connection is not connected.',
     inactive: 'This connection is turned off.',
     sync_disabled: 'Syncing is turned off.',
+    provider_unavailable: 'The provider was unavailable for several syncs, so syncing paused.',
     sync_error: 'The last sync failed.',
     stale_sync: 'No successful sync in the last day.',
-    recent_failures: 'Some syncs failed today.'
+    recent_failures: 'Some syncs failed today.',
+    // The last sync skipped data the calendar needs (team members, events)
+    // because the sign-in predates the permission it needs.
+    calendar_people_need_reconnect: 'Reconnect to link calendar people.'
+  };
+  // What to do next, in the words of the connector viewer's tabs. The backend
+  // lists reasons in precedence order, so the first one picks the step.
+  var NEXT_STEP_COPY = {
+    auth_expired: 'Go to Configuration and sign in again.',
+    api_key_invalid: 'Go to Configuration and check the API key.',
+    credentials_invalid: 'Go to Configuration and check the connection details.',
+    firm_app_credentials_invalid: 'Fix the app credentials in Configuration, then sign in again.',
+    app_credentials_invalid: 'Contact support to fix the app credentials.',
+    not_connected: 'Go to Configuration and check the connection.',
+    inactive: 'Go to Configuration and turn the connection back on.',
+    sync_disabled: 'Go to Configuration and turn syncing back on.',
+    provider_unavailable: 'Run a sync from the Run tab once the provider is back.',
+    sync_error: 'Open Execution Logs to see what failed, then run a sync from Run.',
+    stale_sync: 'Run a sync from the Run tab.',
+    recent_failures: 'Open Execution Logs to see what failed.',
+    calendar_people_need_reconnect: 'Go to Configuration and sign in again, or use a new key that allows reading users, so the calendar can link its people.'
+  };
+  var NOT_SIGNED_IN = ['auth_expired', 'api_key_invalid', 'credentials_invalid',
+    'firm_app_credentials_invalid', 'app_credentials_invalid', 'not_connected'];
+  // The summary button for the action the admin can take from the viewer;
+  // every other reason opens it.
+  var ACTION_COPY = {
+    auth_expired: 'Sign in again',
+    api_key_invalid: 'Check the API key',
+    credentials_invalid: 'Check the connection details',
+    firm_app_credentials_invalid: 'Fix the app credentials',
+    not_connected: 'Check the connection',
+    calendar_people_need_reconnect: 'Reconnect'
   };
   var FALLBACK_REASON = 'Something needs a look.';
   var ATTENTION_LIST_MAX = 5;
@@ -37,14 +83,33 @@
   function reasonList(codes) {
     var out = [];
     var list = Array.isArray(codes) ? codes : [];
-    // Not being signed in already explains why nothing synced; do not say both.
-    var notSignedIn = list.indexOf('auth_expired') !== -1;
+    // Any not-signed-in reason already explains why nothing synced; do not
+    // say both.
+    var notSignedIn = NOT_SIGNED_IN.some(function (code) { return list.indexOf(code) !== -1; });
     list.forEach(function (code) {
       if (notSignedIn && code === 'stale_sync') return;
       var text = reasonText(code);
       if (out.indexOf(text) === -1) out.push(text);
     });
     return out.length ? out : [FALLBACK_REASON];
+  }
+
+  /** The summary button label for a list of reason codes. */
+  function actionText(codes) {
+    var list = Array.isArray(codes) ? codes : [];
+    for (var i = 0; i < list.length; i += 1) {
+      if (ACTION_COPY[list[i]]) return ACTION_COPY[list[i]];
+    }
+    return 'Open';
+  }
+
+  /** The next step for a list of reason codes, or '' when none is known. */
+  function nextStepText(codes) {
+    var list = Array.isArray(codes) ? codes : [];
+    for (var i = 0; i < list.length; i += 1) {
+      if (NEXT_STEP_COPY[list[i]]) return NEXT_STEP_COPY[list[i]];
+    }
+    return '';
   }
 
   /**
@@ -59,17 +124,24 @@
       return c && c.id && c.status === 'needs_attention';
     }).map(function (c) {
       var reasons = Array.isArray(c.reasons) ? c.reasons : [];
+      var copy = reasonList(reasons);
       return {
         id: String(c.id),
         connectorId: c.connector_id || '',
         name: c.name || c.connector_id || 'Connection',
         scope: c.scope === 'personal' ? 'personal' : 'organization',
-        reasons: reasonList(reasons),
-        action: reasons.indexOf('auth_expired') !== -1 ? 'Reconnect' : 'Open'
+        reasons: copy,
+        reasonText: copy.join(' '),
+        nextStep: nextStepText(reasons),
+        action: actionText(reasons)
       };
     });
     var attention = {};
-    items.forEach(function (item) { attention[item.id] = true; });
+    var byId = {};
+    items.forEach(function (item) {
+      attention[item.id] = true;
+      byId[item.id] = item;
+    });
     var needsAttention = typeof summary.needs_attention === 'number' ? summary.needs_attention : items.length;
     return {
       total: typeof summary.total === 'number' ? summary.total : connections.length,
@@ -77,6 +149,7 @@
       needsAttention: needsAttention,
       items: items,
       attention: attention,
+      byId: byId,
       checkedAt: data.checked_at || null
     };
   }
@@ -85,6 +158,25 @@
   function rowNeedsAttention(view, ids) {
     if (!view || !view.attention) return false;
     return (ids || []).some(function (id) { return id != null && view.attention[String(id)] === true; });
+  }
+
+  /** The flagged item for a connector row (its reasonText, nextStep), or null. */
+  function rowAttention(view, ids) {
+    if (!view || !view.byId) return null;
+    var list = ids || [];
+    for (var i = 0; i < list.length; i += 1) {
+      var id = list[i];
+      if (id != null && view.byId[String(id)]) return view.byId[String(id)];
+    }
+    return null;
+  }
+
+  /** What the connector viewer shows for its source: { name, reason, nextStep } or null when healthy. */
+  function viewerNotice(view, sourceId) {
+    if (!sourceId) return null;
+    var item = rowAttention(view, [sourceId]);
+    if (!item) return null;
+    return { name: item.name, reason: item.reasonText, nextStep: item.nextStep };
   }
 
   // ── Google write permission (write_access.needs_reauth) ────────────
@@ -227,15 +319,20 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  /** The "Needs attention" summary, or '' when nothing needs attention. */
-  function attentionMarkup(view) {
+  /**
+   * The "Needs attention" summary, or '' when nothing needs attention.
+   * options.expanded shows every item; otherwise the first ATTENTION_LIST_MAX
+   * show and the rest wait behind "Show all".
+   */
+  function attentionMarkup(view, options) {
     if (!view || !view.needsAttention || !view.items.length) return '';
     var count = view.items.length;
-    // A long list would push the connectors far down; the rest carry a row badge.
-    var shown = view.items.slice(0, ATTENTION_LIST_MAX);
-    var more = count - shown.length;
-    var rows = shown.map(function (item) {
-      return '<li class="dc-attention-item">' +
+    var expanded = Boolean(options && options.expanded);
+    // A long list would push the connectors far down, so it starts short.
+    var more = Math.max(0, count - ATTENTION_LIST_MAX);
+    var rows = view.items.map(function (item, index) {
+      var hidden = !expanded && index >= ATTENTION_LIST_MAX ? ' hidden' : '';
+      return '<li class="dc-attention-item"' + hidden + '>' +
         '<div class="dc-attention-text"><strong class="dc-attention-name">' + esc(item.name) + '</strong>' +
         '<span class="dc-attention-reason">' + esc(item.reasons.join(' ')) + '</span></div>' +
         '<lex-btn variant="secondary" size="sm" data-dc-health-open="' + esc(item.id) + '"' +
@@ -246,7 +343,23 @@
       '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>' +
       '<span class="dc-attention-count">' + count + (count === 1 ? ' connection needs a look.' : ' connections need a look.') + '</span>' +
       '</div><ul class="dc-attention-list">' + rows + '</ul>' +
-      (more > 0 ? '<p class="dc-attention-more">' + more + (more === 1 ? ' more is' : ' more are') + ' marked in the list below.</p>' : '');
+      (more > 0
+        ? '<div class="dc-attention-more">' +
+          (expanded ? '' : '<span>And ' + more + ' more.</span>') +
+          '<lex-btn variant="ghost" size="sm" data-dc-attention-toggle aria-expanded="' + (expanded ? 'true' : 'false') + '">' +
+          (expanded ? 'Show fewer' : 'Show all ' + count) + '</lex-btn></div>'
+        : '');
+  }
+
+  /** The connector viewer's notice for a flagged source, or ''. */
+  function viewerNoticeMarkup(notice) {
+    if (!notice) return '';
+    return '<div class="connector-health-notice" role="status">' +
+      '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>' +
+      '<div class="connector-health-notice-text">' +
+      '<p class="connector-health-notice-reason">' + esc(notice.reason || FALLBACK_REASON) + '</p>' +
+      (notice.nextStep ? '<p class="connector-health-notice-step">' + esc(notice.nextStep) + '</p>' : '') +
+      '</div></div>';
   }
 
   /** The permission notices, or '' when there are none. */
@@ -265,12 +378,18 @@
 
   var moduleApi = {
     REASON_COPY: REASON_COPY,
+    NEXT_STEP_COPY: NEXT_STEP_COPY,
     CAPABILITY_COPY: CAPABILITY_COPY,
     DISMISS_STORAGE_KEY: DISMISS_STORAGE_KEY,
     reasonText: reasonText,
     reasonList: reasonList,
     healthView: healthView,
     rowNeedsAttention: rowNeedsAttention,
+    rowAttention: rowAttention,
+    nextStepText: nextStepText,
+    actionText: actionText,
+    viewerNotice: viewerNotice,
+    viewerNoticeMarkup: viewerNoticeMarkup,
     capabilityText: capabilityText,
     reauthNotices: reauthNotices,
     readDismissed: readDismissed,

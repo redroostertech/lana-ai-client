@@ -3,7 +3,7 @@
 /**
  * Pip on this computer (docs/plans/first-launch-local-ai-plan.md, phase C). Main process.
  *
- * Pip is LANA's AI server (`lqe` from LANA.cpp v3.0.0). Once the first-launch downloads are in
+ * Pip is LANA's AI server (`lqe` from LANA.cpp v3.1.1). Once the first-launch downloads are in
  * place, this module runs up to two Pip servers from the plan:
  *
  *   chat       the chosen chat model, its image reading file when the plan has one, the
@@ -32,6 +32,8 @@ const levers = require('./electron-pip-levers');
 const fit = require('./src/js/local-ai-fit.model');
 
 const LOOPBACK_HOST = '127.0.0.1';
+// The runtime id the engine names this computer's Pip by (the server's own Pip uses the same).
+const PIP_RUNTIME_ID = 'pipcpp-local';
 const PREFERRED_PORTS = Object.freeze({ chat: 8081, embedding: 8082 });
 const ADDRESS_ENV = Object.freeze({ chat: 'LANA_ENGINE_CHAT_URL', embedding: 'LANA_ENGINE_EMBEDDING_URL' });
 
@@ -68,8 +70,20 @@ function chatConfig({ modelPath, mmprojPath = null, port, contextTokens, paralle
   return config;
 }
 
-/** The embedding server's settings: the same ones the server's own Pip uses for nomic. */
+/**
+ * The embedding server's settings: the same ones the server's own Pip uses for
+ * nomic. Two slots: Pip keeps one free for live questions (batch_reserve 1), so
+ * with one slot it never admits batch work such as indexing a document. Pip's
+ * ctx is per slot (unlike llama.cpp's --ctx-size), so each slot holds 2048.
+ * On the graphics chip when the computer has one (Metal, CUDA or Vulkan, the
+ * same reading as chat, electron-pip-levers.js engineBackend), else the
+ * processor; Pip itself falls back to the processor when it finds no device
+ * ("no GPU backend available; running on CPU"). The vectors match the
+ * reference either way (the verified builds pass the match check on the CPU,
+ * Metal and Vulkan).
+ */
 function embeddingConfig({ modelPath, port, hardware = {} }) {
+  const gpu = levers.engineBackend(hardware) !== 'cpu';
   return {
     model: modelPath,
     role: 'embed',
@@ -78,12 +92,13 @@ function embeddingConfig({ modelPath, port, hardware = {} }) {
     port,
     ctx: 2048,
     ubatch: 2048,
-    parallel: 1,
+    parallel: 2,
     threads: Math.min(4, threadsFor(hardware.cores)),
     queue_timeout: 20,
     embed_prefix_policy: 'none',
     embed_empty_input: 'refuse',
-    embed_max_batch: 256
+    embed_max_batch: 256,
+    gpu_layers: gpu ? 99 : 0
   };
 }
 
@@ -130,7 +145,7 @@ function wantedServers({ result, modelsDir, env = {}, accepts = {}, cpuOnly = fa
   const wanted = { chat: null, embedding: null };
   const chatFile = plan.chat.where === 'local' ? fileOf(plan.chat.id) : null;
   if (chatFile && !env[ADDRESS_ENV.chat]) {
-    const chosen = levers.chatLevers({ hardware, contextTokens: plan.chat.contextTokens, slots: plan.chat.parallel, poolTokens: plan.chat.poolTokens, modelFile: chatFile, accepts });
+    const chosen = levers.chatLevers({ hardware, contextTokens: plan.chat.contextTokens, slots: plan.chat.parallel, poolTokens: plan.chat.poolTokens, prefixShareMb: plan.chat.prefixShareMb, modelFile: chatFile, accepts });
     wanted.chat = {
       modelFile: chatFile,
       expectFile: path.basename(chatFile),
@@ -568,7 +583,17 @@ function createPip(deps) {
 function engineEndpoints(addresses) {
   const out = {};
   if (addresses.chat) {out.LANA_ENGINE_CHAT_URL = addresses.chat;}
-  if (addresses.chat && addresses.chatModelFile) {out.LANA_TOKENIZER_GGUF = addresses.chatModelFile;}
+  if (addresses.chat && addresses.chatModelFile) {
+    out.LANA_TOKENIZER_GGUF = addresses.chatModelFile;
+    // Who the engine expects to answer. Before it shows a chat answer the engine checks that the
+    // model and runtime that wrote it are the ones it was told to use (LANA-AI
+    // src/shared/llm/runtime-execution-identity.model.js); without these it withholds every answer
+    // ("could not confirm which model wrote this answer"). Pip names its model after the file
+    // (Qwen3.8-9B-Q4_K_M.gguf answers as Qwen3.8-9B-Q4_K_M), so the name comes from the file
+    // Pip was started with, not the tier's default.
+    out.LLM_MODEL = path.basename(addresses.chatModelFile).replace(/\.gguf$/i, '');
+    out.LLAMACPP_MAIN_RUNTIME_ID = PIP_RUNTIME_ID;
+  }
   if (addresses.chat && addresses.chatSlots) {
     out.LLM_QUEUE_CONCURRENCY = String(addresses.chatSlots);
     out.LLM_QUEUE_MAX_BACKGROUND_CONCURRENCY = '1';
@@ -580,6 +605,7 @@ function engineEndpoints(addresses) {
 module.exports = {
   createPip,
   engineEndpoints,
+  PIP_RUNTIME_ID,
   chatConfig,
   embeddingConfig,
   wantedServers,

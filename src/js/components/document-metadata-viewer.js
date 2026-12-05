@@ -54,8 +54,11 @@ class DocumentMetadataViewer {
     this.render();
 
     try {
-      // Fetch metadata using metadata service
+      // Fetch metadata using metadata service; document type names are
+      // backend data, fetched alongside it.
+      const typeNamesReady = window.LanaDocumentTypeNames ? window.LanaDocumentTypeNames.load() : null;
       const metadata = await window.metadataService.fetchMetadata(documentId, forceRefresh);
+      if (typeNamesReady) await typeNamesReady;
       this.metadata = metadata;
       this.isLoading = false;
 
@@ -668,7 +671,7 @@ class DocumentMetadataViewer {
           ${lifecycle.summaryState === 'pending' ? `
             <div class="metadata-field">
               <div class="metadata-field__label">Summary:</div>
-              <div class="metadata-field__value" style="color: #d97706;">
+              <div class="metadata-field__value" style="color: var(--lex-status-warning-text);">
                 Summary pending
               </div>
             </div>
@@ -676,7 +679,7 @@ class DocumentMetadataViewer {
           ${this.metadata.processing_status === 'failed' && this.metadata.processing_error ? `
             <div class="metadata-field">
               <div class="metadata-field__label">Error:</div>
-              <div class="metadata-field__value" style="color: #dc2626;">
+              <div class="metadata-field__value" style="color: var(--lex-status-danger-text);">
                 ${this.escapeHtml(this.metadata.processing_error)}
               </div>
             </div>
@@ -730,19 +733,9 @@ class DocumentMetadataViewer {
     if (text === null || text === undefined) return '';
     if (typeof text !== 'string') text = String(text);
 
-    // If marked is available, use it to render markdown
-    if (typeof marked !== 'undefined' && typeof marked.parse === 'function') {
-      try {
-        // Use parse for block-level markdown (with <p> tags, line breaks, etc.)
-        return marked.parse(text);
-      } catch (e) {
-        console.warn('[DocumentMetadataViewer] Error rendering markdown:', e);
-        return this.escapeHtml(text);
-      }
-    }
-
-    // Fallback: escape HTML if marked is not available
-    return this.escapeHtml(text);
+    // Extracted metadata is model output: marked plus the LanaSafeHtml
+    // markdown allowlist, or escaped text without it.
+    return window.LanaSafeHtml ? window.LanaSafeHtml.renderMarkdown(text) : this.escapeHtml(text);
   }
 
   /**
@@ -752,9 +745,7 @@ class DocumentMetadataViewer {
    */
   escapeHtml(text) {
     if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    return window.Lex.escapeHtml(text);
   }
 }
 

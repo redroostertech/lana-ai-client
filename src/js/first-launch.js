@@ -2,8 +2,8 @@
  * First-launch setup screen (first-launch.html): a <lex-walkthrough> tour, the same look and
  * motion as the app walkthroughs. The words and state come from first-launch.model.js, the
  * pages from first-launch.pages.js; this file draws them and passes clicks on. Calls go to the
- * main process through window.electronAPI.firstLaunch (electron-preload.js). Follows the
- * computer's light or dark setting.
+ * main process through window.electronAPI.firstLaunch (electron-preload.js). Light or dark
+ * follows the shared theme (lex.theme.js): the app setting, else the computer's.
  */
 (function () {
   'use strict';
@@ -20,8 +20,12 @@
     return Icons && Icons.has && Icons.has(name) ? String(Icons[name].small) : '';
   }
 
+  // Where the screen goes when it is done: the main process names it (?next=app for an install
+  // with a saved, signed-in server, which goes into the app); otherwise sign in.
+  var exit = tourPages && tourPages.exitFor ? tourPages.exitFor(window.location.search) : { href: 'login.html', label: 'Go to sign in', signedIn: false };
+
   function goToSignIn() {
-    window.location.href = 'login.html';
+    window.location.href = exit.href;
   }
 
   if (!model || !tourPages || !api) {
@@ -31,21 +35,18 @@
     return;
   }
 
-  // Light or dark, as the computer is set. The brand marks pick their file when they start,
+  // Light or dark from the shared theme (js/lex/lex.theme.js, loaded in <head>), which
+  // keeps <html data-lex-theme> current. The brand marks pick their file when they start,
   // so they are told the theme and play again when it changes.
-  var dark = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-  function theme() { return dark && dark.matches ? 'dark' : 'light'; }
+  var themes = window.LexTheme;
+  function theme() { return themes ? themes.current() : 'light'; }
   function syncMarks() {
     document.querySelectorAll('lex-brand-mark').forEach(function (mark) {
       if (mark.variant !== theme()) {mark.variant = theme();}
     });
   }
-  function applyTheme() {
-    document.documentElement.setAttribute('data-lex-theme', theme());
-    syncMarks();
-  }
-  applyTheme();
-  if (dark && dark.addEventListener) {dark.addEventListener('change', applyTheme);}
+  syncMarks();
+  if (themes) {themes.subscribe(syncMarks);}
 
   var tour = null;
   var last = null;
@@ -150,6 +151,30 @@
     var mark = $('fl-mark');
     if (mark && mark.animation !== view.mark) {mark.animation = view.mark;}
     applyHeader(view.header);
+    applyLayout(model.progressLayout(view));
+  }
+
+  /** Done: the centered sign-in button replaces the card and the corner button hides. */
+  function applyLayout(layout) {
+    var done = $('fl-done');
+    var appearing = layout.signIn && done && done.hidden;
+    show($('fl-progress-card'), layout.card);
+    show(done, layout.signIn);
+    var corner = tour.querySelector('[data-walkthrough="next"]');
+    if (corner) {
+      corner.classList.toggle('is-hidden', !layout.cornerNext);
+      corner.disabled = !layout.cornerNext;
+    }
+    // Focus it when it appears, so Enter goes on (the tour itself takes no keys). Two frames
+    // on: a newly opened tour focuses its dialog in the next frame (lex-walkthrough connected).
+    if (appearing) {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          var inner = done.querySelector('button');
+          if (inner && !done.hidden) {inner.focus({ preventScroll: true });}
+        });
+      });
+    }
   }
 
   /** The walkthrough page's eyebrow, headline and line, for the current setup state. */
@@ -190,7 +215,7 @@
   }
 
   function buildPages(state, accepted) {
-    return tourPages.pages({ choice: state.choice, found: state.found, accepted: accepted });
+    return tourPages.pages({ choice: state.choice, found: state.found, accepted: accepted, exit: exit });
   }
 
   function openTour(state, accepted) {
@@ -200,6 +225,9 @@
     // The app walkthroughs' look; setup cannot be skipped (Michael, 2026-11-09).
     tour.className = tourPages.TOUR.className;
     tour.brand = tourPages.TOUR.brand;
+    tour.logo = tourPages.TOUR.logo;
+    tour.logoDark = tourPages.TOUR.logoDark;
+    tour.logoAlt = tourPages.TOUR.logoAlt;
     tour.skippable = tourPages.TOUR.skippable;
     tour.keyboardNav = tourPages.TOUR.keyboardNav;
     tour.pages = buildPages(state, accepted);
@@ -231,7 +259,7 @@
   function onClick(event) {
     var button = event.target.closest && event.target.closest('lex-btn');
     if (!button) {return;}
-    if (button.id === 'fl-found-next') {tour.next();}
+    if (button.id === 'fl-found-next' || button.id === 'fl-done-signin') {tour.next();}
     else if (button.id === 'fl-choose-toggle') {
       choicesOpen = !choicesOpen;
       fill();
@@ -254,9 +282,10 @@
     fill();
   }
 
-  var controller = model.createFirstLaunchController({ api: api, render: render });
+  var controller = model.createFirstLaunchController({ api: api, render: render, signedIn: exit.signedIn });
   api.onStatus(controller.onStatus);
   $('fl-load-retry').addEventListener('click', function () { controller.load(); });
+  $('fl-load-skip').label = exit.label;
   $('fl-load-skip').addEventListener('click', goToSignIn);
   controller.load();
 })();

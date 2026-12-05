@@ -84,13 +84,37 @@ describe('the default chat model for a computer', () => {
     expect(fit.perConversationTokens(32768, 2, 'metal', 36 * GB)).toBe(32768);
     const nine = catalog.chat.find((m) => m.id === 'qwen3.5-9b-q4');
     // The second slot's cost: a second context of f16 KV (32 KiB a token on the 9B), recurrent state, shared prompts.
-    expect(fit.chatBytes(nine, 32768, 2, 'metal', 36 * GB) - fit.chatBytes(nine, 32768, 1, 'metal', 36 * GB)).toBeCloseTo(32768 * 32768 + 0.05 * GB + 512 * 1024 * 1024, 0);
-    // Apple silicon keeps shared prompts only with more than one slot: 512 MiB under 64 GB, 1024 from it.
+    expect(fit.chatBytes(nine, 32768, 2, 'metal', 36 * GB) - fit.chatBytes(nine, 32768, 1, 'metal', 36 * GB)).toBeCloseTo(32768 * 32768 + 0.05 * GB + fit.prefixShareMb('metal', 2, 36 * GB, nine) * 1024 * 1024, 0);
+    // Apple silicon keeps shared prompts only with more than one slot: at least 512 MiB under 64 GB, 1024 from it.
     expect(fit.prefixShareMb('metal', 1, 24 * GB)).toBe(0);
     expect(fit.prefixShareMb('metal', 2, 24 * GB)).toBe(512);
     expect(fit.prefixShareMb('metal', 2, 64 * GB)).toBe(1024);
     expect(fit.prefixShareMb('cpu', 1, 8 * GB)).toBe(256);
     expect(fit.prefixShareMb('cuda', 2, 64 * GB)).toBe(0);
+  });
+
+  // 2026-12-03, Day 1 rehearsal: 512 MiB held one prefix (the 9B's 7,029-token request reader
+  // took 283 MB; lqe_prefix_share_evictions_total 139 of 140 captures), so the request reader,
+  // the step planner and the records answer evicted each other and every turn read its
+  // 9,000-token prompt again (about 20 s at 385 tokens a second on a 24 GB M-series Mac).
+  test('shared prompts hold the chat runtime\'s system prompts at once, sized from the model', () => {
+    const nine = catalog.chat.find((m) => m.id === 'qwen3.5-9b-q4');
+    const four = catalog.chat.find((m) => m.id === 'qwen3.5-4b-q4');
+    const runtime = fit.RUNTIME_PREFIX_TOKENS;
+    expect(runtime).toBeGreaterThanOrEqual(7900 + 4300 + 1100 + 600);
+    // 32 KiB a token and 0.05 GB of recurrent state per prompt held, rounded up to 256 MiB.
+    const need = (m) => Math.ceil((runtime * 32768 + fit.RUNTIME_PREFIXES * 0.05 * GB) / (256 * 1024 * 1024)) * 256;
+    expect(fit.prefixShareMb('metal', 2, 24 * GB, nine)).toBe(need(nine));
+    expect(fit.prefixShareMb('metal', 2, 24 * GB, nine)).toBeGreaterThan(512);
+    expect(fit.prefixShareMb('metal', 2, 16 * GB, four)).toBe(need(four));
+    // Never below the measured tier, and still off where sharing is off.
+    expect(fit.prefixShareMb('metal', 2, 128 * GB, nine)).toBe(Math.max(1024, need(nine)));
+    expect(fit.prefixShareMb('metal', 1, 24 * GB, nine)).toBe(0);
+    expect(fit.prefixShareMb('cuda', 2, 64 * GB, nine)).toBe(0);
+    expect(fit.prefixShareMb('cpu', 1, 8 * GB, nine)).toBe(Math.max(256, need(nine)));
+    // The plan carries it, and memory is priced with it.
+    const result = plan(computer(24));
+    expect(result.plan.chat).toMatchObject({ id: 'qwen3.5-9b-q4', parallel: 2, prefixShareMb: need(nine) });
   });
 
   test('Macs from 16 to 24 GB run the 9B or smaller; the 35B-A3B needs 32 GB or more', () => {

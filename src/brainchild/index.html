@@ -5,18 +5,21 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Brainchild</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b1430'/%3E%3Cpath d='M32 14a12 12 0 0 0-9 20l1 6h16l1-6a12 12 0 0 0-9-20z' fill='%23f4b740'/%3E%3C/svg%3E">
+    <script src="../js/lex/lex.theme.js"></script>
     <link rel="stylesheet" href="../css/tailwind-output.css">
     <script src="../js/tailwind-loader.js"></script>
     <link rel="stylesheet" href="../css/lex-tokens.css">
     <script src="../js/config.js"></script>
     <script src="../js/app-catalog.js"></script>
     <script>
-      if (window.location.protocol !== 'file:' && window.LanaConfig) {
+      if ((window.location.protocol !== 'file:' && window.location.protocol !== 'lana-app:') && window.LanaConfig) {
         window.LanaConfig.API_BASE_URL = '';
       }
     </script>
     <link rel="stylesheet" href="./styles.css?v=20260609-brainchild">
     <link rel="stylesheet" href="../css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
   <body>
     <lex-app
@@ -249,6 +252,8 @@
     </script>
     <lex-lana-dock page-scope="brainchild" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="../js/shared/safe-url.js"></script>
+  <script src="../js/shared/safe-html.js"></script>
   <script src="../js/lex/chat/lex-chat.format.js"></script>
   <script src="../js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="../js/lex/chat/lex-chat.source.js"></script>

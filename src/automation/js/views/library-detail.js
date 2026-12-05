@@ -1,11 +1,31 @@
-import { badge, drawerSection, emptyState, lexEmpty, metaGrid, surface } from '../shared/ui.js';
+import { badge, drawerSection, emptyState, lexEmpty, metaGrid, runStatusMark, surface } from '../shared/ui.js';
 import { escapeAttribute, escapeHtml, formatDate, formatLabel, getOrganizationTimezone, timeAgo } from '../shared/utils.js';
 import { describeStep, humanizeTrigger, humanizeWhen } from '../shared/step-humanizer.js';
-import { getApiUrl } from '../shared/api-base-url.js';
+import { getApiUrl, safeArtifactUrl } from '../shared/api-base-url.js';
+import {
+  loadStepUi, stepTabs, stepIdOfTab, openStepTab, renderStepTab, afterStepTabRender, stepModalSpecs, handleStepClick
+} from './step-settings-view.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// Artifact HTML is untrusted: sandbox it with no script. The redline pane
+// keeps DOM access so the change index can scroll it. The remote HTML
+// redline is sandboxed with no script too
+// (js/shared/preview-frame-policy.js). Fails closed if the policy is missing.
+function previewSandbox(opts) {
+  const policy = typeof window !== 'undefined' ? window.LanaPreviewFrame : null;
+  return policy ? policy.sandboxAttr(opts) : ' sandbox=""';
+}
+
+// Remote previews: an API-origin PDF is framed directly, any other PDF is
+// fetched into a PDF blob by LanaPreviewFrame.hydratePdfFrames, everything
+// else is sandboxed (js/shared/preview-frame-policy.js). Fails closed.
+function remoteFrame(opts) {
+  const policy = typeof window !== 'undefined' ? window.LanaPreviewFrame : null;
+  return policy ? policy.remoteFrameAttrs(Object.assign({ apiBase: window.api && window.api.baseUrl }, opts)) : ' sandbox=""';
+}
 
 function statusTone(status) {
   const s = String(status || '').toLowerCase();
@@ -92,6 +112,73 @@ function resolveRunScope(run) {
   return type === 'matter'
     ? { type, label: 'Matter scope' }
     : { type, label: 'Organization scope' };
+}
+
+// System admins and org admins (Lex.Auth.isAdmin, as Settings > Mappings);
+// the app's own user role when Lex.Auth has no user yet.
+function isAdminUser(context) {
+  if (typeof window !== 'undefined' && window.Lex && window.Lex.Auth && typeof window.Lex.Auth.isAdmin === 'function' && window.Lex.Auth.isAdmin()) return true;
+  const user = context.state.user;
+  return Boolean(user && ['org_admin', 'system_admin'].includes(user.role));
+}
+
+function letters() {
+  return (typeof window !== 'undefined' && window.LanaEngagementLetters) || null;
+}
+
+// The admin-only "Letter drafting" tab: automations with a
+// document.draftFromTemplate step (js/shared/letter-step-panel.js).
+// Shown by data: the tab appears for an automation with a letter step.
+
+function hasLetterTab(context, automation) {
+  return Boolean(letters() && window.LanaLetterStepPanel && isAdminUser(context) && letters().letterStep(automation));
+}
+
+function mountLetterPanel(context, automation) {
+  const host = document.querySelector('[data-letter-step-panel]');
+  if (!host || !window.LanaLetterStepPanel) return;
+  const { fetchJson, authHeaders } = context;
+  const id = encodeURIComponent(context.state.libraryDetail.automationId);
+  window.LanaLetterStepPanel.mount(host, {
+    api: window.api,
+    automation,
+    isAdmin: isAdminUser(context),
+    connectors: context.state.connectors || [],
+    // PUT /api/v1/automations/:id { config }: the whole config with the
+    // step inside actions[]. A non-admin gets the server's 403 message.
+    saveConfig: async (actionIndex, config) => {
+      const request = letters().stepSaveRequest(context.state.libraryDetail.automationId, automation, actionIndex, config);
+      await fetchJson(request.url, {
+        method: 'PUT',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(request.body)
+      });
+      automation.automation_config = request.body.config;
+    },
+    // Preview and "Draft for past wins" are the step's operations: start
+    // one (enqueued_at), then poll its result.
+    operations: {
+      list: () => fetchJson(`/api/v1/automations/${id}/steps`, { headers: authHeaders() }),
+      start: (stepId, op, body) => fetchJson(`/api/v1/automations/${id}/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}`, {
+        method: 'POST',
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) })
+      }),
+      result: (stepId, op, enqueuedAt) => fetchJson(`/api/v1/automations/${id}/steps/${encodeURIComponent(stepId)}/operations/${encodeURIComponent(op)}/result?enqueued_at=${encodeURIComponent(enqueuedAt || '')}`, { headers: authHeaders() })
+    }
+  });
+}
+
+// A letter step's results in words (preview, past wins, or a won deal).
+function letterRunLines(step) {
+  const L = letters();
+  if (!L || (step.action_type || step.step_type) !== L.LETTER_STEP) return '';
+  const result = L.findRunResult(step);
+  if (!result) return '';
+  const lines = result.mode === 'preview' ? [L.previewText(result)]
+    : result.mode === 'backfill' ? [L.backfillText(result)]
+      : L.eventRunText(result);
+  return `<ul class="ld-letter-run">${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`;
 }
 
 function canToggleVisibility(context, automation) {
@@ -262,7 +349,7 @@ function renderMatterLink(lanaClientUrl, matterId, matterName, options = {}) {
   const href = buildMatterDetailUrl(lanaClientUrl, matterId);
   if (!href) return escapeHtml(text);
 
-  return `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener noreferrer" data-ld-matter-link="true" style="color:var(--lex-color-primary-600,#2563eb);text-decoration:none;" onclick="event.stopPropagation()">${escapeHtml(text)}</a>`;
+  return `<a href="${escapeAttribute(href)}" target="_blank" rel="noopener" data-ld-matter-link="true" style="color:var(--lex-color-primary-600,#2563eb);text-decoration:none;">${escapeHtml(text)}</a>`;
 }
 
 function renderMatterBadge(lanaClientUrl, matterId, matterName) {
@@ -393,7 +480,7 @@ function renderRunRow(run, isExpanded, lanaClientUrl) {
     <div class="ld-run-row ${isExpanded ? 'ld-run-row--expanded' : ''}" data-run-id="${escapeAttribute(runId)}">
       <div class="ld-run-row-summary" data-ld-toggle-run="${escapeAttribute(runId)}">
         <div class="ld-run-row-lead">
-          ${badge(formatLabel(status), statusTone(status))}
+          ${runStatusMark({ status, bar: true, settled: Boolean(run._settled) })}
           ${badge(runScope.label, runScope.type === 'organization' ? 'info' : '')}
           ${matterBadge}
           <span class="muted" style="font-size:0.8rem;">${escapeHtml(timeAgo(run.triggered_at || run.started_at))}</span>
@@ -574,6 +661,7 @@ function renderRunDetail(detail, lanaClientUrl = '') {
                 <strong>${escapeHtml(humanizeRunToken(s.action_id || s.step_id || 'Step'))}</strong>
                 <span class="muted">${escapeHtml(humanizeRunToken(s.action_type || s.step_type || 'Action'))}${s.duration_ms ? ` · ${escapeHtml(formatDuration(s.duration_ms))}` : ''}</span>
                 ${s.error_message || s.message ? `<span class="ld-run-step-error">${escapeHtml(s.error_message || s.message)}</span>` : ''}
+                ${letterRunLines(s)}
               </div>
               ${badge(formatLabel(s.status || 'unknown'), statusTone(s.status))}
             </div>
@@ -1035,7 +1123,7 @@ function renderComparedDocumentsView(documents, inlineHtml) {
                 <div class="muted">${escapeHtml(document.filename || 'Unnamed document')}</div>
               </div>
               <div class="row-actions">
-                ${document.download_url ? `<a href="${escapeAttribute(document.download_url)}" target="_blank" rel="noopener noreferrer">Download</a>` : ''}
+                ${safeArtifactUrl(document.download_url) ? `<a href="${escapeAttribute(safeArtifactUrl(document.download_url))}" target="_blank" rel="noopener">Download</a>` : ''}
               </div>
             </header>
             <div class="ld-compared-document-pane__meta muted">
@@ -1064,7 +1152,7 @@ function renderComparedDocumentsView(documents, inlineHtml) {
             <div class="muted">${escapeHtml(originalDocument?.content_type || '')}</div>
           </div>
           <div class="row-actions">
-            ${originalDocument?.download_url ? `<a href="${escapeAttribute(originalDocument.download_url)}" target="_blank" rel="noopener noreferrer">Download</a>` : ''}
+            ${safeArtifactUrl(originalDocument?.download_url) ? `<a href="${escapeAttribute(safeArtifactUrl(originalDocument.download_url))}" target="_blank" rel="noopener">Download</a>` : ''}
           </div>
         </section>
         <section class="ld-compare-header-card">
@@ -1074,7 +1162,7 @@ function renderComparedDocumentsView(documents, inlineHtml) {
             <div class="muted">${escapeHtml(revisedDocument?.content_type || '')}</div>
           </div>
           <div class="row-actions">
-            ${revisedDocument?.download_url ? `<a href="${escapeAttribute(revisedDocument.download_url)}" target="_blank" rel="noopener noreferrer">Download</a>` : ''}
+            ${safeArtifactUrl(revisedDocument?.download_url) ? `<a href="${escapeAttribute(safeArtifactUrl(revisedDocument.download_url))}" target="_blank" rel="noopener">Download</a>` : ''}
           </div>
         </section>
       </div>
@@ -1549,10 +1637,11 @@ function renderArtifactModal(artifact, modalView = 'default') {
     && artifact.inline_data_is_html
     && typeof artifact.inline_data_preview === 'string'
     && artifact.inline_data_preview.length > 0;
+  // Only an http(s) URL (or an API path joined to the API base) is linked or framed.
+  const redlineUrl = safeArtifactUrl(artifact.download_url);
   const isHtmlRedline = (artifact.artifact_type || artifact.type) === 'document_redline'
     && artifact.storage_type === 'minio'
-    && typeof artifact.download_url === 'string'
-    && artifact.download_url.length > 0;
+    && redlineUrl.length > 0;
   const summary = payload && payload.summary && typeof payload.summary === 'object'
     ? payload.summary
     : null;
@@ -1716,15 +1805,15 @@ function renderArtifactModal(artifact, modalView = 'default') {
             <span class="muted">Tap an item on the right to jump inside the document.</span>
           </div>
           <div class="row-actions">
-            ${typeof artifact.download_url === 'string' && artifact.download_url
-              ? `<a href="${escapeAttribute(artifact.download_url)}" target="_blank" rel="noopener noreferrer">Open redline in new tab</a>`
+            ${redlineUrl
+              ? `<a href="${escapeAttribute(redlineUrl)}" target="_blank" rel="noopener">Open redline in new tab</a>`
               : ''}
           </div>
         </div>
         <div class="ld-redline-modal-layout">
           <div class="ld-redline-document-pane">
             <iframe
-              class="ld-redline-document-frame"
+              class="ld-redline-document-frame"${previewSandbox({ source: 'inline-html', hostReadsDocument: true })}
               data-ld-redline-frame
               srcdoc="${escapeAttribute(artifact.inline_data_preview)}"
               title="${escapeAttribute(artifact.artifact_name || artifact.name || 'Artifact Preview')}"
@@ -1743,12 +1832,12 @@ function renderArtifactModal(artifact, modalView = 'default') {
     : hasInlineHtml
       ? `
         <div class="ld-artifact-modal-meta" style="margin-top:10px;">
-          ${typeof artifact.download_url === 'string' && artifact.download_url
-            ? `<a href="${escapeAttribute(artifact.download_url)}" target="_blank" rel="noopener noreferrer">Open redline in new tab</a>`
+          ${redlineUrl
+            ? `<a href="${escapeAttribute(redlineUrl)}" target="_blank" rel="noopener">Open redline in new tab</a>`
             : ''}
         </div>
         <iframe
-          class="ld-artifact-modal-body"
+          class="ld-artifact-modal-body"${previewSandbox({ source: 'inline-html' })}
           srcdoc="${escapeAttribute(artifact.inline_data_preview)}"
           title="${escapeAttribute(artifact.artifact_name || artifact.name || 'Artifact Preview')}"
           style="width:100%;min-height:70vh;border:1px solid var(--lex-border-subtle, #e5e7eb);border-radius:12px;background:#fff;"
@@ -1757,11 +1846,10 @@ function renderArtifactModal(artifact, modalView = 'default') {
       : isHtmlRedline
         ? `
           <div class="ld-artifact-modal-meta" style="margin-top:10px;">
-            <a href="${escapeAttribute(artifact.download_url)}" target="_blank" rel="noopener noreferrer">Open redline in new tab</a>
+            <a href="${escapeAttribute(redlineUrl)}" target="_blank" rel="noopener">Open redline in new tab</a>
           </div>
           <iframe
-            class="ld-artifact-modal-body"
-            src="${escapeAttribute(artifact.download_url)}"
+            class="ld-artifact-modal-body"${remoteFrame({ source: 'remote', url: redlineUrl, contentType: 'text/html' })}
             title="${escapeAttribute(artifact.artifact_name || artifact.name || 'Artifact Preview')}"
             style="width:100%;min-height:70vh;border:1px solid var(--lex-border-subtle, #e5e7eb);border-radius:12px;background:#fff;"
           ></iframe>
@@ -1821,7 +1909,7 @@ export function renderLibraryDetail(context) {
       body: `
         ${emptyState('No automation selected.')}
         <div class="row-actions" style="margin-top:16px;">
-          <lex-btn variant="primary" size="sm" data-ld-back>Back to Library</lex-btn>
+          <lex-btn variant="primary" size="sm" data-ld-back>Back to Dashboard</lex-btn>
         </div>
       `
     });
@@ -1836,7 +1924,7 @@ export function renderLibraryDetail(context) {
       <div class="connector-detail-shell">
         <header class="connector-detail-header">
           <div class="connector-detail-header-lead">
-            <lex-btn variant="ghost" size="sm" data-ld-back>&larr; Back to Library</lex-btn>
+            <lex-btn variant="ghost" size="sm" data-ld-back>&larr; Back to Dashboard</lex-btn>
           </div>
         </header>
         ${surface({ title: 'Loading…', body: '<div class="muted">Fetching automation details…</div>' })}
@@ -1856,11 +1944,18 @@ export function renderLibraryDetail(context) {
     : escapeHtml(automationScope.label);
   const timeZone = getOrganizationTimezone(context);
 
-  const tabContent = activeTab === 'steps'
+  const declaredTabs = stepTabs(context);
+  const activeStepId = stepIdOfTab(activeTab);
+  const letterTab = hasLetterTab(context, automation);
+  const tabContent = activeTab === 'letter' && letterTab
+    ? surface({ title: 'Letter drafting', body: '<div data-letter-step-panel></div>' })
+    : activeTab === 'steps'
     ? renderStepsTab(automation)
     : activeTab === 'runs'
       ? renderRunsTab(context)
-      : renderSettingsTab(context, automation);
+      : activeStepId && declaredTabs.some((tab) => tab.id === activeTab)
+        ? renderStepTab(context, activeStepId)
+        : renderSettingsTab(context, automation);
 
   container.innerHTML = `
     <div class="connector-detail-shell" data-ld-root>
@@ -1915,6 +2010,8 @@ export function renderLibraryDetail(context) {
       <div class="ld-tabs">
         <button class="ld-tab ${activeTab === 'steps' ? 'ld-tab--active' : ''}" data-ld-tab="steps">Steps</button>
         <button class="ld-tab ${activeTab === 'runs' ? 'ld-tab--active' : ''}" data-ld-tab="runs">Runs</button>
+        ${declaredTabs.map((tab) => `<button class="ld-tab ${activeTab === tab.id ? 'ld-tab--active' : ''}" data-ld-tab="${escapeAttribute(tab.id)}">${escapeHtml(tab.label)}</button>`).join('')}
+        ${letterTab ? `<button class="ld-tab ${activeTab === 'letter' ? 'ld-tab--active' : ''}" data-ld-tab="letter">${escapeHtml('Letter drafting')}</button>` : ''}
         <button class="ld-tab ${activeTab === 'settings' ? 'ld-tab--active' : ''}" data-ld-tab="settings">Settings</button>
       </div>
 
@@ -1929,8 +2026,11 @@ export function renderLibraryDetail(context) {
     delete: showDeleteModal ? renderDeleteModal(automation) : null,
     artifact: showArtifactModal ? renderArtifactModal(ld.modalArtifact, ld.artifactModalView || 'redline') : null,
     attachMatter: renderAttachMatterModal(context),
-    editOverrides: renderEditOverridesModal(context)
+    editOverrides: renderEditOverridesModal(context),
+    ...stepModalSpecs(context)
   });
+  if (activeStepId) afterStepTabRender(context, activeStepId);
+  if (activeTab === 'letter' && letterTab) mountLetterPanel(context, automation);
 }
 
 // ---------------------------------------------------------------------------
@@ -1948,7 +2048,10 @@ const LD_MODAL_DISMISS = {
     ld.artifactModalView = 'redline';
   },
   attachMatter: (ld) => { ld.attachMatterModal = null; },
-  editOverrides: (ld) => { ld.editOverridesModal = null; }
+  editOverrides: (ld) => { ld.editOverridesModal = null; },
+  // Step settings dialogs (step-settings-view.js stepModalSpecs)
+  stepConfirm: (ld) => { for (const st of Object.values((ld.stepUi && ld.stepUi.byStep) || {})) st.confirm = null; },
+  stepRowAction: (ld) => { for (const st of Object.values((ld.stepUi && ld.stepUi.byStep) || {})) st.rowAction = null; }
 };
 
 const ldModals = new Map();
@@ -2032,6 +2135,9 @@ export async function handleLibraryDetailClick(context, event) {
   const ld = state.libraryDetail;
   if (!ld) return false;
 
+  // Declared step settings tabs and their dialogs (data-ss-*)
+  if (await handleStepClick(context, event)) return true;
+
   // Back button
   if (event.target.closest('[data-ld-back]')) {
     closeRunStream();
@@ -2058,6 +2164,10 @@ export async function handleLibraryDetailClick(context, event) {
       if (ld.matterAttachments === null && !ld.matterAttachmentsLoading) {
         await loadMatterAttachments(context, ld.automationId);
       }
+    } else if (stepIdOfTab(tab)) {
+      closeRunStream();
+      context.renderCurrentView();
+      await openStepTab(context, stepIdOfTab(tab));
     } else {
       closeRunStream();
     }
@@ -2173,23 +2283,16 @@ export async function handleLibraryDetailClick(context, event) {
     try {
       const automation = ld.automation;
       if (!automation) return true;
-      const dupeConfig = {
-        automation_name: `${automation.automation_name} (copy)`,
-        automation_description: automation.automation_description || '',
-        automation_type: automation.automation_type,
-        category: automation.category,
-        scope_type: automation.scope_type,
-        matter_id: automation.matter_id,
-        automation_config: automation.automation_config,
-        visibility: 'private'
-      };
-      await fetchJson('/api/automations', {
+      // The server copies it (inactive and private); copying one with a
+      // letter step needs an admin, and the server says so if not.
+      const name = window.LanaEngagementLetters.copyName(automation.automation_name);
+      await fetchJson(`/api/v1/automations/${encodeURIComponent(ld.automationId)}/duplicate`, {
         method: 'POST',
-        headers: authHeaders(),
-        body: JSON.stringify(dupeConfig)
+        headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ automation_name: name })
       });
       await loadAutomations();
-      flash('Automation duplicated as private.');
+      flash(`Copied as "${name}". The copy is off and private.`);
       setView('library');
       await refreshCurrentView();
     } catch (err) {
@@ -2277,7 +2380,7 @@ export async function handleLibraryDetailClick(context, event) {
   if (downloadEl) {
     const artifactId = downloadEl.dataset.ldArtifactDownload;
     if (artifactId) {
-      window.open(getApiUrl(`/api/v1/automation/artifacts/${encodeURIComponent(artifactId)}/download`), '_blank', 'noopener,noreferrer');
+      window.open(getApiUrl(`/api/v1/automation/artifacts/${encodeURIComponent(artifactId)}/download`), '_blank', 'noopener');
     }
     return true;
   }
@@ -2563,10 +2666,11 @@ export function openRunStream(context, automationId) {
     _runStreamPollFallback = setInterval(async () => {
       const ld = state.libraryDetail;
       if (!ld || ld.activeTab !== 'runs') return;
-      await loadAutomationRuns(context, automationId, ld.runsOffset || 0);
-      renderCurrentView();
+      await refreshRunsLive(context, automationId);
     }, 5000);
   }
+
+  keepExpandedRunLive(context, automationId);
 
   if (typeof EventSource === 'undefined') {
     startPollingFallback();
@@ -2581,8 +2685,7 @@ export function openRunStream(context, automationId) {
     const handleStatusChange = async () => {
       const ld = state.libraryDetail;
       if (!ld || ld.activeTab !== 'runs') return;
-      await loadAutomationRuns(context, automationId, ld.runsOffset || 0);
-      renderCurrentView();
+      await refreshRunsLive(context, automationId);
     };
 
     es.addEventListener('execution.started', handleStatusChange);
@@ -2603,6 +2706,67 @@ export function openRunStream(context, automationId) {
 }
 
 /**
+ * Re-read the run list and, when a run is open, its detail too, so the open
+ * run's steps and logs follow along. Runs that just ended are marked so their
+ * status pops (LanaRunStatus.trackTransitions, shared with the agents app).
+ */
+async function refreshRunsLive(context, automationId) {
+  const ld = context.state.libraryDetail;
+  if (!ld || ld.automationId !== automationId) return;
+  await loadAutomationRuns(context, automationId, ld.runsOffset || 0);
+  markSettledRuns(ld);
+  if (ld.expandedRunId) {
+    try {
+      const payload = await context.fetchJson(`/api/v1/automation/executions/${encodeURIComponent(ld.expandedRunId)}`, {
+        headers: context.authHeaders()
+      });
+      if (payload && typeof payload === 'object' && context.state.libraryDetail === ld) {
+        payload.open_step_details = { ...(ld.openStepDetails || {}) };
+        ld.expandedRunDetail = payload;
+      }
+    } catch (_err) {
+      // Keep the detail already shown; the next refresh tries again.
+    }
+  }
+  context.renderCurrentView();
+}
+
+function markSettledRuns(ld) {
+  const RunStatus = window.LanaRunStatus;
+  if (!RunStatus || !Array.isArray(ld.runs)) return;
+  const seen = RunStatus.trackTransitions(ld.runStates || null, ld.runs.map((run) => ({
+    id: run.execution_id, state: RunStatus.stateOf(run.status)
+  })));
+  ld.runStates = seen.next;
+  const ended = new Set(seen.ended.map((entry) => entry.id));
+  ld.runs.forEach((run) => { run._settled = ended.has(String(run.execution_id)); });
+}
+
+// The stream only reports status changes; while the open run is live its
+// steps move without one, so it is re-read every few seconds until it ends.
+let _expandedRunPoller = null;
+function keepExpandedRunLive(context, automationId) {
+  if (_expandedRunPoller) _expandedRunPoller.stop();
+  const Poller = window.LanaLivePoller;
+  const RunStatus = window.LanaRunStatus;
+  if (!Poller || !RunStatus) return;
+  const ld = () => context.state.libraryDetail;
+  _expandedRunPoller = Poller.createLivePoller({
+    intervalMs: 3000,
+    idleIntervalMs: 10000,
+    isActive: () => Boolean(ld() && ld().automationId === automationId),
+    isLive: () => Boolean(ld() && ld().expandedRunDetail
+      && RunStatus.isLive(RunStatus.stateOf(ld().expandedRunDetail.data && ld().expandedRunDetail.data.status))),
+    refresh: async () => {
+      const current = ld();
+      if (!current || current.activeTab !== 'runs' || !current.expandedRunDetail) return;
+      if (!RunStatus.isLive(RunStatus.stateOf(current.expandedRunDetail.data && current.expandedRunDetail.data.status))) return;
+      await refreshRunsLive(context, automationId);
+    }
+  }).start();
+}
+
+/**
  * Close the active run stream (EventSource or polling fallback).
  * Call this when the detail view unmounts or the tab is switched away.
  */
@@ -2615,6 +2779,10 @@ export function closeRunStream() {
   if (_runStreamPollFallback) {
     clearInterval(_runStreamPollFallback);
     _runStreamPollFallback = null;
+  }
+  if (_expandedRunPoller) {
+    _expandedRunPoller.stop();
+    _expandedRunPoller = null;
   }
 }
 
@@ -2661,6 +2829,8 @@ export async function loadLibraryDetailAutomation(context, automationId) {
     context.state.libraryDetail.automation = null;
     throw err;
   }
+  // Steps that declare settings, operations or views get their own tabs.
+  await loadStepUi(context);
 }
 
 export async function loadAutomationRuns(context, automationId, offset = 0) {
@@ -2716,4 +2886,14 @@ async function reloadAutomation(context, automationId) {
   } catch (_err) {
     // best-effort
   }
+}
+
+// A matter link inside a clickable row opens the matter, not the row. Capture
+// phase, so the row never sees the click; the link still follows its href.
+// (Replaces an inline onclick, which the page CSP blocks.)
+if (typeof document !== 'undefined' && !document.__lanaLibraryMatterLinkStop) {
+  document.__lanaLibraryMatterLinkStop = true;
+  document.addEventListener('click', (event) => {
+    if (event.target && event.target.closest && event.target.closest('[data-ld-matter-link]')) event.stopPropagation();
+  }, true);
 }

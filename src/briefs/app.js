@@ -16,6 +16,8 @@
   const B = window.BriefsShare;
   /** Export: what each export holds, the menu and file names (briefs-export.js). */
   const X = window.BriefsExport;
+  /** Find more notes: the pill, progress and the suggestions list (briefs-find-more.js). */
+  const F = window.BriefsFindMore;
   /** The top bar's phone status, Phones and the walkthrough (shared with the Dashboard). */
   const Phones = window.BriefsPhonesUI;
   /** How copy names this device (platform neutral). */
@@ -31,7 +33,10 @@
     decision: { icon: 'scale', title: 'Decision', hint: 'LANA drafts a decision from these lines' },
     correct: { icon: 'edit-3', title: 'Correct line', hint: 'Correct this line in place' },
     play: { icon: 'play', title: 'Play', hint: 'Play these lines' },
+    aside: { icon: 'eye-off', title: 'Set aside', hint: 'Keep these lines out of the notes and every export' },
   };
+  /** Why a stretch is set aside, as the clip bar offers it. */
+  const ASIDE_REASONS = ['phone_call', 'side_conversation', 'logistics', 'other_matter'];
 
   const state = {
     meetings: [],
@@ -45,6 +50,21 @@
     correcting: null,
     editingTitle: false,
     editingSpeaker: null,
+    /** The key point whose text is being edited. */
+    editingPoint: null,
+    /** The key point whose Remove waits for a confirm. */
+    confirmingRemove: null,
+    /** The set-aside review list is open. */
+    reviewAside: false,
+    /** The clip bar shows the reasons to set the selection aside. */
+    asideMenu: false,
+    /** "Write notes again" is running for the open meeting. */
+    rewriting: false,
+    /** Find more notes for the open meeting (FindMoreView), and the last status seen per meeting for the done notice. */
+    findMore: null,
+    findMoreSeen: {},
+    /** An Add or Dismiss call is on its way: the buttons wait. */
+    settling: false,
     selectedPoint: null,
     panel: 'keyPoints',
     followAlong: true,
@@ -136,6 +156,18 @@
     }
   }
 
+  /** Like call, for changes that answer null: true when it worked. */
+  async function attempt(fn) {
+    let result = null;
+    try {
+      result = await fn();
+    } catch (_) {
+      result = null;
+    }
+    outcome(result);
+    return Boolean(result && result.ok);
+  }
+
   // ── Meetings (listed in the sidebar by lex-app) ───────
 
   function renderAvailability() {
@@ -186,12 +218,18 @@
     state.correcting = null;
     state.editingTitle = false;
     state.editingSpeaker = null;
+    state.editingPoint = null;
+    state.confirmingRemove = null;
     state.selectedPoint = null;
     state.asked = new Set();
     state.drafts = [];
     state.current = null;
     state.shared = null;
     state.mergeEdit = null;
+    state.reviewAside = false;
+    state.asideMenu = false;
+    state.rewriting = false;
+    state.findMore = null;
     closeShare(false);
   }
 
@@ -224,6 +262,7 @@
     }
     loadDrafts(id);
     loadShared(id);
+    loadFindMore(id);
     els.detailEmpty.classList.add('hidden');
     els.detailMeeting.classList.remove('hidden');
     renderMeeting();
@@ -238,6 +277,19 @@
       }
     } catch (_) {
       // Drafts show once the host answers.
+    }
+  }
+
+  async function loadFindMore(id) {
+    try {
+      const result = await bridge().findMore.state(id);
+      if (result && result.ok && state.selectedId === id) {
+        state.findMore = result.value;
+        state.findMoreSeen[id] = result.value.status;
+        renderSide();
+      }
+    } catch (_) {
+      // Find more shows once the host answers.
     }
   }
 
@@ -401,7 +453,7 @@
     }
     return `<li class="briefs-share-row" data-share-row="${escape(phone.id)}">
         <span class="briefs-share-phone" aria-hidden="true">${icon('smartphone')}</span>
-        <span class="briefs-share-text"><span class="briefs-share-name">${escape(row.title)}</span><span class="briefs-share-status">${escape(row.status)}</span></span>
+        <span class="briefs-share-text"><span class="briefs-share-name">${escape(row.title)}</span><span class="briefs-share-status">${escape(row.status)}</span>${row.note ? `<span class="briefs-share-note">${escape(row.note)}</span>` : ''}</span>
         ${control}
       </li>`;
   }
@@ -678,6 +730,15 @@
         call(() => bridge().records.correctLine(id, index, text));
       }
       renderTranscript();
+    } else if (kind === 'keyPoint') {
+      const pointID = box.dataset.pointId;
+      state.editingPoint = null;
+      if (changed) {
+        const point = state.record.keyPoints.find((item) => item.id === pointID);
+        if (point) point.text = text;
+        call(() => bridge().records.editKeyPoint(id, pointID, text));
+      }
+      renderSide();
     }
   }
 
@@ -859,8 +920,10 @@
       els.turns.innerHTML = '<li class="briefs-list-note">No transcript yet.</li>';
       return;
     }
+    const asideLines = M.setAsideLines(record.setAside || [], record.transcript);
     els.turns.innerHTML = record.transcript.map((segment, index) => {
       const clip = positions.get(index);
+      const aside = asideLines.has(index);
       const selected = S.contains(selection, index);
       const classes = ['briefs-turn'];
       if (clip) classes.push('is-clipped', `clip-${clip}`);
@@ -869,6 +932,7 @@
       if (selected && index === S.last(selection)) classes.push('is-selection-last');
       if (highlighted.has(index)) classes.push('is-highlighted');
       if (state.current === index) classes.push('is-current');
+      if (aside) classes.push('is-set-aside');
       const speaker = state.editingSpeaker === index
         ? inlineEdit(speakerName(segment.speaker), 'Speaker name', 'speaker', false).replace('data-inline="speaker"', `data-inline="speaker" data-speaker="${escape(segment.speaker)}"`)
         : `<button type="button" class="briefs-editable briefs-turn-speaker" data-edit-speaker="${index}" title="Rename this speaker everywhere">${escape(speakerName(segment.speaker))}</button>`;
@@ -879,6 +943,7 @@
           <div class="briefs-turn-head">
             ${speaker}
             <span class="briefs-turn-time">${M.clock(segment.start)}</span>
+            ${aside ? '<span class="briefs-turn-aside">Set aside</span>' : ''}
             <button type="button" class="briefs-icon-btn briefs-turn-play" data-play-turn="${index}" data-clip-key="turn-${index}" aria-label="Play this turn"><span class="briefs-play-icon">${icon('play')}</span></button>
           </div>
           ${text}
@@ -898,6 +963,7 @@
 
   function setSelection(next) {
     state.selection = next;
+    state.asideMenu = false;
     if (next !== null) state.correcting = null;
     renderTranscript();
     renderClipBar();
@@ -929,8 +995,12 @@
     const single = S.count(selection) === 1;
     const canPlay = player !== null && player.ready;
     const summary = M.clipSummary(S.count(selection), M.clock(span.start), M.clock(span.end));
-    const actions = [isClip ? 'unhighlight' : 'highlight', 'note', 'action', 'decision'].concat(single ? ['correct'] : [], ['play']);
-    const body = state.drafting !== null
+    const actions = [isClip ? 'unhighlight' : 'highlight', 'note', 'action', 'decision'].concat(single ? ['correct'] : [], ['aside', 'play']);
+    const asideMenu = `<div class="briefs-clipbar-actions" role="group" aria-label="Why set these lines aside">${ASIDE_REASONS.map((reason) => {
+      const label = M.reasonLabel(reason);
+      return `<button type="button" class="briefs-clipbar-action" data-aside-reason="${reason}" aria-label="Set aside as ${label}"><span>${escape(label.charAt(0).toUpperCase() + label.slice(1))}</span></button>`;
+    }).join('')}<button type="button" class="briefs-clipbar-action" data-aside-cancel aria-label="Do not set these lines aside">${icon('x')}<span>Cancel</span></button></div>`;
+    const body = state.asideMenu ? asideMenu : state.drafting !== null
       ? `<div class="briefs-clipbar-drafting" role="status"><lex-spinner size="sm"></lex-spinner><span>${state.drafting === 'action' ? 'LANA is drafting the action' : 'LANA is drafting the decision'}</span></div>`
       : `<div class="briefs-clipbar-actions">${actions.map((action) => {
           const label = CLIP_ACTIONS[action];
@@ -946,6 +1016,45 @@
         <button type="button" class="briefs-icon-btn" data-clip-close aria-label="Clear the selection">${icon('x')}</button>
       </div>
       ${body}`;
+  }
+
+  // ── Set-aside parts and writing the notes again ───────
+
+  /** Writes the notes again for meeting `id`, only while it is still the open meeting. */
+  async function writeNotesAgain(id = state.selectedId) {
+    if (state.selectedId !== id || !recordedHere() || state.rewriting) return;
+    state.rewriting = true;
+    renderSide();
+    Lex.Toast.info('LANA is writing the notes again.');
+    const done = await attempt(() => bridge().recording.writeNotes(id));
+    state.rewriting = false;
+    if (state.selectedId !== id) return;
+    if (done) Lex.Toast.success('Notes written again.');
+    await loadMeeting(id, true);
+  }
+
+  async function setAsideSelection(reason) {
+    const selection = state.selection;
+    if (selection === null) return;
+    const id = state.selectedId;
+    state.asideMenu = false;
+    setSelection(null);
+    const done = await attempt(() => bridge().records.setAside(id, S.first(selection), S.last(selection), reason));
+    if (!done || state.selectedId !== id) return;
+    await loadMeeting(id, true);
+    if (state.selectedId !== id) return;
+    if (recordedHere()) writeNotesAgain(id);
+    else Lex.Toast.success('Set aside. Those lines are out of every export.');
+  }
+
+  async function restoreAside(start) {
+    const id = state.selectedId;
+    const done = await attempt(() => bridge().records.restoreSetAside(id, start));
+    if (!done || state.selectedId !== id) return;
+    await loadMeeting(id, true);
+    if (state.selectedId !== id) return;
+    if (recordedHere()) writeNotesAgain(id);
+    else Lex.Toast.success('Restored. Those lines are back in the transcript and exports.');
   }
 
   /** LANA drafts it in the background; it lands in the inbox. Nothing here waits for the model. */
@@ -998,6 +1107,10 @@
       case 'play':
         if (player && player.ready) player.playFrom(state.record.transcript[firstLine].start);
         return;
+      case 'aside':
+        state.asideMenu = true;
+        renderClipBar();
+        return;
       default:
     }
   }
@@ -1037,7 +1150,157 @@
     }
   }
 
+  function recordedHere() {
+    return Boolean(state.record && state.record.attestationMethod === 'recordedHere');
+  }
+
+  /** "1 speaker has no name yet (S3)" with Write notes again on a meeting recorded here. */
+  function speakersHtml() {
+    const notice = M.speakersNotice(state.record, recordedHere());
+    if (!notice) return '';
+    const button = recordedHere()
+      ? `<lex-btn variant="secondary" size="sm" leading-icon="refresh-cw" data-write-notes ${state.rewriting || findMoreRunning() ? 'disabled' : ''}>${state.rewriting ? 'Writing notes' : 'Write notes again'}</lex-btn>`
+      : '';
+    return `<section class="briefs-points-group briefs-notice" aria-label="Speaker names"><p class="briefs-notice-text">${icon('users')}<span>${escape(notice)}</span></p>${button}</section>`;
+  }
+
+  /** "LANA set aside 2 parts, 7 minutes" with a review list: play or restore each part. */
+  function setAsideHtml() {
+    const parts = state.record.setAside || [];
+    if (parts.length === 0) return '';
+    const list = state.reviewAside ? `<ul class="briefs-aside-list">${parts.map((part) => `<li class="briefs-aside-row">
+        <button type="button" class="briefs-aside-play" data-seek="${part.start}" aria-label="Go to ${escape(M.setAsideLabel(part))}">${icon('play')}<span>${escape(M.setAsideLabel(part))}</span></button>
+        <lex-btn variant="ghost" size="sm" data-restore-aside="${part.start}" aria-label="Restore ${escape(M.setAsideLabel(part))}">Restore</lex-btn>
+      </li>`).join('')}</ul><p class="briefs-list-note">Set-aside parts stay out of the notes, actions and every export. Restore a part to put it back${recordedHere() ? ' and write the notes again' : ''}.</p>` : '';
+    return `<section class="briefs-points-group briefs-aside" aria-label="Set aside">
+        <div class="briefs-aside-head"><p class="briefs-aside-summary">${icon('eye-off')}<span>${escape(M.setAsideSummary(parts))}</span></p>
+        <lex-btn variant="ghost" size="sm" data-review-aside aria-expanded="${state.reviewAside}">${state.reviewAside ? 'Hide' : 'Review'}</lex-btn></div>
+        ${list}
+      </section>`;
+  }
+
+  function tablesHtml() {
+    const tables = state.record.tables || [];
+    if (tables.length === 0) return '';
+    return `<section class="briefs-points-group" aria-label="Tables"><p class="briefs-overline">Tables</p>${tables.map((table) => `<div class="briefs-table-wrap">
+        <p class="briefs-table-title">${escape(table.title)}</p>
+        <table class="briefs-table"><thead><tr>${table.columns.map((column) => `<th scope="col">${escape(column)}</th>`).join('')}</tr></thead>
+        <tbody>${table.rows.map((row) => `<tr>${table.columns.map((_, index) => `<td>${escape(row[index] == null ? '' : row[index])}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      </div>`).join('')}</section>`;
+  }
+
   function keyPointsHtml() {
+    return speakersHtml() + setAsideHtml() + findMoreHtml() + keyPointGroupsHtml() + tablesHtml();
+  }
+
+  // ── Find more notes ───────────────────────────────────
+
+  function findMoreRunning() {
+    return Boolean(state.findMore && state.findMore.status === 'running');
+  }
+
+  /** The LANA pill, its progress, and the suggestions waiting to be added. */
+  function findMoreHtml() {
+    const view = state.findMore;
+    const recording = state.recording;
+    const writingHere = Boolean(recording && recording.phase === 'writingNotes' && recording.meetingID === state.selectedId);
+    const meeting = { hasTranscript: state.record.transcript.length > 0, writingNotes: state.rewriting || writingHere };
+    const progress = F.progressText(view);
+    const pill = F.canFindMore(view, meeting)
+      ? `<lex-btn variant="lana" size="sm" data-find-more>${escape(F.pillLabel(view))}</lex-btn>`
+      : '';
+    const running = progress ? `<p class="briefs-more-progress" aria-live="polite"><lex-spinner size="sm"></lex-spinner><span>${escape(progress)}</span></p>` : '';
+    const heading = F.resultHeading(view);
+    const items = view ? view.suggestions : [];
+    const list = items.length === 0 ? '' : `<ul class="briefs-more-list">${items.map((item) => {
+      const facts = item.kind === 'task' ? F.taskFacts(item) : (item.kind === 'decision' ? M.decidedByText(state.record, item) : '');
+      const range = `${M.clock(item.start)} to ${M.clock(item.end)}`;
+      return `<li class="briefs-more-item is-${escape(item.kind)}">
+          <p class="briefs-more-kind">${escape(F.kindLabel(item.kind))}</p>
+          <p class="briefs-more-text">${escape(item.text)}</p>
+          ${facts ? `<p class="briefs-more-facts">${escape(facts)}</p>` : ''}
+          <div class="briefs-more-row">
+            <button type="button" class="briefs-source" data-more-play="${escape(item.id)}" data-clip-key="more-${escape(item.id)}" aria-label="Play ${escape(range)}"><span class="briefs-play-icon">${icon('play')}</span><span>${escape(range)}</span></button>
+            <span class="briefs-more-buttons">
+              <lex-btn variant="secondary" size="sm" data-more-add="${escape(item.id)}" ${state.settling ? 'disabled' : ''}>Add</lex-btn>
+              <lex-btn variant="ghost" size="sm" data-more-dismiss="${escape(item.id)}" ${state.settling ? 'disabled' : ''}>Dismiss</lex-btn>
+            </span>
+          </div>
+        </li>`;
+    }).join('')}</ul>`;
+    const all = items.length > 1 ? `<div class="briefs-more-all">
+        <lex-btn variant="secondary" size="sm" data-more-add-all ${state.settling ? 'disabled' : ''}>Add all</lex-btn>
+        <lex-btn variant="ghost" size="sm" data-more-dismiss-all ${state.settling ? 'disabled' : ''}>Dismiss all</lex-btn>
+      </div>` : '';
+    if (!pill && !running && !heading) return '';
+    return `<section class="briefs-points-group briefs-more" aria-label="Find more notes">
+        ${pill || running ? `<div class="briefs-more-head">${pill}${running}</div>` : ''}
+        ${heading ? `<div class="briefs-more-result"><p class="briefs-more-heading">${escape(heading)}</p>${all}</div>` : ''}
+        ${list}
+      </section>`;
+  }
+
+  /** Removes a key point (LANA's, the phone's or an added suggestion); it syncs to the phone like any edit. */
+  async function removeKeyPoint(pointID) {
+    const id = state.selectedId;
+    if (!id) return;
+    if (await attempt(() => bridge().records.removeKeyPoint(id, pointID)) && state.selectedId === id) {
+      if (state.selectedPoint === pointID) state.selectedPoint = null;
+      state.record.keyPoints = state.record.keyPoints.filter((point) => point.id !== pointID);
+      renderSide();
+      renderTranscript();
+      Lex.Toast.success('Key point removed.');
+    }
+  }
+
+  async function startFindMore() {
+    const id = state.selectedId;
+    if (!id || findMoreRunning()) return;
+    state.findMoreSeen[id] = 'starting';
+    const view = await call(() => bridge().findMore.start(id));
+    if (!view && state.findMoreSeen[id] === 'starting') delete state.findMoreSeen[id];
+    // The run's own events may already have arrived (even its result): never go back to an older view.
+    const seen = state.findMoreSeen[id];
+    if (view && state.selectedId === id && (seen === 'starting' || seen === 'running')) {
+      state.findMore = view;
+      state.findMoreSeen[id] = view.status;
+      renderSide();
+    }
+  }
+
+  /** Add or Dismiss (one id), or Add all and Dismiss all (every id waiting). */
+  async function settleSuggestions(action, ids) {
+    const id = state.selectedId;
+    if (!id || ids.length === 0 || state.settling) return;
+    const before = state.findMore ? state.findMore.suggestions.length : 0;
+    state.settling = true;
+    renderSide();
+    const view = await call(() => bridge().findMore[action](id, ids));
+    state.settling = false;
+    if (view && state.selectedId === id) {
+      state.findMore = view;
+      const added = Math.max(0, before - view.suggestions.length);
+      if (action === 'add' && added > 0) Lex.Toast.success(added === 1 ? 'Added to the notes.' : `${added} items added to the notes.`);
+    }
+    if (state.selectedId === id) renderSide();
+  }
+
+  /** A Find more event: progress or the result, with the in-app notice when a run finishes. */
+  function onFindMore(view) {
+    if (!view) return;
+    const before = state.findMoreSeen[view.meetingID] ? { status: state.findMoreSeen[view.meetingID] } : null;
+    state.findMoreSeen[view.meetingID] = view.status;
+    if (F.justFinished(before, view)) {
+      const meeting = state.meetings.find((item) => item.id === view.meetingID);
+      const notice = F.doneNotice(view, meeting ? meeting.title : '');
+      if (notice) Lex.Toast[notice.kind](notice.text);
+    }
+    if (!onPage() || view.meetingID !== state.selectedId) return;
+    state.findMore = view;
+    renderSide();
+  }
+
+  function keyPointGroupsHtml() {
     const record = state.record;
     if (record.keyPoints.length === 0 && record.gaps.length === 0) {
       return `<section class="briefs-points-group"><p class="briefs-overline">Key points</p><p class="briefs-list-note">${record.transcript.length === 0 ? 'No notes yet. LANA writes them once the transcript is ready.' : 'No AI notes came with this meeting. The transcript is complete.'}</p></section>`;
@@ -1048,12 +1311,23 @@
       return `<section class="briefs-points-group" aria-label="${GROUP_TITLE[kind]}">
           <p class="briefs-overline">${GROUP_TITLE[kind]}</p>
           ${points.map((point) => `<div class="briefs-point is-${point.kind}${point.id === state.selectedPoint ? ' is-selected' : ''}">
-              <button type="button" class="briefs-point-text" data-point="${escape(point.id)}" aria-pressed="${point.id === state.selectedPoint}" title="Show where this came from">${escape(point.text)}</button>
+              ${state.editingPoint === point.id
+                ? inlineEdit(point.text, 'Key point', 'keyPoint', true).replace('data-inline="keyPoint"', `data-inline="keyPoint" data-point-id="${escape(point.id)}"`)
+                : `<button type="button" class="briefs-point-text" data-point="${escape(point.id)}" aria-pressed="${point.id === state.selectedPoint}" title="Show where this came from">${escape(point.text)}</button>`}
               <div class="briefs-point-sources">${point.sources.map((span, index) => {
                 const title = sourceTitle(span, point);
                 return `<button type="button" class="briefs-source${point.precision === 'approximate' ? ' is-approximate' : ''}" data-source="${escape(point.id)}" data-source-index="${index}" data-clip-key="source-${escape(point.id)}-${index}" aria-label="Play ${escape(title)}"><span class="briefs-play-icon">${icon('play')}</span><span>${escape(title)}</span></button>`;
               }).join('')}</div>
+              ${M.decidedByText(record, point) ? `<p class="briefs-point-decider">${escape(M.decidedByText(record, point))}</p>` : ''}
               ${point.kind === 'openQuestion' ? `<div class="briefs-point-question">${questionHtml(point)}</div>` : ''}
+              ${state.editingPoint === point.id ? '' : state.confirmingRemove === point.id ? `<div class="briefs-point-tools is-confirming" role="group" aria-label="Remove this key point">
+                <span class="briefs-point-confirm">Remove this key point? It goes from the notes on this computer and the phone.</span>
+                <lex-btn variant="danger" size="sm" data-point-remove-confirm="${escape(point.id)}">Remove</lex-btn>
+                <lex-btn variant="ghost" size="sm" data-point-remove-cancel>Cancel</lex-btn>
+              </div>` : `<div class="briefs-point-tools">
+                <lex-btn variant="ghost" size="sm" leading-icon="edit-3" data-point-edit="${escape(point.id)}" aria-label="Edit this key point">Edit</lex-btn>
+                <lex-btn variant="ghost" size="sm" leading-icon="trash-2" data-point-remove="${escape(point.id)}" aria-label="Remove this key point">Remove</lex-btn>
+              </div>`}
             </div>`).join('')}
         </section>`;
     }).join('');
@@ -1171,7 +1445,7 @@
     state.openNoteId = id;
     const parts = M.splitNote(note.text);
     const created = new Date(note.createdAt);
-    els.noteDate.textContent = `${new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(created)} at ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(created)}`;
+    els.noteDate.textContent = window.LanaTime.formatMoment(created);
     const clip = M.clipForNote(note, state.record.clips);
     els.noteMoment.classList.toggle('hidden', note.anchor === null);
     if (note.anchor !== null) {
@@ -1647,6 +1921,62 @@
       return;
     }
     if (target.closest('[data-clip-close]')) return setSelection(null);
+    const reason = target.closest('[data-aside-reason]');
+    if (reason) return setAsideSelection(reason.dataset.asideReason);
+    if (target.closest('[data-aside-cancel]')) {
+      state.asideMenu = false;
+      renderClipBar();
+      return;
+    }
+    if (target.closest('[data-review-aside]')) {
+      state.reviewAside = !state.reviewAside;
+      renderSide();
+      return;
+    }
+    const pointEdit = target.closest('[data-point-edit]');
+    if (pointEdit) {
+      state.editingPoint = pointEdit.dataset.pointEdit;
+      renderSide();
+      const box = els.side.querySelector('[data-inline="keyPoint"]');
+      if (box) focusInlineEdit(box);
+      return;
+    }
+    const pointRemove = target.closest('[data-point-remove]');
+    if (pointRemove) {
+      state.confirmingRemove = pointRemove.dataset.pointRemove;
+      renderSide();
+      return;
+    }
+    if (target.closest('[data-point-remove-cancel]')) {
+      state.confirmingRemove = null;
+      renderSide();
+      return;
+    }
+    const pointRemoveConfirm = target.closest('[data-point-remove-confirm]');
+    if (pointRemoveConfirm) {
+      state.confirmingRemove = null;
+      return removeKeyPoint(pointRemoveConfirm.dataset.pointRemoveConfirm);
+    }
+    if (target.closest('[data-find-more]')) return startFindMore();
+    const moreAdd = target.closest('[data-more-add]');
+    if (moreAdd) return settleSuggestions('add', [moreAdd.dataset.moreAdd]);
+    const moreDismiss = target.closest('[data-more-dismiss]');
+    if (moreDismiss) return settleSuggestions('dismiss', [moreDismiss.dataset.moreDismiss]);
+    if (target.closest('[data-more-add-all]')) return settleSuggestions('add', (state.findMore ? state.findMore.suggestions : []).map((item) => item.id));
+    if (target.closest('[data-more-dismiss-all]')) return settleSuggestions('dismiss', (state.findMore ? state.findMore.suggestions : []).map((item) => item.id));
+    const morePlay = target.closest('[data-more-play]');
+    if (morePlay && player) {
+      const found = state.findMore && state.findMore.suggestions.find((item) => item.id === morePlay.dataset.morePlay);
+      if (found) player.playClip(morePlay.dataset.clipKey, found.start, found.end);
+      return;
+    }
+    const restore = target.closest('[data-restore-aside]');
+    if (restore) return restoreAside(Number(restore.dataset.restoreAside));
+    const rewrite = target.closest('[data-write-notes]');
+    if (rewrite) {
+      if (!rewrite.hasAttribute('disabled')) writeNotesAgain();
+      return;
+    }
     const point = target.closest('[data-point]');
     if (point) {
       state.selectedPoint = state.selectedPoint === point.dataset.point ? null : point.dataset.point;
@@ -1689,10 +2019,18 @@
   }
 
   function onBriefsEvent(event) {
-    if (!event || !onPage()) return;
+    if (!event) return;
+    // The done notice shows on any page of the shell: the run goes on after leaving the meeting.
+    if (event.type === 'findMore') {
+      onFindMore(event.view);
+      return;
+    }
+    if (!onPage()) return;
     if (event.type === 'recording') {
       state.recording = event.view;
       renderNew();
+      // Find more waits while LANA writes this meeting's notes.
+      if (state.record && state.mode === 'meeting') renderSide();
       return;
     }
     if (event.type === 'recordingLevels') {

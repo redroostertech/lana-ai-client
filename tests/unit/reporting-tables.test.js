@@ -88,7 +88,7 @@ describe('lead drilldown', () => {
     expect(T.LEAD_TABLE.labels[T.LEAD_TABLE.columns.indexOf('created_at')]).toBe('Created');
 
     const r = T.leadRenderers();
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(r.email('')).toContain('—');
     expect(r.name('<b>x</b>')).not.toContain('<b>');
   });
@@ -173,21 +173,21 @@ describe('imported report results', () => {
     expect(f.created_at.options.map((o) => o.value)).toEqual(['today', '7d', '30d', 'older']);
     expect(typeof f.created_at.match).toBe('function');
     expect(f.matter_type.options.map((o) => o.value)).toEqual(['estate', 'family']);
-    expect(T.resultRenderers(cols).created_at('2026-10-01T10:00:00Z')).toContain('10/1/2026');
+    expect(T.resultRenderers(cols).created_at('2026-10-01T10:00:00Z')).toContain('Oct 1, 2026');
   });
 });
 
 describe('page contract', () => {
-  const html = read('admin/reporting.html');
-  const js = read('js/admin/reporting.js');
+  const html = read('admin/report.html');
+  const js = read('js/admin/report.js');
 
   test('no hand-built tables, native selects or browser dialogs remain outside the kept summary tables', () => {
     expect(html).not.toMatch(/<select\b/);
     expect(js).not.toMatch(/<select\b/);
     expect(js).not.toMatch(/(^|[^.\w])(alert|confirm|prompt)\(/m);
     expect(js).not.toMatch(/window\.(alert|confirm|prompt)\(/);
-    // Kept plain: top-N tag/journey/campaign/landing breakdowns (4) in reporting.js,
-    // the missing-entities list in reporting.html.
+    // Kept plain: top-N tag/journey/campaign/landing breakdowns (4) in report.js,
+    // the missing-entities list in report.html.
     expect((js.match(/<table\b/g) || []).length).toBe(4);
     expect((html.match(/<table\b/g) || []).length).toBe(1);
   });
@@ -198,6 +198,6 @@ describe('page contract', () => {
     expect(html).not.toContain('customizeOverlay');
     ['lex-table.js', 'admin-table-kit.js', 'library-column-filters.js', 'reporting-tables.js', 'admin-tables.css']
       .forEach((file) => expect(html).toContain(file));
-    expect(html.indexOf('reporting-tables.js')).toBeLessThan(html.indexOf('admin/reporting.js'));
+    expect(html.indexOf('reporting-tables.js')).toBeLessThan(html.indexOf('admin/report.js'));
   });
 });

@@ -19,8 +19,29 @@
     return global.Lex && global.Lex.Chat && global.Lex.Chat.ContextPromotion;
   }
 
+  // Firm Handbook passages (source/authority 'firm_handbook'): the firm's own
+  // published rules, cited by item and version.
+  function isFirmHandbookCitation(citation) {
+    const c = citation || {};
+    return String(c.source || '').toLowerCase() === 'firm_handbook'
+      || String(c.sourceType || c.source_type || '').toLowerCase() === 'firm_handbook'
+      || String(c.authority || '').toLowerCase() === 'firm_handbook';
+  }
+
+  // "Payment schedules (v3)": the server label (the snapshot is named
+  // "<title> (v<N>)"), or the title plus the version when only those come.
+  function firmHandbookCitationLabel(citation) {
+    const c = citation || {};
+    const label = String(c.label || c.filename || c.citation || '').trim();
+    if (label) return label;
+    const title = String(c.title || c.name || 'Firm Handbook').trim();
+    const version = c.handbook_version_number || c.version_number;
+    return version ? title + ' (v' + version + ')' : title;
+  }
+
   // Presentation only: original upload labels never replace document routing identity.
   function documentCitationDisplayName(citation) {
+    if (isFirmHandbookCitation(citation)) return firmHandbookCitationLabel(citation);
     const source = String(citation.source || '').toLowerCase();
     const type = String(citation.sourceType || citation.source_type || '').toLowerCase();
     if (source === 'domain_pack' || type === 'domain_pack' || type === 'legal_authority'
@@ -47,11 +68,12 @@
     return '';
   }
 
-  /** 'authority' | 'document' | 'other' for one citation. */
+  /** 'handbook' | 'authority' | 'document' | 'other' for one citation. */
   function citationKind(citation) {
     const c = citation || {};
     const source = String(c.source || '').toLowerCase();
     const type = String(c.sourceType || c.source_type || '').toLowerCase();
+    if (isFirmHandbookCitation(c)) return 'handbook';
     if (source === 'domain_pack' || type === 'domain_pack' || type === 'legal_authority'
       || c.authority_id || c.authorityId) return 'authority';
     if (type === 'document' || type === 'chunk' || c.document_id || c.documentId || c.doc_id) return 'document';
@@ -121,6 +143,7 @@
    * click handling use it); record items keep their index in `references`.
    */
   function groupEvidence(citations, references) {
+    const handbook = [];
     const docs = [];
     const authorities = [];
     const others = [];
@@ -128,7 +151,8 @@
       if (!item || typeof item !== 'object') return;
       const kind = citationKind(item);
       const entry = { type: 'citation', index, item };
-      if (kind === 'authority') authorities.push(entry);
+      if (kind === 'handbook') handbook.push(entry);
+      else if (kind === 'authority') authorities.push(entry);
       else if (kind === 'document') docs.push(entry);
       else others.push(entry);
     });
@@ -137,6 +161,7 @@
       if (item && typeof item === 'object') records.push({ type: 'reference', index, item });
     });
     const groups = [
+      { key: 'handbook', label: 'Firm Handbook', items: handbook },
       { key: 'documents', label: 'Documents', items: docs },
       { key: 'authority', label: 'Legal authority', items: authorities },
       { key: 'records', label: 'Records', items: records },
@@ -714,6 +739,7 @@
           <div class="lex-chat-msg-agent-body">
             ${tsHtml}
             <div class="lex-chat-narrative${streamCls}" data-content-body>${formatted}</div>
+            <div data-chat-continuation-actions>${this._continuationMarkup()}</div>
           </div>
         </div>`;
     }
@@ -732,13 +758,29 @@
         });
       });
 
+      this.delegate('click', '[data-chat-continue]', (e, target) => {
+        e.preventDefault();
+        const action = this._continuationAction;
+        if (!action || action.disabled || target.hasAttribute('disabled')) return;
+        this.emit('lex-chat-continue', {
+          conversationId: action.conversationId, messageId: action.messageId,
+          continuationId: action.continuationId
+        });
+      });
+
       // Bind citation clicks via delegation
       this.delegate('click', '.lex-chat-citation-link', (e, target) => {
         e.preventDefault();
         const index = parseInt(target.dataset.citationIndex, 10);
-        const citation = Number.isFinite(index) && Array.isArray(this.citations)
+        let citation = Number.isFinite(index) && Array.isArray(this.citations)
           ? (this.citations[index] || null)
           : null;
+        // Inline "(extracts N)" markers carry only the number. A Firm Handbook
+        // passage must open by its item, never through document routes (its
+        // snapshot document 404s there), so resolve it to its citation.
+        const num = parseInt(target.dataset.citationNum, 10);
+        const numbered = !citation && Number.isFinite(num) && Array.isArray(this.citations) ? this.citations[num - 1] : null;
+        if (numbered && isFirmHandbookCitation(numbered)) citation = numbered;
         this.emit('lex-citation-click', {
           documentId: target.dataset.documentId,
           filename: target.dataset.filename,
@@ -747,6 +789,15 @@
           citationIndex: Number.isFinite(index) ? index : null,
           citation
         });
+      });
+
+      // Record links in the answer (a saved draft's view_url) open in-app.
+      this.delegate('click', '.lex-chat-view-link', (e, target) => {
+        e.preventDefault();
+        const data = Lex.Chat && Lex.Chat.SidePanelData;
+        const t = data ? data.viewUrlTarget(target.dataset.viewUrl) : null;
+        if (!t || !Lex.Nav || typeof Lex.Nav.go !== 'function') return;
+        Lex.Nav.go(t.page, t.context ? { params: t.params, context: t.context } : { params: t.params });
       });
 
       this.delegate('click', '.lex-chat-citations-more', (e) => {
@@ -875,6 +926,19 @@
       }
     }
 
+    _continuationMarkup() {
+      const action = this._continuationAction;
+      if (this.role !== 'assistant' || this.streaming || !action) return '';
+      return `<div class="lex-chat-msg-recovery-actions"><lex-btn data-chat-continue variant="secondary" size="sm"${action.disabled ? ' disabled' : ''}>Continue</lex-btn></div>`;
+    }
+
+    // Presentation state survives rerenders without rebuilding citation panels.
+    setContinuationAction(action) {
+      this._continuationAction = action ? { ...action } : null;
+      const controls = this.querySelector('[data-chat-continuation-actions]');
+      if (controls) controls.innerHTML = this._continuationMarkup();
+    }
+
     setRecoveryState(next) {
       if (!this.recovery) return;
       this.recovery = Object.assign({}, this.recovery, next || {});
@@ -936,7 +1000,7 @@
       var offline = global.LanaOfflineCopy;
       var label = offline && typeof offline.asOfLabel === 'function'
         ? offline.asOfLabel(asOf)
-        : 'From your offline copy as of ' + new Date(asOf).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        : 'From your offline copy as of ' + window.LanaTime.formatMoment(asOf);
       var badge = document.createElement('lex-badge');
       badge.className = 'lex-chat-msg-offline';
       badge.setAttribute('color', 'blue');
@@ -1546,6 +1610,8 @@
   global.Lex.Chat.documentCitationDisplayName = documentCitationDisplayName;
   global.Lex.Chat.Evidence = {
     citationKind,
+    isFirmHandbookCitation,
+    firmHandbookCitationLabel,
     citationPassage,
     truncatePassage,
     citationPage,

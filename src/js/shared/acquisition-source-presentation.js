@@ -98,6 +98,19 @@ function origin(key) {
   } catch (_) { /* Unknown and conflicting buckets have no source namespace. */ }
   return 'Not attributed';
 }
+// LANA's date formats (LanaTime). The period's days are in the receipt's zone and its end is
+// exclusive, so the last day shown is the one before it. Raw values if LanaTime is not loaded.
+function periodText(span, timeZone) {
+  const time = global.LanaTime;
+  const lastMs = Date.parse(span.end_exclusive) - 1;
+  if (!time || !isFinite(lastMs)) return span.start + ' to ' + span.end_exclusive + ' (exclusive)';
+  return time.formatDayRange(span.start, new Date(lastMs).toISOString(), { timeZone })
+    || span.start + ' to ' + span.end_exclusive + ' (exclusive)';
+}
+function momentText(value) {
+  const time = global.LanaTime;
+  return (time && time.formatMoment(value)) || String(value);
+}
 function renderAcquisitionSource(presentation) {
   if (!presentation?.receipt) return '<p class="muted">Acquisition-source evidence unavailable. No verified value displayed.</p>';
   const { receipt, rows, status, money } = presentation;
@@ -109,8 +122,8 @@ function renderAcquisitionSource(presentation) {
       ...(money ? [row.currency, row.value, row.count] : [row.value])].map(value => '<td>' + escapeHtml(value) + '</td>').join('') + '</tr>').join('')
     + '</tbody></table></div>' : '<p>No covered ' + (money ? 'won amounts' : 'people') + ' to display.</p>';
   return '<section class="acquisition-source"><p>Current acquisition attribution applied to creation cohorts; not historical attribution or marketing ROI.</p>'
-    + '<p>Reporting period: ' + escapeHtml(receipt.window.start) + ' to ' + escapeHtml(receipt.window.end_exclusive)
-    + ' (exclusive). Observed as of ' + escapeHtml(receipt.as_of) + ' (' + escapeHtml(receipt.timezone) + ').</p><p>'
+    + '<p>Reporting period: ' + escapeHtml(periodText(receipt.window, receipt.timezone))
+    + '. Observed as of ' + escapeHtml(momentText(receipt.as_of)) + '.</p><p>'
     + coverage + '</p>' + table + '<p>Proven people: ' + receipt.coverage.person_membership_count + '. Unresolved records: '
     + receipt.coverage.unresolved_record_count + '. Unknown-channel people: ' + receipt.coverage.unknown_channel_person_count
     + '. Conflicting-source people: ' + receipt.coverage.conflicting_person_count + '. Unknown record dates: '
@@ -222,11 +235,11 @@ function renderSourceQualityReport(report) {
     + '</td><td>' + text(row.quality_change_points) + '</td></tr>').join('');
   return '<section><h4>Proven-person source quality</h4><p>Coverage: ' + escapeHtml(report.current.status)
     + '. Acquired people and people with covered scores are separate denominators. Means cover only scored people; zero scores are retained.</p>'
-    + '<p>Current: ' + escapeHtml(report.current.window.start) + ' to ' + escapeHtml(report.current.window.end_exclusive)
-    + ' (exclusive). Observed through ' + escapeHtml(report.current.interval.end_exclusive)
-    + '; as of ' + escapeHtml(report.current.as_of) + ' (' + escapeHtml(report.current.timezone) + ').</p>'
-    + (report.prior ? '<p>Prior: ' + escapeHtml(report.prior.window.start) + ' to ' + escapeHtml(report.prior.window.end_exclusive)
-      + ' (exclusive); coverage: ' + escapeHtml(report.prior.status) + '; comparison: ' + escapeHtml(report.comparison_mode) + '.</p>'
+    + '<p>Current: ' + escapeHtml(periodText(report.current.window, report.current.timezone))
+    + '. Observed through ' + escapeHtml(momentText(report.current.interval.end_exclusive))
+    + '; as of ' + escapeHtml(momentText(report.current.as_of)) + '.</p>'
+    + (report.prior ? '<p>Prior: ' + escapeHtml(periodText(report.prior.window, report.prior.timezone || report.current.timezone))
+      + '; coverage: ' + escapeHtml(report.prior.status) + '; comparison: ' + escapeHtml(report.comparison_mode) + '.</p>'
       : '<p>Prior comparison disabled.</p>')
     + '<p>Booking-axis unavailable. Booking, attendance and response-time evidence is not admitted. Quality is not conversion.</p>'
     + '<div class="overflow-x-auto"><table class="w-full text-sm text-left"><thead><tr><th>Acquisition channel</th><th>Acquired people</th>'

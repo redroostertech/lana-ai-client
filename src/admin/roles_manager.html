@@ -13,7 +13,7 @@
     <script src="../js/shared/request-retry.js"></script>
     <script src="../js/api.js"></script>
     <script src="../js/components.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="../css/vendor/fontawesome/css/all.min.css">
   <script src="../js/menu.js"></script>
 
   <!-- Inline preloader styles - Pure CSS, no dependencies -->
@@ -65,6 +65,8 @@
       50% { opacity: 0.85; transform: scale(0.96); }
     }
   </style>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body class="bg-gray-100">
 
@@ -188,6 +190,7 @@
         </div>
     </div>
 
+    <script src="../js/shared/dom-actions.js"></script>
     <script>
 
         // Auth check
@@ -244,7 +247,7 @@
 
         async function loadRole() {
             try {
-                const role = await api.request(`/api/rbac/roles/${roleId}`);
+                const role = await api.request('GET', `/api/rbac/roles/${roleId}`);
 
                 document.getElementById('pageTitle').textContent = `Edit Role: ${role.name}`;
                 document.getElementById('roleName').value = role.name;
@@ -291,7 +294,7 @@
                 <div class="permission-category" data-category="${category}">
                     <div class="flex items-center justify-between mb-3">
                         <h4 class="font-medium text-gray-900 capitalize">${category.replace(/_/g, ' ')}</h4>
-                        <button onclick="toggleCategory('${category}')" class="text-xs text-blue-600 hover:underline">Toggle All</button>
+                        <button${LanaDomActions.on('click', 'toggleCategory', [String(category)])} class="text-xs text-blue-600 hover:underline">Toggle All</button>
                     </div>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         ${perms.map(perm => `
@@ -351,7 +354,7 @@
 
         async function loadRoleUsers() {
             try {
-                const res = await api.request(`/api/rbac/roles/${roleId}/users`);
+                const res = await api.request('GET', `/api/rbac/roles/${roleId}/users`);
                 const users = res.users || res || [];
                 const container = document.getElementById('roleUsers');
 
@@ -397,10 +400,7 @@
                     await api.updateRole(roleId, { name, description });
 
                     // Update permissions
-                    await api.request(`/api/rbac/roles/${roleId}/permissions`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ permissions: selectedPermissions })
-                    });
+                    await api.request('PUT', `/api/rbac/roles/${roleId}/permissions`, { permissions: selectedPermissions });
 
                     Toast.success('Role updated successfully');
                 } else {
@@ -427,7 +427,12 @@
                 timeout = setTimeout(later, wait);
             };
         }
-    </script>
+
+    // Actions named by this page's markup (js/shared/dom-actions.js).
+    LanaDomActions.registerGlobals([
+      'toggleCategory'
+    ]);
+  </script>
   </div>
         <script src="../js/auth-guard.js"></script>
 </body>

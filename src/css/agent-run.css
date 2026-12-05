@@ -708,3 +708,34 @@
 .hidden {
   display: none !important;
 }
+
+/* A Document Reviewer flag: suggested wording for the attorney, not an edit. */
+.agent-run-redline-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-run-redline-flag p,
+.agent-run-redline-flag-rationale {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+}
+
+.agent-run-redline-flag-text {
+  margin-top: 8px;
+}
+
+.agent-run-redline-flag-text span {
+  color: var(--lex-text-tertiary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+  font-weight: var(--lex-weight-semibold, 600);
+}
+
+.agent-run-redline-flag-text p {
+  margin: 2px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

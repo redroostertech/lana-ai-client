@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Embedded App - LANA AI</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111827'/%3E%3Cpath d='M22 16h8v25h15v7H22z' fill='white'/%3E%3C/svg%3E">
+    <script src="js/lex/lex.theme.js"></script>
     <link rel="stylesheet" href="css/tailwind-output.css">
     <script src="js/tailwind-loader.js"></script>
     <link rel="stylesheet" href="css/lex-tokens.css">
@@ -15,6 +16,8 @@
     <script src="js/config.js"></script>
     <script src="js/mock-data.js"></script>
     <script src="js/time-utils.js"></script>
+    <script src="js/shared/safe-url.js"></script>
+    <script src="js/shared/safe-html.js"></script>
     <script src="js/shared/request-retry.js"></script>
     <script src="js/api.js"></script>
     <script src="js/utils.js"></script>
@@ -28,7 +31,9 @@
     <script src="js/notifications.js"></script>
     <script src="js/app-catalog.js"></script>
     <script src="js/embed-host.js"></script>
-  </head>
+    <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
+</head>
   <body>
     <!-- Generic host for embedded partner surfaces (docs/EMBEDDED-APPS-SPEC.md).
          Which app renders here is decided by embed-host.js from the persisted
@@ -85,6 +90,7 @@
     </script>
     <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
     <!-- LANA dock (IDE-style docked chat panel) -->
+    <script src="js/shared/safe-url.js"></script>
     <script src="js/lex/chat/lex-chat.format.js"></script>
     <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
     <script src="js/lex/chat/lex-chat.source.js"></script>

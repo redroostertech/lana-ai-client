@@ -18,6 +18,7 @@
  *   - outline(content)            -> { title, tasks, notes } | null
  *   - html(outline, escapeHtml)   -> markup (Lex badges; css/proposal-outline.css)
  *   - stateLine(artifact)         -> { state: 'pending'|'approved'|'applied'|'failed'|'other', text }
+ *       (artifact: { status, kind? }; an applied matter_plan says its milestones stay in the plan)
  *       failed: the apply stopped part way (failed_to_apply); the person who
  *       applies may press "Apply again" (APPLY_AGAIN), which finishes what is
  *       missing without making anything twice.
@@ -109,9 +110,12 @@
     return out + '</div>';
   }
 
+  // A matter plan's milestones have nowhere on the matter to go, so they stay in the plan.
+  var MATTER_PLAN_APPLIED = 'Applied. The tasks are on the matter\'s Board and the risks and open questions are matter notes. Milestones stay in the plan.';
+
   function stateLine(artifact) {
     var status = String((artifact && artifact.status) || '').toLowerCase();
-    if (status === 'applied') return { state: 'applied', text: 'Applied. The tasks and notes are on the matter.' };
+    if (status === 'applied') return { state: 'applied', text: artifact.kind === 'matter_plan' ? MATTER_PLAN_APPLIED : 'Applied. The tasks and notes are on the matter.' };
     if (status === 'approved') return { state: 'approved', text: 'Approved. Apply it from the agent run to create the tasks and notes.' };
     if (status === 'failed_to_apply') return { state: 'failed', text: 'Applying it did not finish. Apply it again to create what is missing; nothing is made twice.' };
     if (!status || status === 'proposed' || status === 'pending' || status === 'awaiting_approval') return { state: 'pending', text: '' };

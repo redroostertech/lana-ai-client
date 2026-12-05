@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="../css/tailwind-output.css">
   <script src="../js/tailwind-loader.js"></script>
   <script src="../js/error-reporter.js"></script>
+  <script src="../js/shared/auth-token-bridge.js"></script>
   <script src="../js/config.js"></script>
   <script src="../js/mock-data.js"></script>
   <script src="../js/time-utils.js"></script>
@@ -17,6 +18,7 @@
   <script src="../js/notifications.js"></script>
   <script src="../js/shared/header-user-menu.js"></script>
   <script src="../js/connectors.js"></script>
+  <script src="../js/connector-sync-queue.model.js"></script>
   <script src="../js/lex/lex.core.js"></script>
   <script src="../js/lex/lex.icons.js"></script>
   <script src="../js/lex/lex.data.js"></script>
@@ -33,6 +35,8 @@
   <script src="../js/shared/library-column-filters.js"></script>
   <script src="../insights/js/record-table-kit.js"></script>
   <script src="js/integration-tables.js"></script>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body class="bg-gray-50 min-h-screen">
   <!-- Sidebar -->
@@ -303,10 +307,14 @@
     async function triggerSync(connectorId) {
       try {
         Toast.info('Starting sync...');
-        await Connectors.triggerSync(connectorId);
-        Toast.success('Sync completed successfully');
+        const result = await Connectors.triggerSync(connectorId);
+        Toast.success(LanaConnectorSyncQueue.startedMessage(result));
         loadData();
       } catch (error) {
+        if (LanaConnectorSyncQueue.isAlreadySyncing(error)) {
+          Toast.info('This connection is already syncing.');
+          return;
+        }
         Toast.error('Sync failed: ' + error.message);
       }
     }
@@ -329,11 +337,13 @@
 
         Toast.info(`Syncing ${connected.length} sources...`);
 
-        for (const connector of connected) {
-          await Connectors.triggerSync(connector.id);
-        }
-
-        Toast.success('All syncs completed');
+        // One connection that is already syncing (409) or fails must not stop the rest.
+        const summary = await LanaConnectorSyncQueue.syncAll(
+          connected.map(c => c.id),
+          id => Connectors.triggerSync(id)
+        );
+        const toast = LanaConnectorSyncQueue.summaryToast(summary);
+        Toast[toast.level](toast.message);
         loadData();
       } catch (error) {
         Toast.error('Sync failed: ' + error.message);

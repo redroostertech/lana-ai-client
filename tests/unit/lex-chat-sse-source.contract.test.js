@@ -466,6 +466,24 @@ describe('SSEChatSource contract', () => {
     ]);
   });
 
+  // 2026-12-02: a runtime question resumed by its reply (which open task a
+  // change means) carries its interaction and becomes an interaction card,
+  // answered by choice id on the pending task.
+  test('an uncertainty that carries its runtime interaction becomes interaction_required', async () => {
+    const interaction = { id: 'int-q', task_id: 'task-1', kind: 'question', status: 'pending', prompt: 'Which task do you mean?',
+      choices: [{ id: 't1', label: 'Draft initial funding instructions document' }, { id: 'none', label: 'None of these' }] };
+    const fetchMock = jest.fn().mockResolvedValueOnce(responseFromChunks([
+      `event: uncertainty\ndata: ${JSON.stringify({ uncertainty_kind: 'choice', prompt: interaction.prompt, candidates: interaction.choices.map(c => ({ id: c.id, label: c.label })), resolves_by: 'choice', interaction_id: 'int-q', interaction })}\n\n`,
+      'event: done\ndata: {"thread_id":"thread-1","generation_id":"generation-1","message_id":"assistant-1"}\n\n'
+    ]));
+    const api = canonicalApi();
+    const { Source } = loadSource(fetchMock, { api });
+    const source = new Source({ api });
+    const events = [];
+    for await (const event of source.send('Give Riley the funding instructions task')) events.push(event);
+    expect(events[0]).toEqual({ type: 'interaction_required', interaction });
+  });
+
   test('an uncertainty with no candidates still carries its prompt', async () => {
     // Control arm. "Open the contract and highlight the clause" has no
     // candidate list and is the most useful ask in the design, so a mapping
@@ -704,4 +722,26 @@ describe('chat view detachment versus explicit Stop', () => {
     expect(await source.stop()).toMatchObject({ success: false });
     expect(controller.signal.aborted).toBe(false);
   });
+});
+
+
+test('continuation offers survive live and history adapters and the bound resume context reaches transport', async () => {
+  const continuation = { schema_version: 'lana_chat_continuation.v1', can_continue: true,
+    status: 'incomplete', continuation_id: 'cont_saved', next_turn: { suggested_message: 'continue' } };
+  const fetchMock = jest.fn().mockResolvedValue(responseFromChunks([
+    'event: done\ndata: ' + JSON.stringify({ message_id: 'answer-2', continuation }) + '\n\n'
+  ]));
+  const api = canonicalApi({ get: jest.fn().mockResolvedValue({ messages: [
+    { id: 'answer-1', role: 'assistant', content: 'Partial.', metadata: { continuation } }
+  ] }) });
+  const { Source } = loadSource(fetchMock, { api }); const source = new Source({ api });
+  await source.connect('thread-1');
+  expect((await source.loadHistory(1, 20)).messages[0].metadata.continuation).toEqual(continuation);
+  const reply = { interaction_id: 'interaction-1', value: { decision: 'approve' } };
+  const events = [];
+  for await (const event of source.send('continue', { continuation: { resume: true, continuation_id: 'cont_saved', ignored: 'drop' },
+    runtimeTaskId: 'task-1', runtimeReply: reply })) events.push(event);
+  expect(events).toContainEqual(expect.objectContaining({ type: 'done', continuation }));
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).context).toEqual({ task_id: 'task-1', reply,
+    continuation: { resume: true, continuation_id: 'cont_saved' } });
 });

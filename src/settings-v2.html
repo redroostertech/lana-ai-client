@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lex-theme="auto">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Settings - LANA AI</title>
 
   <!-- ── CSS + Tailwind in head — behavioral scripts at end of body ── -->
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/settings-v2.css">
@@ -16,12 +17,16 @@
   <link rel="stylesheet" href="css/lex-motion.css">
   <link rel="stylesheet" href="css/briefs-phones.css">
   <link rel="stylesheet" href="css/settings-briefs.css">
+  <link rel="stylesheet" href="css/settings-mappings.css">
+  <link rel="stylesheet" href="css/setup-banner.css">
   <link rel="stylesheet" href="css/settings-general.css">
   <link rel="stylesheet" href="css/settings-sessions.css">
   <link rel="stylesheet" href="css/settings-capabilities.css">
   <script src="js/tailwind-loader.js"></script>
 
   <link rel="stylesheet" href="css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -51,6 +56,11 @@
        heading="Settings"
        subtitle="Manage your profile, preferences, and account"
      ></lex-banner>
+
+     <!-- "Finish your setup" when case or appointment types are not mapped yet (setup-banner.js). -->
+     <div id="lanaSetupBanner" class="lana-setup-banner-slot" hidden></div>
+     <!-- A direct link to Mappings for someone who is not an admin (settings-mappings.js). -->
+     <p id="sv2-mappings-admin-only" class="sv2-map-note sv2-map-note--admin-only" role="status" hidden>Only admins can manage mappings.</p>
 
      <div class="sv2-layout">
 
@@ -113,6 +123,12 @@
           data-section="billing" aria-controls="sv2-panel-billing" aria-selected="false" tabindex="-1">
           <span class="sv2-nav-icon" data-icon="sparkles" aria-hidden="true"></span>
           <span class="sv2-nav-label">Plan &amp; billing</span>
+        </button>
+        <!-- Mappings: shown by settings-mappings.js when the mappings API answers. -->
+        <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-mappings"
+          data-section="mappings" aria-controls="sv2-panel-mappings" aria-selected="false" tabindex="-1">
+          <span class="sv2-nav-icon" data-icon="shuffle" aria-hidden="true"></span>
+          <span class="sv2-nav-label">Mappings</span>
         </button>
         <button type="button" class="sv2-nav-item" role="tab" id="sv2-tab-usage"
           data-section="usage" aria-controls="sv2-panel-usage" aria-selected="false" tabindex="-1">
@@ -323,6 +339,12 @@
                   </div>
                 </div>
                 <p id="sv2-cap-chat-note" class="sv2-cap-note" hidden></p>
+                <div id="sv2-cap-setup" class="sv2-cap-setup" hidden>
+                  <p id="sv2-cap-setup-text" class="sv2-cap-setup-text"></p>
+                  <div class="sv2-cap-actions">
+                    <lex-btn id="sv2-cap-setup-start" variant="primary" size="sm" label="Set up local AI"></lex-btn>
+                  </div>
+                </div>
                 <div id="sv2-cap-chooser" class="sv2-cap-chooser" hidden>
                   <p class="sv2-cap-chooser-intro">Pick the chat model this computer uses. LANA downloads it, then restarts chat with it.</p>
                   <lex-radio id="sv2-cap-choices" name="chat_model" aria-label="Chat model"></lex-radio>
@@ -459,8 +481,40 @@
             </div>
             <p id="sv2-phone-background-message" class="sv2-briefs-note" role="status"></p>
           </lex-card>
+          <lex-card heading="Meeting word list" subtitle="Names LANA spells exactly in meeting transcripts and notes, on this computer and on paired devices">
+            <p class="sv2-briefs-note">Starts with the names of your firm's connected systems. Add product, staff and practice names people say in meetings.</p>
+            <ul id="sv2-briefs-words" class="sv2-briefs-words" aria-live="polite"></ul>
+            <div class="sv2-briefs-words-add">
+              <lex-input id="sv2-briefs-word" name="briefs_word" placeholder="A name, such as your CRM" maxlength="60" aria-label="Name to add"></lex-input>
+              <lex-input id="sv2-briefs-word-heard" name="briefs_word_heard" placeholder="Also heard as (optional, separate with commas)" aria-label="Also heard as"></lex-input>
+              <lex-btn id="sv2-briefs-word-add" variant="secondary" size="sm" leading-icon="plus" label="Add"></lex-btn>
+            </div>
+            <p id="sv2-briefs-words-message" class="sv2-briefs-note" role="status"></p>
+          </lex-card>
         </section>
       </div><!-- /sv2-panel-phone -->
+
+      <!-- ╔══════════════════════ MAPPINGS PANEL ═════════════════════╗
+           The firm's case and appointment types mapped to LANA's types.
+           Rendered by settings-mappings.js (rules in settings-mappings.model.js). -->
+      <div class="sv2-panel sv2-hidden" id="sv2-panel-mappings" role="tabpanel"
+        aria-labelledby="sv2-tab-mappings" data-section="mappings">
+        <section id="sv2-section-mappings" class="sv2-mappings">
+          <lex-card heading="Mappings" subtitle="Tell LANA what each of your case and appointment types means, so every report counts them the same way">
+            <lex-tabs id="sv2-mappings-tabs" active="matter_service"></lex-tabs>
+            <div class="sv2-map-toolbar">
+              <lex-segmented id="sv2-mappings-status" name="mappings_status" size="sm" aria-label="Show"></lex-segmented>
+              <div class="sv2-map-actions">
+                <lex-btn id="sv2-mappings-accept" variant="secondary" size="sm" label="Accept all suggestions"></lex-btn>
+                <lex-btn id="sv2-mappings-save" variant="primary" size="sm" label="Save" disabled></lex-btn>
+              </div>
+            </div>
+            <p id="sv2-mappings-readonly" class="sv2-map-note" hidden>Only admins can change mappings. You can see how each type is mapped.</p>
+            <p id="sv2-mappings-message" class="sv2-map-note" role="status" aria-live="polite"></p>
+            <ul id="sv2-mappings-list" class="sv2-map-list" aria-label="Mappings"></ul>
+          </lex-card>
+        </section>
+      </div><!-- /sv2-panel-mappings -->
 
       <!-- ╔══════════════════════ PLUGINS PANEL ══════════════════════╗ -->
       <div class="sv2-panel sv2-hidden" id="sv2-panel-plugins" role="tabpanel"
@@ -476,9 +530,23 @@
       </div><!-- /sv2-panel-plugins -->
 
       <!-- ╔═══════════════════════ GENERAL PANEL ═══════════════════════╗
-           About, software update, date & time, language & region, legal, and VPN. -->
+           About, software update, date & time, language & region, and legal. -->
       <div class="sv2-panel" id="sv2-panel-general" role="tabpanel"
         aria-labelledby="sv2-tab-general" data-section="general">
+
+      <!-- Appearance (settings-appearance.js; the setting is owned by electron-appearance.js)
+           ══════════════════════════════════════════════════════════════ -->
+      <section id="sv2-section-appearance" class="sv2-general">
+        <lex-card heading="Appearance" subtitle="Light or dark, for every LANA window on this computer">
+          <div class="sv2-general-head">
+            <div class="sv2-general-option-copy">
+              <span class="sv2-general-option-name">Theme</span>
+              <span id="sv2-appearance-note" class="sv2-general-option-description"></span>
+            </div>
+            <lex-segmented id="sv2-appearance-theme" name="appearance_theme" size="sm" aria-label="Theme"></lex-segmented>
+          </div>
+        </lex-card>
+      </section>
 
       <!-- About (settings-general.js; facts from electron-system-info.js)
            ══════════════════════════════════════════════════════════════ -->
@@ -532,6 +600,24 @@
               <span class="sv2-general-label">Right now</span>
               <span id="sv2-datetime-now" class="sv2-general-value"></span>
             </div>
+          </lex-stack>
+        </lex-card>
+      </section>
+
+      <!-- Firm time zone, organization admins only (settings-firm-timezone.js)
+           ══════════════════════════════════════════════════════════════ -->
+      <section id="sv2-section-firm-timezone" class="sv2-general" hidden>
+        <lex-card heading="Firm time zone" subtitle="The time zone your whole firm's reports use">
+          <lex-stack direction="vertical" gap="3">
+            <lex-select id="sv2-firm-timezone-select"
+              name="firm_timezone"
+              label="Firm time zone"
+              placeholder="Choose your firm's time zone..."
+              help="Reports count days and months in this time zone. Everyone in your firm sees the same numbers."
+              searchable="true">
+            </lex-select>
+            <p id="sv2-firm-timezone-note" class="sv2-general-note"></p>
+            <p id="sv2-firm-timezone-error" class="sv2-general-message" role="alert" hidden></p>
           </lex-stack>
         </lex-card>
       </section>
@@ -602,13 +688,6 @@
 
 
 
-      <!-- VPN (conditionally shown by JS — Electron only)
-           ══════════════════════════════════════════════════════════════ -->
-      <section id="sv2-section-vpn" class="sv2-hidden">
-        <div id="sv2-vpn-content">
-          <!-- Entire VPN content rendered by JS (configured vs. not-configured states) -->
-        </div>
-      </section>
 
       </div><!-- /sv2-panel-general -->
 
@@ -928,6 +1007,7 @@
 
   <!-- Page controller (MUST be last before auth-guard) -->
   <script src="js/shared/mfa-enrollment.js"></script>
+  <script src="js/shared/time-zone-options.js"></script>
   <script src="js/settings-v2.js"></script>
   <script src="js/pages/settings-billing.js"></script>
   <script src="js/pages/settings-personalization.js"></script>
@@ -936,7 +1016,11 @@
   <script src="js/pages/settings-usage.js"></script>
   <script src="js/pages/settings-screen-diction.js"></script>
   <script src="js/settings-general.model.js"></script>
+  <script src="js/pages/settings-appearance.js"></script>
   <script src="js/pages/settings-general.js"></script>
+  <script src="js/shared/firm-timezone-prompt.js"></script>
+  <script src="js/settings-firm-timezone.model.js"></script>
+  <script src="js/pages/settings-firm-timezone.js"></script>
   <script src="js/location-permission.model.js"></script>
   <script src="js/pages/settings-location.js"></script>
   <script src="js/engine-status.js"></script>
@@ -960,6 +1044,11 @@
   <script src="js/briefs/briefs-phones-ui.js"></script>
   <script src="js/briefs/briefs-settings.js"></script>
   <script src="js/pages/settings-briefs.js"></script>
+  <script src="js/lex/components/foundation/lex-tabs.js"></script>
+  <script src="js/shared/feature-flags.js"></script>
+  <script src="js/settings-mappings.model.js"></script>
+  <script src="js/shared/setup-banner.js"></script>
+  <script src="js/pages/settings-mappings.js"></script>
   <script src="js/pages/settings-v2-nav.js"></script>
 
   <!-- PAC bridge consent handler (Lex modal for token requests) -->
@@ -967,6 +1056,8 @@
 
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>

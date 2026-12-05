@@ -6,6 +6,7 @@
   <title>Dashboard - LANA AI</title>
 
   <!-- ── CSS + Tailwind in head — behavioral scripts at end of body ── -->
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/lex-motion.css">
   <link rel="stylesheet" href="css/app-walkthrough.css">
@@ -19,6 +20,9 @@
 
   <link rel="stylesheet" href="css/lex-chat.css">
   <link rel="stylesheet" href="css/lex-onboarding.css">
+  <link rel="stylesheet" href="css/firm-timezone-prompt.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -41,6 +45,9 @@
   <template id="page-content">
 
     <main class="cc-main">
+
+      <!-- One-time prompt for admins whose firm has no time zone (js/shared/firm-timezone-prompt.js). -->
+      <div id="ccFirmTimezonePrompt"></div>
 
       <!-- ================================================================
            Zone A — Morning Orientation Bar (full width)
@@ -523,6 +530,8 @@
   <script src="js/lex/components/foundation/lex-onboarding.js"></script>
 
   <!-- Page controller (MUST be last before auth-guard) -->
+  <script src="js/shared/firm-timezone-prompt.js"></script>
+  <script src="js/shared/device-time-zone.js"></script>
   <script src="js/dashboard/dashboard.js"></script>
 
   <!-- PAC bridge consent handler (Lex modal for token requests) -->
@@ -531,6 +540,8 @@
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
 
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>

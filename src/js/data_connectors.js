@@ -55,6 +55,8 @@
   // Connection health (GET /connectors/health) as healthView() shaped it, or
   // null when it has not loaded or failed. The page works without it.
   var connectorHealth = null;
+  // The summary starts with the first few items; Show all expands it.
+  var attentionExpanded = false;
 
   function resetState() {
     allConnectors = [];
@@ -71,6 +73,7 @@
     connectorTablePromise = null;
     connectorTableStore = { query: null };
     connectorHealth = null;
+    attentionExpanded = false;
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────
@@ -547,7 +550,8 @@
 
   /** Status vocabulary of this page, in filter order. */
   var CONNECTOR_STATUSES = {
-    connected:     { label: 'Connected',     color: 'green' },
+    connected:       { label: 'Connected',       color: 'green' },
+    needs_attention: { label: 'Needs attention', color: 'yellow' },
     not_connected: { label: 'Not connected', color: 'gray' },
     disconnected:  { label: 'Disconnected',  color: 'red' },
     coming_soon:   { label: 'Coming soon',   color: 'yellow' }
@@ -559,6 +563,9 @@
 
   /**
    * One table row of raw values for a connector (docs/TABLE-STANDARD.md §5).
+   * A connected row the health check flagged gets the status needs_attention,
+   * so its badge, the Status filter and the sort agree. Its actions still come
+   * from the connector itself, so it stays connected for Open and Sync.
    * @param {Object} connector
    * @param {Array} installedConnectors
    * @param {Array} pinned - pin keys
@@ -568,6 +575,9 @@
     var raw = normalized.raw || {};
     var pinKey = getConnectorPinKey(connector);
     var category = String(normalized.category || '').toLowerCase();
+    var attention = healthModule() ? healthModule().rowAttention(connectorHealth, [normalized.id, raw.id]) : null;
+    var status = getConnectorStatusKey(connector, installedConnectors);
+    if (status === 'connected' && attention) status = 'needs_attention';
     return {
       id: String(normalized.id),
       pin_key: pinKey,
@@ -579,11 +589,12 @@
       category: category === 'case' ? 'case_management' : category,
       auth_type: String(normalized.auth_type || '').toLowerCase(),
       scope: normalized.connector_scope,
-      status: getConnectorStatusKey(connector, installedConnectors),
+      status: status,
       version: String(normalized.version || '').replace(/^v/i, ''),
       created_at: raw.created_at || raw.installed_at || '',
       update_slug: getConnectorUpdateSlug(connector),
-      needs_attention: healthModule() && healthModule().rowNeedsAttention(connectorHealth, [normalized.id, raw.id]) ? 'yes' : 'no',
+      needs_attention: attention ? 'yes' : 'no',
+      attention_reason: attention ? attention.reasonText : '',
       instance_slug: raw.multi_instance && raw.multi_instance.enabled === true ? String(raw.connector_id || '') : '',
       _raw: raw
     };
@@ -591,26 +602,25 @@
 
   /** Actions cell: Set up / Open / View details, plus Update for packages. */
   function connectorActionsCell(row) {
-    var safeId = escapeAttribute(row.id);
     var safeName = escapeAttribute(row.name);
     if (isMcpConnector(row._raw)) {
-      return '<lex-btn variant="primary" size="sm" onclick="openMcpServerPanel(\'' + safeId + '\', event)">Manage</lex-btn>';
+      return '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openMcpServerPanel', [String(row.id), window.LanaDomActions.EVENT]) + '>Manage</lex-btn>';
     }
     var action = getConnectorAction(row._raw, currentInstalledConnectors);
-    var details = '<lex-btn variant="ghost" size="sm" icon="true" onclick="showConnectorDetails(\'' + safeId + '\', event)" aria-label="View details of ' + safeName + '" title="View details">' + INFO_ICON + '</lex-btn>';
+    var details = '<lex-btn variant="ghost" size="sm" icon="true"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + ' aria-label="View details of ' + safeName + '" title="View details">' + INFO_ICON + '</lex-btn>';
     var html;
     if (action === 'install') {
-      html = '<lex-btn variant="primary" size="sm" onclick="installConnector(\'' + safeId + '\', event)">Set up</lex-btn>' + details;
+      html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'installConnector', [String(row.id), window.LanaDomActions.EVENT]) + '>Set up</lex-btn>' + details;
     } else if (action === 'details') {
-      html = '<lex-btn variant="ghost" size="sm" onclick="showConnectorDetails(\'' + safeId + '\', event)">View details</lex-btn>';
+      html = '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + '>View details</lex-btn>';
     } else {
-      html = '<lex-btn variant="primary" size="sm" onclick="openConnectorManage(\'' + safeId + '\')">Open</lex-btn>' + details;
+      html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorManage', [String(row.id)]) + '>Open</lex-btn>' + details;
     }
     if (row.update_slug) {
-      html += '<lex-btn variant="ghost" size="sm" icon="true" onclick="openConnectorUpdateModal(\'' + safeId + '\', event)" aria-label="Update ' + safeName + '" title="Update connector">' + UPDATE_ICON + '</lex-btn>';
+      html += '<lex-btn variant="ghost" size="sm" icon="true"' + window.LanaDomActions.on('click', 'openConnectorUpdateModal', [String(row.id), window.LanaDomActions.EVENT]) + ' aria-label="Update ' + safeName + '" title="Update connector">' + UPDATE_ICON + '</lex-btn>';
     }
     if (row.instance_slug && canAddInstance()) {
-      html += '<lex-btn variant="ghost" size="sm" icon="true" onclick="openAddInstanceModal(\'' + safeId + '\', event)" aria-label="Add another ' + safeName + '" title="Add another">' + PLUS_ICON + '</lex-btn>';
+      html += '<lex-btn variant="ghost" size="sm" icon="true"' + window.LanaDomActions.on('click', 'openAddInstanceModal', [String(row.id), window.LanaDomActions.EVENT]) + ' aria-label="Add another ' + safeName + '" title="Add another">' + PLUS_ICON + '</lex-btn>';
     }
     return html;
   }
@@ -673,7 +683,7 @@
     var mount = document.getElementById('dcAttention');
     var view = healthModule();
     if (!mount) return;
-    var html = view ? view.attentionMarkup(connectorHealth) : '';
+    var html = view ? view.attentionMarkup(connectorHealth, { expanded: attentionExpanded }) : '';
     mount.innerHTML = html;
     if (html) mount.removeAttribute('hidden');
     else mount.setAttribute('hidden', '');
@@ -1096,15 +1106,15 @@
 
     var logoEl = document.getElementById('detailsLogo');
     if (nc.logo_url) {
-      logoEl.innerHTML = '<img src="' + nc.logo_url + '" alt="' + nc.name + '" class="w-12 h-12 object-contain">';
+      logoEl.innerHTML = '<img src="' + escapeHtml(nc.logo_url) + '" alt="' + escapeHtml(nc.name) + '" class="w-12 h-12 object-contain">';
     } else {
-      logoEl.innerHTML = '<span class="text-2xl font-bold" style="color:var(--lex-text-disabled)">' + nc.name.charAt(0) + '</span>';
+      logoEl.innerHTML = '<span class="text-2xl font-bold" style="color:var(--lex-text-disabled)">' + escapeHtml(nc.name.charAt(0)) + '</span>';
     }
 
     var contentParts = [];
 
-    contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Description</h4><p style="color:var(--lex-text-secondary)">' + nc.description + '</p></div>');
-    contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Category</h4><span class="inline-flex items-center px-3 py-1 rounded-full text-sm" style="background:var(--lex-status-neutral-bg);color:var(--lex-status-neutral-text)">' + formatText(nc.category) + '</span></div>');
+    contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Description</h4><p style="color:var(--lex-text-secondary)">' + escapeHtml(nc.description) + '</p></div>');
+    contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Category</h4><span class="inline-flex items-center px-3 py-1 rounded-full text-sm" style="background:var(--lex-status-neutral-bg);color:var(--lex-status-neutral-text)">' + escapeHtml(formatText(nc.category)) + '</span></div>');
 
     var authTypeLabel = nc.auth_type === 'oauth2' ? 'OAuth 2.0' :
                         nc.auth_type === 'api_key' ? 'API Key' :
@@ -1114,13 +1124,13 @@
       : nc.auth_type === 'api_key'
         ? 'background:var(--lex-bg-accent-muted);color:var(--lex-text-accent)'
         : 'background:var(--lex-status-neutral-bg);color:var(--lex-status-neutral-text)';
-    contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Authentication</h4><span class="inline-flex items-center px-3 py-1 rounded-full text-sm" style="' + authStyle + '">' + authTypeLabel + '</span></div>');
+    contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Authentication</h4><span class="inline-flex items-center px-3 py-1 rounded-full text-sm" style="' + authStyle + '">' + escapeHtml(authTypeLabel) + '</span></div>');
     contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Scope</h4>' + renderScopeBadge(nc) + '</div>');
 
     if (nc.capabilities && nc.capabilities.length > 0) {
       contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Capabilities</h4><div class="flex flex-wrap gap-2">' +
         nc.capabilities.map(function (cap) {
-          return '<span class="inline-flex items-center px-2 py-1 rounded text-sm" style="background:var(--lex-bg-accent-muted);color:var(--lex-text-accent)">' + formatText(cap) + '</span>';
+          return '<span class="inline-flex items-center px-2 py-1 rounded text-sm" style="background:var(--lex-bg-accent-muted);color:var(--lex-text-accent)">' + escapeHtml(formatText(cap)) + '</span>';
         }).join('') +
       '</div></div>');
     }
@@ -1128,7 +1138,7 @@
     if (nc.tags && nc.tags.length > 0) {
       contentParts.push('<div><h4 class="font-semibold mb-2" style="color:var(--lex-text-primary)">Tags</h4><div class="flex flex-wrap gap-2">' +
         nc.tags.map(function (tag) {
-          return '<span class="inline-flex items-center px-2 py-1 rounded text-sm" style="background:var(--lex-status-neutral-bg);color:var(--lex-status-neutral-text)">' + tag + '</span>';
+          return '<span class="inline-flex items-center px-2 py-1 rounded text-sm" style="background:var(--lex-status-neutral-bg);color:var(--lex-status-neutral-text)">' + escapeHtml(tag) + '</span>';
         }).join('') +
       '</div></div>');
     }
@@ -1188,11 +1198,11 @@
         modalIcon.className = 'w-20 h-20 mx-auto mb-4 rounded-2xl flex items-center justify-center p-3';
         modalIcon.style.background = 'var(--lex-card-bg)';
         modalIcon.style.border = '2px solid var(--lex-border-default)';
-        modalIcon.innerHTML = '<img src="' + logoUrl + '" alt="' + connectorName + '" class="w-full h-full object-contain">';
+        modalIcon.innerHTML = '<img src="' + escapeHtml(logoUrl) + '" alt="' + escapeHtml(connectorName) + '" class="w-full h-full object-contain">';
       } else {
         modalIcon.className = 'w-20 h-20 mx-auto mb-4 rounded-2xl flex items-center justify-center';
         modalIcon.style.background = 'var(--lex-bg-accent)';
-        modalIcon.innerHTML = '<span class="text-3xl font-bold" style="color:var(--lex-text-on-accent)">' + connectorName.charAt(0).toUpperCase() + '</span>';
+        modalIcon.innerHTML = '<span class="text-3xl font-bold" style="color:var(--lex-text-on-accent)">' + escapeHtml(connectorName.charAt(0).toUpperCase()) + '</span>';
       }
     }
 
@@ -1774,7 +1784,7 @@
 
     var setDefaultBtn = isDefault
       ? '<span class="text-xs" style="color:var(--lex-text-tertiary)">Default account</span>'
-      : '<lex-btn variant="ghost" size="sm" onclick="setConnectorDefault(\'' + sourceId + '\')">Set as default</lex-btn>';
+      : '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'setConnectorDefault', [String(sourceId)]) + '>Set as default</lex-btn>';
 
     return '<div class="flex items-center gap-3 px-4 py-3 rounded-xl" style="background:var(--lex-card-bg);border:1px solid var(--lex-card-border)">' +
       '<div class="flex-1 min-w-0">' +
@@ -1806,7 +1816,7 @@
       // Backend returns { success: true, data: { source_name, ... } }
       var row = (result && result.data) || result || {};
       var name = row.source_name || row.connector_name || 'Account';
-      Lex.Toast.success(Lex.Utils.escapeHtml(name) + ' set as the default account.');
+      Lex.Toast.success(name + ' set as the default account.');
       // Reload the list so the UI reflects the new default
       loadConnectorAccounts();
     }).catch(function (error) {
@@ -2009,7 +2019,14 @@
         return;
       }
       var dismiss = el.closest('[data-dc-reauth-dismiss]');
-      if (dismiss) dismissReauthNotice(dismiss.getAttribute('data-dc-reauth-dismiss'));
+      if (dismiss) {
+        dismissReauthNotice(dismiss.getAttribute('data-dc-reauth-dismiss'));
+        return;
+      }
+      if (el.closest('[data-dc-attention-toggle]')) {
+        attentionExpanded = !attentionExpanded;
+        renderHealthSummary();
+      }
     });
 
     // Embedded iframe back-button → dismiss the host modal
@@ -2042,8 +2059,8 @@
       var frame = document.getElementById('connectorDashboardFrame');
       if (!frame || event.source !== frame.contentWindow) return;
 
-      if (window.electronAPI && typeof window.electronAPI.invoke === 'function') {
-        window.electronAPI.invoke('open-external-url', data.url).catch(function (error) {
+      if (window.electronAPI && typeof window.electronAPI.openExternal === 'function') {
+        window.electronAPI.openExternal(data.url).catch(function (error) {
           console.error('Failed to open external URL:', error);
         });
       } else {
@@ -2162,3 +2179,14 @@
   onEnter();
 
 })();
+
+// Actions named by this file's markup (js/shared/dom-actions.js).
+window.LanaDomActions.registerGlobals([
+  'installConnector',
+  'openAddInstanceModal',
+  'openConnectorManage',
+  'openConnectorUpdateModal',
+  'openMcpServerPanel',
+  'setConnectorDefault',
+  'showConnectorDetails'
+]);

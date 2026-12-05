@@ -36,6 +36,16 @@
     );
   }
 
+  /**
+   * The document whose LANA redlines the Redlines tab lists. Chef files a
+   * review under the document whose bytes it was made against (a released
+   * version keeps its own reviews), so this is the document being viewed,
+   * never the original it was released from.
+   */
+  function redlineReviewDocumentId(file) {
+    return file && file.id ? String(file.id) : '';
+  }
+
   function isReleasedArtifact(file) {
     var sourceId = explicitSourceDocumentId(file);
     var fileId = file && file.id ? String(file.id) : '';
@@ -1956,6 +1966,7 @@
 
   var api = {
     explicitSourceDocumentId: explicitSourceDocumentId,
+    redlineReviewDocumentId: redlineReviewDocumentId,
     isReleasedArtifact: isReleasedArtifact,
     matterEndpoint: matterEndpoint,
     reviewItemText: reviewItemText,

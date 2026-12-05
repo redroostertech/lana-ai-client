@@ -17,6 +17,10 @@
    flush: no body padding (tables, lists, editors edge to edge);
    Lex.Drawer.open({ ..., flush: true }). drawer.contentRoot is the element the
    body content lives in.
+   Expand toggle (left of close, default on): expandable="false" or
+   Lex.Drawer.open({ expandable: false }) hides it; width="full" never shows it.
+   drawer.expanded / setExpanded(bool) / toggleExpanded(); emits
+   lex-expand-change { expanded }. State is remembered per id for the session.
 */
 
 // Pure helper (no DOM dependency), exported for unit tests. Builds the footer
@@ -32,8 +36,15 @@ function buildDrawerFooterButtons(buttons, escapeHtml) {
   }).join('');
 }
 
+// Pure helper: true while the body has content below what shows (a pixel of
+// slack for fractional scroll positions).
+function hasMoreBelow(metrics) {
+  var m = metrics || {};
+  return m.clientHeight > 0 && m.scrollTop + m.clientHeight < m.scrollHeight - 1;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { buildDrawerFooterButtons: buildDrawerFooterButtons };
+  module.exports = { buildDrawerFooterButtons: buildDrawerFooterButtons, hasMoreBelow: hasMoreBelow };
 }
 
 if (typeof window !== 'undefined' && window.Lex) (function () {
@@ -42,6 +53,8 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
   const { LexElement, defineLex, ScrollLock } = window.Lex;
 
   let stylesInjected = false;
+  // Longest exit animation is 300ms; after this the close finishes anyway.
+  const CLOSE_FALLBACK_MS = 500;
 
   function injectStyles() {
     if (stylesInjected) return;
@@ -77,7 +90,9 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       .lex-drawer-backdrop {
         position: fixed;
         inset: 0;
-        background: rgba(0, 0, 0, 0.4);
+        /* Shared with lex-modal; the dark value dims more (lex-tokens.css). The fallback is
+           the light value, for pages without lex-tokens.css. */
+        background: var(--lex-modal-overlay, rgba(13, 8, 7, 0.5));
         animation: lex-drawer-fade-in var(--lex-duration-fade, 200ms) var(--lex-ease-out, ease);
       }
 
@@ -144,6 +159,7 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         font-weight: var(--lex-weight-regular, 400);
       }
 
+      .lex-drawer-expand,
       .lex-drawer-close {
         display: flex;
         align-items: center;
@@ -159,6 +175,7 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         flex-shrink: 0;
       }
 
+      .lex-drawer-expand:hover,
       .lex-drawer-close:hover {
         background: var(--lex-bg-tertiary);
         color: var(--lex-text-primary);
@@ -167,6 +184,41 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       .lex-drawer-close svg {
         width: 18px;
         height: 18px;
+      }
+
+      .lex-drawer-expand svg {
+        width: 15px;
+        height: 15px;
+      }
+
+      .lex-drawer-expand:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 2px var(--lex-bg-primary), 0 0 0 4px var(--lex-bg-accent);
+      }
+
+      /* ── Expanded (fills the app window) ─────────────── */
+
+      .lex-drawer-panel:where(:has(> .lex-drawer-header > .lex-drawer-expand)) {
+        transition: width var(--lex-duration-slide, 300ms) var(--lex-ease-out, ease);
+      }
+
+      .lex-drawer-overlay.lex-drawer-overlay--expanded {
+        box-sizing: border-box;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+                 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+      }
+
+      lex-drawer .lex-drawer-panel.lex-drawer-panel--expanded {
+        width: 100%;
+        max-width: 100%;
+        height: auto;
+        align-self: stretch;
+        border-left: none;
+        border-right: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .lex-drawer-panel:where(:has(> .lex-drawer-header > .lex-drawer-expand)) { transition: none; }
       }
 
       /* ── Body ────────────────────────────────────────── */
@@ -192,6 +244,13 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         border-top: 1px solid var(--lex-border-subtle, rgba(0,0,0,0.06));
         background: var(--lex-bg-secondary);
         flex-shrink: 0;
+      }
+      /* Content continues under the footer: it casts a shadow up over the
+         body, so a control cut at its edge reads as "scroll for more". */
+      .lex-drawer-panel--more-below > .lex-drawer-footer {
+        position: relative;
+        border-top-color: var(--lex-border-strong);
+        box-shadow: 0 -10px 14px -10px var(--lex-modal-overlay);
       }
       .lex-drawer-footer:empty {
         display: none;
@@ -319,7 +378,8 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         cancelText:  { type: String, default: 'Cancel' },
         buttons:     { type: Array, default: null },
         closeOnOverlay: { type: Boolean, default: true },
-        flush:       { type: Boolean, default: false }   // no body padding
+        flush:       { type: Boolean, default: false },  // no body padding
+        expandable:  { type: Boolean, default: true }    // expand toggle left of close; expandable="false" hides it
       };
     }
 
@@ -350,6 +410,8 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       this._rendered = true;
 
       const sideCls = this.side === 'left' ? 'lex-drawer-overlay--left' : 'lex-drawer-overlay--right';
+      const OverlayExpand = window.Lex.OverlayExpand;
+      this._expandable = !!OverlayExpand && OverlayExpand.isExpandable({ expandable: this.expandable, size: this.width });
       const widthCls = `lex-drawer-panel--${this.width || 'md'}${this.flush ? ' lex-drawer-panel--flush' : ''}`;
 
       // aria-labelledby points to the heading element when a heading is provided.
@@ -368,6 +430,7 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         html += `<div class="lex-drawer-subtitle"${this.subtitle ? '' : ' style="display:none"'}>${this.subtitle ? this.escapeHtml(this.subtitle) : ''}</div>`;
         html += `</div>`;
         html += `<div class="lex-drawer-header-actions" style="display:flex;align-items:center;gap:4px"></div>`;
+        if (this._expandable) html += OverlayExpand.buttonHtml('lex-drawer-expand');
         html += `<button type="button" class="lex-drawer-close" data-action="close" aria-label="Close drawer">${CLOSE_SVG}</button>`;
         html += `</div>`;
       }
@@ -445,6 +508,13 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         }
       }
 
+      // First update after render: apply the remembered expanded state.
+      if (this._expandable && !this._expandInit) {
+        this._expandInit = true;
+        const remembered = window.Lex.OverlayExpand.recall(this.id);
+        if (remembered !== null) this._applyExpanded(remembered);
+      }
+
       const overlayStack = window.Lex && window.Lex.OverlayStack;
       if (overlayStack) {
         if (this.open) overlayStack.opened(this); else overlayStack.closed(this);
@@ -468,8 +538,18 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
           if (panel && !panel.classList.contains('lex-drawer-panel--closing')) {
             panel.classList.add('lex-drawer-panel--closing');
             if (backdrop) backdrop.classList.add('lex-drawer-backdrop--closing');
-            const onEnd = () => {
+            // The exit animation's animationend hides the overlay. A timer
+            // backs it up: a hidden or occluded window can skip the event,
+            // which would leave an invisible backdrop catching clicks.
+            let fallback = null;
+            const stopPending = () => {
+              if (fallback) clearTimeout(fallback);
+              fallback = null;
               panel.removeEventListener('animationend', onEnd);
+              this._cancelPendingClose = null;
+            };
+            const onEnd = () => {
+              stopPending();
               overlay.style.display = 'none';
               panel.classList.remove('lex-drawer-panel--closing');
               if (backdrop) backdrop.classList.remove('lex-drawer-backdrop--closing');
@@ -479,8 +559,15 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
               }
             };
             panel.addEventListener('animationend', onEnd);
+            fallback = setTimeout(onEnd, CLOSE_FALLBACK_MS);
+            // Reopened before the exit finished: keep it open.
+            this._cancelPendingClose = () => {
+              stopPending();
+              panel.classList.remove('lex-drawer-panel--closing');
+              if (backdrop) backdrop.classList.remove('lex-drawer-backdrop--closing');
+            };
             this._animEndCleanup = () => {
-              panel.removeEventListener('animationend', onEnd);
+              stopPending();
               if (this._scrollLocked) {
                 ScrollLock.unlock();
                 this._scrollLocked = false;
@@ -497,6 +584,7 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       }
 
       // Opening — store previous focus, show overlay, lock scroll, activate trap.
+      if (this._cancelPendingClose) this._cancelPendingClose();
       this._previousFocus = document.activeElement;
       if (overlay) overlay.style.display = '';
       if (!this._scrollLocked) {
@@ -507,7 +595,10 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       // Activate focus trap and move initial focus to first focusable element.
       const panel = this.querySelector('.lex-drawer-panel');
       if (panel) {
-        const focusable = window.Lex.FocusTrap.getFocusable(panel);
+        // The expand toggle is skipped for initial focus, so Enter right after
+        // opening does what it did before the toggle existed.
+        const focusable = window.Lex.FocusTrap.getFocusable(panel)
+          .filter((el) => el.getAttribute('data-action') !== 'expand');
         queueMicrotask(() => {
           if (focusable.length > 0) {
             focusable[0].focus();
@@ -526,6 +617,8 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
         });
       }
 
+      this._watchScrollCue(panel);
+
       this.delegate('click', '[data-action="close"]', () => {
         this.emit('lex-close');
         this.open = false;
@@ -539,6 +632,8 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       this.delegate('click', '[data-action="confirm"]', () => {
         this.emit('lex-confirm');
       });
+
+      this.delegate('click', '[data-action="expand"]', () => this.toggleExpanded());
 
       if (this.closeOnOverlay) {
         this.delegate('click', '[data-action="overlay"]', () => {
@@ -571,12 +666,72 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       });
     }
 
+    // Keep lex-drawer-panel--more-below in step with the body's scroll
+    // position and its content size while open.
+    _watchScrollCue(panel) {
+      const body = panel && panel.querySelector('.lex-drawer-body');
+      if (!body) return;
+      const sync = () => {
+        panel.classList.toggle('lex-drawer-panel--more-below',
+          hasMoreBelow({ scrollTop: body.scrollTop, clientHeight: body.clientHeight, scrollHeight: body.scrollHeight }));
+      };
+      this.listen(body, 'scroll', sync, { passive: true });
+      // The body's own size (window resize, expand) and the size of what it
+      // holds. slot-content is inline (no box to observe), so its children
+      // are watched, and a MutationObserver brings in children added later.
+      const content = body.querySelector('slot-content');
+      const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
+      if (resize) {
+        resize.observe(body);
+        if (content) Array.from(content.children).forEach((child) => resize.observe(child));
+        this._eventCleanups.push(() => resize.disconnect());
+      }
+      if (content && typeof MutationObserver === 'function') {
+        const mutations = new MutationObserver((records) => {
+          if (resize) {
+            records.forEach((record) => record.addedNodes.forEach((node) => {
+              if (node.nodeType === 1 && node.parentNode === content) resize.observe(node);
+            }));
+          }
+          sync();
+        });
+        mutations.observe(content, { childList: true, subtree: true, characterData: true });
+        this._eventCleanups.push(() => mutations.disconnect());
+      }
+      (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : setTimeout)(sync);
+    }
+
     // --- Instance API ---
 
     // Show or hide the footer without touching its markup.
     setFooterVisible(visible) {
       const footer = this.querySelector('.lex-drawer-footer');
       if (footer) footer.classList.toggle('hidden', !visible);
+    }
+
+    // Expanded: the panel fills the app window. No-op when not expandable.
+    get expanded() {
+      return !!this._expanded;
+    }
+
+    setExpanded(on) {
+      if (!this._expandable) return;
+      this._applyExpanded(!!on);
+      window.Lex.OverlayExpand.remember(this.id, this._expanded);
+      this.emit('lex-expand-change', { expanded: this._expanded });
+    }
+
+    toggleExpanded() {
+      this.setExpanded(!this._expanded);
+    }
+
+    _applyExpanded(on) {
+      this._expanded = on;
+      const panel = this.querySelector('.lex-drawer-panel');
+      const overlay = this.querySelector('.lex-drawer-overlay');
+      if (panel) panel.classList.toggle('lex-drawer-panel--expanded', on);
+      if (overlay) overlay.classList.toggle('lex-drawer-overlay--expanded', on);
+      window.Lex.OverlayExpand.sync(this.querySelector('.lex-drawer-expand'), on);
     }
 
     // The element page content lives in (inside the drawer body).
@@ -639,6 +794,7 @@ if (typeof window !== 'undefined' && window.Lex) (function () {
       drawer.showFooter = options.showFooter || false;
       drawer.closeOnOverlay = options.closeOnOverlay !== undefined ? options.closeOnOverlay : true;
       if (options.flush !== undefined) drawer.flush = !!options.flush;
+      if (options.expandable !== undefined) drawer.expandable = options.expandable !== false;
 
       if (options.showFooter) {
         drawer.confirmText = options.confirmText || 'Save';

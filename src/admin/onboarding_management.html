@@ -14,7 +14,7 @@
     <script src="../js/shared/request-retry.js"></script>
     <script src="../js/api.js"></script>
     <script src="../js/components.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="../css/vendor/fontawesome/css/all.min.css">
     <script src="../js/menu.js"></script>
     <script src="../js/shared/header-user-menu.js"></script>
     <script src="../js/notifications.js"></script>
@@ -24,6 +24,8 @@
     <script src="../js/lex/lex.forms.js"></script>
     <script src="../js/lex/components/form/lex-select.js"></script>
     <script src="../js/lex/components/foundation/lex-drawer.js"></script>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body class="bg-gray-100">
     <div class="flex h-screen">
@@ -392,6 +394,7 @@
         </div>
     </div>
 
+    <script src="../js/shared/dom-actions.js"></script>
     <script>
 
         // Auth check
@@ -472,7 +475,7 @@
         function renderSteps() {
             const container = document.getElementById('stepsContainer');
             container.innerHTML = onboardingSteps.map((step, index) => `
-                <div class="flex items-center p-4 bg-gray-50 rounded-lg border border-gray-200" data-id="${step.id}">
+                <div class="flex items-center p-4 bg-gray-50 rounded-lg border border-gray-200" data-id="${Lex.escapeHtml(step.id)}">
                     <div class="cursor-move text-gray-400 mr-3">
                         <i class="fas fa-grip-vertical"></i>
                     </div>
@@ -480,19 +483,19 @@
                         ${index + 1}
                     </div>
                     <div class="flex-1">
-                        <input type="text" value="${step.name}" class="font-medium text-gray-900 bg-transparent border-none focus:outline-none focus:ring-0 w-full" onchange="updateStepName(${step.id}, this.value)">
-                        <input type="text" value="${step.description}" class="text-sm text-gray-500 bg-transparent border-none focus:outline-none focus:ring-0 w-full" onchange="updateStepDescription(${step.id}, this.value)">
+                        <input type="text" value="${Lex.escapeHtml(step.name)}" class="font-medium text-gray-900 bg-transparent border-none focus:outline-none focus:ring-0 w-full"${LanaDomActions.on('change', 'updateStepName', [step.id, LanaDomActions.VALUE])}>
+                        <input type="text" value="${Lex.escapeHtml(step.description)}" class="text-sm text-gray-500 bg-transparent border-none focus:outline-none focus:ring-0 w-full"${LanaDomActions.on('change', 'updateStepDescription', [step.id, LanaDomActions.VALUE])}>
                     </div>
                     <div class="flex items-center space-x-4">
                         <label class="flex items-center">
-                            <input type="checkbox" ${step.required ? 'checked' : ''} onchange="updateStepRequired(${step.id}, this.checked)" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                            <input type="checkbox" ${step.required ? 'checked' : ''}${LanaDomActions.on('change', 'updateStepRequired', [step.id, LanaDomActions.CHECKED])} class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
                             <span class="ml-1 text-xs text-gray-500">Required</span>
                         </label>
                         <label class="relative inline-flex items-center cursor-pointer">
-                            <input type="checkbox" ${step.enabled ? 'checked' : ''} onchange="updateStepEnabled(${step.id}, this.checked)" class="sr-only peer">
+                            <input type="checkbox" ${step.enabled ? 'checked' : ''}${LanaDomActions.on('change', 'updateStepEnabled', [step.id, LanaDomActions.CHECKED])} class="sr-only peer">
                             <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
                         </label>
-                        <button onclick="deleteStep(${step.id})" class="text-red-500 hover:text-red-700" ${step.required ? 'disabled style="opacity: 0.3; cursor: not-allowed;"' : ''}>
+                        <button${LanaDomActions.on('click', 'deleteStep', [step.id])} class="text-red-500 hover:text-red-700" ${step.required ? 'disabled style="opacity: 0.3; cursor: not-allowed;"' : ''}>
                             <i class="fas fa-trash"></i>
                         </button>
                     </div>
@@ -557,7 +560,7 @@
 
         async function loadSettings() {
             try {
-                const settings = await api.request('/api/settings/onboarding');
+                const settings = await api.request('GET', '/api/settings/onboarding');
                 if (settings.steps) {
                     onboardingSteps = settings.steps;
                     renderSteps();
@@ -600,16 +603,22 @@
             };
 
             try {
-                await api.request('/api/settings/onboarding', {
-                    method: 'PUT',
-                    body: JSON.stringify(settings)
-                });
+                await api.request('PUT', '/api/settings/onboarding', settings);
                 Toast.success('Settings saved successfully');
             } catch (error) {
                 Toast.error(error.message || 'Failed to save settings');
             }
         }
-    </script>
+
+    // Actions named by this page's markup (js/shared/dom-actions.js).
+    LanaDomActions.registerGlobals([
+      'deleteStep',
+      'updateStepDescription',
+      'updateStepEnabled',
+      'updateStepName',
+      'updateStepRequired'
+    ]);
+  </script>
         <script src="../js/auth-guard.js"></script>
 </body>
 </html>

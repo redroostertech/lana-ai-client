@@ -98,9 +98,15 @@
     return '<button type="button" class="' + cls + '" data-dashboard-pin-toggle="' + escapeHtml(item.id) + '" aria-pressed="' + pinned + '" title="' + escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '">' + icon + '</button>';
   }
 
+  // One display label for a dashboard state, in the table and the Pinned card.
+  function stateLabel(state) {
+    return window.DataState.label(state || 'active');
+  }
+
   function statePill(state) {
-    var label = (state || 'Active');
-    return '<span class="insights-pinned-card__pill insights-pinned-card__pill--active">' + escapeHtml(String(label).toLowerCase()) + '</span>';
+    var label = stateLabel(state);
+    var cls = 'insights-pinned-card__pill' + (/^active$/i.test(label) ? ' insights-pinned-card__pill--active' : '');
+    return '<span class="' + cls + '">' + escapeHtml(label) + '</span>';
   }
 
   function audiencePill(audience) {
@@ -169,7 +175,7 @@
   }
 
   function muted() {
-    return '<span class="insights-library-muted">—</span>';
+    return '<span class="insights-library-muted">' + window.DataState.EMPTY_VALUE + '</span>';
   }
 
   function labelCell(text) {
@@ -195,15 +201,23 @@
       pin: function (value, row) {
         return renderPinCell(row);
       },
-      name: function (value) {
-        return '<div class="insights-library-name">' + escapeHtml(value || 'Untitled dashboard') + '</div>';
+      // The name, a scope tag when the dashboard is not organization-wide,
+      // and its one-line description under it.
+      name: function (value, row) {
+        var columns = window.DashboardLibraryColumns;
+        var scope = columns && row ? columns.scopeTag(row) : '';
+        var description = row && row.description ? String(row.description) : '';
+        return '<div class="insights-library-name">' + escapeHtml(value || 'Untitled dashboard')
+          + (scope ? ' <span class="insights-library-tag">' + escapeHtml(scope) + '</span>' : '') + '</div>'
+          + (description ? '<div class="insights-library-description">' + escapeHtml(description) + '</div>' : '');
       },
+      who: function (value) { return labelCell(value); },
       audience: function (value) { return labelCell(shared.humanizeLabel(value)); },
       category: function (value) { return labelCell(shared.capitalizeFirst(value)); },
       scope: function (value) { return labelCell(shared.capitalizeFirst(value)); },
       visibility: function (value) { return labelCell(shared.capitalizeFirst(value)); },
       state: function (value) {
-        var label = shared.humanizeLabel(value || 'Active');
+        var label = stateLabel(value);
         return '<lex-badge label="' + escapeHtml(label) + '" color="' + (/^active$/i.test(label) ? 'green' : 'gray') + '"></lex-badge>';
       },
       created_at: function (value) {
@@ -234,20 +248,27 @@
     var table = el('dashboardLibraryTable');
     if (!table || typeof table.setData !== 'function') return;
 
-    // Filter pinned dashboards out of the main table — they live in the
-    // strip above and shouldn't be duplicated below. Mirrors the matters
-    // list behavior in workspace.js (currentMatters minus pinned ids).
-    var unpinned = sourceDashboards.filter(function (item) {
-      return !(item && item.id && pinnedIds.has(item.id));
-    });
-    var filters = tables().dashboardFilterOptions(unpinned);
+    // Pinned dashboards stay in the table (filled pin) so its count names
+    // every dashboard; the pinned strip above is a shortcut, not a split.
+    // "Who can see it" replaces Audience and Visibility; Area and State show
+    // only when they differ (js/shared/dashboard-library-columns.js).
+    var columns = window.DashboardLibraryColumns;
+    var rows = sourceDashboards.map(function (row) { return Object.assign({}, row, { who: columns.whoCanSee(row) }); });
+    var layout = columns.tableColumns(rows);
+    table.setAttribute('columns', layout.columns.join(','));
+    table.setAttribute('labels', layout.labels.join(','));
+    table.setAttribute('sortable-columns', layout.sortable.join(','));
+    var filters = tables().dashboardFilterOptions(rows);
+    var whoValues = [];
+    rows.forEach(function (row) { if (row.who && whoValues.indexOf(row.who) === -1) whoValues.push(row.who); });
+    filters.who = { options: whoValues.sort().map(function (who) { return { value: who, label: who }; }) };
     table.setColumnFilterOptions(filters);
-    var audienceSelect = el('dashboardLibraryAudienceFilter');
-    if (audienceSelect) {
-      audienceSelect.options = [{ value: 'all', label: 'All' }].concat(filters.audience.options);
+    var whoSelect = el('dashboardLibraryAudienceFilter');
+    if (whoSelect) {
+      whoSelect.options = [{ value: 'all', label: 'All' }].concat(filters.who.options);
     }
     syncEmptyState(table);
-    table.setData(unpinned);
+    table.setData(rows);
     if (toolbar) {
       toolbar.updateCount();
       toolbar.syncToolbar();
@@ -320,6 +341,15 @@
     var content = el('lex-main-content');
     if (!content) return;
 
+    // Insights / All dashboards; Back goes to Insights.
+    var breadcrumb = el('dashboardLibraryBreadcrumb');
+    if (breadcrumb && window.InsightsBreadcrumbs) {
+      var crumbs = window.InsightsBreadcrumbs.dashboardLibrary();
+      breadcrumb.items = crumbs;
+      var app = document.querySelector('lex-app');
+      if (app) app.backHref = window.InsightsBreadcrumbs.backHref(crumbs);
+    }
+
     // Admin gate: dashboard library exposes share/delete actions, admin-only.
     if (Lex.Auth && !Lex.Auth.isAdmin()) {
       Lex.Nav.go('dashboard.html', { replace: true });
@@ -348,7 +378,7 @@
       table.setCellRenderers(cellRenderers());
       // Search also covers the description, which has no column.
       table._getSearchColumns = function () {
-        return ['name', 'description', 'audience', 'category', 'scope', 'visibility', 'state'];
+        return ['name', 'description', 'who', 'category', 'state'];
       };
       toolbar = tables().bindClientToolbar(table, {
         search: 'dashboardLibrarySearch',
@@ -356,7 +386,17 @@
         order: 'dashboardLibrarySortOrder',
         filter: 'dashboardLibraryAudienceFilter',
         counts: ['dashboardLibraryCount', 'dashboardLibrarySectionCount']
-      }, { filterKey: 'audience', noun: ['dashboard', 'dashboards'], defaultSort: 'updated_at' });
+      }, { filterKey: 'who', noun: ['dashboard', 'dashboards'], defaultSort: 'updated_at',
+        // "12 dashboards, 1 pinned": the total, with the pinned split.
+        onCount: function (total) {
+          var pinned = (state.sourceDashboards || []).filter(function (item) { return item && item.id && pinnedIds.has(item.id); }).length;
+          if (!pinned) return;
+          var text = total + (total === 1 ? ' dashboard' : ' dashboards') + ', ' + pinned + ' pinned';
+          ['dashboardLibraryCount', 'dashboardLibrarySectionCount'].forEach(function (id) {
+            var node = el(id);
+            if (node) node.textContent = text;
+          });
+        } });
       table.addEventListener('lex-filter-change', function () { syncEmptyState(table); });
       table.addEventListener('empty-action', function () { Lex.Nav.go('admin/dashboard-builder.html'); });
     }

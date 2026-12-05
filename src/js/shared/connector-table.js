@@ -11,13 +11,14 @@
  * Each page maps its own connectors to rows of raw values:
  *   { id, pin_key, pinned: 'yes'|'no', name, vendor, description, logo_url,
  *     category, auth_type, scope: 'org'|'user', status, version, created_at,
- *     needs_attention?: 'yes'|'no', _raw }
+ *     needs_attention?: 'yes'|'no', attention_reason?: string, _raw }
  * and supplies its status vocabulary and the Actions cell.
  *
  * Public API (window.LanaConnectorTable, or module.exports in Node):
  *   - COLUMNS, LABELS, SORTABLE_COLUMNS, SEARCH_KEYS, SORT_OPTIONS
  *   - authLabel(value), categoryLabel(value), scopeLabel(value), versionLabel(value)
  *   - columnFilterOptions(rows, statuses)  -> setColumnFilterOptions map
+ *   - statusBadge(statuses, row)           -> the one status badge of a row
  *   - cellRenderers(config)                -> lex-table renderers
  *   - sectionMarkup(config)                -> toolbar + heading + lex-table HTML
  *   - snapshot(table)                      -> restoreQuery() state of a table
@@ -134,6 +135,23 @@
     return (statuses && statuses[value]) || { label: humanize(value), color: 'gray' };
   }
 
+  var ATTENTION_FALLBACK_REASON = 'Something needs a look.';
+
+  /**
+   * The one badge a row shows: { label, color, reason } or null with no status.
+   * A needs_attention row (a connected row the health check flagged) carries
+   * its reason. Every status takes its label and color from the vocabulary.
+   */
+  function statusBadge(statuses, row) {
+    var value = row && row.status;
+    if (!value) return null;
+    var info = statusInfo(statuses, value);
+    var reason = value === 'needs_attention'
+      ? String(row.attention_reason || '').trim() || ATTENTION_FALLBACK_REASON
+      : '';
+    return { label: info.label, color: info.color || 'gray', reason: reason };
+  }
+
   // Distinct non-empty values of a row field, sorted by their label.
   function distinctOptions(rows, key, labelFn) {
     var seen = {};
@@ -218,13 +236,14 @@
         return '<lex-badge label="' + label + '" color="' + (label === 'Personal' ? 'blue' : 'gray') + '" size="sm"></lex-badge>';
       },
       status: function (value, row) {
-        if (!value) return muted('');
-        var info = statusInfo(statuses, value);
-        // A row the health check flagged keeps its status and adds a second badge.
-        var attention = row && row.needs_attention === 'yes'
-          ? '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>'
-          : '';
-        return '<lex-badge label="' + esc(info.label) + '" color="' + esc(info.color || 'gray') + '" size="sm"></lex-badge>' + attention;
+        var badge = statusBadge(statuses, Object.assign({}, row || {}, { status: value }));
+        if (!badge) return muted('');
+        if (!badge.reason) {
+          return '<lex-badge label="' + esc(badge.label) + '" color="' + esc(badge.color) + '" size="sm"></lex-badge>';
+        }
+        // The reason is the tooltip, and read out after the label.
+        return '<lex-badge label="' + esc(badge.label) + '" color="' + esc(badge.color) + '" size="sm" title="' + esc(badge.reason) + '"></lex-badge>' +
+          '<span class="connector-table-sr-only">' + esc(badge.reason) + '</span>';
       },
       version: function (value) {
         return value ? '<span class="connector-table-text">' + esc(versionLabel(value)) + '</span>' : muted('');
@@ -251,7 +270,7 @@
     var sortDir = query.sortDir === 'asc' ? 'asc' : 'desc';
     var pinnedFilter = query.filters && query.filters.pinned ? 'yes' : 'all';
     return '' +
-      '<div class="connector-table-toolbar bg-white rounded-lg shadow-sm border mb-4 mt-4 p-4" style="border-color: var(--lex-border-default)" role="search" aria-label="Search and filter connectors">' +
+      '<div class="connector-table-toolbar mb-4 mt-4 p-4" role="search" aria-label="Search and filter connectors">' +
         '<div class="flex items-center gap-4 flex-wrap">' +
           '<div class="flex-1 min-w-[200px]">' +
             '<lex-input id="' + esc(prefix) + 'Search" placeholder="Search connectors by name, vendor, or description..." clearable="true" leading-icon="search" value="' + esc(query.search || '') + '"></lex-input>' +
@@ -467,6 +486,7 @@
     scopeLabel: scopeLabel,
     versionLabel: versionLabel,
     columnFilterOptions: columnFilterOptions,
+    statusBadge: statusBadge,
     cellRenderers: cellRenderers,
     sectionMarkup: sectionMarkup,
     snapshot: snapshot,

@@ -1,12 +1,14 @@
 import type { HandoffGateway } from "@lana/core/gateway";
 import { parseLanaId, type LanaId } from "@lana/core/ids";
 import {
-  decodeIntent, removingClip, savingClip, titleOf,
+  decodeIntent, removingClip, savingClip, SET_ASIDE_REASONS, titleOf, type SetAsideReason,
   type MeetingRecord, type RecordConflict, type TranscriptClip as CoreClip,
 } from "@lana/core/intent";
 import { randomUUID } from "node:crypto";
 import type { JsonValue } from "@lana/core/json";
 import { EDITABLE_STATUSES, StoreError } from "@lana/core/store";
+import { MeetingStates, type MeetingChange } from "@lana/core/state";
+import { addingSetAside } from "@lana/core/summarizer";
 import type {
   CancelSendView, ConflictChoiceView, DraftCard, DraftKind, LanaEvent, RecordConflictView, RecordsApi, Result, SharedRecordView, TranscriptClip,
 } from "../../shared/api.js";
@@ -121,6 +123,67 @@ export class RecordsService implements RecordsApi {
     }));
   }
 
+  // MARK: - Key points
+
+  /** Rewrites a key point's text (any key point, LANA's or the phone's); it syncs as this computer's edit. */
+  async editKeyPoint(meetingID: string, pointID: string, text: string): Promise<Result<null>> {
+    const trimmed = String(text).trim().slice(0, MAX_LINE);
+    if (trimmed === "") return { ok: false, error: { code: "invalid", message: "A key point cannot be empty. Remove it instead." } };
+    return this.keyPointChange(meetingID, { kind: "editKeyPoint", pointID: String(pointID), text: trimmed });
+  }
+
+  /** Removes a key point; it syncs as this computer's edit, and a rewrite of the notes never brings it back. */
+  async removeKeyPoint(meetingID: string, pointID: string): Promise<Result<null>> {
+    return this.keyPointChange(meetingID, { kind: "removeKeyPoint", pointID: String(pointID) });
+  }
+
+  /** A person's key point change through the meeting state's write path. */
+  private async keyPointChange(meetingID: string, change: MeetingChange): Promise<Result<null>> {
+    return this.run(meetingID, (id) => {
+      const result = new MeetingStates(this.gateway.store).propose(id, [change], "person");
+      if (result.applied === 0) throw new InvalidRecordInput("That key point is no longer on this meeting.");
+      this.changed(id, "records.edited");
+      return null;
+    });
+  }
+
+  // MARK: - Set-aside parts
+
+  /**
+   * Puts a set-aside part back in the meeting (the part starting at `start`): it leaves the
+   * shared record's set_aside, which a rewrite of the notes keeps as the person's list.
+   */
+  async restoreSetAside(meetingID: string, start: number): Promise<Result<null>> {
+    return this.run(meetingID, (id) => {
+      const record = this.gateway.store.shared.current(id);
+      const part = (record.notes.setAside ?? []).find((item) => Math.abs(item.start - Number(start)) < 0.01);
+      if (part === undefined) throw new InvalidRecordInput("That part is no longer set aside.");
+      this.gateway.store.shared.edit(id, (current) => ({
+        ...current,
+        notes: { ...current.notes, setAside: (current.notes.setAside ?? []).filter((item) => Math.abs(item.start - part.start) >= 0.01) },
+      }));
+      this.changed(id, "records.set_aside_restored");
+      return null;
+    });
+  }
+
+  /** Sets transcript lines `first` to `last` (0-based) aside: they leave the notes and every export. */
+  async setAside(meetingID: string, first: number, last: number, reason: SetAsideReason): Promise<Result<null>> {
+    return this.run(meetingID, (id) => {
+      if (!(SET_ASIDE_REASONS as readonly string[]).includes(String(reason))) throw new InvalidRecordInput("Choose why this part is set aside.");
+      const record = this.gateway.store.shared.current(id);
+      const lines = record.transcript.slice(Math.min(Number(first), Number(last)), Math.max(Number(first), Number(last)) + 1);
+      if (!Number.isInteger(Number(first)) || !Number.isInteger(Number(last)) || lines.length === 0 || Number(first) < 0) throw new InvalidRecordInput("Choose lines in the transcript.");
+      const part = { start: Math.min(...lines.map((line) => line.start)), end: Math.max(...lines.map((line) => line.end)), reason, by: "person" as const };
+      this.gateway.store.shared.edit(id, (current) => ({
+        ...current,
+        notes: { ...current.notes, setAside: addingSetAside(current.notes.setAside ?? [], part, current.transcript) },
+      }));
+      this.changed(id, "records.set_aside_added");
+      return null;
+    });
+  }
+
   // MARK: - Clips
 
   async saveClip(meetingID: string, first: number, last: number): Promise<Result<TranscriptClip>> {
@@ -172,6 +235,7 @@ export class RecordsService implements RecordsApi {
     if (value.trim() === "") return { ok: false, error: { code: "invalid", message: "Write what was decided." } };
     try {
       const added = this.drafting.addDecision(String(draftID), value);
+      if (added === "dropped") return { ok: false, error: { code: "invalid", message: "The notes already have this, it was removed, or it falls in a set-aside part." } };
       return added === null ? { ok: false, error: { code: "notFound", message: "That draft is no longer open." } } : { ok: true, value: null };
     } catch {
       this.log.error("records.decision_failed");
@@ -230,6 +294,7 @@ export class RecordsService implements RecordsApi {
     const declined = new Map(store.shared.declined(id).map((entry) => [entry.phoneDeviceID, entry.declinedAt.toISOString()] as const));
     const snoozed = new Map(store.shared.snoozed(id).map((entry) => [entry.phoneDeviceID, entry.snoozedAt.toISOString()] as const));
     const synced = store.shared.lastSynced(id);
+    const withheld = new Set(store.shared.audioWithheld(id));
     return {
       meetingID: id,
       revision: record.sync?.revision ?? 0,
@@ -248,6 +313,7 @@ export class RecordsService implements RecordsApi {
         declinedAt: declined.get(device.keys.deviceID) ?? null,
         snoozedAt: snoozed.get(device.keys.deviceID) ?? null,
         lastSyncedAt: synced.get(device.keys.deviceID)?.toISOString() ?? null,
+        ...(withheld.has(device.keys.deviceID) ? { audioWithheld: true } : {}),
       })),
     };
   }
@@ -275,7 +341,7 @@ export function conflictView(record: MeetingRecord, conflict: RecordConflict, ac
     case "note":
       return base("note", "One of your notes", field(conflict.phone, "text"), field(conflict.desktop, "text"), true);
     case "keypoint":
-      return base("keyPoint", "Key point", field(conflict.phone, "text"), field(conflict.desktop, "text"), false);
+      return base("keyPoint", "Key point", field(conflict.phone, "text"), field(conflict.desktop, "text"), true);
     case "clip":
       return base("clip", "Clip", conflict.phone === null ? null : "Clipped", conflict.desktop === null ? null : "Clipped", false);
     case "intent": {

@@ -70,39 +70,14 @@
     }
   }
 
-  function splitTaskTitle(title) {
-    var value = String(title || '').trim();
-    var separators = [' — ', ' – ', ' - '];
-    for (var i = 0; i < separators.length; i += 1) {
-      var separator = separators[i];
-      var index = value.lastIndexOf(separator);
-      if (index > 0 && index < value.length - separator.length) {
-        return {
-          taskTitle: value.slice(0, index).trim(),
-          matterName: value.slice(index + separator.length).trim()
-        };
-      }
-    }
-    return { taskTitle: value, matterName: '' };
-  }
-
   function taskTitle(task) {
     return firstDefined(task && task.title, task && task.task_name, task && task.name, task && task.task_title, 'Untitled task');
   }
 
+  // Never from the title: shared rule in Lex.Utils.taskWorkspaceName.
   function taskMatterName(task) {
-    if (!task) return '';
-    return firstDefined(
-      task.matter_name,
-      task.matterName,
-      task.client_matter_name,
-      task.workspace_name,
-      task.workspaceName,
-      task.matter && (task.matter.matter_name || task.matter.name),
-      task.workspace && task.workspace.name,
-      splitTaskTitle(taskTitle(task)).matterName,
-      ''
-    );
+    if (!window.Lex || !Lex.Utils || typeof Lex.Utils.taskWorkspaceName !== 'function') return '';
+    return Lex.Utils.taskWorkspaceName(task);
   }
 
   function currentUserName() {
@@ -398,7 +373,9 @@
     var rows = store.documents.length
       ? store.documents.map(function (doc) {
         var body = '<div class="my-task-document-row__icon">' + iconHtml('file-text') + '</div><div class="my-task-document-row__body"><div class="my-task-document-row__title">' + esc(doc.name) + '</div><div class="my-task-document-row__meta">' + esc(doc.type) + '</div></div>';
-        return doc.url ? '<a class="my-task-document-row" href="' + esc(doc.url) + '" target="_blank" rel="noopener">' + body + iconHtml('external-link') + '</a>' : '<div class="my-task-document-row">' + body + '</div>';
+        // http(s), mailto or a plain app path only, as the parsed href (js/shared/safe-url.js).
+        var href = doc.url && window.LanaSafeUrl ? window.LanaSafeUrl.safeAppOrLinkHref(String(doc.url)) : '';
+        return href ? '<a class="my-task-document-row" href="' + esc(href) + '" target="_blank" rel="noopener">' + body + iconHtml('external-link') + '</a>' : '<div class="my-task-document-row">' + body + '</div>';
       }).join('')
       : '<p class="my-task-detail__muted">No documents associated with this task.</p>';
     return [

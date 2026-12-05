@@ -38,6 +38,8 @@ function loadPage() {
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 describe('Active Workflows table', () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW }));
+  afterEach(() => jest.useRealTimers());
   const win = loadPage();
   const t = win.WorkflowsActiveTable;
 
@@ -69,7 +71,7 @@ describe('Active Workflows table', () => {
     const row = t.mapWorkflow({ id: 'wf-9', name: 'Alert', status: 'active', trigger_type: 'scheduled', created_at: '2026-01-20T20:16:00Z' });
     expect(r.status('paused')).toBe('<lex-badge label="Paused" color="yellow" size="sm"></lex-badge>');
     expect(r.trigger_type('scheduled')).toContain('>Scheduled<');
-    expect(r.created_at(row.created_at)).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at(row.created_at)).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.executions(null)).toBe('<span class="admin-table-muted">—</span>');
     expect(r.success_rate(92.14)).toContain('92.1%');
     expect(r.last_run('')).toContain('Never');
@@ -83,6 +85,17 @@ describe('Active Workflows table', () => {
   });
 
   test('every data column has a header filter with capitalised labels', () => {
+    // The date filters measure from the clock: pin it to NOW so "older than
+    // 30 days" does not flip once the real date is 30 days past NOW.
+    jest.useFakeTimers({ now: NOW, doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      checkFilters();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  function checkFilters() {
     const f = t.filterOptions();
     expect(Object.keys(f).sort()).toEqual(['created_at', 'executions', 'last_run', 'name', 'status', 'success_rate', 'trigger_type']);
     expect(f.name.text).toBe(true);
@@ -95,8 +108,10 @@ describe('Active Workflows table', () => {
     expect(f.success_rate.match(65, ['low'])).toBe(true);
     expect(f.created_at.single).toBe(true);
     expect(f.created_at.match(NOW.toISOString(), ['older'])).toBe(false);
+    expect(f.created_at.match('2026-09-01T15:30:00Z', ['older'])).toBe(true);
+    expect(f.created_at.match('2026-09-01T15:30:00Z', ['7d'])).toBe(false);
     expect(f.last_run.match('', ['7d'])).toBe(false);
-  });
+  }
 
   test('deep-link params: id and a known status', () => {
     expect(plain(t.readParams(new URLSearchParams('id=wf-1&status=Paused')))).toEqual({ id: 'wf-1', status: 'paused' });

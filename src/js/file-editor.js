@@ -58,6 +58,7 @@
   var officeReviewFocus = null;
   var officeEditorFileId = '';
   var officeEditorHostEl = null;
+  var officeEditorPageFit = null;
   var embedToolbarSelectionRanges = null;
   var fallbackDocSelectionRange = null;
   var templateVariableMenuState = null;
@@ -790,6 +791,10 @@
     var script = document.createElement('script');
     script.id = 'lana-editor-import-map';
     script.type = 'importmap';
+    // The page CSP runs only script that carries this page's nonce
+    // (electron-app-protocol.js puts it on the page's own <script> tags).
+    var nonceSource = document.querySelector('script[nonce]');
+    if (nonceSource && nonceSource.nonce) script.nonce = nonceSource.nonce;
     script.textContent = JSON.stringify({
       imports: {
         '@lana/ooxml-kernel/browser': baseUrl + '/kernel/browser.js',
@@ -1188,6 +1193,9 @@
         officeEditorInstance = mountedEditor;
         officeEditorFileId = file.id;
         officeEditorHostEl = host;
+        // Pages wider than the pane scale down to fit it (js/shared/page-fit.js).
+        if (officeEditorPageFit) officeEditorPageFit.detach();
+        officeEditorPageFit = window.LanaPageFit ? window.LanaPageFit.attach(host) : null;
         if (typeof mountedEditor.on === 'function') {
           mountedEditor.on('document-loaded', function (event) {
             if (editorForFile(file) !== mountedEditor) return;
@@ -3712,7 +3720,7 @@
   }
 
   function formatDocumentType(type) {
-    return (window.LanaDocumentTypes ? window.LanaDocumentTypes.documentTypeLabel(type) : type) || '';
+    return (window.LanaDocumentTypeNames ? window.LanaDocumentTypeNames.documentTypeLabel(type) : type) || '';
   }
 
   function officeFileMetadata(file) {
@@ -5246,7 +5254,13 @@
           : '') +
         '<button class="office-btn" type="button" data-action="new-signature-packet">Prepare another packet</button></div>'
       : '';
-    panel.innerHTML = '<div class="office-signature-grid">' +
+    // People outside the firm sign through "Send to client" (js/components/client-share.js);
+    // the packets below are for signers inside the firm.
+    var clientShare = window.LanaClientShareUI && officeRealDocumentId(file)
+      ? '<div class="office-client-share"><span>Someone outside your firm needs to read or sign it?</span>' +
+        '<lex-btn variant="primary" size="sm" leading-icon="send" data-action="send-to-client">Send to client</lex-btn></div>'
+      : '';
+    panel.innerHTML = clientShare + '<div class="office-signature-grid">' +
       '<section class="office-sign-preview"><h2>' + esc(file.filename || file.title) + '</h2>' +
         '<p>' + (packet ? 'Packet status: <strong>' + esc(packet.status) + '</strong>' : 'Prepare a persisted signature request for this document.') + '</p>' +
         consentDisclosureHtml + '<span class="office-sign-field">Signature</span><span class="office-sign-field">Date signed</span>' + packetActions + '</section>' +
@@ -7363,6 +7377,35 @@
     });
   }
 
+  // "Send to client": the document's open share, or the send dialog
+  // prefilled with the matter's client contacts when they can be read.
+  async function openSendToClient(file) {
+    var ui = window.LanaClientShareUI;
+    var documentId = officeRealDocumentId(file);
+    if (!ui || !documentId) return;
+    var contacts = [];
+    if (file.matterId && window.api && typeof window.api.getMatter === 'function') {
+      try {
+        var matterResponse = await window.api.getMatter(file.matterId);
+        var matter = matterResponse && (matterResponse.data || matterResponse.matter || matterResponse);
+        contacts = (matter && (matter.contacts || (matter.matter && matter.matter.contacts))) || [];
+      } catch (error) {
+        contacts = [];
+      }
+    }
+    ui.openForDocument({
+      api: window.api,
+      documentId: documentId,
+      documentTitle: file.filename || file.title,
+      contacts: contacts,
+      onOpenDocument: function (id, how) {
+        var params = { id: id };
+        if (how && how.review) params.review = how.review;
+        Lex.Nav.go('file-viewer.html', viewerNavOptions(params));
+      }
+    });
+  }
+
   async function sendSignaturePacket(file) {
     var remote = remoteWorkflowForFile(file);
     var service = collaborationApi();
@@ -7682,6 +7725,10 @@
         var stagedRemote = remoteWorkflowForFile(file);
         stagedRemote.stagedSigners.splice(Number(actionTarget.dataset.signerIndex), 1);
         renderSignaturePanel(file, stagedRemote);
+        return;
+      }
+      if (action === 'send-to-client' && file) {
+        openSendToClient(file);
         return;
       }
       if (action === 'send-signature-packet' && file) {
@@ -8236,7 +8283,10 @@
     if (!window.api || typeof window.api.get !== 'function') throw new Error('The API client is unavailable.');
     var path = '/api/v1/storage/files/' + encodeURIComponent(documentId);
     if (matterId) path += '?matter_id=' + encodeURIComponent(matterId);
+    // Document type names are backend data; fetch them alongside the file.
+    var typeNamesReady = window.LanaDocumentTypeNames ? window.LanaDocumentTypeNames.load(window.api) : null;
     var response = await window.api.get(path);
+    if (typeNamesReady) await typeNamesReady;
     var file = response && response.data ? response.data : response;
     if (!file || !file.id) throw new Error('The requested document was not found.');
     var displayFilename = documentDisplayFilename(file);

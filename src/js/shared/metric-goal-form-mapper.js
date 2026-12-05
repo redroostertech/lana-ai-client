@@ -20,6 +20,13 @@
 (function (global) {
   'use strict';
 
+  // The firm's currency (Lex.Utils.getFirmCurrency, from /auth/me), else USD.
+  function firmCurrency() {
+    var host = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+    var utils = host.Lex && host.Lex.Utils;
+    return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
+  }
+
   var TARGET_TYPES = ['static', 'rolling_average', 'growth_rate'];
   var TARGET_PERIODS = ['weekly', 'monthly'];
 
@@ -156,7 +163,7 @@
     var fmt = String(formatTok || 'number').toLowerCase();
 
     if (fmt === 'currency' || fmt === 'currency_breakdown') {
-      return num.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+      return num.toLocaleString('en-US', { style: 'currency', currency: firmCurrency(), maximumFractionDigits: 0 });
     }
     if (fmt === 'percentage' || fmt === 'percent') {
       return num.toLocaleString('en-US', { maximumFractionDigits: 1 }) + '%';
@@ -213,6 +220,18 @@
     };
   }
 
+  // Why a goal saved for this metric cannot be tracked yet, from the catalog
+  // entry's goal_tracking (the backend decides; GET /metric-catalog/:metricKey).
+  // Returns the sentence to show in the goal editor, or null when the goal can
+  // be tracked (or the entry has not loaded).
+  function goalTrackingNotice(catalogEntry) {
+    var tracking = catalogEntry && catalogEntry.goal_tracking;
+    if (!tracking || tracking.trackable !== false) return null;
+    return typeof tracking.message === 'string' && tracking.message
+      ? tracking.message
+      : 'LANA cannot track a goal for this metric yet.';
+  }
+
   var api = {
     TARGET_TYPES: TARGET_TYPES,
     TARGET_PERIODS: TARGET_PERIODS,
@@ -224,7 +243,8 @@
     targetValueLabel: targetValueLabel,
     formatGoalValue: formatGoalValue,
     buildRecommendationView: buildRecommendationView,
-    buildThresholdSuggestionView: buildThresholdSuggestionView
+    buildThresholdSuggestionView: buildThresholdSuggestionView,
+    goalTrackingNotice: goalTrackingNotice
   };
 
   if (typeof module !== 'undefined' && module.exports) {

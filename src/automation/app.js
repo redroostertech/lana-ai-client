@@ -19,6 +19,7 @@ import {
   renderLibraryDetail,
   syncLibraryDetailModals
 } from './js/views/library-detail.js';
+import { handleStepInput } from './js/views/step-settings-view.js';
 import {
   applyTemplate,
   addBuilderAction,
@@ -90,6 +91,8 @@ function readCanonicalUser() {
 
 const state = {
   token: readCanonicalToken(),
+  // Set once the user picks what to build; the saved draft is then not restored.
+  builderChoiceMade: false,
   user: readCanonicalUser(),
   apiBaseUrl: (window.api && window.api.baseUrl) || '',
   links: null,
@@ -364,11 +367,13 @@ function onAppLexClose(event) {
   }
 
   if (event.target?.matches?.('[data-run-detail-drawer]')) {
+    forgetRequestedRun();
     state.selectedRunId = null;
     state.selectedRunDetail = null;
     state.selectedRunArtifactId = null;
     state.selectedRunArtifactDetail = null;
     state.selectedRunArtifactLoading = false;
+    syncAutomationHistory(state.currentView, { replaceHistory: true });
     renderCurrentView();
   }
 
@@ -391,7 +396,7 @@ async function bootstrapApp() {
   // username, organization_name, etc.). The login response stores a slim
   // user object; without this, the sidebar footer's role gating treats
   // every user as non-admin and the @handle falls back to the email.
-  // Host pages (dashboard.html, matters.html, workspace-details.html, etc.) all do this
+  // Host pages (dashboard.html, workspaces.html, workspace-details.html, etc.) all do this
   // up-front — sub-apps must do the same for parity.
   if (window.api && typeof window.api.loadUserProfile === 'function') {
     try {
@@ -409,6 +414,7 @@ async function bootstrapApp() {
   renderUserChip();
   setView(state.currentView, { replaceHistory: true });
   await refreshCurrentView();
+  await openLinkedRun();
   // First visit to Automate's Library: show the walkthrough once.
   if (state.currentView === 'library' && window.LanaAppWalkthrough) {
     window.LanaAppWalkthrough.showFirstRun('automate');
@@ -502,6 +508,7 @@ function showApp() {
 
 function setView(view, options = {}) {
   if (state.currentView === 'runs' && view !== 'runs') {
+    forgetRequestedRun();
     state.selectedRunId = null;
     state.selectedRunDetail = null;
     state.selectedRunArtifactId = null;
@@ -536,22 +543,11 @@ function setView(view, options = {}) {
   renderCurrentView();
 }
 
+// Hash routes (js/shared/automation-routes.js): view names,
+// #automation/<id>, and #run/<executionId> (a run alert's deep link).
 function parseAutomationRouteFromLocation() {
-  if (typeof window === 'undefined') return null;
-  const hash = String(window.location.hash || '').replace(/^#/, '').trim();
-  if (!hash) return null;
-
-  if (hash.startsWith('automation/')) {
-    const automationId = decodeURIComponent(hash.slice('automation/'.length).trim());
-    return automationId ? { view: 'library-detail', automationId } : null;
-  }
-
-  const view = hash.split('?')[0];
-  if (VIEW_DEFINITIONS[view]) {
-    return { view };
-  }
-
-  return null;
+  if (typeof window === 'undefined' || !window.AutomationRoutes) return null;
+  return window.AutomationRoutes.parseAutomationHash(window.location.hash, VIEW_DEFINITIONS);
 }
 
 function applyAutomationRouteState(route) {
@@ -559,16 +555,35 @@ function applyAutomationRouteState(route) {
   if (route.view === 'library-detail' && route.automationId) {
     state.libraryDetail = createLibraryDetailState(route.automationId);
   }
+  if (route.view === 'runs') requestRun(route.runId || null);
+  if (route.view === 'runs' && (route.runId || null) !== state.selectedRunId) {
+    state.selectedRunId = route.runId || null;
+    state.selectedRunDetail = null;
+    state.selectedRunArtifactId = null;
+    state.selectedRunArtifactDetail = null;
+  }
   state.currentView = route.view;
 }
 
 function buildAutomationHash(view) {
-  if (view === 'library-detail') {
-    const automationId = state.libraryDetail?.automationId;
-    return automationId ? `#automation/${encodeURIComponent(automationId)}` : '#library';
+  return window.AutomationRoutes
+    ? window.AutomationRoutes.buildAutomationHash(view, state, VIEW_DEFINITIONS)
+    : '#library';
+}
+
+// A #run/<id> link names a run whose detail is not loaded yet: load it and
+// open the drawer, or say so when it is gone or not the viewer's to see.
+async function openLinkedRun() {
+  if (state.currentView !== 'runs' || !state.selectedRunId || state.selectedRunDetail) return;
+  const runId = state.selectedRunId;
+  // A link that cannot be opened is forgotten too (runRequests.openLinkedRun),
+  // like every other way the drawer closes.
+  const result = await runRequests.openLinkedRun(runId);
+  if (!result.ok) {
+    if (state.selectedRunId === runId) state.selectedRunId = null;
+    flash('That run could not be opened. It may have been removed, or it is not yours to see.', true);
   }
-  if (VIEW_DEFINITIONS[view]) return `#${encodeURIComponent(view)}`;
-  return '#library';
+  renderCurrentView();
 }
 
 function syncAutomationHistory(view, options = {}) {
@@ -615,9 +630,11 @@ function onAutomationPopState() {
     return;
   }
 
-  refreshCurrentView().catch((error) => {
-    flash(error.message || 'Failed to refresh view.', true);
-  });
+  refreshCurrentView()
+    .then(() => openLinkedRun())
+    .catch((error) => {
+      flash(error.message || 'Failed to refresh view.', true);
+    });
 }
 
 function onTopbarMenuAction(event) {
@@ -828,6 +845,7 @@ function renderCurrentView() {
   if (state.currentView === 'home') {
     renderHome(context);
     configureHomeComposer();
+    keepHomeLive();
   }
   if (state.currentView === 'library') renderLibrary(context);
   if (state.currentView === 'library-detail') renderLibraryDetail(context);
@@ -838,6 +856,28 @@ function renderCurrentView() {
   if (state.currentView === 'approvals') renderApprovals(context);
 
   restoreFocusSnapshot(els.viewContent, focusSnapshot);
+}
+
+// While a Home card's automation is running, re-read the automations every
+// few seconds so its status turns to Succeeded or Failed on its own (shared
+// LanaLivePoller; nothing is read while no run is live or Home is not open).
+let homeLivePoller = null;
+function homeHasLiveRun() {
+  const RunStatus = window.LanaRunStatus;
+  return Boolean(RunStatus) && (state.automations || [])
+    .some((automation) => automation.last_run && RunStatus.isLive(RunStatus.stateOf(automation.last_run)));
+}
+function keepHomeLive() {
+  if ((homeLivePoller && homeLivePoller.running) || !window.LanaLivePoller) return;
+  homeLivePoller = window.LanaLivePoller.createLivePoller({
+    intervalMs: 4000,
+    idleIntervalMs: 4000,
+    isActive: () => state.currentView === 'home' && homeHasLiveRun(),
+    refresh: async () => {
+      await loadAutomations();
+      if (state.currentView === 'home') renderCurrentView();
+    }
+  }).start();
 }
 
 /**
@@ -1255,12 +1295,13 @@ async function onAppClick(event) {
 
   const openRunDetailButton = event.target.closest('[data-open-run-detail]');
   if (openRunDetailButton) {
-    await loadRunDetail(openRunDetailButton.dataset.openRunDetail);
+    await openRunDetail(openRunDetailButton.dataset.openRunDetail);
     renderCurrentView();
     return;
   }
 
   if (event.target.closest('[data-close-run-detail]')) {
+    forgetRequestedRun();
     state.selectedRunId = null;
     state.selectedRunDetail = null;
     state.selectedRunArtifactId = null;
@@ -1289,7 +1330,7 @@ async function onAppClick(event) {
       window.open(
         getApiUrl(`/api/v1/automation/artifacts/${encodeURIComponent(artifactId)}/download`),
         '_blank',
-        'noopener,noreferrer'
+        'noopener'
       );
     }
     return;
@@ -1437,6 +1478,9 @@ async function loadLibraryData() {
 }
 
 async function onAppInput(event) {
+  // Declared step settings forms keep every edit in their state as it is made.
+  if (state.currentView === 'library-detail' && await handleStepInput(createContext(), event)) return;
+
   // Builder dropdowns are lex-select: their committed value arrives as
   // lex-change (handled like a native change). The input/change events of
   // the search box inside a lex-select are not field edits, and other lex
@@ -1580,6 +1624,10 @@ async function onAppInput(event) {
  */
 function gotoBuilder(templateId, automationId) {
   const context = createContext();
+  // An explicit choice (editing an automation, a template, or a fresh New
+  // Automation) wins over the saved onboarding draft, which used to be merged
+  // back over it once the builder's reference data finished loading.
+  state.builderChoiceMade = true;
 
   if (automationId) {
     // Edit mode — reset to a clean base state first, then load automation async.
@@ -1724,7 +1772,7 @@ function openCheckDataModal(templateId) {
     <span class="template-modal-app">${escapeHtml(hint)}</span>
   `).join('');
   els.checkDataModalSteps.innerHTML = [
-    `Verify connectors for ${template.trigger || template.defaults?.triggerEvent || 'the template trigger'}.`,
+    'Check that the apps this automation reads from and writes to are connected.',
     'Confirm auth and runtime readiness for each source.',
     'Return to the template library and continue to Builder.'
   ].map((step, index) => `
@@ -1746,12 +1794,14 @@ function buildTemplateSteps(template) {
     return template.workflowSteps;
   }
 
-  const trigger = template.trigger || template.defaults?.triggerEvent || 'an event';
+  const trigger = template.trigger || template.defaults?.triggerEvent || '';
   const message = template.defaults?.message || template.description || 'Run the configured automation action.';
   const scopeHint = template.scopeHint || 'Choose matter or organization scope and publish.';
+  const sentences = window.AutomationTriggerSentences;
+  const first = sentences ? sentences.triggerSentence(trigger) : 'When the chosen event happens.';
 
   return [
-    `Listen for ${trigger}.`,
+    first,
     message,
     scopeHint
   ];
@@ -1980,16 +2030,30 @@ async function refreshNotificationBadge() {
   }
 }
 
-async function loadRunDetail(executionId) {
-  if (!executionId) return;
-  const payload = await fetchJson(`/api/executions/${executionId}`, {
-    headers: authHeaders()
-  });
+// The run the person asked for, recorded the moment they open or close it
+// (shared LanaLivePoller.requestedSubject). A read is applied only while its
+// run is still the requested one: a background refresh for run A that
+// started after a click on run B, or an answer landing after the drawer
+// closed, is dropped.
+// The wiring lives in js/shared/run-detail-requests.js (unit tested).
+const runRequests = window.AutomationRunDetailRequests.createRunDetailRequests({
+  subject: window.LanaLivePoller ? window.LanaLivePoller.requestedSubject() : null,
+  fetchDetail: (executionId) => fetchJson(`/api/executions/${encodeURIComponent(executionId)}`, { headers: authHeaders() }),
+  apply: applyRunDetail
+});
+const { requestRun, forgetRequestedRun, openRunDetail, loadRunDetail } = runRequests;
+
+function applyRunDetail(executionId, payload) {
+  const opened = state.selectedRunId !== executionId;
   state.selectedRunId = executionId;
   state.selectedRunDetail = payload || null;
-  state.selectedRunArtifactId = null;
-  state.selectedRunArtifactDetail = null;
-  state.selectedRunArtifactLoading = false;
+  if (opened) {
+    state.selectedRunArtifactId = null;
+    state.selectedRunArtifactDetail = null;
+    state.selectedRunArtifactLoading = false;
+  }
+  // The open run is in the address (#run/<id>), so it can be linked to.
+  if (state.currentView === 'runs') syncAutomationHistory('runs');
 }
 
 async function loadRunArtifact(artifactId) {
@@ -2202,6 +2266,7 @@ async function loadOnboardingState() {
 }
 
 function restoreOnboardingDraft() {
+  if (state.builderChoiceMade) return;
   const draft = state.onboardingState?.builder_draft;
   if (!draft || !Object.keys(draft).length) return;
 
@@ -2253,7 +2318,7 @@ function renderUserChip() {
   if (!els.sidebar) return;
 
   // Primary nav is owned by the automation app — its own surfaces (Create
-  // + SIDEBAR_NAV_ITEMS like Library, Runs, Approvals).
+  // + SIDEBAR_NAV_ITEMS: Dashboard (the home), Runs, Approvals).
   const sections = [
     {
       id: 'main-actions',
@@ -2535,6 +2600,7 @@ function createContext() {
     gotoBuilder,
     gotoLibraryDetail,
     loadRunDetail,
+    openRunDetail,
     loadApprovalDetail,
     decideApproval
   };

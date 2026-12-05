@@ -72,7 +72,7 @@
 
   /**
    * Normalize any href (relative, absolute, file://) to a root-relative path
-   * like '/matters.html' or '/admin/users.html'.
+   * like '/workspaces.html' or '/admin/users.html'.
    */
   function normalizePath(href) {
     if (!href) return '/dashboard.html';
@@ -106,7 +106,7 @@
       // Under file:// protocol, the resolved pathname includes the full filesystem
       // path (e.g. /Users/.../src/workspaces.html). Strip down to the page-relative
       // path so descriptor lookups work (e.g. /workspaces.html).
-      if (window.location.protocol === 'file:') {
+      if ((window.location.protocol === 'file:' || window.location.protocol === 'lana-app:')) {
         var srcIdx = pathname.indexOf('/src/');
         if (srcIdx !== -1) return pathname.substring(srcIdx + 4);
         var pubIdx = pathname.indexOf('/public_html/');
@@ -422,7 +422,7 @@
    * have already changed window.location.href.
    */
   function resolveFetchUrl(path) {
-    if (window.location.protocol === 'file:') {
+    if ((window.location.protocol === 'file:' || window.location.protocol === 'lana-app:')) {
       var relative = path.indexOf('/') === 0 ? path.substring(1) : path;
       try {
         return new URL(relative, _appBaseUrl).href;
@@ -475,9 +475,9 @@
 
   function navigate(path, options) {
     options = options || {};
-    // A retired page (an old link, a saved last page) opens the page that replaced it (Lex.Nav.replacementFor).
-    var replacement = global.Lex && global.Lex.Nav && global.Lex.Nav.replacementFor ? global.Lex.Nav.replacementFor(pathKey(path)) : null;
-    if (replacement) path = '/' + replacement;
+    // A retired page (an old link, a saved last page) opens the page that replaced it (Lex.Nav.redirectPath).
+    var redirected = global.Lex && global.Lex.Nav && global.Lex.Nav.redirectPath ? global.Lex.Nav.redirectPath(path) : null;
+    if (redirected) path = redirected;
     var pushState = options.pushState !== false;
 
     if (_navigating) {
@@ -582,6 +582,12 @@
         // Step 6: Load page-specific stylesheets BEFORE injecting content
         // so the page renders already-styled (prevents FOUC).
         return loadPageStylesheets(descriptor.stylesheets, path).then(function () {
+          // Step 7a: Light or dark. The fragment shares the shell's <html>, so the shell
+          // follows the theme only while a fragment marked themed: true (dark-ready) shows.
+          if (window.LexTheme && typeof window.LexTheme.setRootThemed === 'function') {
+            window.LexTheme.setRootThemed(descriptor.themed === true);
+          }
+
           // Step 7: Inject into content area after CSS is ready
           var main = _app ? _app.getContentEl() : document.getElementById('lex-main-content');
           if (main) {
@@ -594,21 +600,11 @@
         });
       })
       .then(function () {
-        // Step 8: Load page-specific scripts (sequential)
-        return loadPageScripts(descriptor.scripts, path);
-      })
-      .then(function () {
-        // Step 8b: Update shell state
-        _currentPath = path;
-        if (_app) {
-          _app.setPage({
-            title: descriptor.title,
-            activeNav: descriptor.activeNav
-          });
-        }
-
-        // Step 8c: Push to history BEFORE page init so Lex.Nav.getParams()
-        // can read the route's query params from history.state.path.
+        // Step 7c: Push to history BEFORE the page's scripts run, so both the
+        // page's own init() on its first load and the registered init (Step
+        // 8d) read this route's params (Lex.Nav.getParams reads
+        // history.state.path). The content is already swapped in; a page
+        // that cannot be fetched never gets here and leaves history as is.
         // NEVER pass the URL (3rd argument) — keep the browser URL at
         // app.html so CMD+SHIFT+R (hard refresh) reloads the SPA shell
         // instead of the page fragment. The route is stored in state.path
@@ -625,6 +621,19 @@
         try {
           sessionStorage.setItem('_lex_last_path', path);
         } catch (e) { /* ignore */ }
+
+        // Step 8: Load page-specific scripts (sequential)
+        return loadPageScripts(descriptor.scripts, path);
+      })
+      .then(function () {
+        // Step 8b: Update shell state
+        _currentPath = path;
+        if (_app) {
+          _app.setPage({
+            title: descriptor.title,
+            activeNav: descriptor.activeNav
+          });
+        }
 
         // Step 8d: Call registered page init (supports SPA re-navigation).
         // On first load the IIFE registers init via registerPageInit();
@@ -759,8 +768,12 @@
   // ---------------------------------------------------------------------------
 
   function handlePopState(e) {
-    var path = (e.state && e.state.path) || window.location.pathname;
-    navigate(path, { pushState: false });
+    // Every router entry carries state.path (start() and navigate() set it).
+    // An entry without it is a native fragment jump (an in-page #anchor
+    // link); the page has not changed, so there is nothing to route. Falling
+    // back to location.pathname here sent the app to the file:// shell path.
+    if (!e.state || !e.state.path) return;
+    navigate(e.state.path, { pushState: false });
   }
 
   // ---------------------------------------------------------------------------
@@ -813,7 +826,7 @@
 
     /**
      * Navigate to a page programmatically.
-     * @param {string} path - root-relative path like '/matters.html'
+     * @param {string} path - root-relative path like '/workspaces.html'
      * @param {object} [options] - { force: bool, pushState: bool }
      */
     navigate: navigate,

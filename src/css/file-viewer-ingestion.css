@@ -1,0 +1,276 @@
+/* File viewer: the live processing panel (js/file-viewer-ingestion.js).
+   Sits beside the file like the review rail. The step rows are lex-run-trace
+   (css/lex-run-status.css). Theme tokens only, so dark mode follows. */
+
+.file-viewer-ingestion {
+  /* Shrinks before the file does; next to the review rail on a mid-size
+     window both rails still leave the file most of the width. */
+  width: 340px;
+  min-width: 260px;
+  max-width: 30vw;
+  flex: 0 1 340px;
+  padding: 20px 18px;
+  background: var(--lex-bg-primary);
+  border-left: 1px solid var(--lex-border-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+  animation: file-viewer-ingestion-in 240ms ease-out;
+}
+
+.file-viewer-ingestion.hidden {
+  display: none;
+}
+
+.file-viewer-ingestion__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.file-viewer-ingestion__eyebrow {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lex-text-accent);
+}
+
+.file-viewer-ingestion__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--lex-text-primary);
+}
+
+.file-viewer-ingestion__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--lex-text-tertiary);
+}
+
+.file-viewer-ingestion__note.hidden,
+.file-viewer-ingestion__actions .hidden {
+  display: none;
+}
+
+.file-viewer-ingestion__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.file-viewer-ingestion--ready .file-viewer-ingestion__title {
+  color: var(--lex-status-success-text);
+}
+
+.file-viewer-ingestion--failed .file-viewer-ingestion__title {
+  color: var(--lex-status-danger-text);
+}
+
+/* Files uploaded together: one chip each, with its own progress. */
+.file-viewer-ingestion__uploads {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.file-viewer-ingestion__uploads.hidden,
+.file-viewer-ingestion__pages.hidden {
+  display: none;
+}
+
+.file-viewer-ingestion__upload {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--lex-border-primary);
+  border-radius: var(--lex-radius-md, 8px);
+  background: var(--lex-bg-secondary);
+  color: var(--lex-text-secondary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-viewer-ingestion__upload:hover,
+.file-viewer-ingestion__upload:focus-visible {
+  border-color: var(--lex-border-accent);
+  color: var(--lex-text-primary);
+}
+
+.file-viewer-ingestion__upload--active {
+  border-color: var(--lex-border-accent);
+  background: var(--lex-bg-primary);
+  color: var(--lex-text-primary);
+  cursor: default;
+}
+
+.file-viewer-ingestion__upload-bar {
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  appearance: none;
+  background: var(--lex-bg-tertiary);
+  overflow: hidden;
+}
+
+.file-viewer-ingestion__upload-bar::-webkit-progress-bar {
+  background: var(--lex-bg-tertiary);
+}
+
+.file-viewer-ingestion__upload-bar::-webkit-progress-value {
+  background: var(--lex-bg-accent);
+}
+
+.file-viewer-ingestion__upload[data-status="completed"] .file-viewer-ingestion__upload-bar::-webkit-progress-value {
+  background: var(--lex-status-success);
+}
+
+.file-viewer-ingestion__upload[data-status="failed"] .file-viewer-ingestion__upload-bar::-webkit-progress-value {
+  background: var(--lex-status-danger);
+}
+
+.file-viewer-ingestion__upload-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The page map: a tile per page that fills in as the page becomes searchable. */
+.file-viewer-ingestion__pages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.file-viewer-ingestion__page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18px, 1fr));
+  gap: 4px;
+}
+
+.file-viewer-ingestion__page {
+  aspect-ratio: 3 / 4;
+  min-height: 22px;
+  padding: 0;
+  border: 1px solid var(--lex-border-primary);
+  border-radius: 3px;
+  background: var(--lex-bg-tertiary);
+  cursor: pointer;
+  transition: background-color 400ms ease, border-color 400ms ease, transform 400ms ease;
+}
+
+.file-viewer-ingestion__page:hover,
+.file-viewer-ingestion__page:focus-visible {
+  border-color: var(--lex-border-accent);
+}
+
+.file-viewer-ingestion__page--ready {
+  background: var(--lex-status-success);
+  border-color: var(--lex-status-success);
+  transform: scale(1.04);
+}
+
+.file-viewer-ingestion__pages-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lex-text-tertiary);
+}
+
+/* In the document itself (LANA's PDF view): pages still being made
+   searchable are dimmed; each one brightens as it becomes searchable. */
+#viewerEditor .le-pdf-page[data-lana-ingest] {
+  transition: opacity 500ms ease, box-shadow 500ms ease;
+}
+
+#viewerEditor .le-pdf-page[data-lana-ingest="waiting"] {
+  opacity: 0.55;
+}
+
+#viewerEditor .le-pdf-page[data-lana-ingest="ready"] {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--lex-status-success);
+}
+
+@keyframes file-viewer-ingestion-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-viewer-ingestion {
+    animation: none;
+  }
+  .file-viewer-ingestion__page,
+  #viewerEditor .le-pdf-page[data-lana-ingest] {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Next to the review rail (a DOCX): one side column, the panel above the
+   rail, instead of a third column that squeezed the file until its Display
+   row ran under the panel. Each half scrolls on its own. Sized from the
+   content area (the fv-body container on .file-viewer-main), like the rail,
+   so the app sidebar and the Ask LANA dock are accounted for. */
+@container fv-body (min-width: 820px) {
+  .file-viewer-body:has(> .file-viewer-ingestion:not(.hidden)):has(> .file-viewer-review-rail:not(.hidden)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    /* The panel takes what it needs up to half the height; the rail the rest. */
+    grid-template-rows: fit-content(50%) minmax(0, 1fr);
+  }
+
+  .file-viewer-body:has(> .file-viewer-ingestion:not(.hidden)):has(> .file-viewer-review-rail:not(.hidden)) > .file-viewer-content-column {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    min-height: 0;
+  }
+
+  .file-viewer-body:has(> .file-viewer-review-rail:not(.hidden)) > .file-viewer-ingestion {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 0;
+    padding: 16px;
+    gap: 12px;
+    border-left: 0;
+    border-bottom: 1px solid var(--lex-border-primary);
+  }
+
+  .file-viewer-body:has(> .file-viewer-ingestion:not(.hidden)) > .file-viewer-review-rail {
+    grid-column: 2;
+    grid-row: 2;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 0;
+  }
+}
+
+/* Too narrow for side columns (the same breakpoint that stacks the review
+   rail): the panel goes under the file at its own height. */
+@container fv-body (max-width: 819px) {
+  .file-viewer-ingestion {
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    flex: 0 0 auto;
+    overflow: visible;
+    border-left: 0;
+    border-top: 1px solid var(--lex-border-primary);
+  }
+}

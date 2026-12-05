@@ -6,7 +6,7 @@
  * @description Data-driven component that fetches and renders drilldown data based on metric configuration
  */
 
-// Marked library is loaded globally via script tag (see module-execution.html)
+// Marked library is loaded globally via script tag (see admin/report.html)
 // The UMD build creates a global 'marked' object
 // Configure marked if available
 if (typeof marked !== 'undefined' && marked) {
@@ -130,6 +130,9 @@ createModalStructure() {
             <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500"></div>
           </div>
 
+          <!-- Data state from the backend failure model (shared DataState block) -->
+          <div id="drilldown-state" class="py-6" hidden></div>
+
           <!-- Error state (metadata or request refused) -->
           <div id="drilldown-error" class="hidden text-center py-12">
             <h3 class="mt-2 text-sm font-medium text-gray-900">Error loading data</h3>
@@ -204,7 +207,18 @@ createModalStructure() {
       });
       table.addEventListener('row-click', (e) => {
         const row = e.detail && e.detail.row;
-        if (row) this.showRawData(row._raw || row);
+        if (!row) return;
+        // A row that is a data object (refs) opens the record panel;
+        // other rows show their raw fields as before.
+        const raw = row._raw || row;
+        const objects = typeof window !== 'undefined' ? window.ReportObjects : null;
+        const ref = objects ? objects.primaryRef(raw) : null;
+        if (ref && window.LanaRecordPanel) {
+          const config = this.currentConfig || {};
+          window.LanaRecordPanel.open(ref, { period: { start: config.periodStart || '', end: config.periodEnd || '' }, row: raw });
+          return;
+        }
+        this.showRawData(raw);
       });
       // Buttons inside cells: lex-table's row-click ignores them.
       table.addEventListener('click', (e) => {
@@ -521,6 +535,16 @@ createModalStructure() {
         insightsLength: result.data && result.data.insights ? result.data.insights.length : 0
       });
 
+      // A 200 can still carry a non-ok data state (not enough data, no
+      // source): show the shared state block, not an empty table.
+      const dataState = typeof window !== 'undefined' ? window.DataState : null;
+      const stateItem = result && result.data && result.data.data_state ? result.data : result;
+      if (dataState && dataState.isProblem(stateItem)) {
+        this.currentData = null;
+        this.showFailure({ data: stateItem });
+        return;
+      }
+
       this.currentData = result.data;
 
       // Render the data
@@ -528,7 +552,7 @@ createModalStructure() {
     } catch (error) {
       if (!isCurrent()) return;
       console.error('[DrilldownRenderer] Error fetching drilldown data:', error);
-      this.showError(error.message || 'Failed to load drilldown data');
+      this.showFailure(error);
     }
   }
 
@@ -1440,7 +1464,7 @@ createModalStructure() {
 
   /**
    * Load the Lex components the drilldown needs when the host page lacks
-   * them (module-execution.html and reporting load different sets).
+   * them (a host page may not load every one).
    * @returns {Promise<void>}
    */
   ensureComponents() {
@@ -1493,6 +1517,27 @@ createModalStructure() {
    * Rows keep the record's raw values; formatting happens in the renderers.
    * Pure, for unit tests.
    */
+  /**
+   * The table's empty text. A search or filter with no match keeps the
+   * filter wording; otherwise the definition's empty state from the execute
+   * response (data.empty_state { title, message }, sent only with 0 rows),
+   * then data.data_state_reason, then the generic text.
+   */
+  static emptyText(data, filtered) {
+    if (filtered) return 'No matching records. Try a different search or clear the filters.';
+    const empty = data && data.empty_state && typeof data.empty_state === 'object' ? data.empty_state : null;
+    const clean = (value) => (typeof value === 'string' ? value.trim() : '');
+    const title = empty ? clean(empty.title) : '';
+    const message = empty ? clean(empty.message) : '';
+    if (title && message) {
+      const last = title.charAt(title.length - 1);
+      return title + (last === '.' || last === '!' || last === '?' ? ' ' : '. ') + message;
+    }
+    if (title || message) return title || message;
+    const reason = data ? clean(data.data_state_reason) : '';
+    return reason || 'No data found';
+  }
+
   static tableRows(rows, page, pageSize) {
     const offset = (Math.max(1, Number(page) || 1) - 1) * (Number(pageSize) || 20);
     return (rows || []).map((row, index) => Object.assign({}, row, {
@@ -1661,9 +1706,7 @@ createModalStructure() {
       page: this.currentPage,
       limit: this.pageSize
     });
-    table.emptyText = filtered
-      ? 'No matching records. Try a different search or clear the filters.'
-      : 'No data found';
+    table.emptyText = DrilldownRenderer.emptyText(this.currentData, filtered);
     table.hidden = false;
     table.setServerData(DrilldownRenderer.tableRows(rows, this.currentPage, this.pageSize), {
       page: Number(pagination.page) || this.currentPage,
@@ -1714,12 +1757,14 @@ createModalStructure() {
         if (format.dateFormat) {
           return new Date(value).toLocaleDateString('en-US', Object.assign({ timeZone: getOrganizationTimezone() }, format.dateFormat));
         }
+        if (window.LanaTime && window.LanaTime.formatDay(value)) return this.escapeHtml(window.LanaTime.formatDay(value));
         return window.Lex?.Utils?.formatDate ? this.escapeHtml(window.Lex.Utils.formatDate(value)) : formatDate(value);
 
       case 'datetime':
         if (format.dateFormat) {
           return new Date(value).toLocaleString('en-US', Object.assign({ timeZone: getOrganizationTimezone() }, format.dateFormat));
         }
+        if (window.LanaTime && window.LanaTime.formatMoment(value)) return this.escapeHtml(window.LanaTime.formatMoment(value));
         return window.Lex?.Utils?.formatDateTime ? this.escapeHtml(window.Lex.Utils.formatDateTime(value)) : formatDateTime(value);
 
       default:
@@ -1754,13 +1799,11 @@ createModalStructure() {
     if (text === null || text === undefined) return '';
     if (typeof text !== 'string') text = String(text);
 
-    // Drilldown content is LLM/BI-generated and untrusted: use the shared
-    // hardened parser (raw HTML escaped, links protocol-restricted, images
-    // as alt text) instead of raw marked.
-    const safe = window.Lex && window.Lex.Utils && window.Lex.Utils.renderMarkdownSafe
-      ? window.Lex.Utils.renderMarkdownSafe(text, { inline: true })
-      : null;
-    if (safe !== null) return safe;
+    // Drilldown content is LLM/BI-generated and untrusted: use the one
+    // markdown sanitizer (raw HTML escaped, links protocol-restricted,
+    // images as alt text) instead of raw marked. breaks: true keeps the
+    // single-newline breaks the marked.use({ breaks: true }) above gave it.
+    if (window.LanaSafeHtml) return window.LanaSafeHtml.renderMarkdown(text, { inline: true, breaks: true });
 
     // Fallback: escape HTML if the safe parser is not available
     return this.escapeHtml(text);
@@ -1775,21 +1818,10 @@ createModalStructure() {
     if (text === null || text === undefined) return '';
     if (typeof text !== 'string') text = String(text);
 
-    // Drilldown content is LLM/BI-generated and untrusted: use the shared
-    // hardened parser (raw HTML escaped, links protocol-restricted, images
-    // as alt text) instead of raw marked.
-    const safe = window.Lex && window.Lex.Utils && window.Lex.Utils.renderMarkdownSafe
-      ? window.Lex.Utils.renderMarkdownSafe(text)
-      : null;
-    if (safe !== null) {
-      // Remove outer <p> tags if present (for cleaner rendering in our context)
-      // But keep inner structure like lists, line breaks, bold, etc.
-      let html = safe.trim();
-      if (html.startsWith('<p>') && html.endsWith('</p>') && html.split('<p>').length === 2) {
-        html = html.slice(3, -4); // Remove outer <p></p> only
-      }
-      return html;
-    }
+    // Drilldown content is LLM/BI-generated and untrusted: use the one
+    // markdown sanitizer (raw HTML escaped, links protocol-restricted,
+    // images as alt text, outer <p> unwrapped) instead of raw marked.
+    if (window.LanaSafeHtml) return window.LanaSafeHtml.renderMarkdown(text, { unwrapParagraph: true, breaks: true });
 
     // Fallback: escape HTML and preserve line breaks if the safe parser is
     // not available
@@ -1863,6 +1895,8 @@ createModalStructure() {
     document.getElementById('drilldown-loading')?.classList.toggle('hidden', !firstLoad);
     if (firstLoad && table) table.hidden = true;
     document.getElementById('drilldown-error')?.classList.add('hidden');
+    const state = document.getElementById('drilldown-state');
+    if (state) state.hidden = true;
 
     const count = document.getElementById('drilldown-count');
     if (count && firstLoad) count.textContent = '';
@@ -1874,6 +1908,28 @@ createModalStructure() {
     if (summaryContainer) summaryContainer.classList.add('hidden');
     if (insightsContainer) insightsContainer.classList.add('hidden');
     if (breakdownContainer) breakdownContainer.classList.add('hidden');
+  }
+
+  /**
+   * A failed request: the backend's data state (shared DataState block) when
+   * it sent one, else the plain error message. Returns true when a state was shown.
+   */
+  showFailure(error) {
+    const item = error && error.data;
+    const dataState = typeof window !== 'undefined' ? window.DataState : null;
+    if (item && dataState && dataState.isProblem(item)) {
+      document.getElementById('drilldown-loading')?.classList.add('hidden');
+      const table = document.getElementById('drilldown-table');
+      if (table) table.hidden = true;
+      const state = document.getElementById('drilldown-state');
+      if (state) {
+        state.innerHTML = dataState.render(item);
+        state.hidden = false;
+      }
+      return true;
+    }
+    this.showError((error && error.message) || 'Failed to load drilldown data');
+    return false;
   }
 
   /**

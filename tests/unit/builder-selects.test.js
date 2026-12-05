@@ -16,6 +16,7 @@ const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8');
 function loadWorkflowBuilder() {
   const win = {};
   // eslint-disable-next-line no-new-func
+  new Function('window', read('js/shared/dom-actions.js'))(win);
   return new Function('window', `${read('js/workflow-builder.js')}\nreturn { workflowConfigSelect, EventTypes };`)(win);
 }
 
@@ -35,7 +36,6 @@ describe('builder dropdowns are lex-select', () => {
   test.each([
     'automation/js/views/builder.js',
     'js/workflow-builder.js',
-    'js/skill-builder.js',
   ])('%s has no native select', (rel) => {
     expect(read(rel)).not.toMatch(/<select[\s>]|createElement\(['"]select['"]\)/);
   });

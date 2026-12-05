@@ -43,6 +43,7 @@ function page(file, names) {
   if (end < 0) throw Error('Expected real page initialization seam');
   source = source.slice(0, end) + `  window.testExports = { ${names} };` + source.slice(end + '  init();'.length);
   const window = { CurrentPipelinePresentation: helper(), addEventListener() {} };
+  require('./helpers/report-shared-scripts').withReportSharedScripts(window);
   const context = { window, document: { addEventListener() {}, getElementById: () => null }, console,
     CurrentPipelinePresentation: helper(), Intl, URLSearchParams, setTimeout: jest.fn(), clearTimeout: jest.fn(),
     LanaTime: { nowMs: () => 0 } };
@@ -52,7 +53,7 @@ function page(file, names) {
 test('actual dashboard and reporting cards keep all currency rows and exact signed strings', () => {
   const m = metric();
   const outputs = [page('js/admin/dashboard-detail.js', 'renderMetricCard').renderMetricCard(m),
-    page('js/admin/reporting.js', 'createMetricCard').createMetricCard(m)];
+    page('js/admin/report.js', 'createMetricCard').createMetricCard(m)];
   for (const html of outputs) {
     for (const row of m.value) expect(html).toContain(row.currency);
     expect(html).toContain('-9007199254740993.0123456789'); expect(html).toContain('Current stock');
@@ -106,18 +107,19 @@ test('both actual preview cards use the typed distribution and keep legacy detai
   } finally { global.CurrentPipelinePresentation = saved; }
 });
 test('standalone and routed page mounts load the typed helper before its consumers', () => {
-  for (const file of ['admin/dashboard-detail.html', 'admin/reporting.html', 'admin/metric-catalog.html', 'insights/module-execution.html']) {
+  for (const file of ['admin/dashboard-detail.html', 'admin/report.html', 'admin/metric-catalog.html']) {
     const text = fs.readFileSync(path.join(sourceRoot, file), 'utf8');
     expect(text).toContain('js/shared/current-pipeline-presentation.js');
   }
   const routes = fs.readFileSync(path.join(sourceRoot, 'js/lex/lex-router.pages.js'), 'utf8');
-  expect(routes.match(/current-pipeline-presentation\.js/g)).toHaveLength(3);
+  expect(routes.match(/current-pipeline-presentation\.js/g)).toHaveLength(2);
 });
 test('partial known currency amounts remain visible and hostile metadata stays escaped', () => {
   const m = metric(); m.status = m.metadata.observation_receipt.status = 'partial';
   m.metadata.observation_receipt.coverage.admitted_record_count += 1;
   m.metadata.observation_receipt.coverage.unknown_status_count = 1;
-  m.metadata.observation_receipt.timezone = '<img src=x onerror=bad()>';
+  // The receipt's zone is no longer printed (the moment carries its zone), so the hostile value rides the title.
+  m.name = '<img src=x onerror=bad()>';
   const html = helper().renderCard(m);
   expect(html).toContain('Partial coverage'); expect(html).toContain('-9007199254740993.0123456789');
   expect(html).not.toContain('<img'); expect(html).toContain('&lt;img');

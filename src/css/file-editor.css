@@ -2335,11 +2335,12 @@
 }
 
 .office-doc-page {
-  background: var(--lex-color-white);
+  /* The document is paper: white with dark ink in both themes. */
+  background: var(--lex-paper-bg);
   border: 1px solid var(--office-line-subtle);
   border-radius: var(--lex-radius-sm);
   box-shadow: var(--office-surface-shadow);
-  color: var(--lex-text-primary);
+  color: var(--lex-paper-text);
   font-size: 15px;
   line-height: 1.6;
   min-height: 960px;
@@ -2851,8 +2852,9 @@
 
 .office-slide-stage {
   aspect-ratio: 16 / 9;
-  background: var(--lex-color-brand-900);
-  border: 1px solid var(--lex-color-brand-700);
+  /* The slide is a dark canvas by design, the same in both themes. */
+  background: var(--lex-hero-surface-raised);
+  border: 1px solid var(--lex-hero-border);
   border-radius: var(--lex-radius-lg);
   box-shadow: var(--office-page-shadow);
   color: var(--lex-color-white);
@@ -3022,6 +3024,20 @@
   line-height: 1.35;
   padding: 2px 8px;
   white-space: nowrap;
+}
+
+.office-client-share {
+  align-items: center;
+  border: 1px solid var(--office-line);
+  border-radius: var(--lex-radius-lg);
+  color: var(--lex-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 10px 14px;
 }
 
 .office-signature-grid {
@@ -3470,4 +3486,10 @@
   height: 1056px;
   overflow: hidden;
   pointer-events: none;
+}
+
+/* A page wider than the editor pane scales down to fit (js/shared/page-fit.js
+   sets --le-page-fit); it is never shown larger than its real size. */
+.office-lana-editor-host .le-pagestack {
+  zoom: var(--le-page-fit, 1);
 }

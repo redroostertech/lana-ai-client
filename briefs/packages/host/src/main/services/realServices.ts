@@ -2,6 +2,7 @@ import { parseLanaId } from "@lana/core/ids";
 import { MeetingAskService, storeAskSource } from "@lana/core/ask";
 import type { RuntimePurpose, SpeechModelPackage } from "@lana/core/model";
 import { ClipDrafter, RuntimeAnswerBackend, type TextModel } from "@lana/core/runtime";
+import { visibleView } from "@lana/core/state";
 import type { AllLanaServices, LanaEvent, ModelState, PlatformInfo, ThemePreference, VoiceDownload } from "../../shared/api.js";
 import type { GatewayRuntime } from "../gateway/gatewayRuntime.js";
 import type { MainLog } from "../log.js";
@@ -21,9 +22,11 @@ import { DeviceTalkFactory } from "./talk/deviceTalkFactory.js";
 import { RendererAudio } from "./talk/rendererAudio.js";
 import { RecordingService, type MeetingTranscription, type RecordingServiceOptions } from "./recording/recordingService.js";
 import { NotesWriter } from "./recording/notesWriter.js";
+import { FindMoreService } from "../gateway/findMoreService.js";
 import { TalkService, type TalkPartsFactory } from "./talk/talkService.js";
 import { UserNotesService } from "./userNotesService.js";
 import { BleWakeAdvertiser, type BleHelperProcess } from "./bleWake/bleWakeAdvertiser.js";
+import { seedVocabularyFromConnectors } from "./vocabularySeeding.js";
 
 export interface RealServicesOptions {
   readonly runtime: GatewayRuntime;
@@ -153,6 +156,15 @@ export function createRealServices(options: RealServicesOptions): RealServices {
     },
   });
 
+  // Find more notes: the same LANA model as the notes, for any meeting here (recorded on this computer or the phone).
+  const findMore = new FindMoreService({
+    store,
+    model: modelFor("briefs.notes"),
+    emit,
+    log,
+    notesBusy: (meetingID) => recording.isWritingNotes(meetingID),
+  });
+
   const bleWake = new BleWakeAdvertiser({
     uuids: (at) => runtime.bleWakeUuids(at),
     onWakeChanged: (listener) => runtime.onWakeChanged(listener),
@@ -193,7 +205,12 @@ export function createRealServices(options: RealServicesOptions): RealServices {
   const settings = new SettingsService(store.settings, options.applyTheme, emit, log);
   const audit = new AuditService(store, options.pickSavePath, log);
   const audio = new MeetingAudioService(store, log);
-  const meetingExport = new MeetingExportService(store.meetings, options.exportFiles, log);
+  const meetingExport = new MeetingExportService({
+    audioParts: (id) => store.meetings.audioParts(id),
+    audioData: (id, index) => store.meetings.audioData(id, index),
+    // The meeting state's visible view: set-aside parts are cut from exported audio.
+    setAside: (id) => [...visibleView(store.shared.current(id)).setAside],
+  }, options.exportFiles, log);
   const notes = new UserNotesService(store, platform.deviceNoun, log);
   const userNotes: AllLanaServices["userNotes"] = {
     save: async (meetingID, list) => {
@@ -205,12 +222,20 @@ export function createRealServices(options: RealServicesOptions): RealServices {
     },
   };
 
+  // The meeting word list starts from the firm's connector names, once LANA can list them.
+  const seedWords = (): void => {
+    if (!runtime.isSignedIn()) return;
+    void seedVocabularyFromConnectors(store.settings, () => lana.connectorNames(), log).then((seeded) => {
+      if (seeded) void preferences.publish();
+    });
+  };
   runtime.onAccount((signedIn) => {
     if (!signedIn) {
       void talk.end();
       audio.revokeAll();
     }
     void preferences.publish();
+    if (signedIn) seedWords();
   });
   // No access (signed out of the client) ends any talk.
   runtime.onAccess((open) => {
@@ -246,6 +271,7 @@ export function createRealServices(options: RealServicesOptions): RealServices {
     userNotes,
     models,
     meetingExport,
+    findMore,
     talkAudio,
     recording,
     tone: runtime.tone,
@@ -268,6 +294,7 @@ export function createRealServices(options: RealServicesOptions): RealServices {
       preferences.startRetention();
       bleWake.start();
       void recording.recover();
+      seedWords();
       // Model downloads cut off by quitting pick up from their `.part` files.
       models.resumePending();
     },

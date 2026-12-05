@@ -109,7 +109,7 @@ describe('Search Analytics tables', () => {
     const zero = T.mapZeroResult({ id: 'z1', query_text: 'x', user_id: 'u1', matter_id: 'MATT-1', created_at: '2026-01-20T20:16:00Z' }, 0);
     expect(zero.created_at).toBe('2026-01-20T20:16:00Z');
     const z = T.renderers.zero();
-    expect(z.created_at(zero.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(z.created_at(zero.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(z.matter_id('MATT-1')).toContain('data-matter-id="MATT-1"');
     expect(z.user('')).toContain('—');
 
@@ -160,7 +160,7 @@ describe('Heartbeat run history', () => {
     expect(r.status('suppressed')).toContain('label="Suppressed" color="yellow"');
     expect(r.triggered_by('interval')).toContain('Scheduled');
     expect(r.duration_ms(2500)).toContain('2.5 s');
-    expect(r.created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(Object.keys(T.filterOptions()).sort()).toEqual(['created_at', 'duration_ms', 'status', 'summary', 'triggered_by']);
     expect(T.detailHtml({ plugin_results: { db: { status: 'error', pluginName: 'Database', summary: '<b>down</b>' } } })).toContain('&lt;b&gt;down');
   });
@@ -233,7 +233,7 @@ describe('Trace SSE events', () => {
     const r = t.sseRenderers();
     expect(r.event_type('token_delta')).toContain('label="Token delta"');
     expect(r.time_since_request_ms(1500)).toContain('+1.50s');
-    expect(r.created_at(row.created_at)).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at(row.created_at)).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(Object.keys(t.sseFilterOptions([row])).sort()).toEqual(['created_at', 'event_data', 'event_type', 'time_since_request_ms']);
   });
 });

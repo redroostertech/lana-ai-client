@@ -5,27 +5,27 @@ import {
   drawerSection,
   drawerStatGrid,
   invalidateServerTable,
+  keepServerTableLive,
   lexEmpty,
   matterLinkCell,
   mountServerTable,
   mutedCell,
   nameCell,
+  runStatusMark,
   sectionIntro,
   serverTableSection,
   textCell
 } from '../shared/ui.js';
 import { escapeAttribute, escapeHtml, formatDate, getOrganizationTimezone, normalizeText } from '../shared/utils.js';
+import { safeArtifactUrl } from '../shared/api-base-url.js';
 
 const TABLE_ID = 'automationRunsTable';
 const TOOLBAR_PREFIX = 'automationRuns';
 const Queries = () => window.AutomationTableQueries;
 
-function statusClass(status) {
-  const normalized = normalizeText(status);
-  if (normalized === 'completed') return 'success';
-  if (normalized === 'failed' || normalized === 'rejected' || normalized === 'cancelled') return 'warning';
-  if (normalized === 'awaiting_approval' || normalized === 'pending' || normalized === 'in_progress' || normalized === 'running') return 'warning';
-  return '';
+function isLiveStatus(status) {
+  const RunStatus = window.LanaRunStatus;
+  return Boolean(RunStatus && RunStatus.isLive(RunStatus.stateOf(status)));
 }
 
 function statusLabel(status) {
@@ -87,6 +87,23 @@ function artifactPreviewText(artifact) {
   }
 }
 
+// Agent output is untrusted: sandbox it with no script. Only a remote http(s)
+// PDF is left unsandboxed so Chromium's PDF viewer renders it; other remote
+// previews keep downloads (a DOCX redline) but never script
+// (js/shared/preview-frame-policy.js). Fails closed if the policy is missing.
+function previewSandbox(opts) {
+  const policy = typeof window !== 'undefined' ? window.LanaPreviewFrame : null;
+  return policy ? policy.sandboxAttr(opts) : ' sandbox=""';
+}
+
+// Remote previews: an API-origin PDF is framed directly, any other PDF is
+// fetched into a PDF blob by LanaPreviewFrame.hydratePdfFrames, everything
+// else is sandboxed (js/shared/preview-frame-policy.js). Fails closed.
+function remoteFrame(opts) {
+  const policy = typeof window !== 'undefined' ? window.LanaPreviewFrame : null;
+  return policy ? policy.remoteFrameAttrs(Object.assign({ apiBase: window.api && window.api.baseUrl }, opts)) : ' sandbox=""';
+}
+
 function renderArtifactPreviewBody(artifact) {
   if (!artifact) {
     return lexEmpty({
@@ -99,14 +116,14 @@ function renderArtifactPreviewBody(artifact) {
   const payload = artifactPayload(artifact);
   const type = artifactType(artifact);
   const hasInlineHtml = artifact.inline_data_is_html && typeof payload === 'string' && payload.trim();
-  const hasRemotePreview = type === 'document_redline'
-    && typeof artifact.download_url === 'string'
-    && artifact.download_url.trim();
+  // Only an http(s) URL (or an API path joined to the API base) is framed.
+  const remoteUrl = safeArtifactUrl(artifact.download_url);
+  const hasRemotePreview = type === 'document_redline' && remoteUrl;
 
   if (hasInlineHtml) {
     return `
       <iframe
-        class="run-artifact-preview-frame"
+        class="run-artifact-preview-frame"${previewSandbox({ source: 'inline-html' })}
         srcdoc="${escapeAttribute(payload)}"
         title="${escapeAttribute(artifactName(artifact))}"
       ></iframe>
@@ -116,8 +133,7 @@ function renderArtifactPreviewBody(artifact) {
   if (hasRemotePreview) {
     return `
       <iframe
-        class="run-artifact-preview-frame"
-        src="${escapeAttribute(artifact.download_url)}"
+        class="run-artifact-preview-frame"${remoteFrame({ source: 'remote', url: remoteUrl, filename: artifactName(artifact), allowDownloads: true })}
         title="${escapeAttribute(artifactName(artifact))}"
       ></iframe>
     `;
@@ -188,7 +204,7 @@ function renderSelectedArtifactPreview(context, artifacts) {
         </div>
         <div class="row-actions">
           ${selected?.workspace_url ? `<lex-btn variant="secondary" size="sm" data-run-artifact-open-workspace="${escapeAttribute(selected.workspace_url)}">Open in Workspace</lex-btn>` : ''}
-          ${selected?.download_url ? `<a href="${escapeAttribute(selected.download_url)}" target="_blank" rel="noopener noreferrer">Open in new window</a>` : ''}
+          ${safeArtifactUrl(selected?.download_url) ? `<a href="${escapeAttribute(safeArtifactUrl(selected.download_url))}" target="_blank" rel="noopener">Open in new window</a>` : ''}
           <lex-btn variant="ghost" size="sm" data-close-run-artifact-preview>Close</lex-btn>
         </div>
       </div>
@@ -248,7 +264,7 @@ function renderMatterLink(lanaClientUrl, matterId, matterName) {
   const href = buildMatterDetailUrl(lanaClientUrl, matterId);
   if (!href) return escapeHtml(label);
 
-  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" data-run-matter-link="true" style="color:var(--lex-color-primary-600,#2563eb);text-decoration:none;" onclick="event.stopPropagation()">${escapeHtml(label)}</a>`;
+  return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" data-run-matter-link="true" style="color:var(--lex-color-primary-600,#2563eb);text-decoration:none;">${escapeHtml(label)}</a>`;
 }
 
 function normalizeScopeType(value) {
@@ -313,8 +329,8 @@ function renderRunDetailsPanel(context) {
     >
       <div class="automation-detail-drawer run-detail-content">
 
-      <div class="badge-row">
-        ${badge(statusLabel(run.status), statusClass(run.status))}
+      <div class="badge-row" data-run-detail-status>
+        ${runStatusMark({ status: run.status, bar: true })}
         ${badge(run.trigger_event_type || 'manual')}
         ${badge(scope.badge, scope.type === 'organization' ? 'info' : '')}
       </div>
@@ -342,23 +358,12 @@ function renderRunDetailsPanel(context) {
       ${drawerSection({
         title: 'Step Outcomes',
         body: steps.length
-          ? `
-            <div class="run-detail-list">
-              ${steps.map((step) => `
-                <lex-card variant="flat" class="automation-detail-item">
-                  <div class="row-between">
-                    <strong>${escapeHtml(step.step_id || `Step ${step.step_index || '?'}`)}</strong>
-                    <span>${badge(statusLabel(step.status), statusClass(step.status))}</span>
-                  </div>
-                  <p class="muted">${escapeHtml(step.step_type || 'step')} ${step.duration_ms ? `• ${escapeHtml(formatDuration(step.duration_ms))}` : ''}</p>
-                  ${step.message ? `<p>${escapeHtml(step.message)}</p>` : ''}
-                </lex-card>
-              `).join('')}
-            </div>
-          `
+          ? `<lex-run-trace data-run-trace${isLiveStatus(run.status) ? ' live' : ''}></lex-run-trace>`
           : lexEmpty({
-            message: 'No step outcomes captured',
-            description: 'This run did not return step-level execution data.',
+            message: isLiveStatus(run.status) ? 'Waiting for the first step' : 'No step outcomes captured',
+            description: isLiveStatus(run.status)
+              ? 'Steps appear here as the run works through them.'
+              : 'This run did not return step-level execution data.',
             icon: 'inbox'
           })
       })}
@@ -382,19 +387,6 @@ function renderRunDetailsPanel(context) {
     </lex-drawer>
   `;
 }
-
-// Status badge colours for the table.
-const RUN_STATUS_COLORS = {
-  completed: 'success',
-  failed: 'error',
-  rejected: 'error',
-  cancelled: '',
-  pending: 'warning',
-  paused: 'warning',
-  awaiting_approval: 'warning',
-  running: 'info',
-  in_progress: 'info'
-};
 
 // Rows keep raw values; the renderers format them.
 export function mapRunRow(run) {
@@ -446,7 +438,7 @@ function cellRenderers() {
     trigger_event_type: (value) => (value ? textCell(Q.humanizeEvent(value)) : mutedCell()),
     started_at: dateTimeCell,
     created_at: dateTimeCell,
-    status: (value) => badge(Q.humanizeLabel(value || 'pending'), RUN_STATUS_COLORS[value] || ''),
+    status: (value, row) => runStatusMark({ status: value || 'pending', settled: Boolean(row._settled) }),
     duration: (value) => {
       const text = Q.humanizeDuration(value);
       return text ? textCell(Q.capitalizeFirst(text)) : mutedCell();
@@ -538,14 +530,30 @@ function rememberSeen(store, rows) {
   if (changed) applyFilterOptions(store);
 }
 
+// Rows whose run just went from live to ended pop once; anyLive sets the
+// refresh rhythm (LanaRunStatus.trackTransitions, shared with the agents app).
+function markSettledRuns(store, rows) {
+  const RunStatus = window.LanaRunStatus;
+  if (!RunStatus) return;
+  const seen = RunStatus.trackTransitions(store.runStates || null, rows.map((row) => ({
+    id: row.execution_id, state: RunStatus.stateOf(row.status)
+  })));
+  store.runStates = seen.next;
+  const ended = new Set(seen.ended.map((entry) => entry.id));
+  rows.forEach((row) => { row._settled = ended.has(String(row.execution_id)); });
+  store.anyLive = rows.some((row) => RunStatus.isLive(RunStatus.stateOf(row.status)));
+}
+
 async function fetchRunsPage(context, query, search) {
   const Q = Queries();
   const params = Q.runsParams(query, search);
   const response = await context.fetchJson(`/api/executions?${params.toString()}`, { headers: context.authHeaders() });
   const runs = response?.data || response?.executions || [];
   context.state.runs = runs;
+  const rows = runs.map(mapRunRow);
+  markSettledRuns(runsStore(context), rows);
   return {
-    rows: runs.map(mapRunRow),
+    rows,
     pagination: Q.tablePagination(response, query, runs.length)
   };
 }
@@ -632,11 +640,65 @@ export function renderRuns(context) {
       updateBannerBadges(store, result);
     },
     onRowClick: async (row) => {
-      if (row?.execution_id && typeof context.loadRunDetail === 'function') {
-        await context.loadRunDetail(row.execution_id);
+      if (row?.execution_id && typeof context.openRunDetail === 'function') {
+        await context.openRunDetail(row.execution_id);
         context.renderCurrentView();
       }
     }
   });
   loadFilterSources(context, store);
+  keepServerTableLive({ id: TABLE_ID, store, isLive: () => store.anyLive });
+  fillRunTrace(context);
+  keepRunDetailLive(context);
+}
+
+// The drawer's live trace takes its steps as a property, after render.
+function fillRunTrace(context) {
+  const trace = document.querySelector('[data-run-trace]');
+  const detail = context.state.selectedRunDetail;
+  if (trace && detail) trace.steps = Array.isArray(detail.step_outcomes) ? detail.step_outcomes : [];
+}
+
+/**
+ * While the open run is live, re-read it every few seconds and update the
+ * drawer in place: the trace gets its new steps (they rise in, the live step
+ * pulses) without rebuilding the page. When the run ends, the whole view
+ * renders once so the status, controls and artifacts settle.
+ */
+function keepRunDetailLive(context) {
+  const { state } = context;
+  const Poller = window.LanaLivePoller;
+  if (!Poller || !state.selectedRunId) return;
+  const runId = state.selectedRunId;
+  // Kept for the same run; opening another run replaces it (shared ensurePoller).
+  Poller.ensurePoller(state, 'runDetailPoller', runId, () => Poller.createLivePoller({
+    intervalMs: 3000,
+    idleIntervalMs: 3000,
+    isActive: () => state.currentView === 'runs' && state.selectedRunId === runId
+      && isLiveStatus(state.selectedRunDetail?.data?.status),
+    refresh: async () => {
+      const before = state.selectedRunDetail?.data?.status;
+      await context.loadRunDetail(runId);
+      if (state.selectedRunId !== runId) return;
+      const after = state.selectedRunDetail?.data?.status;
+      if (after !== before) {
+        invalidateRunsTable(context);
+        context.renderCurrentView();
+        const mark = document.querySelector('[data-run-detail-status] lex-run-status');
+        if (mark && !isLiveStatus(after)) mark.setAttribute('settled', '');
+        return;
+      }
+      fillRunTrace(context);
+    }
+  }).start());
+}
+
+// A matter link inside a clickable row opens the matter, not the row. Capture
+// phase, so the row never sees the click; the link still follows its href.
+// (Replaces an inline onclick, which the page CSP blocks.)
+if (typeof document !== 'undefined' && !document.__lanaRunMatterLinkStop) {
+  document.__lanaRunMatterLinkStop = true;
+  document.addEventListener('click', (event) => {
+    if (event.target && event.target.closest && event.target.closest('[data-run-matter-link]')) event.stopPropagation();
+  }, true);
 }

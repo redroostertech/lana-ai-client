@@ -1471,6 +1471,15 @@ button.file-viewer-review-release:focus-visible {
   background: transparent;
 }
 
+/* A page wider than the pane (a side rail or the processing panel is open)
+   starts at its left edge and scrolls, instead of being centered with its
+   left margin cut off where no scroll can reach it. */
+.file-viewer-editor-host .le-pagestack {
+  align-items: safe center;
+  /* Scaled down to the pane width by js/shared/page-fit.js; never above 1. */
+  zoom: var(--le-page-fit, 1);
+}
+
 .file-viewer-editor-host.file-viewer-editor-host--final .le-page del,
 .file-viewer-editor-host.file-viewer-editor-host--final .le-page [data-rev-type="del"] {
   display: none;
@@ -1587,6 +1596,26 @@ button.file-viewer-review-release:focus-visible {
   color: var(--lex-text-secondary);
   white-space: pre-line;
 }
+.file-viewer-insights__summary--md {
+  white-space: normal;
+}
+.file-viewer-insights__summary--md > :first-child { margin-top: 0; }
+.file-viewer-insights__summary--md > :last-child { margin-bottom: 0; }
+.file-viewer-insights__summary--md p,
+.file-viewer-insights__summary--md ul,
+.file-viewer-insights__summary--md ol { margin: 0 0 0.6em; }
+.file-viewer-insights__summary--md ul,
+.file-viewer-insights__summary--md ol { padding-left: 1.2em; }
+.file-viewer-insights__summary--md h1,
+.file-viewer-insights__summary--md h2,
+.file-viewer-insights__summary--md h3,
+.file-viewer-insights__summary--md h4 {
+  margin: 0.8em 0 0.3em;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+.file-viewer-insights__summary--md strong { color: var(--lex-text-primary); font-weight: 600; }
 
 .file-viewer-insights__list {
   list-style: none;
@@ -1874,4 +1903,62 @@ html[data-lex-chrome="embedded"] lex-body {
   height: 1056px;
   overflow: hidden;
   pointer-events: none;
+}
+
+/* Signed engagement letter review: where a value came from, inline editors, and a 409. */
+.file-viewer-insights__source {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  color: var(--lex-text-secondary);
+}
+
+.file-viewer-insights__source--warning {
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--lex-color-warning-50, #fffbeb);
+  color: var(--lex-color-warning-700, #b45309);
+  font-weight: 600;
+}
+
+.file-viewer-insights__editors {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.file-viewer-insights__conflict {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--lex-color-warning-200, #fde68a);
+  border-radius: 0.375rem;
+  background: var(--lex-color-warning-50, #fffbeb);
+}
+
+.file-viewer-insights__conflict-lead {
+  margin: 0 0 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.file-viewer-insights__conflict-value {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--lex-text-secondary);
+}
+
+.file-viewer-insights__conflict-field {
+  margin: 0.375rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+/* Fee review for people who are not admins: values and evidence, no actions. */
+.file-viewer-insights__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  font-style: italic;
+  color: var(--lex-text-tertiary);
 }

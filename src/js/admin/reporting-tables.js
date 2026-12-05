@@ -1,6 +1,6 @@
 /**
  * reporting-tables.js
- * The record tables of Firm Reporting (admin/reporting.html), built on
+ * The record tables of a report (admin/report.html), built on
  * lex-table per docs/TABLE-STANDARD.md: the lead-source drilldown, the
  * "table" visualization of a module, and the results of an imported report.
  *
@@ -25,6 +25,13 @@
 
 (function (global) {
   'use strict';
+
+  // The firm's currency (Lex.Utils.getFirmCurrency, from /auth/me), else USD.
+  function firmCurrency() {
+    var host = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+    var utils = host.Lex && host.Lex.Utils;
+    return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
+  }
 
   var LEAD_PAGE_SIZE = 500;
   // Stop after 20 pages (10,000 leads) and say so in the table heading.
@@ -304,7 +311,7 @@
     var text;
     if (column.format === 'percent') text = Number(value).toFixed(1) + '%';
     else if (column.format === 'currency') {
-      text = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
+      text = new Intl.NumberFormat('en-US', { style: 'currency', currency: firmCurrency(), maximumFractionDigits: 0 }).format(value);
     } else text = Number(value).toLocaleString('en-US');
     return '<span class="admin-table-text reporting-table-number">' + k.esc(text) + '</span>';
   }

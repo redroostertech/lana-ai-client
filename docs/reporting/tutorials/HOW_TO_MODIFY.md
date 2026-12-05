@@ -8,9 +8,9 @@ Guide for changing the reporting page layout, metric card rendering, period pres
 
 ## Changing Metric Card Layout
 
-Metric cards are rendered dynamically in `reporting.js` by the `renderMetricCards()` function. To change the card structure:
+Metric cards are rendered dynamically in `report.js` by the `renderMetricCards()` function. To change the card structure:
 
-1. Open `src/js/admin/reporting.js`
+1. Open `src/js/admin/report.js`
 2. Find the `renderMetricCards()` function
 3. Modify the HTML template string inside
 
@@ -64,7 +64,7 @@ function getStatusColor(current, target, inverseLogic) {
 
 ### Modifying Existing Presets
 
-In `reporting.js`, find `selectPeriodPreset()` and update the date calculations:
+In `report.js`, find `selectPeriodPreset()` and update the date calculations:
 
 ```javascript
 case 'thisMonth':
@@ -75,7 +75,7 @@ case 'thisMonth':
 
 ### Adding/Removing Preset Buttons
 
-In `reporting.html`, modify the `#periodPresets` div:
+In `report.html`, modify the `#periodPresets` div:
 
 ```html
 <div id="periodPresets" style="display:flex;flex-wrap:wrap;gap:0.5rem;">
@@ -88,7 +88,7 @@ In `reporting.html`, modify the `#periodPresets` div:
 
 ## Changing the Results Header
 
-The results header shows module name, period info, execution time, and data sources. Modify in the results rendering section of `reporting.js`.
+The results header shows module name, period info, execution time, and data sources. Modify in the results rendering section of `report.js`.
 
 ### Key Elements
 
@@ -113,29 +113,6 @@ Modules are grouped by their `category` field from the API. The category display
 ### Module Search
 
 The `#moduleSearchInput` filters modules by name using string matching. The search logic is in the controller's module search handler.
-
----
-
-## Changing the Override Panel
-
-The data override panel (`#dataOverridePanel`) is a slide-out drawer. To modify:
-
-1. **HTML structure:** Edit the panel markup in `reporting.html`
-2. **Form fields:** Modify the form inside `#overrideForm`
-3. **Submit handler:** Update the `overrideForm` submit handler in `reporting.js`
-
-### Override Form Fields
-
-| Field | ID | Purpose |
-|-------|-----|---------|
-| New Value | `overrideValue` | Target override value (required) |
-| Notes | `overrideNotes` | Reason for override (optional) |
-| Hidden: Type | `overrideType` | Always "manual" |
-| Hidden: Period Start | `overridePeriodStart` | Auto-filled |
-| Hidden: Period End | `overridePeriodEnd` | Auto-filled |
-| Hidden: Period Type | `overridePeriodType` | Auto-filled |
-| Hidden: Module Key | `overrideModuleKey` | Auto-filled |
-| Hidden: Metric Key | `overrideMetricKey` | Auto-filled |
 
 ---
 

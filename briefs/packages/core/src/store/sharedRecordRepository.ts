@@ -1,3 +1,4 @@
+import { silenceSetAsideAudio } from "../recording/audioCut.js";
 import type { DevicePublicKeys } from "../crypto/devicePublicKeys.js";
 import type { OpenedBundle } from "../handoff/bundleOpener.js";
 import type { SharedMeeting } from "../handoff/messages.js";
@@ -7,6 +8,7 @@ import { decodeIntent, encodeIntent, transitioned, type Intent } from "../intent
 import { validateIntent } from "../intent/validator.js";
 import { decodeMeeting, encodeMeeting, type MeetingRecord } from "../intent/meeting.js";
 import { contentHash, reconcileRecords, resolveUnit, stampRecord } from "../intent/meetingMerge.js";
+import type { KeyPoint } from "../intent/keyPoint.js";
 import { EMPTY_SYNC, type ActionOutcome, type RecordConflict } from "../intent/meetingSync.js";
 import { normalizedRecord } from "../intent/recordUnits.js";
 import { canonicalString } from "../json/canonical.js";
@@ -22,6 +24,8 @@ import type { StoreContext } from "./storeContext.js";
 import { DISTANT_PAST, parseStoredDate } from "./storedDate.js";
 
 const SHARED_PHONES_KEY = "shared_record.phones.";
+/** Phones a meeting went to without audio (its set-aside parts could not be taken out). */
+const AUDIO_WITHHELD_KEY = "shared_record.audio_withheld.";
 const QUEUE_KEY = "shared_record.queue.";
 const DECLINED_KEY = "shared_record.declined.";
 const SNOOZED_KEY = "shared_record.snoozed.";
@@ -65,6 +69,12 @@ export type ConflictChoice =
 export class SharedRecordRepository {
   /** `<phone>|<meeting>` pairs a session is sending now (this process only). */
   private readonly delivering = new Set<string>();
+
+  /**
+   * Told about key points a phone copy removed (meeting state contract, "Removals learned from
+   * sync"), inside the merge's transaction. The store wires it to the local removed list.
+   */
+  onPhoneRemovedKeyPoints: (id: LanaId, points: readonly KeyPoint[]) => void = () => undefined;
 
   constructor(private readonly ctx: StoreContext, private readonly intents: IntentRepository) {}
 
@@ -242,7 +252,12 @@ export class SharedRecordRepository {
     }
     for (const id of this.queue(phone.deviceID)) {
       if (listedIDs.has(id) || this.ctx.db.get("SELECT id FROM meeting WHERE id = ?", id) === undefined) continue;
-      out.push({ record: this.current(id as LanaId), audio: this.audio(id as LanaId), queued: true });
+      const record = this.current(id as LanaId);
+      const sent = this.outgoingAudio(id as LanaId, record.notes.setAside ?? []);
+      const withheld = this.audioWithheld(id);
+      const phones = sent.withheld ? [...new Set([...withheld, phone.deviceID])] : withheld.filter((item) => item !== phone.deviceID);
+      if (phones.length !== withheld.length) this.setList(`${AUDIO_WITHHELD_KEY}${id}`, phones);
+      out.push({ record, audio: sent.audio, queued: true, ...(sent.withheld ? { audioWithheld: true } : {}) });
     }
     return out;
   }
@@ -307,6 +322,8 @@ export class SharedRecordRepository {
     const at = this.ctx.now();
     const local = this.refresh(id);
     let merged = reconcileRecords(local, opened.meeting, "desktop");
+    const removed = phoneRemovedKeyPoints(local, opened.meeting, merged);
+    if (removed.length > 0) this.onPhoneRemovedKeyPoints(id, removed);
     const stored = new Map(this.intents.list({ meetingID: id }).map((item) => [item.intent.id, item.intent] as const));
     const extraConflicts: RecordConflict[] = [];
     const kept = new Map<string, Intent>();
@@ -397,6 +414,25 @@ export class SharedRecordRepository {
     } catch {
       throw StoreError.corrupt(context);
     }
+  }
+
+  /**
+   * Audio for a paired phone: set-aside parts go silent (times kept, so replay stays in step);
+   * audio that cannot be read goes without, while anything is set aside. The store keeps the original.
+   */
+  private outgoingAudio(id: LanaId, setAside: readonly { start: number; end: number }[]): { audio: { name: string; data: Uint8Array }[]; withheld: boolean } {
+    const audio = this.audio(id);
+    if (setAside.length === 0 || audio.length === 0) return { audio, withheld: false };
+    try {
+      return { audio: silenceSetAsideAudio(audio, setAside), withheld: false };
+    } catch {
+      return { audio: [], withheld: true };
+    }
+  }
+
+  /** Phones this meeting went to without audio (the meeting page says so on that phone's row). */
+  audioWithheld(id: string): string[] {
+    return this.list(`${AUDIO_WITHHELD_KEY}${id}`);
   }
 
   private audio(id: LanaId): { name: string; data: Uint8Array }[] {
@@ -511,10 +547,27 @@ function editedValue(unit: string, conflict: RecordConflict, edited: string, now
     case "note":
       return { ...base, text: edited, updated_at: LanaDate.format(now) };
     case "segment":
+    case "keypoint":
       return { ...base, text: edited };
     case "speaker":
       return { ...base, name: edited.trim() === "" ? undefined : edited.trim() } as JsonValue;
     default:
       throw StoreError.corrupt("cannot edit this change");
   }
+}
+
+/**
+ * Key points the phone removed (meeting state contract, "Removals learned from sync"): in the
+ * local copy, missing from the phone's copy and from the merged result, not in a conflict, and
+ * the phone's counter for the unit moved past the local one.
+ */
+export function phoneRemovedKeyPoints(local: MeetingRecord, incoming: MeetingRecord, merged: MeetingRecord): KeyPoint[] {
+  const incomingIDs = new Set(incoming.notes.keyPoints.map((point) => point.id));
+  const mergedIDs = new Set(merged.notes.keyPoints.map((point) => point.id));
+  const conflicted = new Set((merged.sync?.conflicts ?? []).map((conflict) => conflict.unit));
+  return local.notes.keyPoints.filter((point) => {
+    const unit = `keypoint/${point.id}`;
+    if (incomingIDs.has(point.id) || mergedIDs.has(point.id) || conflicted.has(unit)) return false;
+    return (incoming.sync?.clock[unit]?.phone ?? 0) > (local.sync?.clock[unit]?.phone ?? 0);
+  });
 }

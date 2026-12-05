@@ -6,14 +6,17 @@
   <title>Active Sessions - LANA AI</title>
 
   <!-- ── CSS + Tailwind in head — behavioral scripts at end of body ── -->
+  <script src="../js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="../css/lex-tokens.css">
   <link rel="stylesheet" href="../css/components.css">
-  <link rel="stylesheet" href="../css/admin/admin-switcher.css">
+  <link rel="stylesheet" href="../css/title-switcher.css">
   <link rel="stylesheet" href="../css/admin/admin-tables.css">
   <link rel="stylesheet" href="../css/tailwind-output.css">
   <script src="../js/tailwind-loader.js"></script>
 
   <link rel="stylesheet" href="../css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -157,6 +160,7 @@
 
   <!-- Inject page content + hoist modals -->
   <script src="../js/lex/lex-page-init.js"></script>
+  <script src="../js/shared/title-switcher.js"></script>
   <script src="../js/admin/admin-switcher.js"></script>
 
   <!-- Page controller -->
@@ -166,6 +170,8 @@
 
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="../js/shared/safe-url.js"></script>
+  <script src="../js/shared/safe-html.js"></script>
   <script src="../js/lex/chat/lex-chat.format.js"></script>
   <script src="../js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="../js/lex/chat/lex-chat.source.js"></script>

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en" data-lex-theme="auto">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendar - LANA AI</title>
+
+  <!-- CSS in head; behavioral scripts at end of body. -->
+  <script src="js/lex/lex.theme.js"></script>
+  <link rel="stylesheet" href="css/lex-tokens.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/tailwind-output.css">
+  <link rel="stylesheet" href="css/lex-calendar-grid.css">
+  <link rel="stylesheet" href="css/calendar.css">
+  <script src="js/tailwind-loader.js"></script>
+
+  <link rel="stylesheet" href="css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
+</head>
+<body>
+
+  <lex-loader theme="light"></lex-loader>
+
+  <lex-app
+    logo-src="img/logo-light.png"
+    logo-alt="LANA AI"
+    logo-href="dashboard.html"
+    active-nav-id="calendar"
+    page-title="Calendar"
+  ></lex-app>
+
+  <template id="page-content">
+    <main id="calendarPage" class="cal-page">
+
+      <lex-banner
+        id="calBanner"
+        variant="light"
+        size="compact"
+        heading="Calendar"
+        lana
+        lana-context-type="full_chat"
+      ></lex-banner>
+
+      <div class="cal-toolbar" role="toolbar" aria-label="Calendar view">
+        <div class="cal-toolbar-nav">
+          <lex-btn id="calNewBtn" variant="primary" size="sm" leading-icon="plus">New event</lex-btn>
+          <lex-btn id="calTodayBtn" variant="secondary" size="sm">Today</lex-btn>
+          <lex-btn id="calPrevBtn" variant="ghost" size="sm" icon leading-icon="chevron-left" aria-label="Previous"></lex-btn>
+          <lex-btn id="calNextBtn" variant="ghost" size="sm" icon leading-icon="chevron-right" aria-label="Next"></lex-btn>
+          <h2 id="calRangeTitle" class="cal-range-title" aria-live="polite"></h2>
+        </div>
+        <div class="cal-toolbar-controls">
+          <div class="cal-people">
+            <lex-select
+              id="calCoworkers"
+              multiple
+              searchable
+              clearable
+              placeholder="Add coworkers"
+              aria-label="Show coworkers' busy time"
+            ></lex-select>
+          </div>
+          <lex-segmented
+            id="calViewToggle"
+            value="week"
+            options='[{"value":"day","label":"Day"},{"value":"workweek","label":"Work week"},{"value":"week","label":"Week"},{"value":"month","label":"Month"}]'
+          ></lex-segmented>
+        </div>
+      </div>
+
+      <p id="calNotice" class="cal-notice hidden" role="status"></p>
+
+      <div id="calLegend" class="cal-legend hidden" aria-label="People shown"></div>
+
+      <lex-calendar-grid id="calGrid" empty-text="Nothing scheduled in this range."></lex-calendar-grid>
+
+      <p id="calZoneNote" class="cal-zone-note"></p>
+
+      <section id="calFirmSettings" class="cal-firm-settings hidden" aria-labelledby="calFirmSettingsTitle">
+        <h2 id="calFirmSettingsTitle" class="cal-section-title">Firm calendar settings</h2>
+        <lex-toggle id="calFreeBusyToggle" name="freebusy_visible_to_members" label="Coworkers can see each other's free/busy"></lex-toggle>
+        <p class="cal-help">When this is off, each person sees only their own calendar. Event titles are never shown to someone who could not open the event; they see Busy.</p>
+      </section>
+
+      <lex-drawer id="calEventDrawer" heading="Event" width="md" data-hoist>
+        <div class="cal-detail">
+          <p id="calDetailWhen" class="cal-detail-when"></p>
+          <dl class="cal-detail-list">
+            <div class="cal-detail-row"><dt>Source</dt><dd id="calDetailSource"></dd></div>
+            <div id="calDetailRepeatRow" class="cal-detail-row hidden"><dt>Repeats</dt><dd id="calDetailRepeat"></dd></div>
+            <div id="calDetailStatusRow" class="cal-detail-row"><dt>Status</dt><dd id="calDetailStatus"></dd></div>
+            <div id="calDetailOrganizerRow" class="cal-detail-row"><dt>Organizer</dt><dd id="calDetailOrganizer"></dd></div>
+            <div id="calDetailLocationRow" class="cal-detail-row hidden"><dt>Location</dt><dd id="calDetailLocation"></dd></div>
+            <div id="calDetailLinksRow" class="cal-detail-row hidden"><dt>Linked to</dt><dd><ul id="calDetailLinks" class="cal-detail-links"></ul></dd></div>
+          </dl>
+          <p id="calDetailReadOnly" class="cal-help hidden"></p>
+          <div class="cal-detail-actions">
+            <lex-btn id="calEditBtn" class="hidden" variant="primary" leading-icon="pencil">Edit</lex-btn>
+            <lex-btn id="calOpenSourceBtn" class="hidden" variant="secondary" leading-icon="external-link">Open in source app</lex-btn>
+          </div>
+        </div>
+      </lex-drawer>
+
+      <lex-drawer id="calEditDrawer" heading="New event" width="md" show-footer confirm-text="Save" cancel-text="Cancel" data-hoist>
+        <lex-form id="calEventForm" class="cal-form">
+          <lex-input id="calFieldTitle" name="title" label="Title" required maxlength="500"></lex-input>
+          <lex-toggle id="calFieldAllDay" name="is_all_day" label="All day"></lex-toggle>
+          <div class="cal-form-row">
+            <lex-input id="calFieldStartDate" name="start_date" type="date" label="Starts" required></lex-input>
+            <lex-input id="calFieldStartTime" name="start_time" type="time" label="Start time" class="cal-time-field"></lex-input>
+          </div>
+          <div class="cal-form-row">
+            <lex-input id="calFieldEndDate" name="end_date" type="date" label="Ends" required></lex-input>
+            <lex-input id="calFieldEndTime" name="end_time" type="time" label="End time" class="cal-time-field"></lex-input>
+          </div>
+          <lex-select id="calFieldZone" name="time_zone" label="Time zone" searchable></lex-select>
+          <lex-input id="calFieldLocation" name="location" label="Location" maxlength="500" placeholder="Add a room, address or meeting link"></lex-input>
+          <lex-select id="calFieldAttendees" name="attendees" label="Invite people" multiple searchable clearable placeholder="Add people from your firm"></lex-select>
+          <div class="cal-form-field">
+            <span class="cal-form-label" id="calFieldVisibilityLabel">Who can see the details</span>
+            <lex-segmented id="calFieldVisibility" name="visibility" value="public" aria-labelledby="calFieldVisibilityLabel"
+              options='[{"value":"public","label":"Firm"},{"value":"private","label":"Only invited people"}]'></lex-segmented>
+          </div>
+          <div id="calRepeatSection" class="cal-repeat">
+            <lex-select id="calFieldRepeat" name="repeat" label="Repeat"></lex-select>
+            <div id="calRepeatIntervalRow" class="cal-form-row hidden">
+              <lex-input id="calFieldRepeatInterval" name="repeat_interval" type="number" label="Every" min="1" max="99"></lex-input>
+              <lex-select id="calFieldRepeatUnit" name="repeat_unit" label="Unit" aria-label="Repeat unit"></lex-select>
+            </div>
+            <lex-select id="calFieldRepeatDays" name="repeat_days" label="On" multiple class="hidden" placeholder="Choose days"></lex-select>
+            <div id="calRepeatEndsRow" class="cal-form-field hidden">
+              <span class="cal-form-label" id="calFieldRepeatEndsLabel">Ends</span>
+              <lex-segmented id="calFieldRepeatEnds" name="repeat_ends" value="never" aria-labelledby="calFieldRepeatEndsLabel"></lex-segmented>
+            </div>
+            <lex-input id="calFieldRepeatUntil" name="repeat_until" type="date" label="Last day" class="hidden"></lex-input>
+            <lex-input id="calFieldRepeatCount" name="repeat_count" type="number" label="Times" min="1" max="730" class="hidden"></lex-input>
+            <p id="calRepeatText" class="cal-help hidden"></p>
+          </div>
+          <lex-textarea id="calFieldDescription" name="description" label="Description" rows="3" auto-resize></lex-textarea>
+        </lex-form>
+
+        <section class="cal-links" aria-labelledby="calLinksTitle">
+          <h3 id="calLinksTitle" class="cal-section-title">Linked to</h3>
+          <ul id="calLinkList" class="cal-link-list"></ul>
+          <p id="calLinkEmpty" class="cal-help">Not linked to a matter, workspace or task.</p>
+          <div class="cal-link-add">
+            <lex-segmented id="calLinkType" value="matter"
+              options='[{"value":"matter","label":"Matter"},{"value":"workspace","label":"Workspace"},{"value":"task","label":"Task"}]'></lex-segmented>
+            <lex-select id="calLinkTarget" searchable placeholder="Choose one" aria-label="What to link"></lex-select>
+            <lex-btn id="calLinkAddBtn" variant="secondary" size="sm" leading-icon="link">Link</lex-btn>
+          </div>
+        </section>
+
+        <p id="calEditError" class="cal-form-error hidden" role="alert"></p>
+        <div class="cal-edit-danger">
+          <lex-btn id="calDeleteBtn" class="hidden" variant="danger" size="sm" leading-icon="trash-2">Delete event</lex-btn>
+        </div>
+      </lex-drawer>
+      <lex-modal id="calScopeModal" heading="Change a repeating event" size="sm" expandable="false" confirm-text="Continue" cancel-text="Cancel">
+        <lex-radio id="calScopeChoice" name="scope" value="this"
+          options='[{"value":"this","label":"This event"},{"value":"following","label":"This and following events"},{"value":"all","label":"All events"}]'></lex-radio>
+      </lex-modal>
+    </main>
+  </template>
+
+  <noscript>
+    <div class="cal-noscript">Please enable JavaScript to use LANA AI.</div>
+  </noscript>
+
+  <script src="js/error-reporter.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/mock-data.js"></script>
+  <script src="js/time-utils.js"></script>
+  <script src="js/shared/request-retry.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
+  <script src="js/components.js"></script>
+  <script src="js/version.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/navigation-helpers.js"></script>
+  <script src="js/conversation-search-modal.js"></script>
+  <script src="js/contact-search-modal.js"></script>
+  <script src="js/notifications.js"></script>
+
+  <script src="js/lex/lex.core.js"></script>
+  <script src="js/lex/lex.icons.js"></script>
+  <script src="js/lex/lex.data.js"></script>
+  <script src="js/lex/lex.forms.js"></script>
+  <script src="js/lex/lex.state.js"></script>
+  <script src="js/lex/lex.utils.js"></script>
+  <script src="js/lex/lex.auth.js"></script>
+  <script src="js/lex/lex-nav.js"></script>
+
+  <script src="js/lex/components/foundation/lex-loader.js"></script>
+  <script src="js/lex/components/foundation/lex-toast.js"></script>
+  <script src="js/lex/components/foundation/lex-spinner.js"></script>
+  <script src="js/lex/components/foundation/lex-btn.js"></script>
+  <script src="js/lex/components/foundation/lex-empty.js"></script>
+  <script src="js/lex/components/form/lex-segmented.js"></script>
+  <script src="js/lex/components/layout/lex-sidebar.js"></script>
+  <script src="js/lex/components/layout/lex-topbar.js"></script>
+  <script src="js/lex/components/layout/lex-conversation-item.js"></script>
+  <script src="js/lex/components/layout/lex-notification-panel.js"></script>
+  <script src="js/lex/components/layout/lex-app.js"></script>
+
+  <!-- Page components, loaded BEFORE the template is injected -->
+  <script src="js/lex/components/foundation/lex-banner.js"></script>
+  <script src="js/lex/components/foundation/lex-badge.js"></script>
+  <script src="js/lex/components/foundation/lex-drawer.js"></script>
+  <script src="js/lex/components/foundation/lex-modal.js"></script>
+  <script src="js/lex/components/form/lex-select.js"></script>
+  <script src="js/lex/components/form/lex-toggle.js"></script>
+  <script src="js/lex/components/form/lex-input.js"></script>
+  <script src="js/lex/components/form/lex-textarea.js"></script>
+  <script src="js/lex/components/form/lex-form.js"></script>
+  <script src="js/lex/components/form/lex-radio.js"></script>
+  <script src="js/calendar/calendar-layout.js"></script>
+  <script src="js/calendar/calendar-work-hours.js"></script>
+  <script src="js/lex/components/data/lex-calendar-grid.js"></script>
+
+  <script src="js/lex/lex-page-init.js"></script>
+  <script src="js/shared/device-time-zone.js"></script>
+  <script src="js/services/calendar-api.service.js"></script>
+  <script src="js/calendar/calendar-repeat.model.js"></script>
+  <script src="js/calendar/calendar-page.model.js"></script>
+  <script src="js/calendar/calendar-event-form.model.js"></script>
+  <script src="js/calendar/calendar-event-drawer.js"></script>
+  <script src="js/calendar/calendar-page.js"></script>
+
+  <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
+  <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="js/lex/chat/lex-chat.format.js"></script>
+  <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
+  <script src="js/lex/chat/lex-chat.source.js"></script>
+  <script src="js/lex/chat/lex-chat.message.js"></script>
+  <script src="js/lex/chat/lex-chat-progress-events.js"></script>
+  <script src="js/lex/chat/lex-chat.activity.js"></script>
+  <script src="js/lex/chat/lex-chat.documents.js"></script>
+  <script src="js/lex/chat/lex-chat.composer-mentions.js"></script>
+  <script src="js/services/slash-commands.service.js"></script>
+  <script src="js/lex/chat/lex-chat.composer-slash.js"></script>
+  <script src="js/lex/chat/lex-chat.composer.js"></script>
+  <script src="js/lex/chat/lex-chat.thread.js"></script>
+  <script src="js/lex/chat/lex-chat.threads.js"></script>
+  <script src="js/lex/chat/lex-chat.js"></script>
+  <script src="js/lex/chat/lex-dynamic-card.renderer.js"></script>
+  <script src="js/lex/chat/lex-agentic-plan-card.js"></script>
+  <script src="js/lex/chat/lex-chat.index.js"></script>
+  <script src="js/lex/components/chat/lex-lana-panel.js"></script>
+  <script src="js/lex/components/layout/lex-lana-dock.js"></script>
+
+  <script src="js/auth-guard.js"></script>
+</body>
+</html>

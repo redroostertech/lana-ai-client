@@ -18,7 +18,7 @@ function boot(post) {
   window.console.error = () => {};
   window.Lex = { Toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() }, Utils: { escapeHtml: (v) => String(v == null ? '' : v) } };
   window.api = { post: jest.fn(post) };
-  ['src/js/shared/note-labels.js', 'src/js/shared/entity-links.js', 'src/js/shared/proposal-outline.js', 'src/agents/js/views/agent-run.js']
+  ['src/js/shared/note-labels.js', 'src/js/shared/entity-links.js', 'src/js/shared/proposal-outline.js', 'src/js/shared/redline-flag.js', 'src/agents/js/views/agent-run.js']
     .forEach((rel) => window.eval(read(rel)));
   return window;
 }
@@ -52,4 +52,19 @@ test('a refused apply that left failed_to_apply turns the card to "Apply again";
   await applyArtifact(s, 'art-1');
   expect(s.artifactStates['art-1']).toBe('applied');
   expect(window.Lex.Toast.success).toHaveBeenCalled();
+});
+
+test('a Document Reviewer flag reads "Flag for the attorney" with its suggested wording and offers no Apply; control: an edit redline keeps Apply', () => {
+  const window = boot();
+  const { buildArtifactCard } = window.LanaAgentsApp.Views.agentRun.__test;
+  const redline = (action) => ({ id: 'art-r', kind: 'redline', status: 'pending', title: 'Grantors',
+    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record' } });
+  const flagged = buildArtifactCard(state(redline('flag')), redline('flag'));
+  expect(flagged.querySelector('[data-art-action="apply"]')).toBeNull();
+  expect(flagged.querySelector('lex-badge').getAttribute('label')).toBe('Flag for the attorney');
+  expect(flagged.textContent).toContain('Suggested wording');
+  expect(flagged.textContent).toContain('John Smith');
+  const edit = buildArtifactCard(state(redline('edit')), redline('edit'));
+  expect(edit.querySelector('[data-art-action="apply"]')).not.toBeNull();
+  expect(edit.textContent).not.toContain('Flag for the attorney');
 });

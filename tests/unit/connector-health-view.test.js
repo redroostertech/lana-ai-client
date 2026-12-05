@@ -7,6 +7,7 @@
 // use mocked payloads shaped like the contract.
 
 const fs = require('fs');
+const { actionCalls } = require('./helpers/dom-action-calls');
 const path = require('path');
 const { JSDOM } = require('jsdom');
 
@@ -46,7 +47,7 @@ function memoryStorage() {
 
 describe('connection health summary', () => {
   test('every reason code has short, plain copy', () => {
-    expect(H.reasonText('auth_expired')).toBe('Not signed in. Connect to keep syncing.');
+    expect(H.reasonText('auth_expired')).toBe('Not signed in. Sign in again to keep syncing.');
     expect(H.reasonText('stale_sync')).toBe('No successful sync in the last day.');
     expect(H.reasonText('inactive')).toBe('This connection is turned off.');
     expect(H.reasonText('sync_disabled')).toBe('Syncing is turned off.');
@@ -56,23 +57,30 @@ describe('connection health summary', () => {
     for (const text of Object.values(H.REASON_COPY)) expect(text).not.toMatch(/[\u2013\u2014]/);
   });
 
+  test('a connection whose last sync skipped calendar data asks for a reconnect', () => {
+    const view = H.healthView({ data: { connections: [{ id: SOURCE_A, connector_id: 'leadly', name: 'Leadli', scope: 'organization',
+      status: 'needs_attention', reasons: ['calendar_people_need_reconnect'] }] } });
+    expect(view.items[0]).toMatchObject({ reasons: ['Reconnect to link calendar people.'], action: 'Reconnect' });
+    expect(view.items[0].nextStep).toMatch(/sign in again/);
+  });
+
   test('only needs_attention connections become items, with their reasons and action', () => {
     const view = H.healthView(HEALTH);
     expect(view.needsAttention).toBe(2);
     expect(view.items.map((i) => i.id)).toEqual([SOURCE_A, SOURCE_B]);
-    expect(view.items[0]).toMatchObject({ name: 'Gmail', connectorId: 'gmail', scope: 'personal', action: 'Reconnect' });
-    expect(view.items[0].reasons).toEqual(['Not signed in. Connect to keep syncing.', 'Some syncs failed today.']);
+    expect(view.items[0]).toMatchObject({ name: 'Gmail', connectorId: 'gmail', scope: 'personal', action: 'Sign in again' });
+    expect(view.items[0].reasons).toEqual(['Not signed in. Sign in again to keep syncing.', 'Some syncs failed today.']);
     expect(view.items[1]).toMatchObject({ name: 'Clio', action: 'Open', reasons: ['No successful sync in the last day.'] });
     expect(H.rowNeedsAttention(view, ['clio', SOURCE_B])).toBe(true);
     expect(H.rowNeedsAttention(view, ['33333333-4444-4555-8666-777777777777'])).toBe(false);
   });
 
-  test('the summary lists each affected connection with a Reconnect or Open button', () => {
+  test('the summary lists each affected connection with a Sign in again or Open button', () => {
     const html = H.attentionMarkup(H.healthView(HEALTH));
     expect(html).toContain('<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>');
     expect(html).toContain('2 connections need a look.');
-    expect(html).toContain('Not signed in. Connect to keep syncing.');
-    expect(html).toContain(`data-dc-health-open="${SOURCE_A}" data-dc-health-connector="gmail">Reconnect</lex-btn>`);
+    expect(html).toContain('Not signed in. Sign in again to keep syncing.');
+    expect(html).toContain(`data-dc-health-open="${SOURCE_A}" data-dc-health-connector="gmail">Sign in again</lex-btn>`);
     expect(html).toContain(`data-dc-health-open="${SOURCE_B}" data-dc-health-connector="clio">Open</lex-btn>`);
     expect(html).not.toContain('QuickBooks');
   });
@@ -202,6 +210,7 @@ describe('Data Connectors page wiring', () => {
     const doc = { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} };
     const connectors = { getHealth: getHealth || (() => Promise.resolve(HEALTH)) };
     // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
     new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
       win, doc, win.ConnectorRegistry, connectors, {}, win.Lex, win.console
     );
@@ -214,13 +223,34 @@ describe('Data Connectors page wiring', () => {
     multi_instance: { enabled: true, instance_label: 'Company', instance_helper_text: 'One per company.', instance_placeholder: 'acme' }
   };
 
-  test('a row the health check flagged gets needs_attention, and its status stays the same', async () => {
+  test('a connected row the health check flagged gets the needs_attention status', async () => {
     const page = loadPage();
-    expect(page.mapConnectorRow(clio, [clio], []).needs_attention).toBe('no');
+    expect(page.mapConnectorRow(clio, [clio], [])).toMatchObject({ needs_attention: 'no', status: 'connected' });
     await page.loadConnectorHealth();
     const row = page.mapConnectorRow(clio, [clio], []);
     expect(row.needs_attention).toBe('yes');
-    expect(row.status).toBe('connected');
+    expect(row.status).toBe('needs_attention');
+  });
+
+  test('filtering by Connected leaves out flagged rows, and Needs attention finds them', async () => {
+    const page = loadPage();
+    await page.loadConnectorHealth();
+    const qb = { id: '33333333-4444-4555-8666-777777777777', connector_id: 'qb', name: 'QuickBooks', status: 'connected' };
+    const rows = [page.mapConnectorRow(clio, [clio, qb], []), page.mapConnectorRow(qb, [clio, qb], [])];
+    // lex-table's Status filter is an 'in' match on row.status.
+    const byStatus = (values) => rows.filter((r) => values.includes(r.status)).map((r) => r.name);
+    expect(byStatus(['connected'])).toEqual(['QuickBooks']);
+    expect(byStatus(['needs_attention'])).toEqual(['Clio']);
+  });
+
+  test('a needs-attention row is still connected for its actions (Open, not Set up)', async () => {
+    const page = loadPage();
+    await page.loadConnectorHealth();
+    const row = page.mapConnectorRow(clio, [clio], []);
+    expect(row.status).toBe('needs_attention');
+    const html = page.connectorActionsCell(row);
+    expect(actionCalls(html)).toContain(`openConnectorManage('${SOURCE_B}')`);
+    expect(html).not.toContain('installConnector');
   });
 
   test('a health error fails quietly and flags nothing', async () => {
@@ -229,12 +259,23 @@ describe('Data Connectors page wiring', () => {
     expect(page.mapConnectorRow(clio, [clio], []).needs_attention).toBe('no');
   });
 
-  test('the status cell adds a Needs attention badge only for flagged rows', () => {
+  test('a flagged row carries its health reason as plain text (control: a healthy row has none)', async () => {
+    const page = loadPage();
+    await page.loadConnectorHealth();
+    expect(page.mapConnectorRow(clio, [clio], []).attention_reason).toBe('No successful sync in the last day.');
+    const qb = { id: '33333333-4444-4555-8666-777777777777', connector_id: 'qb', name: 'QuickBooks', status: 'connected' };
+    expect(page.mapConnectorRow(qb, [qb], []).attention_reason).toBe('');
+  });
+
+  test('the status cell shows one badge: a needs-attention row shows only Needs attention, with its reason', () => {
     const T = require(path.join(SRC, 'js/shared/connector-table.js'));
-    const statuses = { connected: { label: 'Connected', color: 'green' } };
+    const statuses = { connected: { label: 'Connected', color: 'green' }, needs_attention: { label: 'Needs attention', color: 'yellow' } };
     const render = T.cellRenderers({ statuses }).status;
-    expect(render('connected', { needs_attention: 'yes' })).toContain('label="Needs attention"');
-    expect(render('connected', { needs_attention: 'yes' })).toContain('label="Connected"');
+    const flagged = render('needs_attention', { needs_attention: 'yes', attention_reason: 'The last sync failed.' });
+    expect(flagged).toContain('label="Needs attention"');
+    expect(flagged).not.toContain('label="Connected"');
+    expect((flagged.match(/<lex-badge/g) || []).length).toBe(1);
+    expect(flagged).toContain('title="The last sync failed."');
     expect(render('connected', { needs_attention: 'no' })).not.toContain('Needs attention');
   });
 
@@ -242,7 +283,7 @@ describe('Data Connectors page wiring', () => {
     const adminPage = loadPage({ admin: true });
     const row = adminPage.mapConnectorRow(quickbooks, [quickbooks], []);
     expect(row.instance_slug).toBe('quickbooks');
-    expect(adminPage.connectorActionsCell(row)).toContain(`openAddInstanceModal('${SOURCE_A}', event)`);
+    expect(actionCalls(adminPage.connectorActionsCell(row))).toContain(`openAddInstanceModal('${SOURCE_A}', event)`);
     expect(adminPage.connectorActionsCell(row)).toContain('aria-label="Add another QuickBooks"');
     expect(adminPage.connectorActionsCell(adminPage.mapConnectorRow(clio, [clio], []))).not.toContain('openAddInstanceModal');
 
@@ -252,21 +293,124 @@ describe('Data Connectors page wiring', () => {
 });
 
 describe('a long attention list', () => {
-  test('shows the first five and says how many more are marked below (control: five or fewer show all)', () => {
-    const conn = (i) => ({ id: 's' + i, connector_id: 'c' + i, name: 'Tool ' + i, status: 'needs_attention', reasons: ['stale_sync'] });
-    const many = H.attentionMarkup(H.healthView({ data: { summary: { needs_attention: 13 }, connections: Array.from({ length: 13 }, (_, i) => conn(i)) } }));
-    expect((many.match(/dc-attention-item/g) || []).length).toBe(5);
+  const conn = (i) => ({ id: 's' + i, connector_id: 'c' + i, name: 'Tool ' + i, status: 'needs_attention', reasons: ['stale_sync'] });
+  const markup = (n, expanded) => H.attentionMarkup(H.healthView({ data: { summary: { needs_attention: n }, connections: Array.from({ length: n }, (_, i) => conn(i)) } }), { expanded });
+
+  test('shows the first five, says "and N more" with a Show all button (control: five or fewer show all, no button)', () => {
+    const many = markup(13);
+    expect((many.match(/class="dc-attention-item"/g) || []).length).toBe(13);
+    expect((many.match(/class="dc-attention-item" hidden/g) || []).length).toBe(8);
     expect(many).toContain('13 connections need a look.');
-    expect(many).toContain('8 more are marked in the list below.');
-    const few = H.attentionMarkup(H.healthView({ data: { summary: { needs_attention: 5 }, connections: Array.from({ length: 5 }, (_, i) => conn(i)) } }));
-    expect((few.match(/dc-attention-item/g) || []).length).toBe(5);
-    expect(few).not.toContain('more');
+    expect(many).toContain('And 8 more.');
+    expect(many).toContain('data-dc-attention-toggle');
+    expect(many).toContain('>Show all 13</lex-btn>');
+    const few = markup(5);
+    expect((few.match(/class="dc-attention-item"/g) || []).length).toBe(5);
+    expect(few).not.toContain('hidden');
+    expect(few).not.toContain('data-dc-attention-toggle');
+  });
+
+  test('expanded shows every item and offers Show fewer', () => {
+    const all = markup(13, true);
+    expect(all).not.toContain(' hidden');
+    expect(all).toContain('>Show fewer</lex-btn>');
+    expect(all).not.toContain('And 8 more.');
+  });
+});
+
+describe('the reason on a row and in the viewer', () => {
+  test('rowAttention gives the reason text for a flagged source (control: healthy or unknown ids give null)', () => {
+    const view = H.healthView(HEALTH);
+    expect(H.rowAttention(view, ['clio', SOURCE_B]).reasonText).toBe('No successful sync in the last day.');
+    expect(H.rowAttention(view, [SOURCE_A]).reasonText).toBe('Not signed in. Sign in again to keep syncing. Some syncs failed today.');
+    expect(H.rowAttention(view, ['33333333-4444-4555-8666-777777777777'])).toBeNull();
+    expect(H.rowAttention(null, [SOURCE_A])).toBeNull();
+  });
+
+  test('every reason code has a next step, and the first reason picks it', () => {
+    Object.keys(H.REASON_COPY).forEach((code) => {
+      expect(H.nextStepText([code])).toMatch(/\.$/);
+    });
+    expect(H.nextStepText(['auth_expired', 'recent_failures'])).toBe(H.nextStepText(['auth_expired']));
+    expect(H.nextStepText([])).toBe('');
+    // A refused or failed sign-in asks the admin to sign in again.
+    expect(H.nextStepText(['auth_expired'])).toBe('Go to Configuration and sign in again.');
+  });
+
+  test('the viewer notice names the reason and the next step for a flagged source (control: healthy source shows nothing)', () => {
+    const view = H.healthView(HEALTH);
+    const notice = H.viewerNotice(view, SOURCE_A);
+    expect(notice.reason).toBe('Not signed in. Sign in again to keep syncing. Some syncs failed today.');
+    expect(notice.nextStep).toBe(H.nextStepText(['auth_expired']));
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>');
+    expect(html).toContain(notice.reason);
+    expect(html).toContain(notice.nextStep);
+    expect(H.viewerNotice(view, '33333333-4444-4555-8666-777777777777')).toBeNull();
+    expect(H.viewerNotice(view, '')).toBeNull();
+    expect(H.viewerNoticeMarkup(null)).toBe('');
+  });
+
+  test('viewer notice text is escaped', () => {
+    expect(H.viewerNoticeMarkup({ reason: '<b>x</b>', nextStep: '' })).not.toContain('<b>');
   });
 });
 
 describe('reason copy', () => {
   test('not signed in hides the no-sync reason it explains; other reasons stay (control: stale sync alone still shows)', () => {
-    expect(H.reasonList(['auth_expired', 'sync_disabled', 'stale_sync'])).toEqual(['Not signed in. Connect to keep syncing.', 'Syncing is turned off.']);
+    expect(H.reasonList(['auth_expired', 'sync_disabled', 'stale_sync'])).toEqual(['Not signed in. Sign in again to keep syncing.', 'Syncing is turned off.']);
     expect(H.reasonList(['stale_sync'])).toEqual(['No successful sync in the last day.']);
+  });
+});
+
+describe('connector viewer wiring', () => {
+  test('the viewer loads the health module, has the notice mount and asks for its own source', () => {
+    const html = read('integrations/connector-viewer.html');
+    expect(html).toContain('<script src="../js/shared/connector-health-view.js"></script>');
+    expect(html).toContain('<link rel="stylesheet" href="../css/connector-health-notice.css">');
+    expect(html).toContain('<div id="healthNotice" hidden></div>');
+    expect(html).toMatch(/view\.viewerNotice\(view\.healthView\(await Connectors\.getHealth\(\)\), state\.sourceId\)/);
+  });
+
+  // The Setup card read "35777 records synced" next to Records Synced 35,421.
+  // The card is the last sync's count and says so; the Setup message (from
+  // the backend summary) is the records stored now.
+  test('the Records Synced card says it is the last sync count', () => {
+    const html = read('integrations/connector-viewer.html');
+    expect(html).toContain("formatNumber(lastSync && (lastSync.records_processed || lastSync.records_fetched || 0))");
+    // The subtitle names only the last sync's count; the entity type count
+    // is not placed under it, where it would read as a last-sync figure.
+    expect(html).toContain("? 'Records the last sync processed'");
+    expect(html).not.toContain("['In the last sync', entityTypesText]");
+  });
+});
+
+// The backend says which sign-in failed (connector-health.model); the copy
+// follows the code. Only an OAuth grant failure asks for a new sign-in.
+describe('not signed in, by backend reason code', () => {
+  const H = require('../../src/js/shared/connector-health-view.js');
+
+  test.each([
+    ['auth_expired', 'Not signed in. Sign in again to keep syncing.', 'Go to Configuration and sign in again.', 'Sign in again'],
+    ['api_key_invalid', 'The API key is missing or was not accepted.', 'Go to Configuration and check the API key.', 'Check the API key'],
+    ['app_credentials_invalid', 'The app credentials for this connector need fixing. Signing in again will not help.',
+      'Contact support to fix the app credentials.', 'Open'],
+    ['credentials_invalid', 'The connection details are missing or were not accepted.',
+      'Go to Configuration and check the connection details.', 'Check the connection details'],
+    ['firm_app_credentials_invalid', 'Your OAuth app credentials for this connector were not accepted.',
+      'Fix the app credentials in Configuration, then sign in again.', 'Fix the app credentials'],
+    ['not_connected', 'This connection is not connected.', 'Go to Configuration and check the connection.', 'Check the connection'],
+    ['provider_unavailable', 'The provider was unavailable for several syncs, so syncing paused.',
+      'Run a sync from the Run tab once the provider is back.', 'Open']
+  ])('%s', (code, reason, step, action) => {
+    const view = H.healthView({ connections: [{ id: 'c-1', connector_id: 'x', name: 'X', status: 'needs_attention', reasons: [code, 'stale_sync'] }] });
+    expect(view.items[0].reasons[0]).toBe(reason);
+    expect(view.items[0].nextStep).toBe(step);
+    expect(view.items[0].action).toBe(action);
+    if (code !== 'provider_unavailable') {
+      // Not being signed in already explains the missing sync.
+      expect(view.items[0].reasons).toEqual([reason]);
+    }
   });
 });

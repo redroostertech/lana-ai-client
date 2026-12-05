@@ -21,7 +21,7 @@ const BOB = token({ userId: 'u-bob', organizationId: 'org-1' });
 function fakeWindow({ loaded = true } = {}) {
   const contents = new EventEmitter();
   contents.isLoading = () => !loaded;
-  contents.getURL = () => (loaded ? 'file:///app/public_html/dashboard.html' : '');
+  contents.getURL = () => (loaded ? 'lana-app://app/public_html/dashboard.html' : '');
   contents.finishLoad = () => { loaded = true; contents.emit('did-finish-load'); };
   return { webContents: contents, isDestroyed: () => false };
 }
@@ -33,7 +33,8 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function setup({ windows = [fakeWindow()], startGate = null, stopGate = null, restoreError = null, speechModels } = {}) {
+function setup({ windows = [fakeWindow()], startGate = null, stopGate = null, restoreError = null, speechModels, appearance, briefsTheme = 'system' } = {}) {
+  const nativeTheme = {};
   const app = new EventEmitter();
   Object.assign(app, { getPath: (name) => `/tmp/${name}`, isPackaged: false, quit: jest.fn() });
   const state = { token: ALICE, windows };
@@ -42,6 +43,8 @@ function setup({ windows = [fakeWindow()], startGate = null, stopGate = null, re
   const module = {
     startBriefsHost: jest.fn(async (options) => {
       if (startGate) await startGate;
+      // Briefs applies its own saved theme while it starts.
+      options.applyTheme(briefsTheme);
       const host = {
         options,
         added: [],
@@ -55,6 +58,8 @@ function setup({ windows = [fakeWindow()], startGate = null, stopGate = null, re
         focused: jest.fn(),
         blurred: jest.fn(),
         downloadModels: jest.fn(),
+        themes: [],
+        setTheme: jest.fn(async (theme) => { host.themes.push(theme); host.options.applyTheme(theme); }),
         restore: async () => {
           host.restored += 1;
           if (restoreError) throw restoreError;
@@ -74,7 +79,7 @@ function setup({ windows = [fakeWindow()], startGate = null, stopGate = null, re
     electron: {
       app,
       session: { defaultSession: {} },
-      protocol: {}, desktopCapturer: {}, systemPreferences: {}, shell: {}, dialog: {}, safeStorage: {}, nativeTheme: {}
+      protocol: {}, desktopCapturer: {}, systemPreferences: {}, shell: {}, dialog: {}, safeStorage: {}, nativeTheme
     },
     loadHost: () => module,
     distDir: '/app/briefs/dist',
@@ -85,9 +90,10 @@ function setup({ windows = [fakeWindow()], startGate = null, stopGate = null, re
     getWindows: () => state.windows,
     showWindow: jest.fn(),
     speechModels,
+    appearance,
     log
   });
-  return { briefs, app, state, hosts, module, log };
+  return { briefs, app, state, hosts, module, log, nativeTheme };
 }
 
 const enabled = { orgId: 'org', enabledApps: [{ id: 'lana-works' }, { id: 'lana-notes', label: 'LANA Briefs' }] };
@@ -95,6 +101,50 @@ const without = { orgId: 'org', enabledApps: [{ id: 'lana-works' }] };
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('LANA Briefs in the client', () => {
+  test('one appearance setting: Briefs\' saved theme at start is ignored, LANA\'s is pushed into Briefs, and later changes go both ways', async () => {
+    const listeners = [];
+    const appearance = {
+      value: 'dark',
+      hasSaved: () => true,
+      preference: () => appearance.value,
+      set: jest.fn((v) => { if (v === appearance.value) return; appearance.value = v; listeners.forEach((fn) => fn(v)); }),
+      subscribe: (fn) => { listeners.push(fn); return () => {}; }
+    };
+    const { briefs, hosts } = setup({ appearance });
+    await briefs.sync(enabled);
+    const [host] = hosts;
+    expect(appearance.set).not.toHaveBeenCalledWith('system'); // Briefs' own start value did not win
+    expect(host.themes).toEqual(['dark']);
+    appearance.set('light'); // changed in LANA's Settings
+    await flush();
+    expect(host.themes).toEqual(['dark', 'light']);
+    host.options.applyTheme('system'); // changed inside Briefs
+    expect(appearance.value).toBe('system');
+  });
+
+  test('without the appearance module Briefs still sets nativeTheme itself (control)', async () => {
+    const { briefs, hosts, nativeTheme } = setup({ briefsTheme: 'dark' });
+    await briefs.sync(enabled);
+    expect(hosts).toHaveLength(1);
+    expect(nativeTheme.themeSource).toBe('dark');
+  });
+
+  test('upgrade: with no saved appearance yet, Briefs\' saved theme seeds the app\'s setting', async () => {
+    const listeners = [];
+    const appearance = {
+      value: 'system',
+      saved: false,
+      hasSaved: () => appearance.saved,
+      preference: () => appearance.value,
+      set: jest.fn((v) => { appearance.saved = true; if (v === appearance.value) return; appearance.value = v; listeners.forEach((fn) => fn(v)); }),
+      subscribe: (fn) => { listeners.push(fn); return () => {}; }
+    };
+    const { briefs, hosts } = setup({ appearance, briefsTheme: 'dark' });
+    await briefs.sync(enabled);
+    expect(appearance.value).toBe('dark');
+    expect(hosts[0].themes).toEqual(['dark']);
+  });
+
   test('reads lana-notes from discovery as an object or a plain id; anything else is off (control)', () => {
     expect(isBriefsEnabled(enabled)).toBe(true);
     expect(isBriefsEnabled({ enabledApps: ['lana-notes'] })).toBe(true);
@@ -103,8 +153,9 @@ describe('LANA Briefs in the client', () => {
     expect(isBriefsEnabled(null)).toBe(false);
   });
 
-  test('trusts only the client\'s own file:// pages', () => {
-    expect(isClientPage('file:///Applications/LANA.app/Contents/Resources/app.asar/public_html/dashboard.html')).toBe(true);
+  test('trusts only the client\'s own pages (the app origin)', () => {
+    expect(isClientPage('lana-app://app/public_html/dashboard.html')).toBe(true);
+    expect(isClientPage('file:///Applications/LANA.app/Contents/Resources/app.asar/public_html/dashboard.html')).toBe(false);
     expect(isClientPage('https://evil.test/')).toBe(false);
     expect(isClientPage('')).toBe(false);
   });
@@ -236,7 +287,7 @@ describe('LANA Briefs in the client', () => {
       busy.webContents.isLoading = () => true;
       let mainFrame = true;
       busy.webContents.isLoadingMainFrame = () => mainFrame;
-      busy.webContents.getURL = () => 'file:///app/public_html/dashboard.html';
+      busy.webContents.getURL = () => 'lana-app://app/public_html/dashboard.html';
       const { briefs, hosts } = setup({ windows: [busy] });
       const started = briefs.sync(enabled);
       await jest.advanceTimersByTimeAsync(10);
@@ -369,5 +420,21 @@ describe('pages asking whether Briefs runs', () => {
     await wired.sync(null);
     expect(handlers['briefs:running']()).toBe(false);
     expect(briefs.isRunning()).toBe(false);
+  });
+});
+
+describe('pages that loaded before Briefs started', () => {
+  test('every open window is told when Briefs starts, so its tone player can switch on', async () => {
+    const sent = [];
+    const window = fakeWindow();
+    window.webContents.send = (channel) => sent.push(channel);
+    const app = new (require('events').EventEmitter)();
+    Object.assign(app, { getPath: (name) => `/tmp/${name}`, isPackaged: false, quit: jest.fn() });
+    const { createBriefs: make, STARTED_CHANNEL } = require('../../electron-briefs');
+    const module = { startBriefsHost: async () => ({ addWebContents() {}, focused() {}, blurred() {}, restore: async () => {}, stop: async () => {}, sessionChanged() {}, endSession: async () => {} }) };
+    const wired = make({ electron: { app, session: { defaultSession: {} } }, ipcMain: { handle() {} }, loadHost: () => module, distDir: '/d', engineBase: () => null, apiBase: () => 'http://e', getServer: () => null, getToken: () => ALICE, getWindows: () => [window], showWindow() {}, log: { info() {}, warn() {}, error() {} } });
+    expect(STARTED_CHANNEL).toBe('briefs:started');
+    await wired.sync(enabled);
+    expect(sent).toContain('briefs:started');
   });
 });

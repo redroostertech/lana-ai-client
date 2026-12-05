@@ -74,6 +74,53 @@ function normalizeOrgId(value) {
 }
 
 /**
+ * The org id of a lana-ai://connect/<org-id> link, or null. Any website can open
+ * that link, so the id must be exactly one path segment matching the org id
+ * pattern; it reaches the sign-in page as data (IPC), never as page script.
+ * @param {URL} urlObj
+ */
+function connectLinkOrgId(urlObj) {
+  const segments = String((urlObj && urlObj.pathname) || '').replace(/^\/+/, '').replace(/\/$/, '').split('/');
+  if (segments.length !== 1) {return null;}
+  let raw;
+  try {
+    raw = decodeURIComponent(segments[0]);
+  } catch (_) {
+    return null;
+  }
+  return normalizeOrgId(raw);
+}
+
+/**
+ * A connect link's org id, kept for the sign-in window the link opened until its page is
+ * ready to take it. Only the newest one, for PENDING_TTL_MS, only a valid org id, and only
+ * for that window: a take from any other window drops it, and so does clear() (sign-out).
+ */
+function createConnectOrgQueue({ now = () => Date.now(), ttlMs = PENDING_TTL_MS } = {}) {
+  let pending = null;
+  return {
+    offer(orgId, contentsId) {
+      const valid = normalizeOrgId(orgId);
+      pending = valid && contentsId !== undefined ? { orgId: valid, error: null, contentsId, at: now() } : null;
+    },
+    /** An invalid link: the sign-in page says so in its own error box (no modal). */
+    offerError(contentsId) {
+      pending = contentsId !== undefined ? { orgId: null, error: 'invalid_link', contentsId, at: now() } : null;
+    },
+    /** { orgId, error } for that window, once, or null. */
+    take(contentsId) {
+      const current = pending;
+      pending = null;
+      if (!current || current.contentsId !== contentsId || now() - current.at > ttlMs) return null;
+      return { orgId: current.orgId, error: current.error };
+    },
+    clear() {
+      pending = null;
+    }
+  };
+}
+
+/**
  * Parse and validate one app link. Only the contract's keys are accepted for
  * each action; anything else (an unknown key, a repeated key, a path, a value
  * of the wrong shape) rejects the whole link.
@@ -514,6 +561,8 @@ module.exports = {
   isAppLinkAction,
   normalizeDomain,
   normalizeOrgId,
+  connectLinkOrgId,
+  createConnectOrgQueue,
   discoveryTarget,
   parseAppLink,
   describeForLog,

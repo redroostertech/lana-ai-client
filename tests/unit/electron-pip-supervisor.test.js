@@ -8,7 +8,7 @@
 const path = require('path');
 const { EventEmitter } = require('events');
 const {
-  createPip, chatConfig, embeddingConfig, wantedServers, resolvePipBinary, threadsFor, engineEndpoints, DEFAULTS,
+  createPip, chatConfig, embeddingConfig, wantedServers, resolvePipBinary, threadsFor, engineEndpoints, PIP_RUNTIME_ID, DEFAULTS,
   versionProblem, MISSING_FILE_MESSAGE
 } = require('../../electron-pip-supervisor');
 
@@ -131,11 +131,24 @@ describe('settings from the plan', () => {
     expect(chatConfig({ modelPath: '/m/c.gguf', port: 1, contextTokens: 8192, parallel: 2, hardware: { platform: 'win32', accelerator: { backend: 'cuda' } } }).gpu_layers).toBe(99);
   });
 
-  test('embedding keeps the settings the server uses for nomic', () => {
+  // Two slots of 2048 each (2026-11-23; Pip's ctx is per slot): with one slot Pip's batch reserve admits no batch request.
+  test('embedding keeps the settings the server uses for nomic, with two slots', () => {
     expect(embeddingConfig({ modelPath: '/m/e.gguf', port: 8082, hardware: { cores: 12 } })).toEqual({
-      model: '/m/e.gguf', role: 'embed', alias: 'nomic-embed-text', host: '127.0.0.1', port: 8082, ctx: 2048, ubatch: 2048, parallel: 1,
-      threads: 4, queue_timeout: 20, embed_prefix_policy: 'none', embed_empty_input: 'refuse', embed_max_batch: 256
+      model: '/m/e.gguf', role: 'embed', alias: 'nomic-embed-text', host: '127.0.0.1', port: 8082, ctx: 2048, ubatch: 2048, parallel: 2,
+      threads: 4, queue_timeout: 20, embed_prefix_policy: 'none', embed_empty_input: 'refuse', embed_max_batch: 256,
+      gpu_layers: 0
     });
+  });
+
+  // GPU when the computer has one, as chat reads it; the processor otherwise (Michael, 2026-11-23).
+  test.each([
+    ['a Mac (Metal)', { platform: 'darwin', accelerator: { backend: 'metal' } }, 99],
+    ['Windows with NVIDIA (CUDA)', { platform: 'win32', accelerator: { backend: 'cuda' } }, 99],
+    ['Windows with AMD or Intel (Vulkan)', { platform: 'win32', accelerator: { backend: 'vulkan' } }, 99],
+    ['a computer with no graphics chip', { platform: 'win32', accelerator: { backend: 'cpu' } }, 0],
+    ['an unknown computer', {}, 0]
+  ])('embedding on %s: gpu_layers %i', (_label, hardware, layers) => {
+    expect(embeddingConfig({ modelPath: '/m/e.gguf', port: 8082, hardware }).gpu_layers).toBe(layers);
   });
 
   test('threads leave two for the computer, between 1 and 10', () => {
@@ -189,6 +202,14 @@ describe('this computer\'s speed settings (electron-pip-levers.js)', () => {
     expect(h.spawns[0].args).toEqual(['serve', '--config', CHAT]);
     expect(h.files[CHAT]).toMatchObject({ parallel: 2, kv_type: 'f16', gpu_inexact: true, batch_decode: 2, prefix_share_mb: 512, ctx_pool: 65536, ctx_chunk: 4096, ubatch: 2048, threads: 4, gpu_output: true });
     expect(h.files[CHAT]).not.toHaveProperty('adaptive_prefill');
+  });
+
+  test('the plan\'s shared-prompt budget reaches the settings file', async () => {
+    const h = harness({ accepts: NEW });
+    const r = metal(2);
+    r.plan.chat.prefixShareMb = 768;
+    await h.pip.apply(r, MODELS);
+    expect(h.files[CHAT]).toMatchObject({ parallel: 2, prefix_share_mb: 768 });
   });
 
   test('a true single slot: no batching settings and no --flash-attn', async () => {
@@ -667,10 +688,22 @@ describe('running the servers', () => {
 });
 
 test('what the engine is given: the addresses of the servers that answered, and the chat vocabulary', () => {
-  expect(engineEndpoints({ chat: 'http://127.0.0.1:8081', embedding: 'http://127.0.0.1:8082', chatModelFile: '/m/chat.gguf' })).toEqual({ LANA_ENGINE_CHAT_URL: 'http://127.0.0.1:8081', LANA_ENGINE_EMBEDDING_URL: 'http://127.0.0.1:8082', LANA_TOKENIZER_GGUF: '/m/chat.gguf' });
+  expect(engineEndpoints({ chat: 'http://127.0.0.1:8081', embedding: 'http://127.0.0.1:8082', chatModelFile: '/m/chat.gguf' })).toEqual({ LANA_ENGINE_CHAT_URL: 'http://127.0.0.1:8081', LANA_ENGINE_EMBEDDING_URL: 'http://127.0.0.1:8082', LANA_TOKENIZER_GGUF: '/m/chat.gguf', LLM_MODEL: 'chat', LLAMACPP_MAIN_RUNTIME_ID: 'pipcpp-local' });
   // The engine's queue runs as many calls as Pip has chat slots, background work at most one.
   expect(engineEndpoints({ chat: 'http://127.0.0.1:8081', embedding: null, chatModelFile: '/m/chat.gguf', chatSlots: 2 })).toMatchObject({ LLM_QUEUE_CONCURRENCY: '2', LLM_QUEUE_MAX_BACKGROUND_CONCURRENCY: '1' });
   expect(engineEndpoints({ chat: null, embedding: 'http://127.0.0.1:8082', chatSlots: 2 })).not.toHaveProperty('LLM_QUEUE_MAX_BACKGROUND_CONCURRENCY');
   expect(engineEndpoints({ chat: null, embedding: 'http://127.0.0.1:8082' })).toEqual({ LANA_ENGINE_EMBEDDING_URL: 'http://127.0.0.1:8082' });
   expect(engineEndpoints({ chat: null, embedding: null })).toEqual({});
+});
+
+// The engine shows a chat answer only when the model and runtime that wrote it are the ones it
+// expects (LANA-AI src/shared/llm/runtime-execution-identity.model.js). Pip answers as the model
+// file's name, so the engine is told that name and the runtime id; without them every answer was
+// withheld ("could not confirm which model wrote this answer").
+test('the engine is told the model Pip answers as (the file name) and the runtime id; none without a chat model', () => {
+  const out = engineEndpoints({ chat: 'http://127.0.0.1:8081', embedding: null, chatModelFile: '/Users/x/Library/Application Support/LQE/models/Qwen3.8-9B-Q4_K_M.gguf', chatSlots: 1 });
+  expect(out).toMatchObject({ LLM_MODEL: 'Qwen3.8-9B-Q4_K_M', LLAMACPP_MAIN_RUNTIME_ID: PIP_RUNTIME_ID });
+  expect(PIP_RUNTIME_ID).toMatch(/^\S+$/);
+  expect(engineEndpoints({ chat: 'http://127.0.0.1:8081', embedding: null })).not.toHaveProperty('LLM_MODEL');
+  expect(engineEndpoints({ chat: null, embedding: 'http://127.0.0.1:8082', chatModelFile: '/m/chat.gguf' })).not.toHaveProperty('LLAMACPP_MAIN_RUNTIME_ID');
 });

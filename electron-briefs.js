@@ -37,10 +37,15 @@ const path = require('path');
 const BRIEFS_APP_ID = 'lana-notes';
 // Must match RUNNING_CHANNEL in briefs/packages/host/src/preload/bridge.ts.
 const RUNNING_CHANNEL = 'briefs:running';
+// Must match STARTED_CHANNEL in briefs/packages/host/src/preload/bridge.ts.
+const STARTED_CHANNEL = 'briefs:started';
 // Must match AUDIO_SCHEME in briefs/packages/host/src/main/services/meetingAudio.ts
 // (tests/unit/electron-briefs.test.js checks). Registered before the app is ready without
 // loading the host, so Briefs costs nothing at launch while it is off.
 const BRIEFS_AUDIO_SCHEME = 'lana-audio';
+const { isAppUrl } = require('./electron-app-protocol');
+const { payloadBytes } = require('./electron-ipc-guard');
+const { RAW_IPC_LIMITS } = require('./electron-ipc-policy');
 
 function appId(item) {
   if (typeof item === 'string') return item.trim();
@@ -53,13 +58,9 @@ function isBriefsEnabled(server) {
   return Boolean(server && Array.isArray(server.enabledApps) && server.enabledApps.some((item) => appId(item) === BRIEFS_APP_ID));
 }
 
-/** The client's own pages are file:// pages (as the token store trusts them). */
+/** The client's own pages are on the app origin (as the token store trusts them). */
 function isClientPage(url) {
-  try {
-    return new URL(url).protocol === 'file:';
-  } catch (_) {
-    return false;
-  }
+  return isAppUrl(url);
 }
 
 /** The claims of a session token (read, not verified: LANA checks the token), or null. */
@@ -140,8 +141,12 @@ function isLoaded(window) {
  * @param {function} deps.getToken - () => the person's LANA session token, or null
  * @param {function} deps.getWindows - () => the open BrowserWindows
  * @param {object} [deps.ipcMain] - answers the pages' "is Briefs running" question
+ * @param {function} [deps.isAppUrl] - (url) => true for the app's own pages; the Briefs host answers only these
+ * @param {function} [deps.isTrustedOrigin] - (origin) => true for the app's own origin (permission checks)
+ * @param {{ decide: Function, restore: Function }} [deps.permissions] - the app's permission policy (electron-location.js)
  * @param {function} [deps.speechModels] - async () => the Briefs speech model ids first launch says to install
  * @param {function} [deps.createCaptureWindow] - () => a hidden BrowserWindow loading briefs/capture.html with the client preload
+ * @param {object} [deps.appearance] - electron-appearance.js: the one Light / Dark / System setting, kept in step with Briefs' own
  * @param {function} deps.showWindow
  * @param {object} deps.log - { info, warn, error }
  */
@@ -163,6 +168,27 @@ function createBriefs(deps) {
   // Pages ask whether Briefs runs before they switch its tone player on (always answered,
   // so pages without Briefs log nothing).
   if (deps.ipcMain) deps.ipcMain.handle(RUNNING_CHANNEL, () => host !== null);
+
+  // One appearance setting: a change in LANA's Settings is saved in Briefs' store too.
+  if (deps.appearance) deps.appearance.subscribe((preference) => syncBriefsTheme(host, preference));
+  function syncBriefsTheme(running, preference) {
+    if (running && typeof running.setTheme === 'function') {
+      Promise.resolve(running.setTheme(preference)).catch(() => log.warn('[briefs] could not save the appearance setting'));
+    }
+  }
+  /**
+   * Briefs asks to apply a theme: at its start (its saved value: LANA's setting wins and is
+   * pushed after, except on the first start after an upgrade, when LANA has no saved choice
+   * yet and Briefs' value becomes the app's), or a change made in Briefs (saved as the app's).
+   */
+  function applyBriefsTheme(theme) {
+    if (!deps.appearance) {
+      electron.nativeTheme.themeSource = theme;
+      return;
+    }
+    const seeding = typeof deps.appearance.hasSaved === 'function' && !deps.appearance.hasSaved();
+    if (host || seeding) deps.appearance.set(theme);
+  }
 
   // The hidden window that records while a recording is live (briefs/capture.html), so
   // capture keeps going when the visible window changes pages. Exists only while recording,
@@ -249,7 +275,12 @@ function createBriefs(deps) {
         createPrintWindow: (options) => new electron.BrowserWindow(options)
       },
       directory,
-      isTrustedURL: isClientPage,
+      // A page on lana-app://app/public_html/ (electron-ipc-guard.js, electron-app-protocol.js); the host also refuses frames inside a page (trustedTopFrame).
+      isTrustedURL: deps.isAppUrl || isClientPage,
+      ...(deps.isTrustedOrigin ? { isTrustedOrigin: deps.isTrustedOrigin } : {}),
+      ...(deps.permissions ? { permissions: deps.permissions } : {}),
+      // Size limits for its bridge and capture frames (electron-ipc-policy.js RAW_IPC_LIMITS).
+      ipcLimits: { measure: payloadBytes, ...RAW_IPC_LIMITS.briefs },
       engineBase: () => deps.engineBase(),
       session: () => sessionSnapshot(deps.getToken() || null, deps.apiBase(), deps.getServer()),
       // The one model catalog: Briefs downloads its speech models from the client's pinned list.
@@ -258,7 +289,7 @@ function createBriefs(deps) {
       bleHelper: bleHelperPath(),
       showWindow: deps.showWindow,
       quit: () => electron.app.quit(),
-      applyTheme: (theme) => { electron.nativeTheme.themeSource = theme; },
+      applyTheme: (theme) => applyBriefsTheme(theme),
       documentsPath: electron.app.getPath('documents'),
       exportAssets: {
         stylesheet: path.join(__dirname, 'public_html', 'css', 'briefs-export-print.css'),
@@ -269,7 +300,12 @@ function createBriefs(deps) {
     });
     host = started;
     hostKey = key;
+    if (deps.appearance) syncBriefsTheme(started, deps.appearance.preference());
     addOpenWindows();
+    // Pages that loaded before Briefs started switch their tone player on now.
+    for (const window of deps.getWindows()) {
+      if (!window.isDestroyed() && typeof window.webContents.send === 'function') window.webContents.send(STARTED_CHANNEL);
+    }
     try {
       // The host reads its saved session and opens the phone gateway once a page is there
       // to play the pairing tone and show prompts.
@@ -364,9 +400,12 @@ function createBriefs(deps) {
   };
 }
 
-/** Before the app is ready: the replay audio scheme must be registered early. Loads nothing of Briefs. */
-function registerBriefsSchemes(protocol) {
-  protocol.registerSchemesAsPrivileged([{ scheme: BRIEFS_AUDIO_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+/**
+ * Before the app is ready: the replay audio scheme must be registered early. Loads nothing of Briefs.
+ * Electron takes one registerSchemesAsPrivileged call, so the app's other schemes come in `others`.
+ */
+function registerBriefsSchemes(protocol, others = []) {
+  protocol.registerSchemesAsPrivileged([{ scheme: BRIEFS_AUDIO_SCHEME, privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }, ...others]);
 }
 
-module.exports = { RUNNING_CHANNEL, createBriefs, registerBriefsSchemes, isBriefsEnabled, isClientPage, personKey, personOf, sessionSnapshot, BRIEFS_APP_ID, BRIEFS_AUDIO_SCHEME };
+module.exports = { RUNNING_CHANNEL, STARTED_CHANNEL, createBriefs, registerBriefsSchemes, isBriefsEnabled, isClientPage, personKey, personOf, sessionSnapshot, BRIEFS_APP_ID, BRIEFS_AUDIO_SCHEME };

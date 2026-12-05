@@ -1264,7 +1264,7 @@ button.atd-banner-action {
 
 .atd-journey-pulse {
   display: grid;
-  grid-template-columns: 10px minmax(0, auto);
+  grid-template-columns: auto minmax(0, auto);
   gap: 10px;
   align-items: center;
   min-width: 130px;
@@ -1274,26 +1274,10 @@ button.atd-banner-action {
   background: rgba(255, 255, 255, 0.055);
 }
 
-.atd-journey-pulse > span {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #78d4aa;
-  box-shadow: 0 0 0 5px rgba(120, 212, 170, 0.1);
-}
-
-.atd-journey-pulse--working > span {
-  animation: atd-pulse 1.8s ease-in-out infinite;
-}
-
-.atd-journey-pulse--review > span {
-  background: #e9b965;
-  box-shadow: 0 0 0 5px rgba(233, 185, 101, 0.1);
-}
-
-.atd-journey-pulse--attention > span {
-  background: #e98080;
-  box-shadow: 0 0 0 5px rgba(233, 128, 128, 0.1);
+/* The live ring of the shared status mark is a lighter success token here:
+   the default green ring is faint on this dark green panel. */
+.atd-journey-pulse .lex-run-status--running .lex-run-status__mark::after {
+  border-color: var(--lex-color-success-100);
 }
 
 .atd-journey-pulse small,
@@ -1396,11 +1380,6 @@ button.atd-banner-action {
   border-color: #df7b7b;
   color: #ffc0c0;
   box-shadow: 0 0 0 4px rgba(223, 123, 123, 0.09);
-}
-
-@keyframes atd-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.55; transform: scale(0.82); }
 }
 
 /* Input is an explicit run interruption, parallel to approval. */
@@ -1706,6 +1685,27 @@ button.atd-banner-action {
   line-height: 1.55;
 }
 
+/* A Document Reviewer flag: suggested wording for the attorney, not an edit. */
+.atd-outcome-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 15px 16px 0;
+}
+
+.atd-outcome-flag p {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.55;
+}
+
+.atd-outcome-compare--flag > div,
+.atd-outcome-compare--flag > div:last-child {
+  background: var(--lex-bg-secondary);
+}
+
 .atd-outcome-automation {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr);
@@ -1795,8 +1795,3 @@ button.atd-banner-action {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .atd-journey-pulse--working > span {
-    animation: none;
-  }
-}

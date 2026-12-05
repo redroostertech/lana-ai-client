@@ -1104,6 +1104,7 @@
     _openDrawer() {
       if (this._drawerEl) {
         this._drawerEl.setAttribute('open', 'true');
+        if (this._drawerEl.expanded) this._foldSecondaryLists();
         return;
       }
 
@@ -1125,6 +1126,17 @@
       drawer.addEventListener('lex-close', function () {
         self.hide();
       });
+      // Full screen gives the conversation the height: the thread list and
+      // the Chat documents box fold to their headers, which still open them.
+      drawer.addEventListener('lex-expand-change', function (e) {
+        if (e && e.detail && e.detail.expanded) self._foldSecondaryLists();
+      });
+    }
+
+    _foldSecondaryLists() {
+      if (this._threadsEl && typeof this._threadsEl.setCollapsed === 'function') this._threadsEl.setCollapsed(true);
+      var docs = this._chatEl && this._chatEl.querySelector('lex-chat-documents');
+      if (docs && typeof docs.setCollapsed === 'function') docs.setCollapsed(true);
     }
 
     _closeDrawer() {

@@ -92,6 +92,24 @@ describe('lex-lana-dock full screen', () => {
     expect(page.inert).toBe(false);
   });
 
+  test('entering full screen folds RECENTS so the conversation gets the height', () => {
+    jest.useFakeTimers();
+    try {
+      const { dock } = loadDock();
+      dock._collapsed = false;
+      const threads = { setCollapsed: jest.fn() };
+      dock._panelEl = { _threadsEl: threads };
+
+      dock.toggleFullscreen();
+      jest.runOnlyPendingTimers();
+
+      // lex-chat-threads owns its fold (setCollapsed); the dock only asks.
+      expect(threads.setCollapsed).toHaveBeenCalledWith(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('navigating exits full screen', () => {
     const { dock } = loadDock();
     dock._collapsed = false;

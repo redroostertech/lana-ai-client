@@ -43,7 +43,8 @@ describe('Share popover phone rows', () => {
 
   test('marks a phone holding the meeting as Sent, with when it last synced', () => {
     const at = '2026-11-02T15:30:00.000Z';
-    const expected = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+    // The app's moment format, in the person's zone (none here: UTC).
+    const expected = 'Mon, Nov 2, 2026 3:30 PM UTC';
     expect(B.phoneRow(phone({ shared: true, lastSyncedAt: at }))).toEqual({ title: "Mike's iPhone", status: `Last synced ${expected}`, action: 'sent' });
     expect(B.phoneRow(phone({ shared: true }))).toEqual({ title: "Mike's iPhone", status: 'Shared', action: 'sent' });
     expect(B.phoneRow(phone({ shared: true, lastSyncedAt: 'not a date' })).status).toBe('Shared');
@@ -72,5 +73,16 @@ describe('Needs review', () => {
     expect(B.mergeStart({ desktop: 'Mine', phone: 'Theirs' })).toBe('Mine');
     expect(B.mergeStart({ desktop: null, phone: 'Theirs' })).toBe('Theirs');
     expect(B.mergeStart({ desktop: null, phone: null })).toBe('');
+  });
+});
+
+describe('a meeting that went to the phone without audio', () => {
+  const B2 = require('../../../src/js/briefs/briefs-share');
+  test('the phone row says so in one plain line, only when it holds the meeting', () => {
+    const phone = { id: 'p1', name: 'Dana phone', shared: true, queued: false, declinedAt: null, snoozedAt: null, lastSyncedAt: '2026-11-15T10:00:00Z', audioWithheld: true };
+    expect(B2.phoneRow(phone).note).toBe('This meeting went to Dana phone without audio because LANA could not take the set-aside parts out.');
+    expect(B2.phoneRow({ ...phone, audioWithheld: false }).note).toBeUndefined();
+    expect(B2.phoneRow({ ...phone, queued: true }).note).toBeUndefined();
+    expect(B2.phoneRow({ ...phone, name: '' }).note).toBe('This meeting went to your phone without audio because LANA could not take the set-aside parts out.');
   });
 });

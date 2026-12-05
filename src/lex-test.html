@@ -6,6 +6,7 @@
   <title>Lex UI — Component Library</title>
 
     <!-- Tailwind (existing loader) -->
+    <script src="js/lex/lex.theme.js"></script>
     <link rel="stylesheet" href="css/tailwind-output.css">
   <script src="js/tailwind-loader.js"></script>
 
@@ -164,6 +165,8 @@
     /* First panel after tabs — no top radius since tabs have it */
     .code-block:has(.code-tabs) pre { border-radius: 0 0 8px 8px; }
   </style>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -3764,6 +3767,8 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);
   <script src="js/lex/components/foundation/lex-action-menu.js"></script>
 
   <!-- AI Blocks -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
   <script src="js/lex/blocks/text.block.js"></script>
   <script src="js/lex/blocks/metric-card.block.js"></script>
   <script src="js/lex/blocks/metric-grid.block.js"></script>
@@ -3804,6 +3809,7 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);
   <script src="js/lex/chat/lex-chat.js"></script>
   <script src="js/lex/chat/lex-chat.index.js"></script>
 
+  <script src="js/shared/dom-actions.js"></script>
   <script>
     // =====================================================================
     // Sidebar + Topbar initialization
@@ -3851,14 +3857,14 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);
               { id: 'new-chat', label: 'New Chat', isButton: true, onClick: 'openLanaDockNewChat', variant: 'create-chat' },
               { id: 'dashboard', label: 'Dashboard', icon: 'home', href: 'index.html' },
               { id: 'lex-ui', label: 'Lex UI', icon: 'flask-conical', href: 'lex-test.html' },
-              { id: 'matters', label: 'Matters', icon: 'archive', href: 'matters.html' },
+              { id: 'matters', label: 'Matters', icon: 'archive', href: 'workspaces.html' },
               { id: 'library', label: 'Library', icon: 'folder', href: 'drive.html' }
             ]
           },
           {
             id: 'tools',
             items: [
-              { id: 'reports', label: 'Reports', icon: 'bar-chart-2', href: 'insights/module-execution.html' }
+              { id: 'reports', label: 'Reports', icon: 'bar-chart-2', href: 'admin/reports-list.html' }
             ]
           },
           {
@@ -4212,7 +4218,7 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);
       function renderIconGrid(filter) {
         const names = filter ? Lex.Icons.find(filter) : Lex.Icons.list();
         grid.innerHTML = names.map(name => `
-          <div class="flex flex-col items-center gap-1 p-2 rounded-lg lex-hover-bg cursor-pointer transition-colors" title="${name}" onclick="copyIconName('${name}', this)">
+          <div class="flex flex-col items-center gap-1 p-2 rounded-lg lex-hover-bg cursor-pointer transition-colors" title="${name}"${LanaDomActions.on('click', 'copyIconName', [String(name), LanaDomActions.ELEMENT])}>
             <span class="lex-text-primary">${Lex.Icons.get(name)}</span>
             <span class="text-[10px] lex-text-tertiary truncate w-full text-center">${name}</span>
           </div>
@@ -4618,14 +4624,14 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);
       wrapper.innerHTML = `
         <div class="demo-label">
           ${demo.label}
-          <span class="code-toggle" onclick="toggleCode(this)"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg> Code</span>
+          <span class="code-toggle"${LanaDomActions.on('click', 'toggleCode', [LanaDomActions.ELEMENT])}><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg> Code</span>
         </div>
         <div class="ai-block-render"></div>
         <div class="code-block">
           <div class="code-label">JSON (structured output from LLM)</div>
-          <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button>${escapeForPre(demo.code)}</pre>
+          <pre><button class="copy-btn"${LanaDomActions.on('click', 'copyCode', [LanaDomActions.ELEMENT])}>Copy</button>${escapeForPre(demo.code)}</pre>
           <div class="code-label" style="margin-top: 12px;">JavaScript (rendering)</div>
-          <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><span class="comment">// Render a single block</span>
+          <pre><button class="copy-btn"${LanaDomActions.on('click', 'copyCode', [LanaDomActions.ELEMENT])}>Copy</button><span class="comment">// Render a single block</span>
 Lex.BlockRenderer.<span class="fn">renderOne</span>(container, ${escapeForPre(JSON.stringify(demo.block, null, 2).substring(0, 60))}...);
 
 <span class="comment">// Or render an array of blocks</span>
@@ -4641,7 +4647,7 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);</pre>
     });
 
     function escapeForPre(text) {
-      return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return Lex.escapeHtml(text);
     }
 
     // --- Display generated system prompt ---
@@ -4849,6 +4855,13 @@ Lex.Orchestrator.<span class="fn">handleSSEBlock</span>(data, container);</pre>
     console.log('  // Chat components:');
     console.log('  document.getElementById("demo-chat").send("Hello!")');
     console.log('  document.getElementById("demo-activity").show("Working...", "tool")');
+
+    // Actions named by this page's markup (js/shared/dom-actions.js).
+    LanaDomActions.registerGlobals([
+      'copyCode',
+      'copyIconName',
+      'toggleCode'
+    ]);
   </script>
 
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>

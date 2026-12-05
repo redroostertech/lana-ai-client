@@ -8,6 +8,7 @@
  */
 
 const fs = require('fs');
+const { actionCalls } = require('./helpers/dom-action-calls');
 const path = require('path');
 
 const SRC = path.join(__dirname, '..', '..', 'src');
@@ -132,7 +133,7 @@ describe('LanaConnectorTable renderers', () => {
     expect(renderers.created_at('')).toContain('—');
     const created = renderers.created_at('2026-10-20T19:16:00Z');
     expect(created).toContain('datetime="2026-10-20T19:16:00Z"');
-    expect(created).toContain('10/20/2026 3:16 PM');
+    expect(created).toContain('Tue, Oct 20, 2026 3:16 PM EDT');
   });
 
   test('pin and actions cells', () => {
@@ -141,6 +142,63 @@ describe('LanaConnectorTable renderers', () => {
     expect(pin).toContain('aria-pressed="true"');
     expect(renderers.pin(undefined, { ...row, pinned: 'no' })).toContain('aria-pressed="false"');
     expect(renderers.actions(undefined, row)).toContain('<lex-btn data-x="gmail">Open</lex-btn>');
+  });
+});
+
+describe('LanaConnectorTable.statusBadge: one badge per row', () => {
+  const T = baseWindow().LanaConnectorTable;
+  const statuses = {
+    connected: { label: 'Connected', color: 'green' },
+    needs_attention: { label: 'Needs attention', color: 'yellow' },
+    not_connected: { label: 'Not connected', color: 'gray' },
+    disconnected: { label: 'Disconnected', color: 'red' },
+    coming_soon: { label: 'Coming soon', color: 'yellow' }
+  };
+  const REASON = 'The last sync failed.';
+  const badge = (status, flagged) => T.statusBadge(statuses, { status, needs_attention: flagged ? 'yes' : 'no', attention_reason: flagged ? REASON : '' });
+
+  test('connected and healthy: Connected only', () => {
+    expect(badge('connected', false)).toEqual({ label: 'Connected', color: 'green', reason: '' });
+  });
+
+  test('needs attention: its own badge, in yellow, with the reason', () => {
+    expect(badge('needs_attention', true)).toEqual({ label: 'Needs attention', color: 'yellow', reason: REASON });
+  });
+
+  test('a connected row is only ever Connected; the flag lives in its status', () => {
+    expect(badge('connected', true)).toEqual({ label: 'Connected', color: 'green', reason: '' });
+  });
+
+  test('not connected states keep their own badge even when flagged', () => {
+    expect(badge('disconnected', true)).toEqual({ label: 'Disconnected', color: 'red', reason: '' });
+    expect(badge('not_connected', true)).toEqual({ label: 'Not connected', color: 'gray', reason: '' });
+  });
+
+  test('other single states stay as they are (coming soon, error, syncing)', () => {
+    expect(badge('coming_soon', true)).toEqual({ label: 'Coming soon', color: 'yellow', reason: '' });
+    expect(badge('error', true)).toEqual({ label: 'Error', color: 'gray', reason: '' });
+    expect(badge('syncing', false)).toEqual({ label: 'Syncing', color: 'gray', reason: '' });
+  });
+
+  test('a flagged row without reason text falls back to plain copy', () => {
+    expect(T.statusBadge(statuses, { status: 'needs_attention', needs_attention: 'yes' }).reason).toBe('Something needs a look.');
+  });
+
+  test('no status: no badge', () => {
+    expect(T.statusBadge(statuses, { status: '' })).toBeNull();
+  });
+
+  test('the cell renders exactly one badge in every state', () => {
+    const render = T.cellRenderers({ statuses }).status;
+    ['connected', 'needs_attention', 'not_connected', 'disconnected', 'coming_soon', 'error'].forEach((status) => {
+      [true, false].forEach((flagged) => {
+        const html = render(status, { status, needs_attention: flagged ? 'yes' : 'no', attention_reason: REASON });
+        expect((html.match(/<lex-badge/g) || []).length).toBe(1);
+      });
+    });
+    const flaggedHtml = render('needs_attention', { status: 'needs_attention', needs_attention: 'yes', attention_reason: 'A "quoted" <reason>' });
+    expect(flaggedHtml).toContain('title="A &quot;quoted&quot; &lt;reason&gt;"');
+    expect(flaggedHtml).toContain('<span class="connector-table-sr-only">A &quot;quoted&quot; &lt;reason&gt;</span>');
   });
 });
 
@@ -296,6 +354,7 @@ describe('Data Connectors row mapping', () => {
     win.addEventListener = () => {};
     win.Lex.Toast = { error: () => {}, warning: () => {} };
     // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
     new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', read('js/data_connectors.js'))(
       win, doc, win.ConnectorRegistry, {}, {}, win.Lex
     );
@@ -324,17 +383,27 @@ describe('Data Connectors row mapping', () => {
     const page = loadPage();
     const connected = page.mapConnectorRow({ id: 'src-1', connector_id: 'gmail', name: 'Gmail', status: 'connected' }, [], []);
     const html = page.connectorActionsCell(connected);
-    expect(html).toContain("openConnectorManage('src-1')");
-    expect(html).toContain("showConnectorDetails('src-1', event)");
-    expect(html).toContain("openConnectorUpdateModal('src-1', event)");
+    expect(actionCalls(html)).toContain("openConnectorManage('src-1')");
+    expect(actionCalls(html)).toContain("showConnectorDetails('src-1', event)");
+    expect(actionCalls(html)).toContain("openConnectorUpdateModal('src-1', event)");
 
     const notConnected = page.mapConnectorRow({ id: 'leadly', name: 'Leadly' }, [], []);
-    expect(page.connectorActionsCell(notConnected)).toContain("installConnector('leadly', event)");
+    expect(actionCalls(page.connectorActionsCell(notConnected))).toContain("installConnector('leadly', event)");
 
     const soon = page.mapConnectorRow({ id: 'x', name: 'X', status: 'coming_soon' }, [], []);
     const soonHtml = page.connectorActionsCell(soon);
     expect(soonHtml).toContain('View details');
     expect(soonHtml).not.toContain('installConnector');
+  });
+
+  test('the Status filter offers Needs attention, right after Connected', () => {
+    const page = loadPage();
+    expect(page.CONNECTOR_STATUSES.needs_attention).toEqual({ label: 'Needs attention', color: 'yellow' });
+    const options = baseWindow().LanaConnectorTable.columnFilterOptions([], page.CONNECTOR_STATUSES).status.options;
+    expect(options.slice(0, 2)).toEqual([
+      { value: 'connected', label: 'Connected' },
+      { value: 'needs_attention', label: 'Needs attention' }
+    ]);
   });
 
   test('status vocabulary labels are capitalised', () => {

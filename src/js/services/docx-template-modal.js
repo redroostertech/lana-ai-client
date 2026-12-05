@@ -53,6 +53,16 @@
     else btn.textContent = label;
   }
 
+  // Preview frame for a fetched file. sandbox is from LanaPreviewFrame:
+  // null only for a PDF blob (Chromium's viewer blanks inside a sandbox).
+  function _previewFrame(src, sandbox) {
+    var frame = document.createElement('iframe');
+    if (sandbox !== null) frame.setAttribute('sandbox', sandbox);
+    frame.style.cssText = 'width:100%;height:100%;border:none;';
+    frame.src = src;
+    return frame;
+  }
+
   function _escapeHtml(text) {
     if (!text) return '';
     var str = String(text);
@@ -329,7 +339,9 @@
       fetch(api.baseUrl + '/api/v1/storage/files/' + encodeURIComponent(self.state.docId) + '/download', {
         headers: { 'Authorization': 'Bearer ' + api.token }
       }).then(function(r) { return r.blob(); }).then(function(blob) {
-        viewer.innerHTML = '<iframe src="' + URL.createObjectURL(blob) + '#toolbar=0" style="width:100%;height:100%;border:none;"></iframe>';
+        // Retyped as PDF so a .pdf name on HTML or SVG bytes cannot run script.
+        viewer.innerHTML = '';
+        viewer.appendChild(_previewFrame(URL.createObjectURL(window.LanaPreviewFrame.pdfBlob(blob)) + '#toolbar=0', null));
       }).catch(function() {
         viewer.innerHTML = '<div class="flex items-center justify-center h-full text-sm text-red-400">Failed to load preview</div>';
       });
@@ -374,7 +386,7 @@
           var pageDiv = document.createElement('div');
           pageDiv.className = 'dtm-pdf-page';
           pageDiv.setAttribute('data-page-index', pageNum - 1);
-          pageDiv.style.cssText = 'position:relative;margin:0 auto 16px auto;background:white;box-shadow:0 2px 8px rgba(0,0,0,0.12);width:' + viewport.width + 'px;height:' + viewport.height + 'px;';
+          pageDiv.style.cssText = 'position:relative;margin:0 auto 16px auto;background:var(--lex-paper-bg);box-shadow:0 2px 8px rgba(0,0,0,0.12);width:' + viewport.width + 'px;height:' + viewport.height + 'px;';
 
           // Canvas
           var canvas = document.createElement('canvas');
@@ -718,17 +730,17 @@
     // Build overlay
     var overlay = document.createElement('div');
     overlay.id = 'dtm-template-preview-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;';
+    overlay.className = 'dtm-preview-overlay';
     overlay.innerHTML =
-      '<div style="background:white;border-radius:12px;width:90%;max-width:900px;height:85vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);">' +
-        '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #e5e7eb;">' +
-          '<span style="font-size:14px;font-weight:600;color:#111827;">' + _escapeHtml(docName) + '</span>' +
-          '<button id="dtm-preview-close" style="padding:4px;border-radius:6px;border:none;background:none;cursor:pointer;color:#6b7280;" title="Close">' +
+      '<div class="dtm-preview-dialog">' +
+        '<div class="dtm-preview-header">' +
+          '<span class="dtm-preview-title">' + _escapeHtml(docName) + '</span>' +
+          '<button id="dtm-preview-close" class="dtm-preview-close" title="Close">' +
             '<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>' +
           '</button>' +
         '</div>' +
-        '<div id="dtm-preview-body" style="flex:1;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#f9fafb;">' +
-          '<div style="color:#9ca3af;font-size:14px;">Loading preview...</div>' +
+        '<div id="dtm-preview-body" class="dtm-preview-body">' +
+          '<div class="dtm-preview-loading">Loading preview...</div>' +
         '</div>' +
       '</div>';
 
@@ -747,15 +759,29 @@
       headers: { 'Authorization': 'Bearer ' + api.token }
     })
     .then(function (resp) {
-      if (!resp.ok) throw new Error('Failed to load file');
+      if (!resp.ok) {
+        return window.LanaFileContentErrors.failureMessage(resp, 'Failed to load file').then(function (message) {
+          throw new Error(message);
+        });
+      }
       return resp.blob();
     })
     .then(function (blob) {
-      var blobUrl = URL.createObjectURL(blob);
-      previewBody.innerHTML = '<iframe src="' + blobUrl + '" style="width:100%;height:100%;border:none;"></iframe>';
+      // A PDF shows in Chromium's viewer (unsandboxed, retyped as PDF). Any
+      // other template (DOCX, or HTML/SVG bytes) is sandboxed with no script;
+      // downloads stay allowed so a DOCX still offers to save as before.
+      var Policy = window.LanaPreviewFrame;
+      var pdf = Policy.isPdf(blob.type, docName);
+      var blobUrl = URL.createObjectURL(pdf ? Policy.pdfBlob(blob) : blob);
+      previewBody.innerHTML = '';
+      previewBody.appendChild(_previewFrame(blobUrl, Policy.sandboxFor({
+        source: 'blob',
+        contentType: pdf ? 'application/pdf' : blob.type,
+        allowDownloads: true
+      })));
     })
     .catch(function (err) {
-      previewBody.innerHTML = '<div style="color:#ef4444;font-size:14px;">Failed to load preview: ' + _escapeHtml(err.message) + '</div>';
+      previewBody.innerHTML = '<div class="dtm-preview-error">Failed to load preview: ' + _escapeHtml(err.message) + '</div>';
     });
   };
 
@@ -1819,12 +1845,23 @@
         body: JSON.stringify({ is_template: isTemplate })
       });
 
-      var result = await response.json();
+      var result = await response.json().catch(function () { return {}; });
       if (!response.ok) {
-        throw new Error(result.error || result.message || 'Failed to update template flag');
+        // Error bodies are { error: { code, message, details } }; words come
+        // from js/shared/engagement-letters.js when it is loaded.
+        var failure = new Error((result.error && result.error.message) || result.message
+          || (typeof result.error === 'string' ? result.error : '') || 'Failed to update template flag');
+        failure.status = response.status;
+        failure.data = result;
+        failure.code = result.error && result.error.code;
+        if (window.LanaEngagementLetters) failure.message = window.LanaEngagementLetters.errorText(failure);
+        throw failure;
       }
 
       var data = result.data || result;
+      // Saved, but contact fill can't use some {{ }} tags: say so.
+      var fillNotice = isTemplate && window.LanaEngagementLetters ? window.LanaEngagementLetters.contactFillNotice(data) : '';
+      if (fillNotice && callbacks.onNotice) callbacks.onNotice(fillNotice);
 
       if (isTemplate) {
         var phCount = (data.placeholders || []).length;
@@ -1833,14 +1870,14 @@
         if (phCount > 0) parts.push(phCount + ' placeholder' + (phCount !== 1 ? 's' : ''));
         if (blankCount > 0) parts.push(blankCount + ' blank field' + (blankCount !== 1 ? 's' : ''));
         var msg = parts.length > 0 ? 'Marked as template (' + parts.join(', ') + ' found)' : 'Marked as template (no fields detected)';
-        onSuccess(msg);
+        onSuccess(fillNotice && !callbacks.onNotice ? msg + '. ' + fillNotice : msg);
       } else {
         onSuccess('Template flag removed');
       }
 
       return data;
     } catch (error) {
-      onError('Template update failed: ' + error.message);
+      onError(error && error.code ? error.message : 'Template update failed: ' + error.message);
       throw error;
     }
   };

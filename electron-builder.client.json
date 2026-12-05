@@ -1,6 +1,6 @@
 {
   "appId": "com.redroostertech.lana-ai-client",
-  "productName": "Lana AI Client",
+  "productName": "LANA AI",
   "copyright": "Copyright © 2026 RedRooster Technologies Inc.",
   "directories": {
     "output": "dist",
@@ -105,7 +105,7 @@
       "Contents/Resources/redactor/lana-redactor/lana-redactor",
       "Contents/Resources/pip/lqe",
       "Contents/Resources/engine/node_modules/bare-fs/prebuilds/darwin-arm64/bare-fs.bare",
-      "Contents/Resources/engine/node_modules/bare-path/prebuilds/darwin-arm64/bare-path.bare",
+      "Contents/Resources/engine/node_modules/bare-os/prebuilds/darwin-arm64/bare-os.bare",
       "Contents/Resources/engine/node_modules/bare-url/prebuilds/darwin-arm64/bare-url.bare",
       "Contents/Resources/engine/node_modules/bcrypt/prebuilds/darwin-arm64/bcrypt.node",
       "Contents/Resources/engine/node_modules/bare-fs/prebuilds/darwin-x64/bare-fs.bare",
@@ -233,7 +233,7 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "Lana AI Client",
+    "shortcutName": "LANA AI",
     "artifactName": "LanaAI--genesis--${version}-setup.${ext}"
   },
   "dmg": {
@@ -254,6 +254,6 @@
       "width": 540,
       "height": 400
     },
-    "title": "Lana AI Client ${version}"
+    "title": "LANA AI ${version}"
   }
 }

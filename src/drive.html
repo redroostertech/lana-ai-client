@@ -6,6 +6,7 @@
   <title>Library - LanaAI</title>
 
   <!-- CSS + Tailwind in head - behavioral scripts at end of body -->
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/tailwind-output.css">
@@ -15,6 +16,8 @@
   <script src="js/tailwind-loader.js"></script>
 
   <link rel="stylesheet" href="css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -274,7 +277,7 @@
     </lex-modal>
 
     <!-- Delete Matter Confirmation Modal -->
-    <lex-modal id="deleteMatterConfirmModal" heading="Delete Folder" size="md" variant="danger" hide-actions="true"
+    <lex-modal id="deleteMatterConfirmModal" heading="Delete Folder" size="md" variant="danger" hide-actions="true" expandable="false"
       footer-content='<lex-btn onclick="closeDeleteMatterConfirmModal()" variant="secondary">Cancel</lex-btn><lex-btn id="confirmDeleteMatterBtn" onclick="confirmDeleteMatter()" variant="danger">Delete Folder</lex-btn>'>
       <div>
         <div class="flex items-start gap-3 mb-4">
@@ -373,10 +376,13 @@
   <script src="js/library/org-knowledge-scope.js"></script>
 
   <!-- Page controller (MUST be last before auth-guard) -->
+  <script src="js/shared/dom-actions.js"></script>
   <script src="js/drive.js"></script>
 
   <lex-lana-dock page-scope="dashboard" context-type="full_chat" placeholder="Ask LANA anything..." thread-title="LANA Chat"></lex-lana-dock>
   <!-- LANA dock (IDE-style docked chat panel) -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>

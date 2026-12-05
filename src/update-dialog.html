@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Lana AI — Update</title>
+  <script src="js/lex/lex.theme.js"></script>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -355,6 +356,8 @@
       animation: shimmer 1.5s infinite;
     }
   </style>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
 </head>
 <body>
   <div class="dialog">
@@ -475,7 +478,7 @@
       const url = getDirectDownloadUrl();
       if (window.electronAPI) {
         // Open in system browser which will trigger the download
-        window.electronAPI.invoke('open-external-url', url);
+        window.electronAPI.openExternal(url);
       }
     }
 
@@ -511,7 +514,7 @@
     // Send response back to main process
     function respond(choice) {
       if (window.electronAPI) {
-        window.electronAPI.send('update-dialog-response', choice);
+        window.electronAPI.updateDialog.respond(choice);
       }
     }
 

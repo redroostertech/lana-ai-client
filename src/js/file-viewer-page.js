@@ -30,6 +30,10 @@
     citationPage: 1,
     currentFile: null,
     referrerPage: null,
+    // Files uploaded together ([{ id, name }]), for the live panel's strip.
+    uploads: [],
+    // The plain PDF view's blob URL, so a page tile can open it at a page.
+    pdfObjectUrl: null,
     matterReturnRoute: '',
     metadataMode: 'view',
     metadataChanged: false,
@@ -1073,6 +1077,10 @@
     var script = document.createElement('script');
     script.id = 'lana-editor-import-map';
     script.type = 'importmap';
+    // The page CSP runs only script that carries this page's nonce
+    // (electron-app-protocol.js puts it on the page's own <script> tags).
+    var nonceSource = document.querySelector('script[nonce]');
+    if (nonceSource && nonceSource.nonce) script.nonce = nonceSource.nonce;
     script.textContent = JSON.stringify({
       imports: {
         '@lana/ooxml-kernel/browser': baseUrl + '/kernel/browser.js',
@@ -1185,18 +1193,23 @@
     if (response.ok) return;
 
     var detail = '';
+    var text = '';
     try {
-      var text = await response.text();
+      text = await response.text();
       if (text) {
         detail = ': ' + text.substring(0, 180);
       }
     } catch (_) {}
 
-    throw new Error(fallbackMessage + ' (' + response.status + ' ' + response.statusText + ')' + detail);
+    var error = new Error(fallbackMessage + ' (' + response.status + ' ' + response.statusText + ')' + detail);
+    error.status = response.status;
+    // The server's stable code (FILE_CONTENT_MISSING for a stored file that is gone).
+    error.code = window.LanaFileContentErrors.codeFromBody(text);
+    throw error;
   }
 
   function formatDocumentType(type) {
-    return window.LanaDocumentTypes ? window.LanaDocumentTypes.documentTypeLabel(type) : (type || null);
+    return window.LanaDocumentTypeNames ? window.LanaDocumentTypeNames.documentTypeLabel(type) : (type || null);
   }
 
   function isDemoMode() {
@@ -2309,9 +2322,7 @@
   // Several copies of one PDF are usually made on the same day, so the time tells them apart.
   function formatCopyMoment(value) {
     if (!value) return '';
-    var date = new Date(value);
-    if (isNaN(date.getTime())) return String(value);
-    return date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return window.LanaTime.formatMoment(value) || String(value);
   }
 
   function conversionSourceForCurrentFile() {
@@ -4531,7 +4542,8 @@
     notice.classList.remove('hidden');
   }
 
-  function showError(message) {
+  function showError(message, options) {
+    var contentMissing = !!(options && options.contentMissing);
     hideAllViewers();
     var errorDiv = document.getElementById('viewerError');
     document.getElementById('viewerErrorMsg').textContent = message;
@@ -4550,7 +4562,8 @@
     if (dlBtn) dlBtn.classList.add('hidden');
     if (docStudioBtn) docStudioBtn.classList.add('hidden');
     if (fileInfoBtn) fileInfoBtn.classList.add('hidden');
-    if (errorDownloadBtn) errorDownloadBtn.classList.toggle('hidden', !hasLoadedFile);
+    // A file whose stored content is gone cannot be downloaded either.
+    if (errorDownloadBtn) errorDownloadBtn.classList.toggle('hidden', !hasLoadedFile || contentMissing);
     if (errorDeleteBtn) errorDeleteBtn.classList.toggle('hidden', !hasLoadedFile);
     setReviewRailVisible(false);
   }
@@ -4586,14 +4599,19 @@
     // identity (for example, after selecting a released version). If the new
     // metadata request fails, error actions must not download/delete stale data.
     state.currentFile = null;
+    state.pdfObjectUrl = null;
+    if (window.FileViewerIngestion) window.FileViewerIngestion.stop();
     showLoading();
 
     try {
       var encodedFileId = encodeURIComponent(fileId);
+      // Document type names are backend data; fetch them alongside the file.
+      var typeNamesReady = window.LanaDocumentTypeNames ? window.LanaDocumentTypeNames.load(api) : null;
       var response = await api.get('/api/v1/storage/files/' + encodedFileId);
       if (!response || !response.id) {
         throw new Error('File not found');
       }
+      if (typeNamesReady) await typeNamesReady;
       var displayFilename = documentDisplayFilename(response);
 
       // Track file activity (non-blocking)
@@ -4694,6 +4712,15 @@
       var fileInfoBtn = document.getElementById('viewerFileInfoBtn');
       if (fileInfoBtn) fileInfoBtn.classList.remove('hidden');
 
+      // A file LANA is still working on shows its live processing steps
+      // beside it; a ready file opens plain. Started before the content, so a
+      // preview that fails (likely when processing failed) still leaves the
+      // person Try again; and only for the file still on screen, so a newer
+      // load (another file or version) is never handed this one's panel.
+      if (window.FileViewerIngestion && state.currentFile === response) {
+        window.FileViewerIngestion.start(response, { matterId: conversationMatterId || null, uploads: state.uploads });
+      }
+
       // Load content + metadata
       await loadFormatCapabilities(response);
       await loadFileContent(response);
@@ -4793,6 +4820,29 @@
     var located = false;
     try { located = typeof editor.locateAnnotation === 'function' && editor.locateAnnotation(CITATION_ANNOTATION_ID); } catch (_) { located = false; }
     return located;
+  }
+
+  // ── Live processing panel hooks (js/file-viewer-ingestion-page.js) ────
+
+  function createIngestionPageHooks() {
+    if (!window.FileViewerIngestionPage) return null;
+    return window.FileViewerIngestionPage.create({
+      host: function () { return document.getElementById('viewerEditor'); },
+      isEditorPdf: function () {
+        var editor = state.editorInstance;
+        return Boolean(editor && typeof editor.documentMode === 'function' && editor.documentMode() === 'pdf');
+      },
+      jumpToPage: function (page) { jumpToEditorPage(state.editorInstance, '.le-pdf-page', page); },
+      iframe: function () { return document.getElementById('viewerIframe'); },
+      pdfUrl: function () { return state.pdfObjectUrl; },
+      uploads: function () { return state.uploads; },
+      navigate: function (id) {
+        Lex.Nav.go('file-viewer.html', {
+          params: { id: id },
+          context: { referrer: state.referrerPage || fallbackBackReferrer(), uploads: state.uploads }
+        });
+      }
+    });
   }
 
   function jumpToEditorPage(editor, selector, page) {
@@ -4941,7 +4991,9 @@
       }
     } catch (error) {
       console.error('[FileViewerPage] Content load error:', error);
-      showError('Failed to load preview: ' + error.message);
+      showError(window.LanaFileContentErrors.viewerMessage(error, 'Failed to load preview'), {
+        contentMissing: window.LanaFileContentErrors.isFileContentMissing(error)
+      });
     }
   }
 
@@ -4968,6 +5020,8 @@
     }
     if (isDemoMode()) {
       var demoIframe = document.getElementById('viewerIframe');
+      // Inert like any other preview; loadPDF clears it for the real PDF.
+      demoIframe.setAttribute('sandbox', '');
       demoIframe.srcdoc = '<html><body style="font-family:system-ui,sans-serif;padding:32px;background:#f8fafc;color:#0f172a;"><h1 style="margin-top:0;">' +
         escapeHtml(file.filename || 'Demo PDF') +
         '</h1><p>This is a demo-mode PDF placeholder rendered from local fixture data.</p><pre style="white-space:pre-wrap;background:white;border:1px solid #e2e8f0;border-radius:12px;padding:16px;">' +
@@ -4991,9 +5045,15 @@
       var renderedWithEditor = await loadFileInEditor(file, arrayBuffer);
       if (renderedWithEditor) return;
     }
-    var blob = new Blob([arrayBuffer], { type: file.content_type || 'application/pdf' });
+    // Always typed as PDF, never the upload's content_type: a .pdf that is
+    // really HTML or SVG would otherwise run script in this unsandboxed frame
+    // (left unsandboxed so Chromium's PDF viewer can render it).
+    var blob = window.LanaPreviewFrame.pdfBlob(arrayBuffer);
     var objectUrl = URL.createObjectURL(blob);
+    state.pdfObjectUrl = objectUrl;
     var iframe = document.getElementById('viewerIframe');
+    iframe.removeAttribute('srcdoc');
+    iframe.removeAttribute('sandbox');
     var citedPage = state.citationFocus && !state.citationFocusApplied ? state.citationFocus.page : null;
     iframe.src = citedPage ? objectUrl + '#page=' + citedPage : objectUrl;
     iframe.classList.remove('hidden');
@@ -5080,7 +5140,7 @@
       container: container,
       api: api,
       matterId: matterId,
-      documentId: String(LanaDocumentReview.explicitSourceDocumentId(file) || file.id),
+      documentId: LanaDocumentReview.redlineReviewDocumentId(file),
       filename: file.filename || 'document.docx',
       notify: notify,
       openDocument: openDocumentHalf,
@@ -5097,6 +5157,11 @@
       }
     });
     state.redlineReview.load();
+    if (state.openRedlines) {
+      state.openRedlines = false;
+      setReviewRailVisible(true);
+      setReviewTab('redlines');
+    }
   }
 
   async function loadDOCX(file) {
@@ -5152,7 +5217,8 @@
         "table => table.docx-table"
       ]
     });
-    container.innerHTML = result.value;
+    // A DOCX can carry javascript: links and handlers: sanitize first.
+    container.innerHTML = window.LanaSafeHtml.sanitize(result.value);
     container.classList.remove('hidden');
     hideLoading();
   }
@@ -5188,6 +5254,9 @@
       });
       state.editorInstance = editor;
       state.editorMode = 'view';
+      // Pages wider than the pane scale down to fit it (js/shared/page-fit.js).
+      if (state.pageFit) state.pageFit.detach();
+      state.pageFit = window.LanaPageFit ? window.LanaPageFit.attach(host) : null;
 
       editor.on('annotation-selected', function (detail) {
         // The cited-passage highlight has no review card.
@@ -5367,7 +5436,7 @@
       }
     } catch (error) {
       console.error('[FileViewerPage] Download error:', error);
-      notify(error.message || 'Failed to download file', 'error');
+      notify(window.LanaFileContentErrors.viewerMessage(error, '') || 'Failed to download file', 'error');
     }
   }
 
@@ -5572,7 +5641,7 @@
     }
 
     // Edit mode fields
-    document.getElementById('metaDocType').value = metadata.document_type || '';
+    fillDocumentTypePicker(metadata.document_type || '');
     document.getElementById('metaTags').value = metadata.tags || '';
     document.getElementById('metaNotes').value = metadata.notes || '';
 
@@ -5946,6 +6015,21 @@
   window.viewFvDocxTemplate = viewFvDocxTemplate;
 
   // =========================================================================
+  // The Document Type picker lists the types the server returns
+  // (GET /api/v1/document-types); its own options stay until they arrive.
+  function fillDocumentTypePicker(current) {
+    var picker = document.getElementById('metaDocType');
+    if (!picker) return;
+    picker.value = current;
+    if (typeof LanaDocumentTypeNames === 'undefined' || !LanaDocumentTypeNames.pickerOptions) return;
+    LanaDocumentTypeNames.load().then(function () {
+      var options = LanaDocumentTypeNames.pickerOptions(current);
+      if (!options) return;
+      picker.options = options;
+      picker.value = current;
+    });
+  }
+
   // Insights: document enrichment panel
   // =========================================================================
 
@@ -5962,9 +6046,27 @@
     return { matterId: getFileMatterId(file) || '', documentId: String(file.id) };
   }
 
+  // Accepts the server refused with a 409, by suggestion id:
+  // { overrides, conflict: { current, proposed } }.
+  state.enrichmentConflicts = {};
+
+  // The view model row for one open suggestion.
+  function rowFor(suggestionId) {
+    var service = enrichmentService();
+    if (!service) return null;
+    return (service.viewModel(state.enrichment).suggestions.open || []).filter(function (r) { return r.id === suggestionId; })[0] || null;
+  }
+
+  function conflictTexts() {
+    var out = {};
+    Object.keys(state.enrichmentConflicts || {}).forEach(function (id) { out[id] = state.enrichmentConflicts[id].conflict; });
+    return out;
+  }
+
   function resetEnrichmentPanel() {
     state.enrichment = null;
     state.enrichmentRerunFrom = null;
+    state.enrichmentConflicts = {};
     var rail = document.getElementById('reviewRail');
     if (rail) rail.classList.remove('file-viewer-review-rail--insights-only');
     var body = document.getElementById('reviewInsightsBody');
@@ -5978,7 +6080,8 @@
     var service = enrichmentService();
     if (!body || !service) return;
     var vm = service.viewModel(payload);
-    body.innerHTML = service.renderPanelHtml(vm);
+    // Fees, payment steps and signing are confirmed by system admins and org admins.
+    body.innerHTML = service.renderPanelHtml(vm, { conflicts: conflictTexts(), canConfirmFees: !!(window.Lex && Lex.Auth && Lex.Auth.isAdmin()) });
     state.enrichment = payload || null;
     // A document that cannot be reviewed (a PDF, an image) still has insights:
     // show the rail with this tab and keep the review workflow out of it.
@@ -5987,7 +6090,11 @@
       rail.classList.add('file-viewer-review-rail--insights-only');
       setReviewRailVisible(true);
       setReviewTab('insights');
+    } else if (state.openInsights && vm.enabled) {
+      setReviewRailVisible(true);
+      setReviewTab('insights');
     }
+    state.openInsights = false;
   }
 
   async function loadEnrichmentPanel(file) {
@@ -6034,15 +6141,35 @@
     if (!service || !target) return;
     var action = button.getAttribute('data-enrichment-action');
     var suggestionId = button.getAttribute('data-suggestion-id');
+    var item = button.closest('li[data-suggestion-id]');
+    var targetKind = item ? item.getAttribute('data-target-kind') || '' : '';
     button.disabled = true;
     try {
       if (action === 'accept' && suggestionId) {
-        var accepted = await service.accept(api, target.matterId, target.documentId, suggestionId, {});
+        // Values the person edited inline (fees, payment steps, signing).
+        var overrides = service.collectOverrides(item, rowFor(suggestionId));
+        var accepted;
+        try {
+          accepted = await service.accept(api, target.matterId, target.documentId, suggestionId, overrides);
+        } catch (error) {
+          var conflict = service.conflictOf(error, rowFor(suggestionId));
+          if (!conflict) throw error;
+          // A value was saved before: show both and let the person choose.
+          state.enrichmentConflicts[suggestionId] = { overrides: overrides, conflict: conflict };
+          renderEnrichmentPanel(state.enrichment);
+          return;
+        }
         var created = accepted && accepted.suggestion ? accepted.suggestion.created_record_type : '';
-        notify(created === 'contact' ? 'Contact added.'
-          : created === 'matter_party' ? 'Party added to the matter.'
-            : created === 'calendar_event' ? 'Deadline added to the calendar.'
-              : 'Suggestion accepted.', 'success');
+        notify(service.acceptedNote(targetKind, created), 'success');
+      } else if (action === 'overwrite' && suggestionId) {
+        var pending = state.enrichmentConflicts[suggestionId] || { overrides: {} };
+        var replaced = await service.accept(api, target.matterId, target.documentId, suggestionId, pending.overrides, { overwrite: true });
+        delete state.enrichmentConflicts[suggestionId];
+        notify(service.acceptedNote(targetKind, replaced && replaced.suggestion ? replaced.suggestion.created_record_type : ''), 'success');
+      } else if (action === 'keep' && suggestionId) {
+        await service.dismiss(api, target.matterId, target.documentId, suggestionId, '');
+        delete state.enrichmentConflicts[suggestionId];
+        notify('Kept the current value.', 'success');
       } else if (action === 'dismiss' && suggestionId) {
         await service.dismiss(api, target.matterId, target.documentId, suggestionId, '');
         notify('Suggestion dismissed.', 'success');
@@ -6068,6 +6195,10 @@
     // Read file ID from URL params
     var params = Lex.Nav.getParams();
     state.fileId = params.get('id');
+    // ?review=insights (a signed letter just linked): open the Insights panel.
+    state.openInsights = params.get('review') === 'insights';
+    // ?review=redlines (suggested edits a client sent back): open the Redlines tab.
+    state.openRedlines = params.get('review') === 'redlines';
     var requestedPage = Number(params.get('page'));
     state.citationPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     state.explicitVersionView = params.get('version_view') === '1';
@@ -6085,6 +6216,13 @@
     }
     if (!state.referrerPage && ctx && ctx.fileViewerReferrer) {
       state.referrerPage = normalizeBackReferrer(ctx.fileViewerReferrer);
+    }
+    var ingestionPage = createIngestionPageHooks();
+    if (ingestionPage) {
+      state.uploads = window.FileViewerIngestionPage.uploadSetFrom(ctx && ctx.uploads);
+      document.addEventListener('lana-ingestion-pages', ingestionPage.onPages);
+      document.addEventListener('lana-viewer-go-to-page', ingestionPage.onGoToPage);
+      document.addEventListener('lana-viewer-open-upload', ingestionPage.onOpenUpload);
     }
 
     // Validate file ID

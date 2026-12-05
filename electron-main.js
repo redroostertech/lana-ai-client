@@ -9,36 +9,14 @@
 
 const { app, BrowserWindow, ipcMain, dialog, Menu, session, nativeImage, Notification, shell, safeStorage, protocol, desktopCapturer, systemPreferences, nativeTheme } = require('electron');
 const path = require('path');
-const url = require('url');
 const crypto = require('crypto');
 const fs = require('fs');
 const Store = require('electron-store');
 
-/**
- * Resolve app icon candidates for the macOS Dock override. In development the
- * process is Electron.app, whose bundle icon is the default Electron mark; use
- * the PNG master first because nativeImage loads it more reliably than ICNS.
- */
-// The icon folders. A packaged app carries them as app-icons/ (electron-builder
-// leaves its build/ resources folder out of the app); an unpackaged run reads
-// build/ in the source tree.
-function iconDirs() {
-  const dir = BRAND_FLAVOR === 'lana-one' ? 'icons-lana-one' : 'icons';
-  return [path.join(__dirname, 'app-icons', dir), path.join(__dirname, 'build', dir)];
-}
-
-function appIconCandidates() {
-  return iconDirs().flatMap((d) => [
-    path.join(d, 'icon-1024.png'),
-    path.join(d, 'icon-512.png'),
-    path.join(d, 'icon.png'),
-    path.join(d, 'icon.icns'),
-  ]);
-}
-
 // Set app version from package.json (prevents app.getVersion() returning the Electron framework version)
 const packageJson = require('./package.json');
-app.setName(packageJson.productName || 'Lana AI');
+const { resolveAppName } = require('./electron-app-name');
+app.setName(resolveAppName(packageJson));
 app.setVersion(packageJson.version);
 
 // Which product this is: the LANA client ("lana") or LANA One ("lana-one").
@@ -51,38 +29,28 @@ app.setVersion(packageJson.version);
 const { resolveFlavor, readAppPackageJson } = require('./src/js/brand/lana-brand');
 const BRAND_FLAVOR = resolveFlavor({ env: process.env, packageJson: readAppPackageJson(app.getAppPath()), isPackaged: app.isPackaged });
 const BRAND_ARG = '--lana-flavor=' + BRAND_FLAVOR;
-const WINDOW_ICON = iconDirs().map((d) => path.join(d, 'icon-256.png')).find((p) => fs.existsSync(p))
-  || path.join(iconDirs()[0], 'icon-256.png');
+// The LANA icon for windows, native dialogs and the dock (electron-app-icon.js): app-icons/ in
+// a packaged app, build/ in a dev run, per brand flavor. In a dev run the process is Electron.app,
+// so without it dialogs and the dock show Electron's icon.
+const { createAppIcon } = require('./electron-app-icon');
+const appIcon = createAppIcon({ nativeImage, rootDir: __dirname, flavor: BRAND_FLAVOR });
+const WINDOW_ICON = appIcon.windowIconPath();
 
 function applyDockIcon() {
   if (process.platform !== 'darwin' || !app.dock) return false;
-  let foundCandidate = false;
   try {
-    const candidates = appIconCandidates();
-    for (const iconPath of candidates) {
-      if (!fs.existsSync(iconPath)) continue;
-      foundCandidate = true;
-
-      const img = nativeImage.createFromPath(iconPath);
-      if (img.isEmpty()) {
-        logError(`[lana-ai-client] dock icon candidate could not be loaded: ${iconPath}`);
-        continue;
-      }
-
-      app.dock.setIcon(img);
-      app.dock.show().catch(() => {});
-      logInfo(`[lana-ai-client] dock icon applied: ${iconPath}`);
-      return true;
+    const image = appIcon.image({ dock: true });
+    if (!image) {
+      logError('[lana-ai-client] dock icon set failed: no usable icon found');
+      return false;
     }
+    app.dock.setIcon(appIcon.image({ dock: true }));
+    app.dock.show().catch(() => {});
+    return true;
   } catch (err) {
-    const msg = err && err.message ? err.message : String(err);
-    logError(`[lana-ai-client] dock icon set failed: ${msg}`);
+    logError(`[lana-ai-client] dock icon set failed: ${err && err.message ? err.message : String(err)}`);
+    return false;
   }
-
-  logError(foundCandidate
-    ? '[lana-ai-client] dock icon set failed: all icon candidates were empty'
-    : '[lana-ai-client] dock icon set failed: no icon assets found');
-  return false;
 }
 
 // Chromium can emit noisy GPU-driver diagnostics to stderr on macOS dev runs
@@ -93,15 +61,24 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 // Import thin client modules
-const { refreshHostedDiscovery, verifyServer, discoverByDomain } = require('./electron-discovery');
+const { refreshHostedDiscovery, verifyServer, discoverByDomain, discoveryForPage, HELP_CENTER_ORIGIN } = require('./electron-discovery');
+// The app's pages are served from lana-app://app (docs/plans/harden-web.md).
+const { APP_SCHEME, APP_ORIGIN, STORAGE_MIGRATION_PATH, SCHEME_PRIVILEGES, appPageUrl, pageOf, createAppProtocolHandler } = require('./electron-app-protocol');
+const { cspOriginsFromConfig, buildContentSecurityPolicy } = require('./electron-csp');
+const { corsResponseFor } = require('./electron-cors');
+const { decideNavigation, decideFrameNavigation } = require('./electron-navigation-policy');
+const { migrateFileOriginStorage } = require('./electron-origin-migration');
+const { createChefStorage } = require('./electron-chef-storage');
 // The box Chef's certificate pin (hardware boxes): one host and port, trusted by
 // the control plane's SHA-256 only; everything else keeps default checks.
 const chefPin = require('./electron-chef-pin');
-const { createAppLinkRouter, createFirmSignOut, oldSessionNotice, registerAppLinkIpc, createColdStartQueue, deepLinkFromArgv } = require('./electron-app-links');
-const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, locationPersistence } = require('./electron-storage');
+const { decideWindowOpen } = require('./electron-window-open-policy');
+const { createAppLinkRouter, createFirmSignOut, oldSessionNotice, registerAppLinkIpc, createColdStartQueue, deepLinkFromArgv, connectLinkOrgId, createConnectOrgQueue } = require('./electron-app-links');
+const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, locationPersistence, appearancePersistence } = require('./electron-storage');
 chefPin.configure({ getSavedServer });
 const { createLocalEngineHost } = require('./electron-local-engine');
 const { createTokenStore, registerTokenIpc, hasLiveSession } = require('./electron-token-store');
+const { startPage, pageAfterSetup, signInPage, registerDockReopen } = require('./electron-start-page');
 
 // The login token: OS-keychain encrypted at rest, memory only when no keychain.
 const authTokenStore = createTokenStore({ safeStorage, persistence: authTokenPersistence });
@@ -111,14 +88,29 @@ const offlineKeyStore = createOfflineKeyStore({ safeStorage, persistence: offlin
 const { checkForUpdates, downloadAndInstallUpdate, showOptionalUpdateDialog, showForceUpdateDialog, shouldCheckForUpdates, configureAutoUpdater, getLastUpdateCheck, getLastCheckResult } = require('./electron-updater-custom');
 const { registerSystemInfoIpc } = require('./electron-system-info');
 const { installLocationPermissionHandlers, registerLocationIpc } = require('./electron-location');
+const { installDownloadHandler } = require('./electron-downloads');
+// The app's permission policy, once the session is ready (electron-location.js); Briefs borrows it.
+let appPermissions = null;
 const { logInfo, logError, logWarn, exportLogs, getLogFilePath } = require('./electron-logger');
+
+// IPC hardening (docs/plans/harden-ipc.md): every handler is registered through ipc, which answers
+// only the top frame of an app page and checks each channel's arguments (electron-ipc-policy.js).
+// Gestures: the person's last click or key press in each window, for the channels that need one.
+const { createIpcGuard, createGestureTracker } = require('./electron-ipc-guard');
+const { IPC_POLICY } = require('./electron-ipc-policy');
+const ipcGestures = createGestureTracker();
+app.on('web-contents-created', (_event, contents) => ipcGestures.watch(contents));
+const ipc = createIpcGuard({ ipcMain, policy: IPC_POLICY, gestures: ipcGestures, warn: logWarn });
+// The client preload as one bundled file, so its windows can be sandboxed (electron-preload-path.js).
+const { clientPreloadPath } = require('./electron-preload-path');
+const CLIENT_PRELOAD = () => clientPreloadPath({ isPackaged: app.isPackaged, rootDir: __dirname });
 
 // Local AI engine (local-ai-engine plan, phase 6). When an engine is
 // configured the client's API base is the engine's loopback address and the
 // engine forwards everything it does not serve to the organization's server.
 // electron-api-base.js holds the rule; getSavedServer() below stays Chef's.
 const localEngine = createLocalEngineHost({
-  ipcMain,
+  ipcMain: ipc,
   app,
   storage: { getSavedServer, getLocalEnginePreferences, updateLocalEnginePreferences },
   getWindows: () => BrowserWindow.getAllWindows(),
@@ -187,7 +179,7 @@ const redactor = createRedactor({
 // offers uploaded files to it first, and reads them itself when it is not running. Worked out
 // again on every start, so the runtime first-launch setup installs (electron-docling-install.js)
 // starts as soon as it is in place.
-const { createDocling, resolveDoclingCommand, doclingEndpoints, DOCLING_MEMORY_BYTES } = require('./electron-docling');
+const { createDocling, shouldStartDocling, resolveDoclingCommand, doclingEndpoints, DOCLING_MEMORY_BYTES } = require('./electron-docling');
 const doclingInstall = require('./electron-docling-install');
 const resolveDocling = () => resolveDoclingCommand({
   env: process.env,
@@ -237,7 +229,7 @@ const editorService = createEditorService({
   },
   log: { info: logInfo, warn: logWarn, error: (message) => logError(message) }
 });
-ipcMain.on('editor-service:base-url-sync', (event) => { event.returnValue = editorService.baseUrl(); });
+ipc.on('editor-service:base-url-sync', (event) => { event.returnValue = editorService.baseUrl(); });
 
 // What the engine is given for this computer's own servers: Pip's, the redactor's and Docling's together.
 const localServers = { pip: {}, redactor: {}, docling: {} };
@@ -278,35 +270,62 @@ const firstLaunch = createFirstLaunch({
     logInfo('[first-launch] every local model file is in place; starting Pip');
     pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
       .catch((error) => logError('[electron-main] Pip did not start', error));
+    // Setup is done: a Docling found on this computer may start now (electron-docling.js).
+    void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
   }
 });
 registerFirstLaunchIpc({
-  ipcMain,
+  ipcMain: ipc,
   firstLaunch,
   // Settings > Capabilities: whether each server on this computer is ready, starting or not running.
   servers: () => localServerStates({ pip, redactor, docling, env: process.env, probe: (url) => pipEndpoint(url, fetch) }),
+  // Settings' Try again on a server that stopped (electron-process-keeper.js limits).
+  retryServer: (id) => (id === 'docling' ? docling.retry() : null),
   log: (error) => logError('[first-launch] the setup screen call failed', error)
 });
+
+// Settings > General > Appearance: the one Light / Dark / System setting. Applied before
+// any window opens, so nativeTheme (and prefers-color-scheme in every page) agrees from
+// the first frame; Briefs is kept in step below.
+const { createAppearance, registerAppearanceIpc } = require('./electron-appearance');
+const appearance = createAppearance({
+  nativeTheme,
+  persistence: appearancePersistence,
+  getWindows: () => BrowserWindow.getAllWindows(),
+  log: (error) => logError('[appearance] the appearance setting failed', error)
+});
+appearance.start();
+registerAppearanceIpc({ ipcMain: ipc, appearance });
 
 // LANA Briefs (Briefs integration plan): runs only while discovery lists lana-notes and
 // someone is signed in. Its model work goes to the local AI engine's runtime route.
 const { createBriefs, registerBriefsSchemes } = require('./electron-briefs');
-const { isEngineInUse } = require('./electron-api-base');
+const { isEngineInUse, withoutFirmSecrets, keepStoredFirmSecrets } = require('./electron-api-base');
 const BRIEFS_DIST = path.join(__dirname, 'briefs', 'dist');
 // Loaded only when Briefs starts. A computed path keeps the client's bundler from
 // inlining it: the host ships as its own file in briefs/dist.
 const BRIEFS_HOST_FILE = path.join(BRIEFS_DIST, 'briefs-host.cjs');
 const loadBriefsHost = () => require(BRIEFS_HOST_FILE);
-registerBriefsSchemes(protocol);
+registerBriefsSchemes(protocol, [{ scheme: APP_SCHEME, privileges: SCHEME_PRIVILEGES }]);
 const briefs = createBriefs({
   electron: { app, session, protocol, desktopCapturer, systemPreferences, shell, dialog, safeStorage, nativeTheme, BrowserWindow },
   loadHost: loadBriefsHost,
   distDir: BRIEFS_DIST,
+  appearance,
   engineBase: () => {
     const state = localEngine.supervisor.getState();
     return isEngineInUse(state) ? state.url : null;
   },
-  ipcMain,
+  ipcMain: ipc,
+  // Briefs' own channels answer only the app's pages (electron-ipc-guard.js).
+  isAppUrl: ipc.isAppUrl,
+  // The permission check handler gets the origin only; other permissions follow the app's
+  // one policy (electron-location.js), put back when Briefs stops.
+  isTrustedOrigin: (origin) => origin === APP_ORIGIN,
+  permissions: {
+    decide: (contents, permission, details) => Boolean(appPermissions && appPermissions.decide(contents, permission, details)),
+    restore: () => { if (appPermissions) appPermissions.restore(); }
+  },
   apiBase: () => localEngine.apiBase(),
   getServer: () => getSavedServer(),
   getToken: () => authTokenStore.get(),
@@ -323,14 +342,15 @@ const briefs = createBriefs({
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
-        preload: path.join(__dirname, 'electron-preload.js'),
+        preload: CLIENT_PRELOAD(),
         additionalArguments: [BRAND_ARG],
-        sandbox: false,
+        webSecurity: true,
+        sandbox: true,
         // Audio capture keeps running while the window is hidden.
         backgroundThrottling: false
       }
     });
-    capture.loadURL(createFileUrl(path.join(__dirname, 'public_html', 'briefs', 'capture.html')));
+    capture.loadURL(appPageUrl('briefs/capture.html'));
     return capture;
   },
   showWindow: () => {
@@ -351,7 +371,21 @@ const companionBridge = require('./electron-bridge');
 const { redactUrlForLog } = require('./electron-log-redaction');
 const { BrainchildManager, discover, validateLink, mcpBinForRoot, isAllowedVaultRoot } = require('./src/electron-brainchild-manager');
 const { ElectronScreenVoice } = require('./src/screen-voice/electron-screen-voice');
-const { isAllowedExternalUrl } = require('./src/electron-external-url');
+const { isAllowedExternalUrl, sanitizeExternalUrl } = require('./src/electron-external-url');
+// Main-process confirmation dialogs and the one gate for opening links in the browser
+// (electron-confirm.js, electron-external-open.js; docs/plans/harden-ipc.md).
+const { confirmAction, trackedMessageBox, cancelAllPrompts, setDialogIcon } = require('./electron-confirm');
+// Every question shows the LANA icon (electron-app-icon.js), not Electron's in a dev run.
+setDialogIcon(() => appIcon.image());
+// SIGTERM (a system shutdown, a process manager): close any open question and quit normally,
+// so the engine and the other local servers stop cleanly.
+process.on('SIGTERM', () => {
+  cancelAllPrompts();
+  app.quit();
+});
+const { createExternalOpener } = require('./electron-external-open');
+const confirmFor = (kind, details, contents) => confirmAction(dialog, (contents && BrowserWindow.fromWebContents(contents)) || null, kind, details);
+const externalOpener = createExternalOpener({ shell, isAllowed: isAllowedExternalUrl, sanitize: sanitizeExternalUrl, gestures: ipcGestures, confirm: confirmFor, log: logWarn });
 const { registerAiTopologyIpc, pipEndpoint } = require('./electron-ai-topology');
 const localModelsCatalog = require('./electron-local-models');
 const {
@@ -416,7 +450,7 @@ function requestCompanionConsentFromRenderer({ app }) {
     }
 
     const requestId = generateConsentRequestId();
-    pendingCompanionConsents.set(requestId, resolve);
+    pendingCompanionConsents.set(requestId, { resolve, app, contentsId: mainWindow.webContents.id });
 
     // If the window goes away while we wait, resolve as denied so callers
     // don't hang forever (the bridge has its own timeout too).
@@ -424,7 +458,7 @@ function requestCompanionConsentFromRenderer({ app }) {
       const pending = pendingCompanionConsents.get(requestId);
       if (pending) {
         pendingCompanionConsents.delete(requestId);
-        pending({ allow: false, alwaysAllow: false });
+        pending.resolve({ allow: false, alwaysAllow: false });
       }
     };
 
@@ -444,18 +478,24 @@ function requestCompanionConsentFromRenderer({ app }) {
   });
 }
 
-ipcMain.handle('companion-bridge:respond-consent', async (_event, payload) => {
+ipc.handle('companion-bridge:respond-consent', async (event, payload) => {
   const requestId = payload && typeof payload.requestId === 'string' ? payload.requestId : null;
   if (!requestId) return { ok: false, reason: 'missing_request_id' };
 
-  const resolve = pendingCompanionConsents.get(requestId);
-  if (!resolve) return { ok: false, reason: 'unknown_request_id' };
+  const pending = pendingCompanionConsents.get(requestId);
+  if (!pending) return { ok: false, reason: 'unknown_request_id' };
+  // Only the window that was asked may answer, and allowing needs the person's own click.
+  if (!event.sender || event.sender.id !== pending.contentsId) return { ok: false, reason: 'wrong_window' };
+  const allow = Boolean(payload && payload.allow);
+  if (allow && !ipcGestures.recent(event.sender)) return { ok: false, reason: 'needs_user_action' };
+  // "Always allow" stops future prompts: the app asks again in its own dialog.
+  const alwaysAllow = allow && Boolean(payload && payload.alwaysAllow);
+  if (alwaysAllow && !(await confirmFor('alwaysAllowCompanion', { app: pending.app }, event.sender))) {
+    return { ok: false, reason: 'not_confirmed' };
+  }
 
   pendingCompanionConsents.delete(requestId);
-  resolve({
-    allow: Boolean(payload && payload.allow),
-    alwaysAllow: Boolean(payload && payload.alwaysAllow)
-  });
+  pending.resolve({ allow, alwaysAllow });
   return { ok: true };
 });
 
@@ -503,6 +543,8 @@ function getAppVersion() {
 
 // Keep a global reference of the window object to prevent garbage collection
 let mainWindow;
+// True once startup has opened its first window; dock reopen waits for it (registerDockReopen).
+let startupDone = false;
 let screenVoice = null;
 let capabilityPreferencesStore = null;
 
@@ -566,35 +608,9 @@ function watchScreenVoiceAuthentication(window) {
 // Session tracker instance
 let sessionTracker = null;
 
-/**
- * Create a file:// URL that works on all platforms (Windows, macOS, Linux)
- * Windows requires forward slashes and a leading slash before the drive letter
- * @param {string} filePath - Absolute path to the file
- * @returns {string} Properly formatted file:// URL
- */
-function createFileUrl(filePath) {
-  let normalizedPath = filePath;
-
-  // On Windows, convert backslashes to forward slashes
-  if (process.platform === 'win32') {
-    normalizedPath = filePath.replace(/\\/g, '/');
-    // Ensure path starts with / for proper file:///C:/... format
-    if (!normalizedPath.startsWith('/')) {
-      normalizedPath = '/' + normalizedPath;
-    }
-  }
-
-  return url.format({
-    pathname: normalizedPath,
-    protocol: 'file:',
-    slashes: true
-  });
-}
-
 function openScreenVoiceSettings() {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
-  const settingsUrl = createFileUrl(path.join(__dirname, 'public_html/settings-v2.html'))
-    + '?capability=screen-diction#screen-diction';
+  const settingsUrl = appPageUrl('settings-v2.html?capability=screen-diction#screen-diction');
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
@@ -603,15 +619,17 @@ function openScreenVoiceSettings() {
 }
 
 const SCREEN_VOICE_CLIENT_ROUTES = new Set([
-  'dashboard.html', 'matters.html', 'workspace-details.html', 'file-viewer.html', 'approval-detail.html', 'integrations/connectors.html', 'notifications.html'
+  'dashboard.html', 'workspaces.html', 'workspace-details.html', 'file-viewer.html', 'approval-detail.html', 'integrations/connectors.html', 'notifications.html'
 ]);
 
 async function navigateScreenVoiceClient(input = {}) {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
-  const route = String(input.route || '').trim().replace(/^\/+/, '');
-  if (!SCREEN_VOICE_CLIENT_ROUTES.has(route)) throw new Error('Unsupported LANA destination');
-  const target = new URL(createFileUrl(path.join(__dirname, 'public_html', route)));
+  const asked = String(input.route || '').trim().replace(/^\/+/, '');
   const matterId = String(input.matterId || '').trim();
+  // matters.html is retired: the matters list is workspaces.html, and one matter opens its own page.
+  const route = asked === 'matters.html' ? (matterId ? 'workspace-details.html' : 'workspaces.html') : asked;
+  if (!SCREEN_VOICE_CLIENT_ROUTES.has(route)) throw new Error('Unsupported LANA destination');
+  const target = new URL(appPageUrl(route));
   if (matterId) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,119}$/.test(matterId)) throw new Error('Invalid matter identifier');
     if (route === 'workspace-details.html') target.searchParams.set('id', matterId);
@@ -640,14 +658,14 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'admin/health.html': ['service'],
   'admin/index.html': ['tab'],
   'admin/integrations.html': ['connector', 'source'],
-  'admin/management-boards.html': ['id', 'board'],
   'admin/metric-catalog.html': ['id', 'q'],
   'admin/metric_detail.html': ['id'],
   'admin/onboarding_management.html': ['id'],
   'admin/organizations.html': ['id', 'q'],
   'admin/plugins.html': ['id', 'plugin'],
   'admin/relevance-labeling.html': ['id'],
-  'admin/reporting.html': ['id', 'report'],
+  'admin/report.html': ['report', 'saved', 'period', 'start', 'end'],
+  'admin/reports-list.html': [],
   'admin/roles.html': ['id'],
   'admin/roles_manager.html': ['id'],
   'admin/search-analytics.html': ['q'],
@@ -679,9 +697,6 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'file-viewer.html': ['id', 'matter_id', 'page'],
   'folder.html': ['matter_id', 'matter_name', 'folder_id', 'tab'],
   'help.html': ['section'],
-  'insights/dashboard.html': ['matter_id', 'module', 'tab'],
-  'insights/module-execution.html': ['id', 'module', 'matter_id'],
-  'insights/predictions.html': ['matter_id', 'type', 'tab'],
   'integrations/actionstep.html': ['matter_id', 'source'],
   'integrations/connector-case.html': ['connectorId', 'sourceId', 'matter_id'],
   'integrations/connector-communications.html': ['connectorId', 'sourceId', 'matter_id'],
@@ -694,10 +709,7 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'integrations/integration-config.html': ['connectorId', 'sourceId'],
   'integrations/leadly.html': ['matter_id', 'source'],
   'integrations/sync-status.html': ['connectorId', 'sourceId', 'status'],
-  'matter-skills.html': ['matterSkillId', 'tab'],
-  'matters.html': ['matter_id', 'open', 'tab', 'action', 'status', 'sort_by', 'sort_order'],
   'matters/timeline.html': ['id'],
-  'model-pricing.html': ['model', 'provider'],
   'my-tasks.html': ['task', 'task_id', 'status', 'assignee', 'matter_id'],
   'notifications.html': ['id', 'filter', 'type'],
   'document-library.html': [],
@@ -706,8 +718,6 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'search-conversations.html': ['q', 'conversation_id'],
   'search-results.html': ['q'],
   'settings-v2.html': ['capability', 'section'],
-  'skills.html': ['category', 'id'],
-  'skills-marketplace.html': ['category', 'id'],
   'workflows/active.html': ['id', 'status'],
   'workflows/builder.html': ['id', 'template'],
   'workflows/dashboard.html': ['id'],
@@ -717,7 +727,7 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'workflows/templates.html': ['id', 'template'],
   'workspace-data.html': ['id', 'matter_id', 'tab'],
   'workspace-details.html': ['id', 'matter', 'tab', 'task', 'task_id', 'upload', 'open_file', 'artifact', 'artifact_id', 'activity'],
-  'workspaces.html': ['action', 'search', 'status']
+  'workspaces.html': ['action', 'search', 'status', 'sort_by', 'sort_order']
 });
 
 const DEEP_LINK_AGENT_HASH_VIEWS = Object.freeze(new Set([
@@ -800,8 +810,60 @@ function prefixedHash(prefix, value) {
 
 // Retired pages: an old link to one opens the page that replaced it.
 const RETIRED_CLIENT_ROUTES = Object.freeze({
-  'admin/dashboard.html': 'admin/index.html'
+  'admin/dashboard.html': 'admin/index.html',
+  'admin/management-boards.html': 'admin/dashboard-library.html',
+  'insights/dashboard.html': 'admin/analytics.html',
+  'admin/reporting.html': 'admin/reports-list.html',
+  'insights/module-execution.html': 'admin/reports-list.html',
+  'insights/predictions.html': 'admin/analytics.html',
+  'matter-skills.html': 'automation/index.html',
+  'matters.html': 'workspaces.html',
+  'skills-marketplace.html': 'automation/index.html',
+  'skills.html': 'automation/index.html'
 });
+
+// What a retired page's link keeps (as Lex.Nav.redirectFor): the old Reports
+// pages' report (?module= or ?report=) carries as ?report=; the other old Insights (Dashboard, Predictions),
+// Management Boards and Skills pages' params named their own records, so the
+// replacement opens on its home or list. Other routes keep their params.
+function retiredPageParams(route, params) {
+  const asked = stripLeadingSlashes(route).trim();
+  if (asked === 'matters.html' || asked === 'admin/dashboard.html') return params;
+  if (!Object.prototype.hasOwnProperty.call(RETIRED_CLIENT_ROUTES, asked)) return params;
+  const kept = new URLSearchParams();
+  if (asked === 'insights/module-execution.html' && params.get('module')) kept.set('report', params.get('module'));
+  if (asked === 'admin/reporting.html' && params.get('report')) kept.set('report', params.get('report'));
+  return kept;
+}
+
+// A retired page's link to one record opens that record's page: the old
+// Matters page's matter (?matter_id= or ?open=) opens workspace-details.html
+// (the id moves to ?id=, ?tab= comes along); the old Reports pages' report
+// (?report=, from retiredPageParams) opens admin/report.html.
+function retiredRecordRoute(route, params) {
+  const asked = stripLeadingSlashes(route).trim();
+  if ((asked === 'admin/reporting.html' || asked === 'insights/module-execution.html') && params.get('report')) {
+    return 'admin/report.html';
+  }
+  if (asked !== 'matters.html') return route;
+  const matterId = params.get('matter_id') || params.get('open');
+  if (!matterId) return route;
+  params.set('id', matterId);
+  return 'workspace-details.html';
+}
+
+// Pages that are only a fragment of the app shell (as Lex.Nav's
+// _shellFragmentPages): a link opens them inside app.html (?page=), which starts
+// the router on them, instead of loading the bare fragment.
+const SHELL_FRAGMENT_ROUTES = Object.freeze(['model-pricing.html', 'open-source-licenses.html']);
+
+function shellFragmentUrl(route) {
+  const asked = stripLeadingSlashes(route).trim();
+  if (!SHELL_FRAGMENT_ROUTES.includes(asked)) return null;
+  const target = new URL(appPageUrl('app.html'));
+  target.searchParams.set('page', asked);
+  return target.toString();
+}
 
 function sanitizeClientRoute(route) {
   const asked = stripLeadingSlashes(route).trim();
@@ -904,10 +966,17 @@ async function navigateClientDeepLink(urlObj) {
     if (firstSegment) params.set('connectorId', firstSegment);
   }
 
-  route = sanitizeClientRoute(route);
-  const target = new URL(createFileUrl(path.join(__dirname, 'public_html', route)));
-  addSafeDeepLinkParams(target, params, DEEP_LINK_CLIENT_ROUTES[route]);
-  setSafeHash(target, hash);
+  const linkParams = retiredPageParams(route, params);
+  const fragmentUrl = shellFragmentUrl(route);
+  let target;
+  if (fragmentUrl) {
+    target = new URL(fragmentUrl);
+  } else {
+    route = sanitizeClientRoute(retiredRecordRoute(route, linkParams));
+    target = new URL(appPageUrl(route));
+    addSafeDeepLinkParams(target, linkParams, DEEP_LINK_CLIENT_ROUTES[route]);
+    setSafeHash(target, hash);
+  }
 
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -1011,34 +1080,48 @@ function registerDeepLinkProtocol() {
 
 registerDeepLinkProtocol();
 
-// OAuth state management for CSRF protection
-const pendingOAuthStates = new Map();
-const OAUTH_STATE_TTL = 10 * 60 * 1000; // 10 minutes
-
+// OAuth state management for CSRF protection (electron-oauth-state.js).
+const { createOAuthStates } = require('./electron-oauth-state');
+const oauthStates = createOAuthStates();
 function generateOAuthState() {
-  const crypto = require('crypto');
-  const state = crypto.randomBytes(32).toString('hex');
-  pendingOAuthStates.set(state, Date.now());
-  // Clean up expired states
-  for (const [key, timestamp] of pendingOAuthStates) {
-    if (Date.now() - timestamp > OAUTH_STATE_TTL) {
-      pendingOAuthStates.delete(key);
-    }
-  }
-  return state;
+  return oauthStates.generate();
 }
 
-function validateOAuthState(state) {
-  if (!state || !pendingOAuthStates.has(state)) {
-    return false;
-  }
-  const timestamp = pendingOAuthStates.get(state);
-  pendingOAuthStates.delete(state);
-  return (Date.now() - timestamp) < OAUTH_STATE_TTL;
+/**
+ * The origins the app's pages may talk to, from live configuration: the saved
+ * server (Chef, Forge, burst, embedded apps), the local AI engine, the local
+ * editor service and the control plane (electron-csp.js). Read per page load
+ * and per response, so a newly connected firm or a restarted engine counts.
+ */
+function currentCspOrigins() {
+  let engineUrl = null;
+  try {
+    const state = localEngine.supervisor.getState();
+    engineUrl = state && state.mode !== 'off' ? state.url : null;
+  } catch (_) { engineUrl = null; }
+  let editorUrl = null;
+  try { editorUrl = editorService.baseUrl() || null; } catch (_) { editorUrl = null; }
+  let savedServer = null;
+  try { savedServer = getSavedServer(); } catch (_) { savedServer = null; }
+  return cspOriginsFromConfig({ savedServer, engineUrl, editorUrl, helpOrigins: [HELP_CENTER_ORIGIN], storageOrigins: chefStorage.origins() });
 }
 
-function isBackendManagedOAuthState(state) {
-  return /^[a-f0-9]{64}$/i.test(String(state || ''));
+// Where the saved firm's presigned storage links point: Chef serves it to
+// signed-in callers only (client-config), asked with this session's token
+// (electron-chef-storage.js). Pages loaded after the answer allow it.
+const chefStorage = createChefStorage({
+  getServer: () => getSavedServer(),
+  getToken: () => authTokenStore.get(),
+  fetch: (target, init) => fetch(target, chefPin.fetchInit(target, { ...init, signal: AbortSignal.timeout(5000) }))
+});
+
+/** An empty file:// page (the origin builds before the app protocol used), for the storage move. */
+function storageMigrationFileUrl() {
+  const file = path.join(app.getPath('userData'), 'storage-migration.html');
+  try {
+    if (!fs.existsSync(file)) fs.writeFileSync(file, '<!doctype html><title></title>');
+  } catch (_) { /* the migration reports the load failure */ }
+  return require('url').pathToFileURL(file).href;
 }
 
 /**
@@ -1059,10 +1142,12 @@ function createWindow(serverUrl = null, startPage = 'dashboard.html') {
     webPreferences: {
       nodeIntegration: false, // Disable Node.js integration for security
       contextIsolation: true, // Enable context isolation for security
-      preload: path.join(__dirname, 'electron-preload.js'), // Preload script for secure IPC
+      preload: CLIENT_PRELOAD(), // electron-preload.js, bundled (electron-preload-path.js)
       additionalArguments: [BRAND_ARG], // read by the preload: which product's look
-      sandbox: false, // Disable sandbox to allow file:// navigation
-      webSecurity: false, // Disable for file:// protocol to work with absolute paths
+      sandbox: true,
+      // The app is served from lana-app://app (electron-app-protocol.js), so
+      // nothing needs web security off.
+      webSecurity: true,
       allowRunningInsecureContent: false,
       experimentalFeatures: false,
       // Chromium's built-in PDF viewer: the file viewer's fallback PDF iframe
@@ -1121,44 +1206,26 @@ function createWindow(serverUrl = null, startPage = 'dashboard.html') {
     mainWindow = null;
   });
 
-  // Handle window open requests
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    // Allow about:blank, blob:, data:, and empty URLs (for print preview and dynamic content)
-    if (!url || url === '' || url === 'about:blank' || url.startsWith('blob:') || url.startsWith('data:')) {
-      return { action: 'allow' };
-    }
-
-    // Open external http/https links in system browser
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      require('electron').shell.openExternal(url);
-      return { action: 'deny' };
-    }
-
-    // Allow all other URLs
-    return { action: 'allow' };
-  });
+  // Window opens: the handler every webContents gets (web-contents-created).
 }
 
 // The first-launch setup screen comes before sign-in until the person has pressed Continue
-// once (first-launch plan, phase D); it then moves on to the login page itself.
-function signInPageName() {
-  return firstLaunchPersistence.read().acceptedAt ? 'login.html' : 'first-launch.html';
+// once (first-launch plan, phase D); it then moves on by itself, into the app when next is
+// 'app' (a saved, signed-in server), else to the login page (electron-start-page.js).
+function signInPageName(next = 'login') {
+  return signInPage({ acceptedAt: firstLaunchPersistence.read().acceptedAt, next });
 }
 
-/** file:// URL of a page under public_html; relativeUrl may carry a ?query. */
+/** App URL of a page under public_html; relativeUrl may carry a ?query. */
 function publicPageUrl(relativeUrl) {
-  const value = String(relativeUrl || '');
-  const queryAt = value.indexOf('?');
-  const page = queryAt === -1 ? value : value.slice(0, queryAt);
-  const query = queryAt === -1 ? '' : value.slice(queryAt);
-  return createFileUrl(path.join(__dirname, 'public_html', page)) + query;
+  return appPageUrl(String(relativeUrl || ''));
 }
 
 /**
  * Create login window
  * With hosted discovery, we go straight to login - org resolution happens there
  */
-function createLoginWindow() {
+function createLoginWindow(next = 'login') {
   logInfo('Creating login window (hosted discovery mode)');
 
   mainWindow = new BrowserWindow({
@@ -1171,10 +1238,10 @@ function createLoginWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'electron-preload.js'),
+      preload: CLIENT_PRELOAD(),
       additionalArguments: [BRAND_ARG],
-      sandbox: false,
-      webSecurity: false,
+      sandbox: true,
+      webSecurity: true,
       // The login page navigates this same window into the app, file viewer
       // included, so it needs the built-in PDF viewer too (see createWindow).
       plugins: true
@@ -1186,7 +1253,7 @@ function createLoginWindow() {
   });
   watchScreenVoiceAuthentication(mainWindow);
 
-  const loginUrl = publicPageUrl(signInPageName());
+  const loginUrl = publicPageUrl(signInPageName(next));
   mainWindow.loadURL(loginUrl);
   mainWindow.webContents.once('did-finish-load', () => deepLinkQueue.markReady());
 
@@ -1223,22 +1290,7 @@ function createLoginWindow() {
   // Create application menu
   createApplicationMenu();
 
-  // Handle window open requests
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    // Allow about:blank, blob:, data:, and empty URLs (for print preview and dynamic content)
-    if (!url || url === '' || url === 'about:blank' || url.startsWith('blob:') || url.startsWith('data:')) {
-      return { action: 'allow' };
-    }
-
-    // Open external http/https links in system browser
-    if (url.startsWith('http://') || url.startsWith('https://')) {
-      require('electron').shell.openExternal(url);
-      return { action: 'deny' };
-    }
-
-    // Allow all other URLs
-    return { action: 'allow' };
-  });
+  // Window opens: the handler every webContents gets (web-contents-created).
 }
 
 /**
@@ -1266,7 +1318,8 @@ async function checkAndHandleUpdates(serverUrl, options = {}) {
     if (!updateInfo.updateAvailable) {
       logInfo('No updates available');
       if (options.notifyUpToDate) {
-        dialog.showMessageBox(mainWindow || undefined, {
+        // Tracked so quitting closes it (electron-confirm.js).
+        trackedMessageBox(dialog, mainWindow || undefined, {
           type: 'info',
           title: 'Check for Updates',
           message: 'You’re up to date',
@@ -1377,7 +1430,7 @@ function createApplicationMenu() {
         {
           label: 'About',
           click: () => {
-            dialog.showMessageBox({
+            trackedMessageBox(dialog, undefined, {
               type: 'info',
               title: BRAND_FLAVOR === 'lana-one' ? 'About LANA One' : 'About Lana AI',
               message: BRAND_FLAVOR === 'lana-one' ? 'LANA One' : 'Lana AI Desktop Client',
@@ -1407,7 +1460,7 @@ function createApplicationMenu() {
               const logPath = exportLogs();
               const { shell } = require('electron');
 
-              const result = await dialog.showMessageBox(mainWindow, {
+              const result = await trackedMessageBox(dialog, mainWindow, {
                 type: 'info',
                 title: 'Debug Logs Exported',
                 message: 'Debug logs have been exported',
@@ -1461,16 +1514,16 @@ function createApplicationMenu() {
  */
 
 // Renderer logging - captures errors from web pages for debug export
-ipcMain.handle('renderer-log-error', async (event, message, error) => {
+ipc.handle('renderer-log-error', async (event, message, error) => {
   logError(`[Renderer] ${message}`, error ? { message: error.message, stack: error.stack } : null);
 });
 
-ipcMain.handle('renderer-log-info', async (event, message) => {
+ipc.handle('renderer-log-info', async (event, message) => {
   logInfo(`[Renderer] ${message}`);
 });
 
 // Handle configuration requests
-ipcMain.handle('get-config', async () => {
+ipc.handle('get-config', async () => {
   return {
     appVersion: getAppVersion(),
     platform: process.platform,
@@ -1484,7 +1537,12 @@ ipcMain.handle('get-config', async () => {
 // Save the firm this app connects to (the sign-in page, and app links that
 // found their firm through discovery).
 async function applyServerConnection(settings) {
-  const stored = localEngine.toStored(settings);
+  // The page never sets the firm's service keys: they come from main's own discovery request
+  // for this firm (discovery:resolve), or the stored ones stay for the same firm.
+  const keysFrom = discoveredFirmSecrets && settings && discoveredFirmSecrets.orgId === settings.orgId
+    ? discoveredFirmSecrets
+    : getSavedServer();
+  const stored = localEngine.toStored(keepStoredFirmSecrets(settings, keysFrom));
   const success = saveServerConnection(stored);
   if (success) {
     chefPin.settle();
@@ -1495,87 +1553,54 @@ async function applyServerConnection(settings) {
   return success;
 }
 
-ipcMain.handle('save-settings', async (event, settings) => {
+ipc.handle('save-settings', async (event, settings) => {
   const success = await applyServerConnection(settings);
   return { success };
 });
 
-ipcMain.handle('load-settings', async () => {
-  return localEngine.present(getSavedServer());
-});
+// Hosted discovery for the sign-in and activation pages (js/shared/org-discovery.js). Main asks,
+// keeps the firm's service keys from the answer, and returns the answer without them.
+let discoveredFirmSecrets = null;
+ipc.handle('discovery:resolve', (event, request) => discoveryForPage(request, {
+  remember: (secrets) => { discoveredFirmSecrets = secrets; }
+}));
 
 // Get app version - use centralized version system
-ipcMain.handle('get-version', async () => {
+ipc.handle('get-version', async () => {
   return getAppVersion();
-});
-
-// Connect to server (called after hosted discovery resolves org)
-ipcMain.handle('connect-to-server', async (event, server) => {
-  logInfo(`IPC: connect-to-server requested for ${server.orgName || server.orgId}`);
-  try {
-    // Save server connection (Chef's address, never the engine's), then
-    // start or retarget the local engine at it.
-    const stored = localEngine.toStored(server);
-    saveServerConnection(stored);
-    chefPin.settle();
-    syncScreenVoiceEntitlement();
-    syncBriefs(stored);
-    await localEngine.sync().catch((error) => logError('[electron-main] Local AI engine did not start', error));
-    // The app's first calls go to the engine: wait (at most 20 s) until it is listening.
-    await localEngine.untilReady();
-
-    // Resize window for main app view
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.setSize(1400, 900);
-      mainWindow.center();
-    }
-
-    return { success: true };
-  } catch (error) {
-    logError('IPC: connect-to-server failed', error);
-    return { success: false, error: error.message };
-  }
 });
 
 // Verify server connection
 // The sign-in page found a firm through the control plane: pin its Chef (or
 // nothing, for a cloud firm) before the page probes it. The pin covers that
 // host and port only, and becomes the saved one when the firm is saved.
-ipcMain.handle('chef-pin:prepare', async (event, server) => {
+ipc.handle('chef-pin:prepare', async (event, server) => {
   const pinned = chefPin.prepare({ url: server && server.url, chefCertSha256: server && server.chefCertSha256 });
   return { success: true, pinned };
 });
 
 // Why the renderer could not trust that server's certificate, for the sign-in
 // page's message: 'mismatch' | 'untrusted' | null.
-ipcMain.handle('chef-pin:refusal', async (event, url) => ({ success: true, reason: chefPin.refusalForUrl(url) }));
-
-ipcMain.handle('verify-server', async (event, serverUrl) => {
-  logInfo(`IPC: verify-server for ${serverUrl}`);
-  try {
-    const result = await verifyServer(serverUrl);
-    return { success: result !== null, server: result };
-  } catch (error) {
-    logError('IPC: verify-server failed', error);
-    return { success: false, error: error.message };
-  }
-});
+ipc.handle('chef-pin:refusal', async (event, url) => ({ success: true, reason: chefPin.refusalForUrl(url) }));
 
 // Login token get/set/clear/migrate for the preload (synchronous channels).
-registerTokenIpc(ipcMain, authTokenStore, () => {
+registerTokenIpc(ipc, authTokenStore, () => {
   syncScreenVoiceAuthentication().catch(() => {});
   // Sign-in, sign-out or a user switch: the engine follows this app's session.
   localEngine.sessionChanged();
   // Briefs follows it too: it stops on sign-out and starts on sign-in when enabled.
   syncBriefs();
+  // Sign-out: a connect link's org id still waiting is dropped.
+  if (!authTokenStore.get()) connectOrgQueue.clear();
 });
 
 // Get saved server
-ipcMain.handle('get-saved-server', async () => {
+ipc.handle('get-saved-server', async () => {
   try {
     // url is the API base (the local engine when in use); chefUrl is the
     // organization's server.
-    const server = localEngine.present(getSavedServer());
+    // Never the firm's service keys (burstApiKey, forgeApiKey): main keeps those.
+    const server = withoutFirmSecrets(localEngine.present(getSavedServer()));
     return { success: true, server };
   } catch (error) {
     logError('IPC: get-saved-server failed', error);
@@ -1584,7 +1609,7 @@ ipcMain.handle('get-saved-server', async () => {
 });
 
 // Settings > Screen diction. Empty until the feature ships (SCREEN_DICTION_READY).
-ipcMain.handle('capabilities:list', async () => {
+ipc.handle('capabilities:list', async () => {
   try {
     return { success: true, platform: process.platform, capabilities: currentCapabilityViewModels() };
   } catch (error) {
@@ -1593,7 +1618,7 @@ ipcMain.handle('capabilities:list', async () => {
   }
 });
 
-ipcMain.handle('capabilities:set-active', async (_event, payload) => {
+ipc.handle('capabilities:set-active', async (_event, payload) => {
   try {
     const id = typeof payload?.id === 'string' ? payload.id.trim() : '';
     const active = payload?.active;
@@ -1610,7 +1635,7 @@ ipcMain.handle('capabilities:set-active', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('capabilities:set-open-at-login', async (_event, payload) => {
+ipc.handle('capabilities:set-open-at-login', async (_event, payload) => {
   try {
     if (!isScreenDictionEntitled()) return { success: false, error: 'Screen diction is not available yet.' };
     if (!screenVoice || typeof payload?.openAtLogin !== 'boolean') {
@@ -1624,13 +1649,13 @@ ipcMain.handle('capabilities:set-open-at-login', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('capabilities:get-voice-settings', async () => {
+ipc.handle('capabilities:get-voice-settings', async () => {
   if (!isScreenDictionEntitled()) return { success: false, error: 'Screen diction is not available yet.' };
   if (!screenVoice) return { success: false, error: 'The LANA Voice Agent is not available on this platform.' };
   return { success: true, settings: screenVoice.getSettings() };
 });
 
-ipcMain.handle('capabilities:set-voice-settings', async (_event, payload) => {
+ipc.handle('capabilities:set-voice-settings', async (_event, payload) => {
   try {
     if (!isScreenDictionEntitled()) return { success: false, error: 'Screen diction is not available yet.' };
     if (!screenVoice || !payload?.settings || typeof payload.settings !== 'object' || Array.isArray(payload.settings)) {
@@ -1644,14 +1669,14 @@ ipcMain.handle('capabilities:set-voice-settings', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('capabilities:get-voice-permissions', async () => {
+ipc.handle('capabilities:get-voice-permissions', async () => {
   if (!isScreenDictionEntitled()) return { success: false, error: 'Screen diction is not available yet.' };
   if (!screenVoice) return { success: false, error: 'The LANA Voice Agent is not available on this platform.' };
   try { return { success: true, permissions: await screenVoice.permissionStatus() }; }
   catch (_) { return { success: false, error: 'Permission status is temporarily unavailable.' }; }
 });
 
-ipcMain.handle('capabilities:request-voice-permission', async (_event, payload) => {
+ipc.handle('capabilities:request-voice-permission', async (_event, payload) => {
   const type = payload?.type;
   if (!isScreenDictionEntitled()) return { success: false, error: 'Screen diction is not available yet.' };
   if (!screenVoice || !['microphone', 'accessibility'].includes(type)) {
@@ -1661,25 +1686,14 @@ ipcMain.handle('capabilities:request-voice-permission', async (_event, payload) 
   catch (_) { return { success: false, error: 'The permission request could not be opened.' }; }
 });
 
-// Clear saved server (logout)
-ipcMain.handle('clear-saved-server', async () => {
-  try {
-    clearSavedServer();
-    syncScreenVoiceEntitlement();
-    syncBriefs(null);
-    await localEngine.sync().catch((error) => logError('[electron-main] Local AI engine did not stop', error));
-    return { success: true };
-  } catch (error) {
-    logError('IPC: clear-saved-server failed', error);
-    return { success: false, error: error.message };
-  }
-});
-
 
 // Session Tracking IPC Handlers
-// Initialize session tracker with backend URL and auth token
-ipcMain.handle('session-tracker:initialize', async (event, backendUrl, authToken) => {
+// Initialize the session tracker with this app's API base and login token. Both come from the
+// main process: the page names neither, so it cannot send the token to another address.
+ipc.handle('session-tracker:initialize', async () => {
   try {
+    const backendUrl = localEngine.apiBase();
+    const authToken = authTokenStore.get();
     if (sessionTracker && backendUrl && authToken) {
       sessionTracker.initialize(backendUrl, authToken);
       logInfo('[SessionTracker] Initialized with backend URL');
@@ -1696,22 +1710,14 @@ ipcMain.handle('session-tracker:initialize', async (event, backendUrl, authToken
 
 // Check for updates
 // Open URL in system browser (used by update dialog for manual download)
-ipcMain.handle('open-external-url', async (event, url) => {
-  const { shell } = require('electron');
-  if (!isAllowedExternalUrl(url)) {
-    console.warn('[open-external-url] Refused URL with a scheme that is not allowed');
-    return false;
-  }
-  await shell.openExternal(url);
-  return true;
-});
+ipc.handle('open-external-url', async (event, url) => externalOpener.open(url, { contents: event.sender }));
 
 // ───────────────────────────────────────────────────────────────────────────
 // Brainchild MCP bridge — renderer-facing read API (thin; spawn/IPC only here)
 // ───────────────────────────────────────────────────────────────────────────
 
 // Auto-discover an install + vault from OS defaults. Pure-helper backed.
-ipcMain.handle('brainchild:discover', async () => {
+ipc.handle('brainchild:discover', async () => {
   try {
     return { success: true, ...discover() };
   } catch (error) {
@@ -1722,7 +1728,7 @@ ipcMain.handle('brainchild:discover', async () => {
 
 // Establish + persist the link, then validate. Communicate via MCP only AFTER
 // the link is persisted and verified.
-ipcMain.handle('brainchild:link', async (_event, payload) => {
+ipc.handle('brainchild:link', async (_event, payload) => {
   try {
     const link = {
       installPath: (payload && payload.installPath) || '',
@@ -1768,7 +1774,7 @@ ipcMain.handle('brainchild:link', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('brainchild:status', async () => {
+ipc.handle('brainchild:status', async () => {
   try {
     return { success: true, ...brainchildManager.getStatus() };
   } catch (error) {
@@ -1777,7 +1783,7 @@ ipcMain.handle('brainchild:status', async () => {
   }
 });
 
-ipcMain.handle('brainchild:listNotes', async (_event, payload) => {
+ipc.handle('brainchild:listNotes', async (_event, payload) => {
   try {
     const args = {};
     if (payload && payload.filter) args.filter = String(payload.filter);
@@ -1789,7 +1795,7 @@ ipcMain.handle('brainchild:listNotes', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('brainchild:search', async (_event, payload) => {
+ipc.handle('brainchild:search', async (_event, payload) => {
   try {
     const args = { query: (payload && payload.query) || '' };
     if (payload && payload.limit) args.limit = Number(payload.limit);
@@ -1801,7 +1807,7 @@ ipcMain.handle('brainchild:search', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('brainchild:getNote', async (_event, payload) => {
+ipc.handle('brainchild:getNote', async (_event, payload) => {
   try {
     const notePath = (payload && payload.path) || '';
     if (!notePath) return { success: false, error: 'missing_path' };
@@ -1818,7 +1824,7 @@ ipcMain.handle('brainchild:getNote', async (_event, payload) => {
 // Path entry stays main-chosen (dialog) rather than renderer-passed, so the
 // renderer never supplies an arbitrary install path. Returns the resolved
 // install root for the renderer to pass back to brainchild:link.
-ipcMain.handle('brainchild:pickInstall', async () => {
+ipc.handle('brainchild:pickInstall', async (event) => {
   try {
     const result = await dialog.showOpenDialog({
       title: 'Choose your Brainchild install folder',
@@ -1836,6 +1842,8 @@ ipcMain.handle('brainchild:pickInstall', async () => {
     }
     // Trust this user-picked root for subsequent brainchild:link in this session.
     brainchildPickedInstallRoots.add(require('path').resolve(installPath));
+    // The person answered our folder dialog: the vault picker that follows counts it as their gesture.
+    ipcGestures.mark(event.sender);
     return { success: true, installPath, mcpBin };
   } catch (error) {
     logError('[electron-main] brainchild:pickInstall failed', error);
@@ -1845,7 +1853,7 @@ ipcMain.handle('brainchild:pickInstall', async () => {
 
 // Native folder picker for the Brainchild VAULT directory. Returns the chosen
 // path for the renderer to pass to brainchild:link as vaultPath.
-ipcMain.handle('brainchild:pickVault', async () => {
+ipc.handle('brainchild:pickVault', async () => {
   try {
     const result = await dialog.showOpenDialog({
       title: 'Choose your Brainchild vault folder',
@@ -1867,7 +1875,7 @@ ipcMain.handle('brainchild:pickVault', async () => {
 // Unlink: stop the MCP child, forget the persisted link, and suppress auto-bind
 // so discovery does not instantly re-bind the handshake vault. Backed by
 // clearBrainchildLink() + setBrainchildAutoBindDisabled() in electron-storage.
-ipcMain.handle('brainchild:unlink', async () => {
+ipc.handle('brainchild:unlink', async () => {
   try {
     brainchildManager.stop();
     clearBrainchildLink();
@@ -1885,7 +1893,7 @@ ipcMain.handle('brainchild:unlink', async () => {
 // "Open in Brainchild": resolve the vault-relative note path against the linked
 // vault root and show it in Finder/Explorer. The note path is constrained to the
 // linked vault (no traversal outside it) before revealing.
-ipcMain.handle('brainchild:revealNote', async (_event, payload) => {
+ipc.handle('brainchild:revealNote', async (event, payload) => {
   try {
     const link = getBrainchildLink();
     if (!link || !link.vaultPath) return { success: false, error: 'not_linked' };
@@ -1900,6 +1908,8 @@ ipcMain.handle('brainchild:revealNote', async (_event, payload) => {
       return { success: false, error: 'path_outside_vault' };
     }
     const { shell } = require('electron');
+    // The app asks before showing a file from the vault (electron-confirm.js).
+    if (!(await confirmFor('revealNote', { file: resolved }, event.sender))) return { success: false, cancelled: true };
     if (fs.existsSync(resolved)) {
       shell.showItemInFolder(resolved);
       return { success: true, revealed: resolved };
@@ -1913,108 +1923,11 @@ ipcMain.handle('brainchild:revealNote', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('generate-oauth-state', async () => {
+ipc.handle('generate-oauth-state', async () => {
   return generateOAuthState();
 });
 
-/**
- * OAuth State Management - Backend-based
- * Creates state token in backend database for CSRF protection
- */
-ipcMain.handle('create-oauth-state', async (event, { provider, connectorId, matterId }) => {
-  try {
-    const savedServer = getSavedServer();
-    if (!savedServer || !savedServer.serverUrl) {
-      throw new Error('No server connection found');
-    }
-
-    const baseUrl = savedServer.serverUrl;
-    const authToken = savedServer.authToken;
-
-    if (!authToken) {
-      throw new Error('No authentication token found');
-    }
-
-    // Call backend to create state token
-    const response = await chefPin.pinnedFetch()(`${baseUrl}/api/v1/integrations/oauth/states`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
-      body: JSON.stringify({
-        provider,
-        connector_id: connectorId,
-        matter_id: matterId
-      })
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-      throw new Error(errorData.error || `HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
-    logInfo(`OAuth state created for provider: ${provider}, state: ${data.state.substring(0, 8)}...`);
-
-    return { success: true, state: data.state };
-  } catch (error) {
-    logError('Failed to create OAuth state', error);
-    return { success: false, error: error.message };
-  }
-});
-
-/**
- * OAuth Code Exchange - Backend-based
- * Exchanges authorization code for tokens via backend
- */
-ipcMain.handle('exchange-oauth-code', async (event, { code, state, provider, connectorId, redirectUri, realmId }) => {
-  try {
-    const savedServer = getSavedServer();
-    if (!savedServer || !savedServer.serverUrl) {
-      throw new Error('No server connection found');
-    }
-
-    const baseUrl = savedServer.serverUrl;
-    const authToken = savedServer.authToken;
-
-    if (!authToken) {
-      throw new Error('No authentication token found');
-    }
-
-    // Call backend to exchange code for tokens
-    const response = await chefPin.pinnedFetch()(`${baseUrl}/api/v1/integrations/oauth/exchange`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${authToken}`
-      },
-      body: JSON.stringify({
-        code,
-        state,
-        provider,
-        connectorId: connectorId || provider,
-        redirectUri: redirectUri || `${baseUrl}/api/v1/integrations/oauth/callback`,
-        realmId: realmId || null
-      })
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-      throw new Error(errorData.error || `HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
-    logInfo(`OAuth code exchanged successfully for provider: ${provider}`);
-
-    return { success: true, data };
-  } catch (error) {
-    logError('Failed to exchange OAuth code', error);
-    return { success: false, error: error.message };
-  }
-});
-
-ipcMain.handle('check-updates', async (event, serverUrl) => {
+ipc.handle('check-updates', async (event, serverUrl) => {
   try {
     // Get saved server to retrieve orgId
     const savedServer = getSavedServer();
@@ -2029,7 +1942,9 @@ ipcMain.handle('check-updates', async (event, serverUrl) => {
 });
 
 // Download and install update
-ipcMain.handle('install-update', async (event, serverUrl) => {
+ipc.handle('install-update', async (event, serverUrl) => {
+  // The app asks, not the page: it quits and restarts (electron-confirm.js).
+  if (!(await confirmFor('installUpdate', { version: (getLastCheckResult() || {}).version }, event.sender))) return { success: false, cancelled: true };
   try {
     // Get saved server to retrieve orgId
     const savedServer = getSavedServer();
@@ -2040,88 +1955,6 @@ ipcMain.handle('install-update', async (event, serverUrl) => {
   } catch (error) {
     logError('IPC: install-update failed', error);
     return { success: false, error: error.message };
-  }
-});
-
-/**
- * VPN Key Management IPC Handlers
- * Uses electron-store for secure local storage of VPN keys
- */
-const vpnStore = new Store({ name: 'vpn-keys', encryptionKey: 'lana-vpn-secure-store' });
-
-// Generate WireGuard keypair using X25519
-ipcMain.handle('vpn-generate-keypair', async () => {
-  try {
-    // Generate X25519 keypair using Node.js crypto
-    const { publicKey, privateKey } = crypto.generateKeyPairSync('x25519', {
-      publicKeyEncoding: { type: 'spki', format: 'der' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'der' }
-    });
-
-    // Extract raw keys (X25519 keys are 32 bytes)
-    // SPKI format: 12 bytes header + 32 bytes key
-    // PKCS8 format: 16 bytes header + 32 bytes key
-    const rawPublicKey = publicKey.slice(-32);
-    const rawPrivateKey = privateKey.slice(-32);
-
-    return {
-      publicKey: rawPublicKey.toString('base64'),
-      privateKey: rawPrivateKey.toString('base64')
-    };
-  } catch (error) {
-    logError('VPN keypair generation failed', error);
-    throw error;
-  }
-});
-
-// Save VPN keys to secure storage
-ipcMain.handle('vpn-save-keys', async (event, keys) => {
-  try {
-    vpnStore.set('keys', keys);
-    logInfo('VPN keys saved to secure storage');
-    return { success: true };
-  } catch (error) {
-    logError('Failed to save VPN keys', error);
-    return { success: false, error: error.message };
-  }
-});
-
-// Load VPN keys from secure storage
-ipcMain.handle('vpn-load-keys', async () => {
-  try {
-    const keys = vpnStore.get('keys');
-    return keys || null;
-  } catch (error) {
-    logError('Failed to load VPN keys', error);
-    return null;
-  }
-});
-
-// Clear VPN keys from secure storage
-ipcMain.handle('vpn-clear-keys', async () => {
-  try {
-    vpnStore.delete('keys');
-    vpnStore.delete('deviceId');
-    logInfo('VPN keys cleared from secure storage');
-    return { success: true };
-  } catch (error) {
-    logError('Failed to clear VPN keys', error);
-    return { success: false, error: error.message };
-  }
-});
-
-// Get or create device ID
-ipcMain.handle('vpn-get-device-id', async () => {
-  try {
-    let deviceId = vpnStore.get('deviceId');
-    if (!deviceId) {
-      deviceId = crypto.randomUUID();
-      vpnStore.set('deviceId', deviceId);
-    }
-    return deviceId;
-  } catch (error) {
-    logError('Failed to get device ID', error);
-    return crypto.randomUUID(); // Fallback to random UUID
   }
 });
 
@@ -2139,7 +1972,7 @@ ipcMain.handle('vpn-get-device-id', async () => {
  * Note: granted_user_id is treated as semi-sensitive — never log it.
  */
 // Settings > Capabilities > AI: local model servers, the server, Forge (electron-ai-topology.js).
-registerAiTopologyIpc(ipcMain, {
+registerAiTopologyIpc(ipc, {
   env: process.env,
   savedServer: () => getSavedServer(),
   fetchImpl: chefPin.pinnedFetch(),
@@ -2150,7 +1983,7 @@ registerAiTopologyIpc(ipcMain, {
 });
 
 // Settings > General: About, Software update, Language & region (electron-system-info.js).
-registerSystemInfoIpc(ipcMain, {
+registerSystemInfoIpc(ipc, {
   app,
   displayVersion: getAppVersion,
   checkForUpdates,
@@ -2162,14 +1995,14 @@ registerSystemInfoIpc(ipcMain, {
 });
 
 // Settings > General > Location: whether the person turned it on (electron-location.js).
-registerLocationIpc(ipcMain, { persistence: locationPersistence, shell, platform: process.platform, isPackaged: app.isPackaged });
+registerLocationIpc(ipc, { persistence: locationPersistence, shell, platform: process.platform, isPackaged: app.isPackaged });
 
 const bridgeConsentsStore = new Store({
   name: 'bridge-consents',
   defaults: { consents: {} }
 });
 
-ipcMain.handle('settings:list-bridge-consents', async () => {
+ipc.handle('settings:list-bridge-consents', async () => {
   try {
     const consents = bridgeConsentsStore.get('consents', {}) || {};
     return consents;
@@ -2179,7 +2012,7 @@ ipcMain.handle('settings:list-bridge-consents', async () => {
   }
 });
 
-ipcMain.handle('settings:revoke-bridge-consent', async (_event, payload) => {
+ipc.handle('settings:revoke-bridge-consent', async (_event, payload) => {
   const app = payload && typeof payload.app === 'string' ? payload.app.trim() : '';
   if (!app) {
     return { ok: false, message: 'app name is required' };
@@ -2248,8 +2081,8 @@ const handleDeepLink = async (deepLinkUrl) => {
         break;
     }
   } catch (error) {
+    // Logged only: a modal here (inside open-url / second-instance) froze the main process.
     logError('Failed to handle deep link', error);
-    dialog.showErrorBox('Error', 'Failed to process the link.');
   }
 };
 
@@ -2270,7 +2103,8 @@ const handleOAuthCallback = (urlObj) => {
   logInfo(`OAuth callback: provider=${provider}, hasCode=${!!code}, hasError=${!!error}`);
 
   // Validate state for CSRF protection
-  if (state && !validateOAuthState(state) && !isBackendManagedOAuthState(state)) {
+  // A callback without a state, or with one this app did not issue, is refused: any website can open this link.
+  if (!oauthStates.acceptsCallback(state)) {
     logError('OAuth state validation failed — possible CSRF');
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('oauth-callback', {
@@ -2306,25 +2140,33 @@ const handleOAuthCallback = (urlObj) => {
  * lana-ai://connect/<org-id>
  */
 const handleConnectLink = (urlObj) => {
-  const orgId = urlObj.pathname.replace(/^\/+/, '');
-
-  if (!orgId) {
-    logError('No org ID in connect deep link');
-    dialog.showErrorBox('Connection Error', 'Invalid connection link.');
-    return;
-  }
+  // Any website can open this link: only an id matching the org id pattern is used, and it
+  // reaches the sign-in page as data over IPC (login.html onConnectLink / takeConnectLink), never as script.
+  // An invalid link is reported on the sign-in page, never in a modal: a sync dialog here
+  // (inside open-url / second-instance) froze the main process until it was killed.
+  const orgId = connectLinkOrgId(urlObj);
+  if (!orgId) logError('No valid org ID in connect deep link');
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.focus();
-    mainWindow.webContents.executeJavaScript(`
-      if (document.getElementById('orgId')) {
-        document.getElementById('orgId').value = '${orgId}';
-      }
-    `);
+    // An open sign-in page fills it in (or shows the error); on any other page the link is not used.
+    if (pageOf(mainWindow.webContents.getURL()) === 'login.html') {
+      if (orgId) mainWindow.webContents.send('connect-link:org', { orgId });
+      else mainWindow.webContents.send('connect-link:org', { error: 'invalid_link' });
+    } else {
+      logInfo('[DeepLink] Connect link ignored: the sign-in page is not showing');
+    }
   } else {
+    // The sign-in window opened for this link takes it once its page is ready
+    // (connect-link:take); no other window or later sign-in page gets it.
     createLoginWindow();
+    const contentsId = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.id : undefined;
+    if (orgId) connectOrgQueue.offer(orgId, contentsId);
+    else connectOrgQueue.offerError(contentsId);
   }
 };
+const connectOrgQueue = createConnectOrgQueue();
+ipc.handle('connect-link:take', (event) => connectOrgQueue.take(event.sender.id) || { orgId: null, error: null });
 
 // App links from Chef's emails (electron-app-links.js). The router decides the
 // firm and sign-in; these are the window, dialog and storage pieces it uses.
@@ -2355,7 +2197,8 @@ async function openAppLinkSignIn() {
 
 async function appLinkMessage(options) {
   const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
-  return dialog.showMessageBox(parent, { type: 'info', noLink: true, ...options });
+  // Tracked so quitting closes it (electron-confirm.js).
+  return trackedMessageBox(dialog, parent, { type: 'info', noLink: true, ...options });
 }
 
 // Switching firms from a link ends the session on the old firm's Chef too,
@@ -2415,7 +2258,7 @@ const appLinkRouter = createAppLinkRouter({
   openSignIn: openAppLinkSignIn,
   log: (message) => logInfo(`[AppLinks] ${message}`)
 });
-registerAppLinkIpc(ipcMain, appLinkRouter);
+registerAppLinkIpc(ipc, appLinkRouter);
 
 // Deep links that arrive before the first window has loaded (the app was
 // launched by the link) wait for it; every route goes through this.
@@ -2471,9 +2314,32 @@ app.whenReady().then(async () => {
 
   logInfo('App ready, starting thin client initialization...');
 
+  // Servers a killed earlier session left running (Docling, Pip, the redactor, the editor) are
+  // stopped before new ones start; from here on each kept server is recorded
+  // (electron-child-ledger.js). Only the copy holding the single-instance lock does this.
+  if (gotTheLock) {
+    try {
+      const { createChildLedger, systemProcesses } = require('./electron-child-ledger');
+      const childLedger = createChildLedger({
+        file: path.join(app.getPath('userData'), 'child-processes.json'), fs: require('fs'),
+        proc: systemProcesses({ spawnSync: require('child_process').spawnSync }),
+        timers: { sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) },
+        log: { info: logInfo, warn: logWarn }
+      });
+      const stale = await childLedger.reapStale();
+      if (stale.length) {logInfo(`[electron-main] stopped ${stale.length} server(s) an earlier session left running`);}
+      require('./electron-process-keeper').useChildLedger(childLedger);
+    } catch (error) {
+      logError('[electron-main] could not check for servers an earlier session left running', error);
+    }
+  }
+
   // Model downloads cut off last time pick up again in the background.
   void redactor.start().catch((error) => logError('[electron-main] The redactor did not start', error));
-  void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
+  // Docling waits for first-launch setup unless it is set up another way (electron-docling.js).
+  if (shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) })) {
+    void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
+  }
   void editorService.start().catch((error) => logError('[electron-main] The LANA document editor did not start', error));
   void firstLaunch.resume();
 
@@ -2523,31 +2389,71 @@ app.whenReady().then(async () => {
 
   // Geolocation only for the app's own pages, and only after the person turned Location on
   // in Settings. Every other permission keeps Electron's default.
-  installLocationPermissionHandlers(session.defaultSession, {
+  appPermissions = installLocationPermissionHandlers(session.defaultSession, {
     appRoot: path.join(__dirname, 'public_html'),
     isAllowed: () => locationPersistence.read().allowed
   });
+  // Exports and other files a page saves open a Save window in Downloads (electron-downloads.js).
+  installDownloadHandler(session.defaultSession, {
+    dialog,
+    BrowserWindow,
+    downloadsDir: () => app.getPath('downloads'),
+    appRoot: path.join(__dirname, 'public_html')
+  });
 
-  // Configure session to handle CORS for API requests
-  // This allows the file:// app to make requests to http:// backend
+  // The app's own pages, from lana-app://app/public_html/ with their CSP
+  // (electron-app-protocol.js, electron-csp.js; docs/plans/harden-web.md).
+  const appRoot = path.join(__dirname, 'public_html');
+  protocol.handle(APP_SCHEME, createAppProtocolHandler({
+    appRoot,
+    fetchFile: (fileUrl, init) => require('electron').net.fetch(fileUrl, init),
+    buildPolicy: ({ page, nonce, handlerHashes }) => buildContentSecurityPolicy({
+      page,
+      nonce,
+      handlerHashes,
+      origins: currentCspOrigins()
+    })
+  }));
+
+  // Builds before the app protocol kept renderer localStorage on file://: copy it once.
+  await migrateFileOriginStorage({
+    store: migrationStore,
+    // A WebContentsView, not a BrowserWindow: closing it must not count as the
+    // last window closing (window-all-closed quits on Windows and Linux).
+    createPage: () => {
+      const { WebContentsView } = require('electron');
+      const view = new WebContentsView({
+        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true }
+      });
+      return {
+        loadURL: (target) => view.webContents.loadURL(target),
+        webContents: view.webContents,
+        destroy: () => view.webContents.close()
+      };
+    },
+    fileOriginUrl: storageMigrationFileUrl(),
+    appOriginUrl: `${APP_ORIGIN}${STORAGE_MIGRATION_PATH}`,
+    log: logInfo
+  });
+
   // The app's own pages calling the local editor's /v1 API get its token added here.
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     let pageUrl = '';
     try {
       pageUrl = (details.frame && details.frame.url) || (details.webContents && details.webContents.getURL()) || '';
     } catch (_error) { pageUrl = ''; }
-    callback({ requestHeaders: editorService.requestHeaders({ url: details.url, pageUrl, headers: details.requestHeaders }) });
+    callback({ requestHeaders: editorService.requestHeaders({ url: details.url, pageUrl, resourceType: details.resourceType, headers: details.requestHeaders }) });
   });
 
-  const { addMissingCorsHeaders } = require('./electron-cors');
+  // CORS for the app origin, answered here for the configured origins only
+  // (electron-cors.js); every other site's headers pass through untouched.
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: addMissingCorsHeaders(details.responseHeaders)
-    });
+    callback(corsResponseFor(details, { appOrigin: APP_ORIGIN, allowedOrigins: currentCspOrigins().api }));
   });
 
   // Initialize session tracker
   sessionTracker = new SessionTracker({
+    ipcMain: ipc,
     heartbeatInterval: 30000, // 30 seconds
     idleThreshold: 60 // 1 minute
   });
@@ -2613,6 +2519,17 @@ app.whenReady().then(async () => {
   // With hosted discovery, we always start at login page
   // The login page handles org resolution via lanaai.io endpoint
 
+  // On macOS, re-create a window when the dock icon is clicked and none is open. Registered here,
+  // before the saved-server start returns, so it works on every startup path.
+  registerDockReopen(app, {
+    windowOpen: () => Boolean(mainWindow && !mainWindow.isDestroyed()),
+    startupDone: () => startupDone,
+    getSavedServer,
+    acceptedAt: () => firstLaunchPersistence.read().acceptedAt,
+    createWindow,
+    createLoginWindow
+  });
+
   // Check for saved server
   const savedServer = getSavedServer();
 
@@ -2635,22 +2552,35 @@ app.whenReady().then(async () => {
       syncBriefs(refreshedServer);
     }
 
-    if (isReachable) {
-      logInfo('[electron-main] Saved server is reachable, loading main app...');
-      updateLastVerified();
+    // The setup screen is the one consent step for local AI, so an install that never pressed
+    // Continue sees it first even with a saved, signed-in server; it then goes into the app.
+    const startFacts = {
+      savedServer: effectiveServer,
+      reachable: isReachable,
+      liveSession: hasLiveSession(authTokenStore.get(), Date.now()),
+      offlineReady: localEngine.canOpenOffline()
+    };
+    const firstPage = startPage({ ...startFacts, acceptedAt: firstLaunchPersistence.read().acceptedAt });
+    if (pageAfterSetup(startFacts) === 'app') {
+      if (isReachable) {
+        logInfo('[electron-main] Saved server is reachable, loading main app...');
+        updateLastVerified();
+      } else {
+        // Phase 10: offline. Keep the saved server and open with the local
+        // engine, which answers the person's own chats and documents from the
+        // offline copy until the server is back.
+        logInfo('[electron-main] Saved server is not reachable; opening with the local engine and its offline copy');
+      }
       await localEngine.sync().catch((error) => logError('[electron-main] Local AI engine did not start', error));
       await localEngine.untilReady();
-      createWindow(effectiveServer.url);
-      syncBriefs(effectiveServer);
-      return;
-    } else if (localEngine.canOpenOffline() && hasLiveSession(authTokenStore.get(), Date.now())) {
-      // Phase 10: offline. Keep the saved server and open with the local
-      // engine, which answers the person's own chats and documents from the
-      // offline copy until the server is back.
-      logInfo('[electron-main] Saved server is not reachable; opening with the local engine and its offline copy');
-      await localEngine.sync().catch((error) => logError('[electron-main] Local AI engine did not start', error));
-      await localEngine.untilReady();
-      createWindow(effectiveServer.url);
+      if (firstPage === 'first-launch') {
+        logInfo('[electron-main] Local AI setup was never accepted; showing the setup screen before the app');
+        startupDone = true;
+        createLoginWindow('app');
+      } else {
+        startupDone = true;
+        createWindow(effectiveServer.url);
+      }
       syncBriefs(effectiveServer);
       return;
     } else {
@@ -2664,19 +2594,9 @@ app.whenReady().then(async () => {
   }
 
   // No saved server or unreachable - show login page
+  startupDone = true;
   createLoginWindow();
 
-  // On macOS, re-create window when dock icon is clicked and no windows are open
-  app.on('activate', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) {
-      const savedServer = getSavedServer();
-      if (savedServer) {
-        createWindow(savedServer.url);
-      } else {
-        createLoginWindow();
-      }
-    }
-  });
 });
 
 // Quit when all windows are closed (except on macOS)
@@ -2686,26 +2606,27 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Handle application quit
-let localEngineQuitPrepared = false;
+// Handle application quit. The local servers stop once (electron-quit-gate.js); a second Cmd-Q
+// or SIGTERM during the engine's job handoff waits for that same shutdown.
+const { createQuitGate } = require('./electron-quit-gate');
+const quitGate = createQuitGate({
+  // Briefs first drains its calls and closes its store, then the local AI engine hands its
+  // running background jobs off to the organization's cloud (up to 12 s) and stops.
+  cleanup: () => briefs.stop()
+    .catch((error) => logError('[electron-main] Failed to stop LANA Briefs', error))
+    .then(() => localEngine.prepareQuit())
+    .catch((error) => logError('[electron-main] Failed to stop the local AI engine', error))
+    // Pip last: the engine may still be handing a job off through it.
+    .then(() => firstLaunch.pause())
+    .then(() => Promise.all([pip.stop(), redactor.stop(), docling.stop(), editorService.stop()]))
+    .catch((error) => logError('[electron-main] Failed to stop Pip', error)),
+  quit: () => app.quit(),
+  log: (message, error) => logError(message, error)
+});
 app.on('before-quit', async (event) => {
-  // The local AI engine first hands its running background jobs off to the
-  // organization's cloud (up to 12 s), then stops; the quit then continues.
-  if (!localEngineQuitPrepared) {
-    event.preventDefault();
-    localEngineQuitPrepared = true;
-    // Briefs first drains its calls and closes its store, then the engine stops.
-    briefs.stop()
-      .catch((error) => logError('[electron-main] Failed to stop LANA Briefs', error))
-      .then(() => localEngine.prepareQuit())
-      .catch((error) => logError('[electron-main] Failed to stop the local AI engine', error))
-      // Pip last: the engine may still be handing a job off through it.
-      .then(() => firstLaunch.pause())
-      .then(() => Promise.all([pip.stop(), redactor.stop(), docling.stop(), editorService.stop()]))
-      .catch((error) => logError('[electron-main] Failed to stop Pip', error))
-      .finally(() => app.quit());
-    return;
-  }
+  // A question still open (electron-confirm.js) is answered as Cancel, so it never holds the quit.
+  cancelAllPrompts();
+  if (!quitGate.beforeQuit(event)) return;
 
   // Cleanup operations before quitting
   console.log('[electron-main] Application is quitting...');
@@ -2737,114 +2658,76 @@ app.on('before-quit', async (event) => {
   }
 });
 
-// Security: Prevent navigation to external URLs (allow local file navigation)
-// Also fix absolute paths (e.g., /index.html -> file:///path/to/app/public_html/index.html)
+// Every webContents (app windows, popups, the update dialog, the Briefs capture
+// window): main-frame navigation, window opens and webviews are guarded here.
 app.on('web-contents-created', (event, contents) => {
+  const appRoot = path.join(__dirname, 'public_html');
+
+  // App pages load; root-relative app paths and old file:// links to app pages
+  // are rewritten; http(s) and mailto open in the system browser
+  // (src/electron-external-url.js); anything else is refused
+  // (electron-navigation-policy.js).
   contents.on('will-navigate', (navigationEvent, navigationUrl) => {
-    const parsedUrl = new URL(navigationUrl);
-
-    // Allow file:// protocol navigation (local HTML files)
-    // Block external http/https navigation (but not our API calls which use fetch)
-    if (parsedUrl.protocol === 'file:') {
-      // Decode the pathname (handles %3A for : etc.)
-      let pathname = decodeURIComponent(parsedUrl.pathname);
-
-      logInfo(`[electron-main] [Navigation] Original URL: ${redactUrlForLog(navigationUrl)}`);
-      logInfo(`[electron-main] [Navigation] Decoded pathname: ${pathname}`);
-
-      // Check if this path needs to be fixed to point to public_html
-      // A path is "correct" if it already includes public_html AND doesn't have a drive letter after it
-      const hasPublicHtml = pathname.includes('public_html');
-      const hasDriveLetterAfterPublicHtml = /public_html\/[A-Za-z]:/.test(pathname);
-      const isAlreadyCorrect = hasPublicHtml && !hasDriveLetterAfterPublicHtml;
-
-      if (!isAlreadyCorrect) {
-        // Extract just the page path from the URL
-        // On macOS/Linux: /matters.html or /admin/users.html
-        // On Windows: /C:/matters.html or C:/matters.html -> need to extract just /matters.html
-        let pagePath = pathname;
-
-        // If path has public_html but also a drive letter, extract just the page name
-        if (hasDriveLetterAfterPublicHtml) {
-          const driveMatch = pathname.match(/public_html\/[A-Za-z]:(\/[^?#]*)/);
-          if (driveMatch) {
-            pagePath = driveMatch[1];
-            logInfo(`[electron-main] [Navigation] Extracted page from malformed path: ${pagePath}`);
-          }
-        } else {
-          // On Windows, file:// URLs resolve root-relative paths like /matters.html to /C:/matters.html
-          // We need to strip the drive letter to get just the page path
-          // Handle formats: /C:/path, C:/path, /C%3A/path (URL encoded)
-          const windowsDriveMatch = pathname.match(/^\/?[A-Za-z]:(\/[^?#]*)/);
-          if (windowsDriveMatch) {
-            pagePath = windowsDriveMatch[1];
-            logInfo(`[electron-main] [Navigation] Windows drive letter stripped: ${pathname} -> ${pagePath}`);
-          }
-        }
-
-        // If a file:// navigation resolved to the project root instead of
-        // public_html (for example /Users/.../lana-ai-client/admin/analytics.html),
-        // strip the project root before joining with public_html. Without this,
-        // the handler produces public_html/Users/.../lana-ai-client/... paths.
-        const projectRoot = path.resolve(__dirname);
-        const normalizedPathname = path.resolve(pathname);
-        if (normalizedPathname === projectRoot || normalizedPathname.startsWith(projectRoot + path.sep)) {
-          pagePath = normalizedPathname.substring(projectRoot.length);
-          if (pagePath.startsWith(path.sep + 'public_html' + path.sep)) {
-            pagePath = pagePath.substring(('/public_html').length);
-          } else if (pagePath.startsWith(path.sep + 'src' + path.sep)) {
-            pagePath = pagePath.substring(('/src').length);
-          }
-          if (!pagePath.startsWith(path.sep)) {
-            pagePath = path.sep + pagePath;
-          }
-          logInfo(`[electron-main] [Navigation] Project-root path stripped: ${pathname} -> ${pagePath}`);
-        }
-
-        // Ensure pagePath starts with / for proper path.join behavior
-        if (!pagePath.startsWith('/')) {
-          pagePath = '/' + pagePath;
-        }
-
-        // Remove any remaining drive letters that might have slipped through
-        pagePath = pagePath.replace(/^\/[A-Za-z]:/, '');
-        if (!pagePath.startsWith('/')) {
-          pagePath = '/' + pagePath;
-        }
-
-        // Build the correct path to public_html using the cross-platform helper
-        const publicHtmlPath = path.join(__dirname, 'public_html');
-        const fullPath = path.join(publicHtmlPath, pagePath);
-        let correctPath = createFileUrl(fullPath);
-
-        // Preserve query string and hash from original URL
-        logInfo(`[electron-main] [Navigation] parsedUrl.search: ${parsedUrl.search ? '[redacted]' : ''}`);
-        logInfo(`[electron-main] [Navigation] parsedUrl.hash: ${parsedUrl.hash ? '[redacted]' : ''}`);
-
-        if (parsedUrl.search) {
-          correctPath += parsedUrl.search;
-          logInfo(`[electron-main] [Navigation] Added search: ${redactUrlForLog(correctPath)}`);
-        }
-        if (parsedUrl.hash) {
-          correctPath += parsedUrl.hash;
-          logInfo(`[electron-main] [Navigation] Added hash: ${redactUrlForLog(correctPath)}`);
-        }
-
-        logInfo(`[electron-main] [Navigation] Final path: ${redactUrlForLog(navigationUrl)} -> ${redactUrlForLog(correctPath)}`);
-        navigationEvent.preventDefault();
-        contents.loadURL(correctPath);
-        return;
-      }
-
-      // Allow local file navigation - this is how the app navigates between pages
-      logInfo(`[electron-main] [Navigation] Path OK, allowing: ${pathname}`);
-      return;
-    }
-
-    // Block navigation to external URLs (security measure)
-    // API calls use fetch(), not navigation, so they're not affected
+    const decision = decideNavigation(navigationUrl, { appRoot });
+    if (decision.action === 'allow') return;
     navigationEvent.preventDefault();
+    if (decision.action === 'redirect') {
+      contents.loadURL(decision.url);
+    } else if (decision.action === 'external') {
+      externalOpener.open(decision.url, { contents }).catch(() => {});
+    } else {
+      logInfo(`[electron-main] [Navigation] Refused: ${redactUrlForLog(String(navigationUrl))}`);
+    }
   });
+
+  // Frames inside a page: a custom scheme (foo://, ms-settings:) is never handed to the
+  // operating system from a frame; mail and vault links go through the app's opener
+  // (electron-navigation-policy.js decideFrameNavigation, electron-external-open.js).
+  contents.on('will-frame-navigate', (details) => {
+    if (details.isMainFrame) return;
+    const decision = decideFrameNavigation(details.url);
+    if (decision.action === 'allow') return;
+    details.preventDefault();
+    // Judged by the frame that started it; with no initiator known, it is refused.
+    if (decision.action === 'external' && details.initiator) {
+      externalOpener.open(decision.url, { contents, fromFrame: details.initiator }).catch(() => {});
+    } else {
+      logInfo(`[electron-main] [Navigation] Refused a frame navigation: ${redactUrlForLog(String(details.url))}`);
+    }
+  });
+
+  // A redirect may only land on an app page (the app protocol never redirects).
+  contents.on('will-redirect', (navigationEvent, navigationUrl, isInPlace, isMainFrame) => {
+    if (isMainFrame === false) return;
+    if (decideNavigation(navigationUrl, { appRoot }).action !== 'allow') navigationEvent.preventDefault();
+  });
+
+  // http(s) goes to the system browser; app pages, about:blank and blob:
+  // open isolated (no preload, web security on); javascript:, data:, file:
+  // and other schemes are denied (electron-window-open-policy.js).
+  contents.setWindowOpenHandler(({ url: openUrl, referrer }) => {
+    const decision = decideWindowOpen(openUrl, { appRoot });
+    if (decision.external) {
+      // Any frame can call window.open: the link opens only for the app's own frames,
+      // after a click or a yes in the app's dialog, within a rate limit (electron-external-open.js).
+      externalOpener.open(decision.external, { contents, fromWindowOpen: true, openerUrl: (referrer && referrer.url) || '' }).catch(() => {});
+      return { action: 'deny' };
+    }
+    return decision.response;
+  });
+
+  // The app uses no <webview>.
+  contents.on('will-attach-webview', (attachEvent) => attachEvent.preventDefault());
+
+  // Development: CSP violations from any page show in the main log too.
+  if (process.env.NODE_ENV === 'development') {
+    contents.on('console-message', (consoleEvent, level, message) => {
+      const text = (consoleEvent && typeof consoleEvent.message === 'string') ? consoleEvent.message : String(message || '');
+      if (text.includes('Content Security Policy')) {
+        logWarn(`[csp] ${redactUrlForLog(contents.getURL())}: ${text}`);
+      }
+    });
+  }
 });
 
 // Handle uncaught exceptions

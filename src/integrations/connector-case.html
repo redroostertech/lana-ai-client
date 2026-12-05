@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="../css/tailwind-output.css">
   <script src="../js/tailwind-loader.js"></script>
   <script src="../js/error-reporter.js"></script>
+  <script src="../js/shared/auth-token-bridge.js"></script>
   <script src="../js/config.js"></script>
   <script src="../js/mock-data.js"></script>
   <script src="../js/time-utils.js"></script>
@@ -20,6 +21,9 @@
   <script src="../js/lex/components/form/lex-select.js"></script>
   <script src="../js/menu.js"></script>
   <script src="../js/connectors.js"></script>
+  <script src="../js/connector-sync-queue.model.js"></script>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body class="bg-gray-50 min-h-screen">
   <!-- Sidebar -->
@@ -194,6 +198,7 @@
     </main>
   </div>
 
+  <script src="../js/shared/dom-actions.js"></script>
   <script>
     if (!api.requireAuth()) throw new Error('Not authenticated');
 
@@ -266,8 +271,8 @@
               <span class="font-medium text-gray-900">${connector.config?.sync_frequency || 'Manual'}</span>
             </div>
             <div class="flex gap-3 pt-4 border-t border-gray-100">
-              <button onclick="syncNow('${connector.id}')" class="flex-1 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors">Sync Now</button>
-              <button onclick="disconnectConnector('${connector.id}')" class="px-4 py-2 text-red-600 hover:bg-red-50 text-sm font-medium rounded-lg transition-colors">Disconnect</button>
+              <button${LanaDomActions.on('click', 'syncNow', [String(connector.id)])} class="flex-1 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors">Sync Now</button>
+              <button${LanaDomActions.on('click', 'disconnectConnector', [String(connector.id)])} class="px-4 py-2 text-red-600 hover:bg-red-50 text-sm font-medium rounded-lg transition-colors">Disconnect</button>
             </div>
           </div>
         `;
@@ -275,7 +280,7 @@
         configEl.innerHTML = `
           <div class="text-center py-4">
             <p class="text-gray-500 mb-4">Connect your ${connector.name} account to sync case and matter data</p>
-            <button onclick="showConfigModal('${connector.id}')" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors">Connect ${connector.name}</button>
+            <button${LanaDomActions.on('click', 'showConfigModal', [String(connector.id)])} class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors">Connect ${connector.name}</button>
           </div>
         `;
       }
@@ -341,9 +346,13 @@
       try {
         Toast.info('Starting sync...');
         const result = await Connectors.triggerSync(connectorId);
-        Toast.success(`Synced ${result.records_synced} records`);
+        Toast.success(LanaConnectorSyncQueue.startedMessage(result));
         loadConnectors();
       } catch (error) {
+        if (LanaConnectorSyncQueue.isAlreadySyncing(error)) {
+          Toast.info('This connection is already syncing.');
+          return;
+        }
         Toast.error('Sync failed: ' + error.message);
       }
     }
@@ -370,6 +379,13 @@
     }
 
     loadConnectors();
+
+    // Actions named by this page's markup (js/shared/dom-actions.js).
+    LanaDomActions.registerGlobals([
+      'disconnectConnector',
+      'showConfigModal',
+      'syncNow'
+    ]);
   </script>
 </body>
 </html>

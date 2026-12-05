@@ -36,6 +36,12 @@ describe('LanaDocumentReview id helpers', () => {
     expect(review.isReleasedArtifact({ id: 'src-1', source_document_id: 'src-1' })).toBe(false);
     expect(review.isReleasedArtifact({ id: 'src-1' })).toBe(false);
   });
+
+  test('the Redlines tab lists reviews of the document being viewed, even a released version', () => {
+    expect(review.redlineReviewDocumentId({ id: 'rel-1', source_document_id: 'src-1' })).toBe('rel-1');
+    expect(review.redlineReviewDocumentId({ id: 'src-1' })).toBe('src-1');
+    expect(review.redlineReviewDocumentId(null)).toBe('');
+  });
 });
 
 describe('LanaDocumentReview grouping and serialization', () => {

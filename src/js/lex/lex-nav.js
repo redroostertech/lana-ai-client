@@ -55,14 +55,14 @@
     'admin/health.html':                      { service: 'string' },
     'admin/index.html':                       { tab: 'string' },
     'admin/integrations.html':                { connector: 'string', source: 'string' },
-    'admin/management-boards.html':           { id: 'string', board: 'string' },
     'admin/metric-catalog.html':              { id: 'string', q: 'string' },
     'admin/metric_detail.html':               { id: 'string' },
     'admin/onboarding_management.html':        { id: 'string' },
     'admin/organizations.html':               { id: 'string', q: 'string' },
     'admin/plugins.html':                     { id: 'string', plugin: 'string' },
     'admin/relevance-labeling.html':          { id: 'string' },
-    'admin/reporting.html':                   { id: 'string', report: 'string' },
+    'admin/report.html':                      { report: 'string', saved: 'string', period: 'string', start: 'string', end: 'string' },
+    'admin/reports-list.html':                {},
     'admin/roles.html':                       { id: 'string' },
     'admin/roles_manager.html':               { id: 'string' },
     'admin/run-books.html':                   { id: 'string' },
@@ -85,6 +85,7 @@
     'auth_error.html':                        { type: 'string', message: 'string', return: 'string' },
     'automation/index.html':                  { automationId: 'string' },
     'brainchild/index.html':                  { vault: 'string', path: 'string' },
+    'calendar.html':                          { view: 'string', date: 'string' },
     'dashboard.html':                         { tour: 'string' },
     'data-connectors.html':                   { connector: 'string', source: 'string', matter_id: 'string' },
     'deck-studio/index.html':                 { id: 'string', deck_id: 'string', matter_id: 'string', matter_name: 'string', view: 'string' },
@@ -96,11 +97,9 @@
     'faq.html':                               { section: 'string' },
     'file-viewer.html':                       { id: 'string', matter_id: 'string', page: 'string', quote: 'string', chunk: 'string' },
     'file-editor.html':                       { id: 'string', matter_id: 'string' },
+    'firm-handbook.html':                     { id: 'string' },
     'folder.html':                            { matter_id: 'string', matter_name: 'string', folder_id: 'string', tab: 'string' },
     'help.html':                              { section: 'string' },
-    'insights/dashboard.html':                { matter_id: 'string', module: 'string', tab: 'string' },
-    'insights/module-execution.html':         { id: 'string', module: 'string', matter_id: 'string' },
-    'insights/predictions.html':              { matter_id: 'string', type: 'string', tab: 'string' },
     'integrations/actionstep.html':           { matter_id: 'string', source: 'string' },
     'integrations/connector-case.html':       { connectorId: 'string', sourceId: 'string', matter_id: 'string' },
     'integrations/connector-communications.html': { connectorId: 'string', sourceId: 'string', matter_id: 'string' },
@@ -114,10 +113,7 @@
     'integrations/leadly.html':               { matter_id: 'string', source: 'string' },
     'integrations/sync-status.html':          { connectorId: 'string', sourceId: 'string', status: 'string' },
     'login.html':                             { return: 'string' },
-    'matter-skills.html':                     { matterSkillId: 'string', tab: 'string' },
-    'matters.html':                           { matter_id: 'string', open: 'string', tab: 'string', action: 'string', status: 'string', sort_by: 'string', sort_order: 'string' },
     'matters/timeline.html':                  { id: 'string' },
-    'model-pricing.html':                     { model: 'string', provider: 'string' },
     'my-tasks.html':                          { task: 'string', task_id: 'string', status: 'string', assignee: 'string', matter_id: 'string' },
     'notifications.html':                     { id: 'string', filter: 'string', type: 'string' },
     'onboarding.html':                        { token: 'string' },
@@ -128,8 +124,6 @@
     'search-results.html':                    { q: 'string' },
     'session_expired.html':                   { return: 'string' },
     'settings-v2.html':                       { capability: 'string', section: 'string' },
-    'skills.html':                            { category: 'string', id: 'string' },
-    'skills-marketplace.html':                { category: 'string', id: 'string' },
     'workflows/active.html':                  { id: 'string', status: 'string' },
     'workflows/builder.html':                 { id: 'string', template: 'string' },
     'workflows/dashboard.html':               { id: 'string' },
@@ -139,7 +133,7 @@
     'workflows/templates.html':               { id: 'string', template: 'string' },
     'workspace-data.html':                    { id: 'string', matter_id: 'string', tab: 'string' },
     'workspace-details.html':                 { id: 'string', matter: 'string', tab: 'string', task: 'string', task_id: 'string', upload: 'string', open_file: 'string', artifact: 'string', artifact_id: 'string', activity: 'string' },
-    'workspaces.html':                        { action: 'string', search: 'string', status: 'string', type: 'string' }
+    'workspaces.html':                        { action: 'string', search: 'string', status: 'string', type: 'string', sort_by: 'string', sort_order: 'string' }
   };
 
   // =========================================================================
@@ -147,8 +141,8 @@
   // =========================================================================
 
   /**
-   * Normalize a path to root-relative form: '/matters.html'
-   * Accepts: 'matters.html', '/matters.html', './matters.html', full URLs.
+   * Normalize a path to root-relative form: '/workspaces.html'
+   * Accepts: 'workspaces.html', '/workspaces.html', './workspaces.html', full URLs.
    * Delegates to LexRouter._normalizePath when available for protocol-aware
    * handling (file://, http://).
    * @param {string} path
@@ -218,7 +212,7 @@
 
   /**
    * Split a path into pathname and query string.
-   * '/matters.html?action=create' -> { pathname: '/matters.html', search: '?action=create' }
+   * '/workspaces.html?action=create' -> { pathname: '/workspaces.html', search: '?action=create' }
    * @param {string} path
    * @returns {{ pathname: string, search: string }}
    */
@@ -236,7 +230,7 @@
   /**
    * Extract just the filename from a root-relative path.
    * '/admin/users.html' -> 'admin/users.html'
-   * '/matters.html' -> 'matters.html'
+   * '/workspaces.html' -> 'workspaces.html'
    * @param {string} pathname
    * @returns {string}
    */
@@ -357,7 +351,22 @@
 
   // An old link or a saved last page to a retired page opens the page that replaced it.
   var _retiredPages = {
-    'admin/dashboard.html': 'admin/index.html'
+    'admin/dashboard.html': 'admin/index.html',
+    'admin/management-boards.html': 'admin/dashboard-library.html',
+    'insights/dashboard.html': 'admin/analytics.html',
+    'admin/reporting.html': 'admin/reports-list.html',
+    'insights/module-execution.html': 'admin/reports-list.html',
+    'insights/predictions.html': 'admin/analytics.html',
+    'matter-skills.html': 'automation/index.html',
+    'matters.html': 'workspaces.html',
+    'skills-marketplace.html': 'automation/index.html',
+    'skills.html': 'automation/index.html'
+  };
+
+  // Pages that are only a fragment of the app shell (app.html): opened on their own they render raw.
+  var _shellFragmentPages = {
+    'model-pricing.html': true,
+    'open-source-licenses.html': true
   };
 
   /**
@@ -367,6 +376,82 @@
    */
   function replacementFor(pageKey) {
     return Object.prototype.hasOwnProperty.call(_retiredPages, pageKey) ? _retiredPages[pageKey] : null;
+  }
+
+  // A link's query values (name -> value), with extra values on top.
+  function queryValues(search, extra) {
+    var out = {};
+    new URLSearchParams(search || '').forEach(function (value, key) { out[key] = value; });
+    if (extra) {
+      Object.keys(extra).forEach(function (key) {
+        var value = extra[key];
+        if (value !== null && value !== undefined && value !== '') out[key] = String(value);
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Where a link to a retired page lands, or null when the page is not retired.
+   * The old Matters page (matters.html) is now workspaces.html (keeping
+   * action, status, sort_by and sort_order); its link to one matter
+   * (?matter_id= or ?open=, with ?tab=) opens that matter's page.
+   * The old Reports pages (insights/module-execution.html ?module=,
+   * admin/reporting.html ?report=) open that report's page, else the list.
+   * The other old Insights (Dashboard, Predictions), Management Boards and Skills pages' params named
+   * their own records, so their replacement opens on its home or list.
+   * @param {string} pageKey - e.g. 'matters.html'
+   * @param {Object} [params] - the link's query values
+   * @returns {{page: string, params: Object|null}|null} params null keeps the link's own params
+   */
+  function redirectFor(pageKey, params) {
+    var page = replacementFor(pageKey);
+    if (!page) return null;
+    var values = params || {};
+    if (pageKey === 'admin/dashboard.html') return { page: page, params: null };
+    // The old Reports pages: a link naming one report opens its report page
+    // (?report=); otherwise the list.
+    if (pageKey === 'insights/module-execution.html' || pageKey === 'admin/reporting.html') {
+      var report = pageKey === 'admin/reporting.html' ? values.report : values.module;
+      return report ? { page: 'admin/report.html', params: { report: String(report) } } : { page: page, params: {} };
+    }
+    if (pageKey !== 'matters.html') return { page: page, params: {} };
+    var matterId = values.matter_id || values.open;
+    if (matterId) {
+      var details = { id: String(matterId) };
+      if (values.tab) details.tab = String(values.tab);
+      return { page: 'workspace-details.html', params: details };
+    }
+    var kept = {};
+    ['action', 'status', 'sort_by', 'sort_order'].forEach(function (key) {
+      if (values[key]) kept[key] = String(values[key]);
+    });
+    return { page: page, params: kept };
+  }
+
+  /**
+   * The start path app.html opens for ?page=<fragment> (a lana-ai:// link to a
+   * shell fragment page), or null when the query names no fragment page.
+   * @param {string} search - e.g. '?page=model-pricing.html'
+   * @returns {string|null} e.g. '/model-pricing.html'
+   */
+  function shellStartPath(search) {
+    var page = new URLSearchParams(search || '').get('page');
+    return page && Object.prototype.hasOwnProperty.call(_shellFragmentPages, page) ? '/' + page : null;
+  }
+
+  /**
+   * The root-relative path a retired page's link opens, or null.
+   * '/matters.html?matter_id=M1' -> '/workspace-details.html?id=M1'
+   * @param {string} path
+   * @returns {string|null}
+   */
+  function redirectPath(path) {
+    var parts = splitPathAndQuery(String(path || ''));
+    var redirect = redirectFor(extractPageKey(parts.pathname), queryValues(parts.search));
+    if (!redirect) return null;
+    var qs = redirect.params ? new URLSearchParams(redirect.params).toString() : '';
+    return '/' + redirect.page + (qs ? '?' + qs : '');
   }
 
   // =========================================================================
@@ -386,9 +471,9 @@
    * @returns {Promise|undefined}
    *
    * Examples:
-   *   Lex.Nav.go('matters.html')
-   *   Lex.Nav.go('matters.html', { params: { action: 'create' }, context: { action: 'create' } })
-   *   Lex.Nav.go('matters.html', { params: { matter_id: matterId } })
+   *   Lex.Nav.go('workspaces.html')
+   *   Lex.Nav.go('workspaces.html', { params: { action: 'create' }, context: { action: 'create' } })
+   *   Lex.Nav.go('workspace-details.html', { params: { id: matterId } })
    */
   function go(path, options) {
     options = options || {};
@@ -416,11 +501,12 @@
     var inlineSearch = parts.search;
 
     var pageKey = extractPageKey(pathname);
-    var replacement = replacementFor(pageKey);
-    if (replacement) {
-      pageKey = replacement;
-      pathname = '/' + replacement;
+    var redirect = redirectFor(pageKey, queryValues(inlineSearch, options.params));
+    if (redirect) {
+      pageKey = redirect.page;
+      pathname = '/' + redirect.page;
       inlineSearch = '';
+      if (redirect.params) options = Object.assign({}, options, { params: redirect.params });
     }
     if (pageKey === 'search-results.html' || pageKey === 'global-search.html') {
       var searchParams = new URLSearchParams(inlineSearch || '');
@@ -480,7 +566,7 @@
     }
 
     // 5. Fallback: no router available (pre-init or outside SPA shell)
-    if (extractPageKey(pathname) === 'search-results.html') {
+    if (extractPageKey(pathname) === 'search-results.html' || _shellFragmentPages[extractPageKey(pathname)] === true) {
       try { sessionStorage.setItem('_lex_last_path', finalUrl); } catch (e) {}
       window.location.href = rootRelativeUrl('app.html');
       return;
@@ -604,6 +690,9 @@
     getParams:    getParams,
     updateParams: updateParams,
     replacementFor: replacementFor,
+    redirectFor:  redirectFor,
+    redirectPath: redirectPath,
+    shellStartPath: shellStartPath,
 
     /**
      * Check if navigation context exists without consuming it.

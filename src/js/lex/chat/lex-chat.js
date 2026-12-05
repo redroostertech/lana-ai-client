@@ -12,6 +12,43 @@
   const Chat = global.Lex.Chat || {};
   if (!LexElement) { console.error('[lex-chat] LexElement not loaded'); return; }
 
+  // A runtime interaction (an approval's Approve and Decline, a "which one?"
+  // choice, a form) is drawn with the Lex block renderer and its decision and
+  // form_collect blocks. Most pages that host a chat do not load them (the
+  // matter page did not: its approval cards never showed, 2026-12-02), so the
+  // chat loads them itself the first time an interaction arrives. They sit
+  // next to this file: js/lex/lex.ai.js and js/lex/blocks/.
+  const LEX_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
+    ? new URL('../', document.currentScript.src).href : null;
+  const RUNTIME_BLOCKS = Object.freeze([
+    { file: 'lex.ai.js', loaded: () => Boolean(global.Lex.BlockRenderer && global.Lex.SchemaRegistry) },
+    { file: 'blocks/decision.block.js', loaded: () => Boolean(global.Lex.SchemaRegistry && global.Lex.SchemaRegistry.get('decision')) },
+    { file: 'blocks/form-collect.block.js', loaded: () => Boolean(global.Lex.SchemaRegistry && global.Lex.SchemaRegistry.get('form_collect')) }
+  ]);
+  function runtimeBlocksReady() {
+    if (!global.Lex.BlockRenderer) return false;
+    // A renderer with no registry of its own draws the blocks it is given.
+    return !global.Lex.SchemaRegistry || RUNTIME_BLOCKS.every(block => block.loaded());
+  }
+  let runtimeBlocksLoad = null;
+  function loadRuntimeBlocks() {
+    if (runtimeBlocksReady()) return Promise.resolve(true);
+    const base = Chat.assetBase || LEX_BASE;
+    if (!base || typeof document === 'undefined') return Promise.resolve(false);
+    if (!runtimeBlocksLoad) {
+      runtimeBlocksLoad = RUNTIME_BLOCKS.reduce((chain, block) => chain.then(() => (block.loaded() ? null : new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = new URL(block.file, base).href;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Could not load ' + block.file));
+        document.head.appendChild(script);
+      }))), Promise.resolve())
+        .then(runtimeBlocksReady, (error) => { console.warn('[lex-chat]', error.message); runtimeBlocksLoad = null; return false; });
+    }
+    return runtimeBlocksLoad;
+  }
+  Chat.runtimeBlocks = { ready: runtimeBlocksReady, load: loadRuntimeBlocks };
+
   // A saved interaction is offered again only when the live read returns the
   // same interaction for the same task, still pending.
   function pendingInteractionMatches(saved, live) {
@@ -425,6 +462,15 @@
       .lex-chat-approval-values dt { font-weight: 600; margin-top: 0.5rem; }
       .lex-chat-approval-values dd { margin: 0.25rem 0 0.75rem 0.75rem; white-space: pre-wrap; }
       .lex-chat-approval-values ol { padding-left: 1.25rem; }
+      .lex-chat-approval-outcome {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+        font-size: 0.875rem;
+        color: var(--lex-text-secondary, #6b7280);
+      }
     `;
     document.head.appendChild(style);
   }
@@ -460,6 +506,8 @@
       this._activeTurnId = null;
       this._loadConversationSeq = 0;
       this._failedAttempt = null;
+      this._continuationOffer = null;
+      this._continuingResponse = false;
       this._recoveryMessageEl = null;
       this._recoverySequence = 0;
       this._activeRetryReceipt = null;
@@ -572,6 +620,10 @@
 
       this.addEventListener('lex-chat-retry', (e) => {
         this.retryLastFailed(e.detail || {});
+      });
+
+      this.addEventListener('lex-chat-continue', (e) => {
+        this.continueLatest(e.detail || {});
       });
 
       // Composer suggestion (fallback if bridge isn't loaded)
@@ -737,6 +789,7 @@
      * Set a programmatic source instance.
      */
     set sourceInstance(src) {
+      this._clearContinuation();
       if (this._source) this._source.disconnect();
       this._source = src;
     }
@@ -779,6 +832,45 @@
       );
     }
 
+    _clearContinuation() {
+      const offer = this._continuationOffer;
+      if (offer?.message?.setContinuationAction) offer.message.setContinuationAction(null);
+      this._continuationOffer = null;
+    }
+
+    _offerContinuation(descriptor, messageId) {
+      this._clearContinuation();
+      if (descriptor?.schema_version !== 'lana_chat_continuation.v1' || descriptor.can_continue !== true ||
+          descriptor.status !== 'incomplete' || typeof descriptor.continuation_id !== 'string' ||
+          !descriptor.continuation_id.trim() || descriptor.next_turn?.suggested_message !== 'continue' ||
+          !this.conversationId || !messageId) return;
+      const message = this._threadEl?.getLastAssistantMessage();
+      if (!message || message.messageId !== messageId || !message.setContinuationAction ||
+          (this._threadEl.getLastTurnMessage && this._threadEl.getLastTurnMessage() !== message)) return;
+      this._continuationOffer = { conversationId: this.conversationId, messageId,
+        continuationId: descriptor.continuation_id, message, used: false };
+      this._updateContinuationAction();
+    }
+
+    _updateContinuationAction() {
+      const offer = this._continuationOffer;
+      if (!offer) return;
+      offer.message.setContinuationAction({ conversationId: offer.conversationId, messageId: offer.messageId,
+        continuationId: offer.continuationId, disabled: offer.used || !!this._activeTurnId || !!this._activeRetryReceipt });
+    }
+
+    async continueLatest(detail = {}) {
+      const offer = this._continuationOffer;
+      if (!offer || offer.used || !this._source || this._activeTurnId || this._activeRetryReceipt ||
+          this.conversationId !== offer.conversationId || detail.conversationId !== offer.conversationId ||
+          detail.messageId !== offer.messageId || detail.continuationId !== offer.continuationId ||
+          this._threadEl?.getLastAssistantMessage() !== offer.message || offer.message.messageId !== offer.messageId ||
+          (this._threadEl.getLastTurnMessage && this._threadEl.getLastTurnMessage() !== offer.message)) return false;
+      offer.used = true;
+      this._updateContinuationAction();
+      return this.send('continue', { continuation: { resume: true, continuation_id: offer.continuationId } });
+    }
+
     async _sendAttempt(content, opts = {}, internal = {}) {
       if (!content || !this._source) return;
       if (this._activeRetryReceipt) {
@@ -797,6 +889,8 @@
         });
         return false;
       }
+
+      this._clearContinuation();
 
       if (!internal.retry && this._failedAttempt) {
         this._failedAttempt = null;
@@ -820,6 +914,7 @@
       const sendOpts = internal.optionsBuilt
         ? this._cloneRetryOptions(opts)
         : this._buildInitialSendOptions(opts);
+      this._continuingResponse = sendOpts.continuation?.resume === true;
       const messageAttachments = this._messageAttachmentsFromSendOptions(sendOpts);
 
       // The original user bubble remains in place for a safe pre-admission
@@ -833,7 +928,7 @@
 
       // Hide suggestions after first message
       if (this._composerEl) {
-        this._composerEl.clear();
+        if (!this._continuingResponse) this._composerEl.clear();
         this._composerEl.hideSuggestions();
         this._composerEl.setGenerating(true);
       }
@@ -956,6 +1051,8 @@
         if (this._activityEl) this._activityEl.hide();
         if (this._composerEl) this._composerEl.setGenerating(false);
         this._activeTurnId = null;
+        this._continuingResponse = false;
+        this._updateContinuationAction();
         // Every way a turn ends (done, error, stop, a dropped stream), for
         // hosts that track the turn in progress (the dock's side panel).
         this.emit('lex-chat-turn-end', { conversationId: this.conversationId, failed: !!failure });
@@ -995,6 +1092,12 @@
     }
 
     _buildInitialSendOptions(opts = {}) {
+      if (opts.continuation?.resume === true) {
+        // Continue the bound answer without submitting an unrelated composer
+        // draft, pending document upload, surface payload or task approval.
+        return { matterId: this.matterId, contextType: this.contextType,
+          continuation: { resume: true, continuation_id: opts.continuation.continuation_id } };
+      }
       const sendOpts = this._buildSendOptions(opts);
       return sendOpts;
     }
@@ -1165,6 +1268,7 @@
     }
 
     _watchActiveRetryReceipt(receipt) {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       const conversationId = this.conversationId;
       const generationId = receipt && receipt.generationId || null;
@@ -1343,6 +1447,7 @@
      * Load a conversation by ID.
      */
     async loadConversation(id) {
+      this._clearContinuation();
       if (this.conversationId && this.conversationId !== id) {
         this._clearActiveRetryReceipt();
         // Documents waiting on another thread's first message stay with it.
@@ -1471,6 +1576,9 @@
               bubbles: true, composed: true, detail: { conversationId: id, active: false }
             }));
             this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: false });
+            if (status.active === false && lastPersistedMessage?.role === 'assistant') {
+              this._offerContinuation(lastPersistedMessage.metadata?.continuation, lastPersistedMessage.id || lastPersistedMessage.message_id);
+            }
           } else {
             // A temporary connection failure is not evidence of completion.
             this._watchActiveRetryReceipt({ statusUnknown: true });
@@ -1494,6 +1602,7 @@
      * Clear the conversation.
      */
     clearConversation() {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       this._clearRetryAvailabilityTimer();
       this._loadConversationSeq += 1;
@@ -2108,10 +2217,12 @@
             this.emit('lex-chat-conversation-created', { conversationId: event.threadId });
           }
 
+          this._offerContinuation(event.continuation, event.messageId);
+
           // The thread now has its first persisted message — flush document
           // attaches that were queued because state could not be persisted
           // on a brand-new thread (see addDocument).
-          if (this._pendingDocumentAdds && this._pendingDocumentAdds.length > 0) {
+          if (!this._continuingResponse && this._pendingDocumentAdds && this._pendingDocumentAdds.length > 0) {
             const pending = this._pendingDocumentAdds;
             this._pendingDocumentAdds = [];
             (async () => {
@@ -2305,7 +2416,11 @@
      */
     _insertRuntimeInteraction(interaction) {
       const container = this._threadEl?._container;
-      if (!container || !global.Lex?.BlockRenderer || !interaction?.id || !interaction.task_id) return;
+      if (!container || !interaction?.id || !interaction.task_id) return;
+      if (!Chat.runtimeBlocks.ready()) {
+        Promise.resolve(Chat.runtimeBlocks.load()).then(ok => { if (ok) this._insertRuntimeInteraction(interaction); });
+        return;
+      }
       if (!['approval', 'question', 'wizard'].includes(interaction.kind) || interaction.status !== 'pending') return;
       if (Array.from(container.querySelectorAll('[data-runtime-interaction]')).some(el => el.dataset.runtimeInteraction === interaction.id)) return;
       const host = document.createElement('div');
@@ -2324,6 +2439,7 @@
       host.appendChild(status);
       container.appendChild(host);
       let submitted = false;
+      const approvalId = interaction.kind === 'approval' ? interaction.approval?.approval_id : null;
       const submit = async (label, value) => {
         if (submitted || this._activeTurnId || this._activeRetryReceipt || this.conversationId !== conversationId) return;
         submitted = true;
@@ -2338,8 +2454,16 @@
         } finally {
           status.textContent = ok ? 'Response submitted.' : 'Response not confirmed. Check the conversation before trying again.';
           if (!ok) { submitted = false; controls.hidden = false; }
+          else if (approvalId && this._runtimeApprovals) { this._runtimeApprovals.delete(approvalId); }
         }
+        return ok;
       };
+      // The same approval decided from the Outputs panel goes through this
+      // card, so the paused answer resumes (decideRuntimeApproval).
+      if (approvalId) {
+        this._runtimeApprovals = this._runtimeApprovals || new Map();
+        this._runtimeApprovals.set(approvalId, decision => (decision === 'approve' ? submit('Approve', { decision: 'approve' }) : submit('Decline', { decision: 'reject' })));
+      }
       if (interaction.kind === 'wizard') {
         Lex.BlockRenderer.render(controls, [{ type: 'form_collect', title: interaction.title || interaction.prompt,
           fields: interaction.fields || [], submit_label: 'Continue' }]);
@@ -2387,6 +2511,20 @@
       if (!isCurrentLoad() || this._activeTurnId) return;
       if (!pendingInteractionMatches(saved, live)) return;
       this._insertRuntimeInteraction(live);
+    }
+
+    /**
+     * Decide an approval this chat is showing as a card, as if its own button
+     * was pressed. The paused answer resumes with the decision, which also
+     * runs a change the chat runtime makes itself (a calendar event); the
+     * approvals API alone records the decision but leaves that answer waiting.
+     * @returns {boolean} whether this chat had the approval
+     */
+    decideRuntimeApproval(approvalId, decision) {
+      const decide = approvalId && this._runtimeApprovals ? this._runtimeApprovals.get(approvalId) : null;
+      if (!decide) return false;
+      decide(decision);
+      return true;
     }
 
     _runtimeApprovalDetails(argumentsForApproval) {
@@ -2622,6 +2760,19 @@
       const citation = detail && detail.citation ? detail.citation : {};
       const sourceType = String((citation && (citation.sourceType || citation.source_type)) || '').toLowerCase();
       const source = String((citation && citation.source) || '').toLowerCase();
+      // A Firm Handbook passage opens the item in the handbook reader, not the
+      // file viewer: its snapshot document belongs to no workspace.
+      const Evidence = Chat.Evidence;
+      if (Evidence && typeof Evidence.isFirmHandbookCitation === 'function' && Evidence.isFirmHandbookCitation(citation)) {
+        const itemId = citation.handbook_item_id || citation.handbookItemId;
+        const Nav = global.Lex && global.Lex.Nav;
+        if (itemId && Nav && typeof Nav.go === 'function') {
+          Nav.go('firm-handbook.html', { params: { id: String(itemId) } });
+        } else {
+          await this._showCitationSourceDetails(detail);
+        }
+        return;
+      }
       const explicitDocId = detail && (detail.documentId || citation.document_id || citation.documentId || citation.doc_id);
       const docId = explicitDocId || (sourceType === 'document' || sourceType === 'chunk' ? citation.sourceRef : null);
 
@@ -2829,6 +2980,18 @@
     _getCitationSourceKind(citation) {
       const source = String(citation && citation.source || '').toLowerCase();
       const sourceType = String(citation && (citation.sourceType || citation.source_type) || '').toLowerCase();
+      if (Chat.Evidence && typeof Chat.Evidence.isFirmHandbookCitation === 'function' && Chat.Evidence.isFirmHandbookCitation(citation)) {
+        return {
+          label: 'Firm Handbook',
+          description: 'Published by your firm. LANA treats it as how your firm works, ahead of other documents.'
+        };
+      }
+      if (sourceType === 'matter_note') {
+        return {
+          label: 'Matter note',
+          description: 'A note on this matter, written by your firm. LANA quotes what the author wrote; it is not a document.'
+        };
+      }
       if (source === 'domain_pack' || sourceType === 'domain_pack') {
         return {
           label: 'Legal authority',
@@ -3065,6 +3228,7 @@
     }
 
     disconnected() {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       if (this._bridge) {
         this._bridge.detach();

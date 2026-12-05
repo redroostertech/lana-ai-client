@@ -1,14 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lex-theme="auto">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Matter Details - LANA AI</title>
+  <script src="js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/offline-keep-matter.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/components/document-metadata.css">
   <link rel="stylesheet" href="css/components/matter-documents-view.css">
+  <link rel="stylesheet" href="css/components/engagement-letters.css">
+  <link rel="stylesheet" href="css/components/client-share.css">
+  <link rel="stylesheet" href="css/components/matter-assignee.css">
   <link rel="stylesheet" href="css/document-create-modal.css">
   <link rel="stylesheet" href="css/matter-notes.css">
   <link rel="stylesheet" href="css/server-form.css">
@@ -16,15 +20,18 @@
   <link rel="stylesheet" href="css/matter-runnables.css">
   <link rel="stylesheet" href="css/workspace-summary.css">
   <link rel="stylesheet" href="css/workspace-details.css">
+  <link rel="stylesheet" href="css/matter-object-types.css">
   <link rel="stylesheet" href="css/matter-ai-policy.css">
   <link rel="stylesheet" href="css/workspace-billable-hours.css">
-  <link rel="stylesheet" href="css/workspace-switcher.css">
+  <link rel="stylesheet" href="css/title-switcher.css">
   <link rel="stylesheet" href="css/my-tasks.css">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/drawflow@0.0.60/dist/drawflow.min.css">
   <link rel="stylesheet" href="css/tailwind-output.css">
   <link rel="stylesheet" href="css/companion-bridge-consent.css">
   <script src="js/tailwind-loader.js"></script>
   <link rel="stylesheet" href="css/lex-chat.css">
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="js/shared/external-links.js"></script>
+  <link rel="stylesheet" href="css/docx-template-modal.css">
 </head>
 <body>
 
@@ -54,6 +61,7 @@
       >
         <button id="headerOptionsRunnables">Agents and skills</button>
         <button id="headerOptionsMakeup">Makeup</button>
+        <button id="headerOptionsObjectTypes">Object types</button>
         <button id="headerOptionsEdit">Edit Matter</button>
         <button id="headerOptionsStatus">Change Status</button>
         <button id="headerOptionsDelete" style="color: var(--lex-color-danger-600);">Delete</button>
@@ -165,8 +173,8 @@
             <div id="tabContentDocGeneration" class="hidden p-6"></div>
             <div id="tabContentAnalytics" class="hidden p-6">
               <div id="matterAnalyticsCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;"></div>
-              <div id="matterAnalyticsEmpty" style="display:none;color:#6b7280;font-size:0.875rem;">No analytics data available.</div>
-              <div id="matterAnalyticsError" style="display:none;color:#ef4444;font-size:0.875rem;">Failed to load analytics. Please try again.</div>
+              <div id="matterAnalyticsEmpty" style="display:none;color:var(--lex-text-secondary);font-size:0.875rem;">No analytics data available.</div>
+              <div id="matterAnalyticsError" style="display:none;color:var(--lex-status-danger-text);font-size:0.875rem;">Failed to load analytics. Please try again.</div>
             </div>
             <!-- Summary tab — hosts the former right-dock content. The
                  dock toggle (Details / Context) and the dock panels keep
@@ -281,6 +289,8 @@
             <lex-select id="taskAssignedTo" label="Assignee" placeholder="Unassigned"
               options='[{"value":"","label":"Unassigned"}]'>
             </lex-select>
+            <!-- js/shared/task-assignee-access.js: says when saving also shares the matter with the assignee. -->
+            <div id="taskAssigneeAccessNotice" class="task-assignee-access-notice" role="status" hidden></div>
           </div>
         </div>
 
@@ -565,7 +575,7 @@
   </lex-modal>
 
   <!-- Shared With Drawer -->
-  <lex-drawer id="sharedWithDrawer" heading="Shared With" subtitle="People with access to this matter" width="sm">
+  <lex-drawer id="sharedWithDrawer" heading="Watchers" subtitle="People this matter is shared with, besides the person it is assigned to" width="sm">
     <div>
         <div data-slot="header-actions" class="flex items-center gap-1">
           <button onclick="openManageShareModal(currentMatterData && currentMatterData.matter && currentMatterData.matter.matter_id)" class="p-1.5 rounded transition-colors" style="color: var(--lex-text-secondary)" title="Add people" onmouseover="this.style.color='var(--lex-text-accent)'" onmouseout="this.style.color='var(--lex-text-secondary)'">
@@ -677,231 +687,48 @@
     </div>
   </lex-modal>
 
-  <!-- Edit Custom Fields Modal -->
-  <lex-drawer id="editCustomFieldsModal" heading="Edit Custom Fields" subtitle="Add or modify custom field values for this matter" width="lg"
-    buttons='[{"label":"Cancel","variant":"secondary","id":"cfCancelBtn"},{"label":"Save Changes","variant":"primary","id":"cfSaveBtn"}]'>
-    <div>
-      <div id="customFieldsContainer"></div>
-      <button
-        onclick="addCustomField()"
-        class="mt-4 w-full flex items-center justify-center gap-2 px-4 py-2.5 border-2 border-dashed border-gray-300 rounded-lg text-sm font-medium text-gray-600 hover:border-gray-400 hover:text-gray-800 transition-colors"
-      >
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
-        </svg>
-        Add Field
-      </button>
+  <!-- Object types on this matter (js/matter-object-types.js) -->
+  <lex-drawer id="objectTypesDrawer" heading="Object types" subtitle="Records this matter keeps, each as a tab. Add one from your firm's library." width="md">
+    <div class="matter-object-types">
+      <p id="objectTypesNotice" class="matter-object-types__notice" hidden></p>
+      <p id="objectTypesReadOnly" class="matter-object-types__help" hidden>Only the matter owner or someone who can change the matter's makeup adds or removes types.</p>
+      <h3 class="matter-object-types__heading">On this matter</h3>
+      <div id="objectTypesApplied" class="matter-object-types__list"></div>
+      <p id="objectTypesAppliedEmpty" class="matter-object-types__help" hidden>None yet.</p>
+      <h3 class="matter-object-types__heading">From your library</h3>
+      <lex-input id="objectTypesSearch" name="q" type="search" placeholder="Search types"></lex-input>
+      <div id="objectTypesAvailable" class="matter-object-types__list"></div>
+      <p id="objectTypesAvailableEmpty" class="matter-object-types__help" hidden>No other types.</p>
     </div>
   </lex-drawer>
 
-  <!-- Create Skill Modal - Full Screen Skill Builder (lex-modal; Escape and backdrop do not discard the draft).
-       The body is sized to the viewport minus header and footer so both panels and the
-       Drawflow canvas keep their own scrolling. -->
-  <lex-modal id="createSkillModal" heading="Skill Builder" size="full" flush close-on-escape="false" close-on-overlay="false" data-hoist
-    footer-content='<div class="mr-auto text-sm text-gray-600"><span id="workflow-step-count">0</span> steps configured</div><lex-btn type="button" onclick="closeCreateSkillModal()" variant="secondary">Cancel</lex-btn><lex-btn type="button" onclick="saveSkill()" variant="primary" leading-icon="check">Save Skill</lex-btn>'>
-    <div class="overflow-hidden flex" style="height: calc(100dvh - 7.5rem);">
-      <!-- SIMPLE MODE -->
-      <div id="simple-workflow-mode" class="flex-1 flex">
-        <div class="flex-1 p-6 bg-gray-50 overflow-y-auto">
-          <div class="mb-6 bg-white rounded-lg p-5 border border-gray-200 shadow-sm">
-            <div class="flex items-start gap-4">
-              <div class="flex-shrink-0 w-12 h-12 rounded-lg flex items-center justify-center" style="background: var(--lex-bg-accent)">
-                <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
-                </svg>
-              </div>
-              <div class="flex-1">
-                <label class="block text-xs font-semibold text-gray-700 mb-2 uppercase tracking-wide">Skill Intent</label>
-                <input type="text" id="skill_name" placeholder="e.g., Auto-triage new litigation documents"
-                       class="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-lg transition-colors font-medium">
-                <textarea id="skill_description" rows="2" placeholder="Describe the business outcome this skill achieves..."
-                       class="w-full mt-3 px-4 py-2.5 bg-white border border-gray-300 rounded-lg transition-colors text-sm resize-none"></textarea>
-              </div>
-            </div>
-          </div>
-
-          <div id="workflow-steps-container" class="relative space-y-4">
-            <div class="absolute left-6 top-0 bottom-0 w-0.5" style="background: var(--lex-bg-accent-soft)"></div>
-          </div>
-
-          <button type="button" onclick="addWorkflowStep()"
-                  class="w-full mt-6 ml-14 px-6 py-3 bg-white border-2 border-dashed border-gray-300 rounded-lg text-gray-700 hover:border-gray-400 transition-colors flex items-center justify-center gap-2 group">
-            <div class="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center transition-colors">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
-              </svg>
-            </div>
-            <span class="font-medium">Add Next Step</span>
-          </button>
-        </div>
-
-        <div class="w-96 border-l border-gray-200 bg-white overflow-y-auto p-6">
-          <div class="mb-6 bg-emerald-50 rounded-lg p-5 border border-emerald-200">
-            <div class="flex items-center justify-between mb-3">
-              <h3 class="text-sm font-bold text-emerald-900 uppercase tracking-wide">MX Health</h3>
-              <div class="flex items-center gap-1.5">
-                <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
-                <span class="text-xs font-mono text-emerald-700">Ready</span>
-              </div>
-            </div>
-            <div class="space-y-3">
-              <div class="bg-white rounded-lg p-3 border border-gray-200">
-                <div class="flex items-center justify-between mb-2">
-                  <span class="text-xs text-gray-700 font-medium">Parseability Index</span>
-                  <span class="text-lg font-bold text-emerald-600 font-mono" id="mx-parseability-score">0%</span>
-                </div>
-                <div class="h-2 bg-gray-200 rounded-full overflow-hidden">
-                  <div id="mx-parseability-bar" class="h-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
-                </div>
-                <p class="text-xs text-gray-600 mt-2">How clearly the AI can understand this workflow</p>
-              </div>
-              <div class="bg-white rounded-lg p-3 border border-gray-200">
-                <div class="flex items-center justify-between mb-2">
-                  <span class="text-xs text-gray-700 font-medium">Intent Clarity</span>
-                  <span class="text-sm font-bold text-gray-600 font-mono" id="mx-intent-score">Unknown</span>
-                </div>
-                <p class="text-xs text-gray-600">Add workflow description to improve</p>
-              </div>
-              <div class="bg-white rounded-lg p-3 border border-gray-200">
-                <div class="flex items-center justify-between mb-1">
-                  <span class="text-xs text-gray-700 font-medium">Step Health</span>
-                  <span class="text-sm font-bold font-mono" style="color: var(--lex-text-accent)" id="mx-step-count">0 steps</span>
-                </div>
-                <div class="flex gap-1 mt-2">
-                  <div class="flex-1 text-center">
-                    <div class="text-xs text-blue-600 font-mono" id="mx-trigger-count">0</div>
-                    <div class="text-xs text-gray-600">Triggers</div>
-                  </div>
-                  <div class="flex-1 text-center">
-                    <div class="text-xs text-amber-600 font-mono" id="mx-condition-count">0</div>
-                    <div class="text-xs text-gray-600">Logic</div>
-                  </div>
-                  <div class="flex-1 text-center">
-                    <div class="text-xs text-green-600 font-mono" id="mx-action-count">0</div>
-                    <div class="text-xs text-gray-600">Actions</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="mb-6">
-            <h3 class="text-xs font-bold text-gray-700 uppercase tracking-wide mb-4 flex items-center gap-2">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"></path>
-              </svg>
-              Step Components
-            </h3>
-            <div class="space-y-3">
-              <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 cursor-pointer">
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                  </div>
-                  <span class="text-sm font-bold text-blue-900">Trigger</span>
-                </div>
-                <p class="text-xs text-blue-800">Initiates workflow on system events</p>
-              </div>
-              <div class="bg-amber-50 border border-amber-200 rounded-lg p-4 cursor-pointer">
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-8 h-8 rounded-lg bg-amber-100 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                  </div>
-                  <span class="text-sm font-bold text-amber-900">Condition</span>
-                </div>
-                <p class="text-xs text-amber-800">Branches flow based on data evaluation</p>
-              </div>
-              <div class="bg-green-50 border border-green-200 rounded-lg p-4 cursor-pointer">
-                <div class="flex items-center gap-3 mb-2">
-                  <div class="w-8 h-8 rounded-lg bg-green-100 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>
-                  </div>
-                  <span class="text-sm font-bold text-green-900">AI Action</span>
-                </div>
-                <p class="text-xs text-green-800">Processes data with LLM intelligence</p>
-              </div>
-            </div>
-          </div>
-
-          <div class="bg-gray-50 rounded-lg p-5 border border-gray-200">
-            <h4 class="text-xs font-bold text-gray-700 uppercase tracking-wide mb-3">Smart Variables</h4>
-            <div class="space-y-2">
-              <code class="block bg-white px-3 py-2 rounded-lg text-xs font-mono border border-gray-200" style="color: var(--lex-text-accent)">{{trigger.data}}</code>
-              <code class="block bg-white px-3 py-2 rounded-lg text-xs font-mono border border-gray-200" style="color: var(--lex-text-accent)">{{step_1.output}}</code>
-              <code class="block bg-white px-3 py-2 rounded-lg text-xs font-mono border border-gray-200" style="color: var(--lex-text-accent)">{{matter.name}}</code>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- VISUAL MODE (Drawflow) -->
-      <div id="visual-workflow-mode" class="hidden flex-1 flex-col">
-        <div class="flex-1 relative bg-gray-50">
-          <div id="drawflow-canvas" class="absolute inset-0"></div>
-        </div>
-        <div id="nodeConfigPanel" class="hidden absolute top-0 right-0 bottom-0 w-96 bg-white border-l border-gray-200 shadow-xl">
-          <div class="h-full flex flex-col">
-            <div class="flex items-center justify-between p-4 border-b border-gray-200">
-              <h3 class="text-lg font-semibold text-gray-900" id="node-config-title">Node Configuration</h3>
-              <button onclick="closeNodeConfigPanel()" class="text-gray-400 hover:text-gray-600">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-              </button>
-            </div>
-            <div id="node-config-content" class="flex-1 overflow-y-auto p-4"></div>
-            <div class="p-4 border-t border-gray-200 flex gap-3">
-              <button onclick="deleteSelectedNode()" class="flex-1 px-4 py-2 text-sm font-medium text-red-600 bg-red-50 border border-red-200 rounded-lg">Delete Node</button>
-              <button onclick="saveNodeConfig()" class="flex-1 px-4 py-2 text-sm font-medium text-white rounded-lg" style="background: var(--lex-bg-accent)">Save</button>
-            </div>
-          </div>
-        </div>
+  <!-- Edit Custom Fields Modal -->
+  <lex-drawer id="editCustomFieldsModal" heading="Edit Custom Fields" subtitle="These fields apply to this matter only. Reuse a field from your library to add it here." width="lg"
+    buttons='[{"label":"Cancel","variant":"secondary","id":"cfCancelBtn"},{"label":"Save Changes","variant":"primary","id":"cfSaveBtn"}]'>
+    <div>
+      <div id="customFieldsContainer"></div>
+      <div class="mt-4 grid grid-cols-2 gap-3">
+        <button
+          onclick="addCustomField()"
+          class="w-full flex items-center justify-center gap-2 px-4 py-2.5 border-2 border-dashed border-gray-300 rounded-lg text-sm font-medium text-gray-600 hover:border-gray-400 hover:text-gray-800 transition-colors"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
+          </svg>
+          Create new field
+        </button>
+        <button
+          onclick="openCustomFieldLibrary()"
+          class="w-full flex items-center justify-center gap-2 px-4 py-2.5 border-2 border-dashed border-gray-300 rounded-lg text-sm font-medium text-gray-600 hover:border-gray-400 hover:text-gray-800 transition-colors"
+        >
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"></path>
+          </svg>
+          Use an existing field
+        </button>
       </div>
     </div>
-
-  </lex-modal>
-
-  <!-- Import Skill Modal -->
-  <lex-modal id="importSkillModal" heading="Import Skill" width="768px" data-hoist
-    footer-content='<lex-btn type="button" onclick="closeImportSkillModal()" variant="secondary">Cancel</lex-btn><lex-btn type="button" id="import-skill-btn" onclick="submitImportSkill()" variant="primary" leading-icon="upload" disabled>Import Skill</lex-btn>'>
-      <div>
-        <p class="text-sm text-gray-500 mb-4">Import an existing skill from a JSON file</p>
-        <div id="skill-drop-zone" class="border-2 border-dashed border-gray-300 rounded-lg p-12 text-center cursor-pointer">
-          <input type="file" id="skill-file-input" accept=".json" class="hidden">
-          <div id="skill-upload-prompt">
-            <svg class="w-12 h-12 text-gray-400 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
-            </svg>
-            <p class="text-gray-600 mb-2">Drag and drop a skill JSON file here</p>
-            <p class="text-sm text-gray-500 mb-4">or</p>
-            <button type="button" onclick="document.getElementById('skill-file-input').click()"
-                    class="px-4 py-2 text-white rounded-lg transition-colors" style="background: var(--lex-bg-accent)">
-              Browse Files
-            </button>
-          </div>
-          <div id="skill-file-info" class="hidden">
-            <svg class="w-12 h-12 text-green-500 mx-auto mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-            </svg>
-            <p class="text-gray-900 font-medium mb-1" id="skill-file-name"></p>
-            <p class="text-sm text-gray-500" id="skill-file-size"></p>
-            <button type="button" onclick="clearSkillFile()" class="mt-4 text-sm text-gray-600 hover:text-gray-900">Choose a different file</button>
-          </div>
-        </div>
-
-        <div id="skill-preview" class="hidden mt-6 p-6 bg-gray-50 rounded-lg border border-gray-200">
-          <h3 class="text-sm font-semibold text-gray-900 mb-3">Skill Preview</h3>
-          <div class="space-y-2 text-sm">
-            <div class="flex justify-between"><span class="text-gray-500">Name:</span><span class="text-gray-900 font-medium" id="skill-preview-name"></span></div>
-            <div class="flex justify-between"><span class="text-gray-500">Category:</span><span class="text-gray-900" id="skill-preview-category"></span></div>
-            <div class="flex justify-between"><span class="text-gray-500">Type:</span><span class="text-gray-900" id="skill-preview-type"></span></div>
-            <div class="pt-2 border-t border-gray-200">
-              <span class="text-gray-500">Description:</span>
-              <p class="text-gray-900 mt-1" id="skill-preview-description"></p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-  </lex-modal>
+  </lex-drawer>
 
   <!-- Edit Matter Modal (for inline editing from detail page) -->
   <lex-modal id="detailMatterModal" heading="Edit Matter" size="full" hide-actions
@@ -918,6 +745,18 @@
           options='[{"value":"active","label":"Active"},{"value":"pending","label":"Pending"},{"value":"closed","label":"Closed"},{"value":"archived","label":"Archived"}]'>
         </lex-select>
         <lex-input id="detailPracticeArea" label="Practice Area" placeholder="e.g., Corporate Law"></lex-input>
+      </div>
+      <!-- Assigned to (js/shared/matter-assignee.js): shown when the server sends the assignee. -->
+      <div id="detailAssigneeRow" class="ma-field" hidden>
+        <input type="hidden" id="detailAssigneeId">
+        <span class="ma-field__label">Assigned to</span>
+        <div class="ma-field__row">
+          <span id="detailAssigneeName" class="ma-field__name">Nobody yet</span>
+          <lex-btn type="button" id="detailAssigneeMe" variant="ghost" size="sm" hidden>Assign to me</lex-btn>
+          <lex-btn type="button" id="detailAssigneeClear" variant="ghost" size="sm" hidden>Remove</lex-btn>
+          <lex-btn type="button" id="detailAssigneeChange" variant="secondary" size="sm">Change</lex-btn>
+        </div>
+        <p class="ma-field__hint">They get access to this matter and a notification.</p>
       </div>
     </form>
   </lex-modal>
@@ -1112,6 +951,7 @@
   <script src="js/lex/components/foundation/lex-toast.js"></script>
   <script src="js/lex/components/foundation/lex-spinner.js"></script>
   <script src="js/lex/components/foundation/lex-btn.js"></script>
+  <script src="js/lex/components/foundation/lex-text.js"></script>
   <script src="js/lex/components/foundation/lex-empty.js?v=20260526-empty-state"></script>
   <script src="js/lex/components/form/lex-segmented.js"></script>
   <script src="js/lex/components/form/lex-radio.js"></script>
@@ -1158,10 +998,11 @@
        ═══════════════════════════════════════════════════════════════════════ -->
   <script src="js/services/feature-tracker.js"></script>
   <script src="js/vendor/mammoth.min.js"></script>
+  <script src="js/shared/dom-actions.js"></script>
   <script src="js/conflict-detection.js"></script>
   <script src="js/similar-matters-widget.js"></script>
   <script src="js/utils/document-lifecycle.js"></script>
-  <script src="js/shared/document-type-labels.js"></script>
+  <script src="js/shared/document-type-names.js"></script>
   <script src="js/utils/metadata-formatter.js"></script>
   <script src="js/services/metadata-service.js"></script>
   <script src="js/vendor/marked.min.js"></script>
@@ -1169,8 +1010,13 @@
   <script src="js/tiptap-bundle-built.js"></script>
   <script src="js/api/matter-notes-api.client.js"></script>
   <script src="js/api/matter-links-api.client.js"></script>
+  <script src="js/api/matter-fields-api.client.js"></script>
   <script src="js/shared/note-labels.js"></script>
   <script src="js/shared/entity-links.js"></script>
+  <script src="js/shared/matter-fields.js"></script>
+  <script src="js/shared/custom-objects.js"></script>
+  <script src="js/api/custom-objects-api.client.js"></script>
+  <script src="js/matter-object-types.js"></script>
   <script src="js/shared/note-actions.js"></script>
   <script src="js/shared/board-work-items.js"></script>
   <script src="js/shared/task-priority.js"></script>
@@ -1190,25 +1036,40 @@
   <script src="js/components/note-list.component.js"></script>
   <script src="js/components/note-editor.component.js"></script>
   <script src="js/matter-notes.js"></script>
-  <script src="js/shared/event-catalog.js"></script>
-  <script src="js/shared/event-browser.js"></script>
-  <script src="js/matter-skills.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/drawflow@0.0.60/dist/drawflow.min.js"></script>
-  <script src="js/workflow-builder.js"></script>
 
   <!-- PDF rendering -->
   <script src="js/vendor/pdf.min.js"></script>
   <!-- Shared services -->
+  <script src="js/shared/safe-url.js"></script>
+  <script src="js/shared/safe-html.js"></script>
+  <script src="js/shared/preview-frame-policy.js"></script>
   <script src="js/services/docx-template-modal.js"></script>
   <script src="js/services/document-create-modal.js"></script>
 
   <!-- Shared matter file-list component (consumed by workspace-details.js) -->
   <script src="js/components/matter-documents-grouping.js"></script>
+  <script src="js/shared/file-content-errors.js"></script>
   <script src="js/components/matter-documents-view.js"></script>
+  <script src="js/shared/feature-flags.js"></script>
+  <script src="js/shared/engagement-letters.js"></script>
+  <script src="js/components/engagement-letters-section.js"></script>
+  <script src="js/shared/client-share.js"></script>
+  <script src="js/components/client-share.js"></script>
+  <script src="js/shared/client-share-fields.js"></script>
+  <script src="js/components/client-share-fields.js"></script>
+  <script src="js/components/engagement-template-setup.js"></script>
+  <script src="js/components/template-upload.js"></script>
+  <script src="js/shared/matter-assignee.js"></script>
+  <script src="js/shared/task-assignee-access.js"></script>
+  <script src="js/shared/data-fixes.js"></script>
+  <script src="js/user-picker-modal.js"></script>
+  <script src="js/shared/matter-payments.js"></script>
+  <script src="js/components/matter-payments-section.js"></script>
   <script src="js/components/workspace-artifacts-view.js"></script>
   <script src="js/components/task-detail-drawer.js"></script>
 
   <!-- Page controller (MUST be last before auth-guard) -->
+  <script src="js/shared/title-switcher.js"></script>
   <script src="js/workspace-switcher.js"></script>
   <script src="js/workspace-billable-hours.js"></script>
   <script src="js/shared/library-column-filters.js"></script>

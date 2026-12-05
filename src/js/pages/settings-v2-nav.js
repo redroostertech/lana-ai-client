@@ -20,7 +20,7 @@
  *     that are currently shown, and both stay on the same section.
  *
  * This only toggles the panel-level `.is-active` class. Section-level
- * visibility (personalization reveal, Electron-only VPN / connected apps,
+ * visibility (personalization reveal, Electron-only connected apps,
  * conditional preferences) is still owned by settings-v2.js and
  * settings-personalization.js via the separate `sv2-hidden` class, so the
  * two mechanisms never fight.
@@ -42,6 +42,7 @@
     { id: 'phone',          icon: 'smartphone' },
     { id: 'plugins',        icon: 'plug' },
     { id: 'billing',        icon: 'sparkles' },
+    { id: 'mappings',       icon: 'shuffle' },
     { id: 'usage',          icon: 'bar-chart-2' },
     { id: 'data-controls',  icon: 'shield' }
   ];
@@ -162,9 +163,11 @@
     syncSelect(target);
 
     if (opts && opts.updateHash && ('#' + target) !== window.location.hash) {
-      // replaceState keeps the section switch out of the browser history stack.
+      // replaceState keeps the section switch out of the browser history
+      // stack; it keeps the entry's state (the app router's route lives in
+      // history.state.path, and Back needs it).
       if (window.history && window.history.replaceState) {
-        window.history.replaceState(null, '', '#' + target);
+        window.history.replaceState(window.history.state, '', '#' + target);
       } else {
         window.location.hash = target;
       }

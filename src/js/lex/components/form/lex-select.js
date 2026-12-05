@@ -516,6 +516,15 @@
     render() {
       injectStyles();
 
+      // Any re-render while open (new .options from a search, for example)
+      // replaces the search box. Remember whether it held focus and where the
+      // caret was, so updated() can put both back.
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      this._searchFocus = (this._open && active && typeof this.contains === 'function' && this.contains(active) &&
+        typeof active.matches === 'function' && active.matches('.lex-select-search input'))
+        ? { caret: active.selectionStart }
+        : null;
+
       // Parse value into selected set
       this._syncSelectedFromValue();
 
@@ -538,7 +547,14 @@
       const showClear = this.clearable && this._selectedValues.size > 0 &&
         (this.multiple || !!this._findOption(this._singleValue()));
       const clearHtml = showClear
-        ? `<button type="button" class="lex-select-clear" data-action="clear" tabindex="-1" aria-label="Clear selection">${CLEAR_SVG}</button>`
+        // A span, not a button: a <button> inside the trigger <button> is
+        // invalid HTML, so the parser closed the trigger early and the clear
+        // mark and chevron fell out under it (a clearable multi-select
+        // stacked its parts after the first pick).
+        // Mouse only: hidden from assistive tech (its label would join the
+        // trigger's name); the keyboard clears with Delete or Backspace on
+        // the trigger.
+        ? `<span class="lex-select-clear" aria-hidden="true" data-action="clear">${CLEAR_SVG}</span>`
         : '';
 
       let html = `<div class="lex-select-wrap">`;
@@ -666,6 +682,19 @@
         if (t) t.focus();
       }
 
+      // Keep typing in the search box across a re-render (see render()).
+      if (this._searchFocus) {
+        const caret = this._searchFocus.caret;
+        this._searchFocus = null;
+        const si = this.querySelector('.lex-select-search input');
+        if (si && this._open) {
+          si.focus();
+          si.value = this._searchTerm;
+          const pos = (caret === null || caret === undefined) ? si.value.length : caret;
+          try { si.setSelectionRange(pos, pos); } catch (err) {}
+        }
+      }
+
       // Toggle dropdown
       this.delegate('click', '[data-action="toggle"]', (e) => {
         if (this.disabled) return;
@@ -780,6 +809,18 @@
 
       // Keyboard on trigger (when not searchable)
       const trigger = this.querySelector('[data-action="toggle"]');
+      // Delete or Backspace on the closed trigger clears a clearable select
+      // (the keyboard path to the clear mark, which is mouse only).
+      if (trigger && this.clearable) {
+        this.listen(trigger, 'keydown', (e) => {
+          if (this._open || (e.key !== 'Delete' && e.key !== 'Backspace') || this._selectedValues.size === 0) return;
+          e.preventDefault();
+          this._selectedValues.clear();
+          this._emitChange(this.multiple ? [] : '');
+          this._refocusTrigger = true;
+          this._scheduleUpdate();
+        });
+      }
       if (trigger && !this.searchable) {
         this.listen(trigger, 'keydown', (e) => {
           const opts = this._getFilteredOptions();

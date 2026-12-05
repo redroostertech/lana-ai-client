@@ -50,7 +50,31 @@ function makeStorage() {
   };
 }
 
+// Discovery is asked by the main process (discovery:resolve). The test's fetch plays the
+// control plane; this answers the page the way main does.
+function discoveryThroughMain(fetch) {
+  return {
+    resolve: async (orgId, domain) => {
+      let response;
+      try {
+        response = await fetch('https://control-plane.test/lana-ai/v1/discovery', { method: 'POST', body: JSON.stringify({ org_id: orgId, domain }) });
+      } catch (_) {
+        return { reached: false };
+      }
+      let body = null;
+      try { body = await response.json(); } catch (_) { body = null; }
+      return { reached: true, status: response.status, body };
+    }
+  };
+}
+
 function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
+  electronAPI = {
+    getConfig: async () => ({}),
+    saveSettings: async () => ({ success: true }),
+    ...(electronAPI || {}),
+    discovery: discoveryThroughMain(fetch)
+  };
   const loginHtml = fs.readFileSync(path.join(ROOT, 'src/login.html'), 'utf8');
   const inlineScripts = [...loginHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   const mainScript = inlineScripts.reduce((a, b) => (b.length > a.length ? b : a));
@@ -115,6 +139,31 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('a connect link (lana-ai://connect/<org-id>)', () => {
+  test('an invalid link shows "Invalid connection link." in the page\'s error box, no modal', async () => {
+    const page = loadLogin({ fetch: async () => { throw new Error('no fetch'); }, electronAPI: {
+      onConnectLink: () => {},
+      takeConnectLink: async () => ({ orgId: null, error: 'invalid_link' })
+    } });
+    await flush();
+    expect(page.el('discoveryError').classList.contains('hidden')).toBe(false);
+    expect(page.el('discoveryErrorTitle').textContent).toBe('Invalid connection link.');
+    expect(page.el('discoveryErrorSupport').textContent).toContain('support@redroostertec.com');
+  });
+
+  test('a valid link fills in the organization ID, now or later', async () => {
+    let later;
+    const page = loadLogin({ fetch: async () => { throw new Error('no fetch'); }, electronAPI: {
+      onConnectLink: (callback) => { later = callback; },
+      takeConnectLink: async () => ({ orgId: 'smithlaw', error: null })
+    } });
+    await flush();
+    expect(page.el('orgId').value).toBe('smithlaw');
+    later({ orgId: 'jonesfirm', error: null });
+    expect(page.el('orgId').value).toBe('jonesfirm');
+  });
+});
 
 describe('Step 1: the organization cannot be found or reached', () => {
   test.each([

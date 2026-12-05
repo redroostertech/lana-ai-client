@@ -6,6 +6,7 @@
   <title>Data Visualization - LANA AI</title>
 
   <!-- CSS + Tailwind in head -->
+  <script src="../js/lex/lex.theme.js"></script>
   <link rel="stylesheet" href="../css/lex-tokens.css">
   <link rel="stylesheet" href="../css/components.css">
   <link rel="stylesheet" href="../css/tailwind-output.css">
@@ -13,6 +14,8 @@
   <link rel="stylesheet" href="../css/lex-chat.css">
   <script src="../js/tailwind-loader.js"></script>
 
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body>
 
@@ -173,6 +176,8 @@
   <script src="../js/vendor/mermaid.min.js"></script>
 
   <!-- Chat components for the global LANA dock -->
+  <script src="../js/shared/safe-url.js"></script>
+  <script src="../js/shared/safe-html.js"></script>
   <script src="../js/lex/chat/lex-chat.format.js"></script>
   <script src="../js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="../js/lex/chat/lex-chat.source.js"></script>

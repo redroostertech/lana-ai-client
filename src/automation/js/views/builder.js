@@ -14,6 +14,14 @@ import '../shared/design-to-builder.mapper.js';
 
 const SCHEDULED_TRIGGER_OPTIONS = TRIGGER_OPTIONS.filter((eventType) => eventType.startsWith('schedule.'));
 const SYSTEM_TRIGGER_OPTIONS = TRIGGER_OPTIONS.filter((eventType) => !eventType.startsWith('schedule.'));
+
+// The dropdown's short list plus the automation's own trigger. A template or a
+// Browse Events pick (document.ready, matter.created, ...) is otherwise not an
+// option, and the field showed "Select..." for a trigger that was set.
+export function withCurrentTrigger(options, current) {
+  const value = String(current || '').trim();
+  return value && !options.includes(value) ? [value, ...options] : options;
+}
 const OVERDUE_BUCKET_KEYS = ['slightly_overdue', 'moderately_overdue', 'severely_overdue'];
 const OVERDUE_STAGE_KEYS = ['follow_up_1', 'follow_up_2', 'follow_up_3'];
 const TEMPLATE_TOKEN_PATTERN = /\{\{([a-zA-Z0-9_.-]+)\}\}/g;
@@ -578,7 +586,12 @@ export function configIsValid(builder) {
 
 export function syncBuilderJson(context) {
   const selectedTemplate = getSelectedTemplate(context);
-  const existingConfig = parseBuilderConfig(context.state.builder.customJson);
+  // An empty customJson means nothing has been built yet (a template was just
+  // chosen). parseBuilderConfig('') returns {}, which used to count as a saved
+  // config and replaced the template's steps with none.
+  const existingConfig = context.state.builder.customJson
+    ? parseBuilderConfig(context.state.builder.customJson)
+    : null;
   const useOverdueReminder = isOverdueInvoiceReminderTemplate(selectedTemplate) || isOverdueInvoiceReminderConfig(existingConfig);
   const compiled = useOverdueReminder
     ? compileOverdueReminderConfig(context.state.builder, selectedTemplate)
@@ -1144,7 +1157,7 @@ function renderBuildWithLanaPanel(context) {
             ? '<span class="build-with-lana-spinner" aria-hidden="true"></span> Lana is designing&hellip;'
             : 'Generate with Lana'}
         </lex-btn>
-        ${loading ? '<span class="build-with-lana-hint">This can take up to 20 seconds.</span>' : ''}
+        ${loading ? '<span class="build-with-lana-hint">This can take up to a minute.</span>' : ''}
       </div>
     </article>
   `;
@@ -1173,10 +1186,13 @@ export async function generateAutomationDesign(context) {
   context.renderCurrentView();
 
   try {
+    // The server allows the model 90 s to draft; the default 15 s client
+    // timeout cut the request off before a local model could answer.
     const response = await context.fetchJson('/api/v1/automations/design', {
       method: 'POST',
       headers: context.authHeaders(),
-      body: JSON.stringify({ description })
+      body: JSON.stringify({ description }),
+      timeoutMs: 100000
     });
 
     const data = response?.data || {};
@@ -1293,12 +1309,12 @@ export function renderBuilder(context) {
   const editAutomationId = context.state.builder.editMode?.automationId || '';
   const breadcrumbItems = isEdit
     ? [
-        { label: 'Library', href: '#library' },
+        { label: 'Dashboard', href: '#library' },
         { label: editAutomationName, href: `#library-detail:${editAutomationId}` },
         { label: 'Edit' }
       ]
     : [
-        { label: 'Library', href: '#library' },
+        { label: 'Dashboard', href: '#library' },
         { label: 'New Automation' }
       ];
   const breadcrumb = `<lex-breadcrumb class="automations-builder-breadcrumb" items="${escapeAttribute(JSON.stringify(breadcrumbItems))}"></lex-breadcrumb>`;
@@ -1393,7 +1409,7 @@ export function renderBuilder(context) {
                   <span>Trigger</span>
                   <div class="stack-sm">
                     <div class="builder-trigger-picker">
-                      ${builderSelect('class="builder-trigger-picker__select" id="builder-trigger" data-builder-field="triggerEvent"', triggerOptions.map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
+                      ${builderSelect('class="builder-trigger-picker__select" id="builder-trigger" data-builder-field="triggerEvent"', withCurrentTrigger(triggerOptions, context.state.builder.triggerEvent).map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
                       <lex-btn
                         variant="secondary"
                         size="sm"
@@ -2267,7 +2283,7 @@ function renderBuilderStepBody(context, currentStep, selectedTemplate, recommend
             <span>Trigger</span>
             <div class="stack-sm">
               <div class="flex items-center gap-2">
-                ${builderSelect('class="flex-1" id="builder-trigger" data-builder-field="triggerEvent"', TRIGGER_OPTIONS.map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
+                ${builderSelect('class="flex-1" id="builder-trigger" data-builder-field="triggerEvent"', withCurrentTrigger(TRIGGER_OPTIONS, context.state.builder.triggerEvent).map((eventType) => ({ value: eventType, label: eventType })), context.state.builder.triggerEvent)}
                 <lex-btn
                   variant="secondary"
                   size="sm"
@@ -2894,7 +2910,9 @@ function hydrateTemplateConfig(baseConfig, form) {
     delete config.trigger.schedule;
   }
 
-  if (Array.isArray(config.actions)) {
+  // The builder's message field overrides a template's prompt and note only
+  // when the user wrote one; an empty message keeps the template's own words.
+  if (Array.isArray(config.actions) && String(form.message || '').trim()) {
     config.actions = config.actions.map((action) => {
       const nextAction = { ...action, config: { ...(action.config || {}) } };
 
