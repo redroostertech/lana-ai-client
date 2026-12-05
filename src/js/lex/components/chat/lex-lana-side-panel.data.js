@@ -554,6 +554,7 @@
         var context = { matterId: id };
         if (sub === 'documents' && subId) return { page: 'file-viewer.html', params: { id: subId, matter_id: id }, context: context };
         if (sub === 'tasks' && subId) return { page: 'workspace-details.html', params: { id: id, task: subId }, context: context };
+        if (sub === 'artifacts' && subId) return { page: 'workspace-details.html', params: { id: id, artifact: subId }, context: context };
         if (sub === 'notes' || sub === 'comments') return { page: 'workspace-details.html', params: { id: id, tab: sub }, context: context };
         return { page: 'workspace-details.html', params: { id: id }, context: context };
       }

@@ -791,6 +791,15 @@
         });
       });
 
+      // Record links in the answer (a saved draft's view_url) open in-app.
+      this.delegate('click', '.lex-chat-view-link', (e, target) => {
+        e.preventDefault();
+        const data = Lex.Chat && Lex.Chat.SidePanelData;
+        const t = data ? data.viewUrlTarget(target.dataset.viewUrl) : null;
+        if (!t || !Lex.Nav || typeof Lex.Nav.go !== 'function') return;
+        Lex.Nav.go(t.page, t.context ? { params: t.params, context: t.context } : { params: t.params });
+      });
+
       this.delegate('click', '.lex-chat-citations-more', (e) => {
         e.preventDefault();
         this._expandedCitations = !this._expandedCitations;

@@ -186,6 +186,9 @@ describe('Lex.Chat.SidePanelData', () => {
     expect(D.viewUrlTarget('/matters/M1/documents/d9')).toEqual({
       page: 'file-viewer.html', params: { id: 'd9', matter_id: 'M1' }, context: { matterId: 'M1' }
     });
+    expect(D.viewUrlTarget('/matters/MATT-1/artifacts/art-1')).toEqual({
+      page: 'workspace-details.html', params: { id: 'MATT-1', artifact: 'art-1' }, context: { matterId: 'MATT-1' }
+    });
     expect(D.viewUrlTarget('/matters/M1/notes/n1').params).toEqual({ id: 'M1', tab: 'notes' });
     expect(D.viewUrlTarget('/matters/M1').params).toEqual({ id: 'M1' });
     expect(D.viewUrlTarget('/approvals/appr-1')).toEqual({ page: 'approval-detail.html', params: { id: 'appr-1' } });
