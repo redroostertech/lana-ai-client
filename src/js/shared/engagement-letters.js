@@ -85,7 +85,8 @@
       seen[id] = true;
       return true;
     }).map(function (f) {
-      var label = f.filename || f.original_filename || f.name || f.title;
+      // The name it was uploaded with (the stored filename writes spaces as _).
+      var label = f.original_filename || f.filename || f.name || f.title;
       return { value: String(f.id || f.document_id), label: f.has_field_map === false ? label + DOT + 'Needs setup' : label };
     });
   }
@@ -192,6 +193,10 @@
   function draftResultText(data) {
     var d = data && data.letter ? data.letter : (data || {});
     var missing = Number(d.missing_count) || 0;
+    if (d.created === false && (d.status === 'signed' || d.status === 'signed_uploaded')) {
+      return 'This matter already has a signed letter from this template. It is shown above; a matter has one letter per template.';
+    }
+    if (d.created === false && d.status === 'sent') return 'This letter is already out with the client. It is shown above.';
     var head = d.created === false ? 'This letter was already drafted.' : 'Letter drafted.';
     return missing > 0 ? head + ' ' + missing + (missing === 1 ? ' field needs' : ' fields need') + ' filling.' : head;
   }
@@ -226,7 +231,7 @@
   }
 
   // ── Letters on a matter ─────────────────────────────────────────
-  var STATUS_LABELS = { draft: 'Draft', signed_uploaded: 'Signed copy uploaded', signed: 'Signed' };
+  var STATUS_LABELS = { draft: 'Draft', sent: 'Sent to client', signed_uploaded: 'Signed copy uploaded', signed: 'Signed' };
   var SEVERAL = 'More than one on this matter: fill it by hand';
   var REASON_NOTES = { no_fee_records: 'No fee records yet', several_client_contacts: SEVERAL, several_participants: SEVERAL,
     several_fee_records: SEVERAL, several_payment_records: SEVERAL };
@@ -305,7 +310,8 @@
       id: l.id,
       status: l.status,
       statusLabel: STATUS_LABELS[l.status] || humanize(l.status),
-      templateName: template.filename || 'Engagement letter',
+      // In words: the stored file name writes each space as _.
+      templateName: String(template.filename || 'Engagement letter').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim(),
       templateVersion: template.release_number ? 'Version ' + template.release_number : '',
       templateDocumentId: template.document_id || '',
       fieldMapVersion: l.field_map ? l.field_map.version : null,
@@ -369,6 +375,15 @@
     return String(text || '').split('_').join(' ').trim();
   }
 
+  // Stored names that do not read as words on their own ("address full").
+  var PATH_LABELS = {
+    'contact.address_full': 'full address', 'contact.address_street': 'street address', 'contact.address_city': 'city',
+    'contact.address_state': 'state', 'contact.address_zip': 'ZIP code', 'contact.address_country': 'country',
+    'contact.phone_mobile': 'mobile phone', 'contact.phone_work': 'work phone', 'contact.phone_home': 'home phone', 'contact.phone_fax': 'fax',
+    'matter.assigned_user_name': 'assigned to (name)', 'matter.created_at': 'date opened',
+    'fee.co_counsel_fee': 'co-counsel fee', 'org.zip': 'ZIP code'
+  };
+
   /** "Fee: total fee", "Payment step 1: amount", "Today's date (long)". */
   function targetLabel(target) {
     if (!target || !target.namespace) return 'Not linked';
@@ -381,7 +396,11 @@
       var part = dot === -1 ? '' : path.slice(dot + 1);
       return 'Payment step ' + words(step) + (part ? ': ' + (PAYMENT_PARTS[part] || words(part)) : '');
     }
-    if (ns === 'participant') return 'Participant: ' + path.split('.').map(words).join(' ');
+    if (ns === 'participant') {
+      var parts = path.split('.');
+      return 'Participant: ' + words(parts[0]) + (parts[1] === 'full_name' ? ' (full name)' : parts[1] ? ' ' + words(parts[1]) : '');
+    }
+    if (PATH_LABELS[ns + '.' + path]) return (NAMESPACE_LABELS[ns] || humanize(ns)) + ': ' + PATH_LABELS[ns + '.' + path];
     if (ns === 'matter' && path.indexOf('field.') === 0) return 'Matter field: ' + words(path.slice(6));
     return (NAMESPACE_LABELS[ns] || humanize(ns)) + ': ' + words(path);
   }
@@ -587,6 +606,8 @@
     STATUS_LABELS: STATUS_LABELS,
     letterModel: letterModel,
     valuesPayload: valuesPayload,
+    typedValue: typedValue,
+    humanize: humanize,
     targetGroups: targetGroups,
     targetLabel: targetLabel,
     targetValue: targetValue,

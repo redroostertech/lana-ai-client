@@ -13,8 +13,8 @@
  * handlers: downloadDocument, deleteDrawerDocument, retryDocumentIngestion,
  * replaceDrawerDocument, toggleDocxTemplate, openDocxTemplateModal, filterDocs,
  * toggleDocSelectAll / updateDocSelection / batchDeleteDocs, assignOrphanedFile,
- * deleteOrphanedFile, requestDocStudioLegalReview / requestDocStudioSignatures /
- * updateDocStudioLegalReviewStatus / updateDocStudioSignatureStatus,
+ * deleteOrphanedFile, requestDocStudioLegalReview /
+ * updateDocStudioLegalReviewStatus,
  * docStatusBadge / getDocumentLifecycle / getDocumentStatusDisplay /
  * parseDocumentMetadata / isDocStudioGeneratedDocument / docStudioWorkflowBadges,
  * getFileIcon / formatSize / timeAgo.
@@ -30,8 +30,14 @@
  *     enableRename (default true), enableTemplates (default false),
  *     enableOrphans (default false), enableWorkflow (default false),
  *     enableBatch (default false), enableTemplateToggle (default false),
- *     enableRetry (default false), enableReplace (default false)
+ *     enableRetry (default false), enableReplace (default false),
+ *     contacts (the matter's contacts; prefill "Send to client")
  *   }
+ *
+ * "Send to client" (enableWorkflow) opens js/components/client-share.js:
+ * the send dialog, or the panel of the document's open share. Each Word or
+ * PDF row shows its newest share's status, read once per document from
+ * GET /api/v1/documents/:id/client-shares.
  *   instance.refresh(files, orphanedFiles)
  *   instance.setViewMode(mode)
  *   instance.destroy()
@@ -219,7 +225,8 @@
       doc.document_type === 'generated_presentation';
   }
 
-  // Doc Studio + legal-review + signature workflow badges (component-scoped).
+  // Doc Studio + legal-review badges (component-scoped). Client share
+  // status is added per instance (shareBadgeHtml).
   function docStudioWorkflowBadges(doc) {
     var metadata = parseDocumentMetadata(doc);
     var badges = '';
@@ -233,14 +240,6 @@
           ? 'mdv-wf-badge--changes'
           : 'mdv-wf-badge--review';
       badges += '<span class="mdv-wf-badge ' + reviewCls + '">Review: ' + esc(String(metadata.legal_review.status).split('_').join(' ')) + '</span>';
-    }
-    if (metadata.signature_workflow && metadata.signature_workflow.status) {
-      var signCls = metadata.signature_workflow.status === 'completed'
-        ? 'mdv-wf-badge--approved'
-        : metadata.signature_workflow.status === 'cancelled'
-          ? 'mdv-wf-badge--inactive'
-          : 'mdv-wf-badge--sign';
-      badges += '<span class="mdv-wf-badge ' + signCls + '">Sign: ' + esc(String(metadata.signature_workflow.status).split('_').join(' ')) + '</span>';
     }
     return badges;
   }
@@ -311,7 +310,8 @@
       filter: 'all',
       selected: {},
       artifactLoadError: null,
-      viewMode: opts.viewMode === 'grid' ? 'grid' : 'list'
+      viewMode: opts.viewMode === 'grid' ? 'grid' : 'list',
+      shares: {}
     };
 
     var searchTimeout = null;
@@ -549,15 +549,13 @@
       // Doc Studio workflow actions.
       if (enableWorkflow && isGenerated) {
         var hasReviewRequest = metadata.legal_review && metadata.legal_review.status && metadata.legal_review.status !== 'not_requested';
-        var hasSignatureRequest = metadata.signature_workflow && metadata.signature_workflow.status && metadata.signature_workflow.status !== 'not_requested';
         items.push(menuItem('request-review', 'clipboard-check', hasReviewRequest ? 'Re-request Review' : 'Request Review'));
-        items.push(menuItem('request-signatures', 'pen', hasSignatureRequest ? 'Re-request Signatures' : 'Request Signatures'));
         if (hasReviewRequest && metadata.legal_review.status !== 'approved') {
           items.push(menuItem('mark-approved', 'check', 'Mark Approved'));
         }
-        if (hasSignatureRequest && metadata.signature_workflow.status !== 'completed') {
-          items.push(menuItem('mark-signed', 'check', 'Mark Signed'));
-        }
+      }
+      if (canSendToClient(file) && !readOnly && (isReady || isGenerated)) {
+        items.push(menuItem('send-to-client', 'send', 'Send to client'));
       }
 
       // Retry ingestion (failed documents).
@@ -619,7 +617,87 @@
 
     function workflowBadgesHtml(file) {
       if (!enableWorkflow) return '';
-      return docStudioWorkflowBadges(file);
+      return docStudioWorkflowBadges(file) + shareBadgeHtml(file);
+    }
+
+    // -- Send to client (js/components/client-share.js) ----------------------
+
+    var sharesLoading = {};
+
+    function shareUi() {
+      return window.LanaClientShareUI && window.LanaClientShare && api && typeof api.getClientShares === 'function'
+        ? window.LanaClientShareUI : null;
+    }
+
+    function canSendToClient(file) {
+      return enableWorkflow && !!shareUi() && file && file.id && isDocxOrPdf(file);
+    }
+
+    // The newest share's status; a slot until it is read (hydrateShareBadges).
+    function shareBadgeHtml(file) {
+      if (!canSendToClient(file)) return '';
+      var key = String(file.id);
+      if (state.shares[key] === undefined || sharesLoading[key]) return '<span class="mdv-share-slot" data-share-slot="' + esc(key) + '"></span>';
+      return state.shares[key] ? shareUi().badgeHtml(state.shares[key], key) : '';
+    }
+
+    function hydrateShareBadges() {
+      if (!shareUi()) return;
+      var slots = containerEl.querySelectorAll('[data-share-slot]');
+      Array.prototype.forEach.call(slots, function (slot) {
+        var key = slot.getAttribute('data-share-slot');
+        if (state.shares[key] !== undefined || sharesLoading[key]) return;
+        sharesLoading[key] = true;
+        api.getClientShares(key, { quietStatuses: [404] }).then(function (response) {
+          state.shares[key] = window.LanaClientShare.latestShare(response);
+        }, function () {
+          state.shares[key] = null;
+        }).then(function () {
+          delete sharesLoading[key];
+          if (destroyed) return;
+          var live = containerEl.querySelector('[data-share-slot="' + key + '"]');
+          if (live) live.outerHTML = state.shares[key] ? shareUi().badgeHtml(state.shares[key], key) : '';
+        });
+      });
+    }
+
+    function shareChanged(fileId) {
+      delete state.shares[String(fileId)];
+      render();
+    }
+
+    function sendToClient(fileId) {
+      var ui = shareUi();
+      var file = state.files.filter(function (f) { return String(f.id) === String(fileId); })[0];
+      if (!ui || !file) return;
+      ui.openForDocument({
+        api: api,
+        documentId: String(file.id),
+        documentTitle: fileName(file),
+        contacts: Array.isArray(opts.contacts) ? opts.contacts : (opts.matter && opts.matter.contacts) || [],
+        onOpenDocument: shareOpenDocument,
+        onSent: function () { shareChanged(fileId); },
+        onChanged: function () { shareChanged(fileId); }
+      });
+    }
+
+    function openShare(fileId, shareId) {
+      var ui = shareUi();
+      if (!ui || !shareId) return;
+      ui.openPanel({ api: api, shareId: shareId, onOpenDocument: shareOpenDocument, onChanged: function () { shareChanged(fileId); } });
+    }
+
+    // Redlines open the File Viewer's review tab; the host's opener is used
+    // when it cannot pass that along.
+    function shareOpenDocument(documentId, how) {
+      if (how && how.review && typeof window._navToFileViewer === 'function') {
+        window._navToFileViewer(documentId, null, { review: how.review });
+        return;
+      }
+      if (onFileOpen && !(how && how.review)) { onFileOpen(documentId); return; }
+      if (window.Lex && window.Lex.Nav && typeof window.Lex.Nav.go === 'function') {
+        window.Lex.Nav.go('file-viewer.html', { params: Object.assign({ id: documentId }, how && how.review ? { review: how.review } : {}) });
+      }
     }
 
     function templateBadgeHtml(file) {
@@ -929,6 +1007,7 @@
 
       bindPagination();
       restoreSearchFocus();
+      hydrateShareBadges();
     }
 
     function countSelected() {
@@ -1157,30 +1236,6 @@
       }
     }
 
-    async function requestSignatures(fileId) {
-      try {
-        var signerText = await window.Lex.Modal.prompt('Request Signatures', {
-          message: 'Leave blank to create a signature request without named signers.',
-          label: 'Signer names or emails, separated by commas',
-          value: '',
-          confirmText: 'Request signatures'
-        });
-        if (signerText === null) return;
-        var signers = signerText.split(',')
-          .map(function (v) { return v.trim(); })
-          .filter(Boolean)
-          .map(function (v) { return v.indexOf('@') !== -1 ? { email: v } : { name: v }; });
-        await docStudioRequest('POST', '/api/v1/deck-studio/matter-documents/' + encodeURIComponent(fileId) + '/signatures', {
-          signers: signers,
-          notes: 'Signature workflow requested from the matter Documents view.'
-        });
-        toastSuccess('Signature workflow requested');
-        await refresh();
-      } catch (error) {
-        toastError((error && error.message) || 'Failed to request signatures');
-      }
-    }
-
     async function updateLegalReviewStatus(fileId, status) {
       try {
         await docStudioRequest('PATCH', '/api/v1/deck-studio/matter-documents/' + encodeURIComponent(fileId) + '/legal-review', { status: status });
@@ -1188,16 +1243,6 @@
         await refresh();
       } catch (error) {
         toastError((error && error.message) || 'Failed to update legal review');
-      }
-    }
-
-    async function updateSignatureStatus(fileId, status) {
-      try {
-        await docStudioRequest('PATCH', '/api/v1/deck-studio/matter-documents/' + encodeURIComponent(fileId) + '/signatures', { status: status });
-        toastSuccess('Signature workflow updated');
-        await refresh();
-      } catch (error) {
-        toastError((error && error.message) || 'Failed to update signature workflow');
       }
     }
 
@@ -1556,6 +1601,11 @@
           event.preventDefault();
           deleteOrphan(orphanKey);
           return;
+        case 'client-share':
+          event.preventDefault();
+          event.stopPropagation();
+          openShare(fileId, actionEl.getAttribute('data-share-id'));
+          return;
         default:
           if (runItemAction(action, fileId, artifactIdValue, actionEl.getAttribute('data-document-id'))) {
             event.preventDefault();
@@ -1589,12 +1639,15 @@
         case 'template-unmark': toggleTemplate(fileId, false); return true;
         case 'template-generate': openTemplateModal(fileId); return true;
         case 'engagement-setup':
-          if (engagementSetup) engagementSetup.open(fileId, state.files.filter(function (f) { return String(f.id) === String(fileId); })[0] || null);
+          if (engagementSetup) {
+            var setupFile = state.files.filter(function (f) { return String(f.id) === String(fileId); })[0] || null;
+            // The name people see (the stored filename writes spaces as _).
+            engagementSetup.open(fileId, setupFile, setupFile ? fileName(setupFile) : '');
+          }
           return true;
         case 'request-review': requestLegalReview(fileId); return true;
-        case 'request-signatures': requestSignatures(fileId); return true;
+        case 'send-to-client': sendToClient(fileId); return true;
         case 'mark-approved': updateLegalReviewStatus(fileId, 'approved'); return true;
-        case 'mark-signed': updateSignatureStatus(fileId, 'completed'); return true;
         default: return false;
       }
     }

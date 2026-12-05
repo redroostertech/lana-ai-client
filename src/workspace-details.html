@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lex-theme="auto">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/components/document-metadata.css">
   <link rel="stylesheet" href="css/components/matter-documents-view.css">
   <link rel="stylesheet" href="css/components/engagement-letters.css">
+  <link rel="stylesheet" href="css/components/client-share.css">
   <link rel="stylesheet" href="css/components/matter-assignee.css">
   <link rel="stylesheet" href="css/document-create-modal.css">
   <link rel="stylesheet" href="css/matter-notes.css">
@@ -172,8 +173,8 @@
             <div id="tabContentDocGeneration" class="hidden p-6"></div>
             <div id="tabContentAnalytics" class="hidden p-6">
               <div id="matterAnalyticsCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:1rem;"></div>
-              <div id="matterAnalyticsEmpty" style="display:none;color:#6b7280;font-size:0.875rem;">No analytics data available.</div>
-              <div id="matterAnalyticsError" style="display:none;color:#ef4444;font-size:0.875rem;">Failed to load analytics. Please try again.</div>
+              <div id="matterAnalyticsEmpty" style="display:none;color:var(--lex-text-secondary);font-size:0.875rem;">No analytics data available.</div>
+              <div id="matterAnalyticsError" style="display:none;color:var(--lex-status-danger-text);font-size:0.875rem;">Failed to load analytics. Please try again.</div>
             </div>
             <!-- Summary tab — hosts the former right-dock content. The
                  dock toggle (Details / Context) and the dock panels keep
@@ -1052,6 +1053,10 @@
   <script src="js/shared/feature-flags.js"></script>
   <script src="js/shared/engagement-letters.js"></script>
   <script src="js/components/engagement-letters-section.js"></script>
+  <script src="js/shared/client-share.js"></script>
+  <script src="js/components/client-share.js"></script>
+  <script src="js/shared/client-share-fields.js"></script>
+  <script src="js/components/client-share-fields.js"></script>
   <script src="js/components/engagement-template-setup.js"></script>
   <script src="js/components/template-upload.js"></script>
   <script src="js/shared/matter-assignee.js"></script>

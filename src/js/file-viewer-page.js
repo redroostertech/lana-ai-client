@@ -5157,6 +5157,11 @@
       }
     });
     state.redlineReview.load();
+    if (state.openRedlines) {
+      state.openRedlines = false;
+      setReviewRailVisible(true);
+      setReviewTab('redlines');
+    }
   }
 
   async function loadDOCX(file) {
@@ -6192,6 +6197,8 @@
     state.fileId = params.get('id');
     // ?review=insights (a signed letter just linked): open the Insights panel.
     state.openInsights = params.get('review') === 'insights';
+    // ?review=redlines (suggested edits a client sent back): open the Redlines tab.
+    state.openRedlines = params.get('review') === 'redlines';
     var requestedPage = Number(params.get('page'));
     state.citationPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     state.explicitVersionView = params.get('version_view') === '1';

@@ -314,6 +314,8 @@ class ApiClient {
   }
 
   static redactForLog(value, depth = 0) {
+    // Client share links carry their key after "#k=" (a format LANA makes).
+    if (typeof value === 'string') return value.indexOf('#k=') === -1 ? value : value.replace(/#k=[^\s"']*/g, '#k=[removed]');
     if (value === null || typeof value !== 'object') return value;
     if (typeof FormData !== 'undefined' && value instanceof FormData) return '[form data]';
     if (depth > 6) return '[nested]';
@@ -838,7 +840,7 @@ class ApiClient {
         throw new ApiError(finalErrorMessage, response.status, result);
       }
 
-      this.log(`Response:`, result);
+      this.log(`Response:`, ApiClient.redactForLog(result));
       return result;
     } catch (error) {
       if (error.name === 'AbortError') {
@@ -4081,6 +4083,110 @@ class ApiClient {
     return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/signed', { document_id: documentId });
   }
 
+  // Send the letter's draft to the client (a client share; defaults: comment on,
+  // sign on, suggest off). Body as createClientShare. Sets the letter to sent.
+  async sendEngagementLetter(matterId, letterId, body, opts) {
+    return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/send', body || {}, this.clientShareSendOptions(opts));
+  }
+
+  // Calls that send to a client wait up to 180 s (Chef converts the document
+  // and uploads it before answering) and carry an Idempotency-Key, so a retry
+  // of the same action never sends twice. opts.idempotencyKey: one key per
+  // user action, reused when that action is tried again.
+  clientShareSendOptions(opts) {
+    const key = (opts && opts.idempotencyKey)
+      || (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2));
+    return { timeout: ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS, headers: { 'Idempotency-Key': key } };
+  }
+
+  // ── Send to client (client shares through the encrypted relay). Views:
+  // js/shared/client-share.js; UI: js/components/client-share.js.
+  // body { recipients: [{ name, email, role }], permissions: { comment, suggest, sign },
+  //   message?, expires_in_days?, engagement_letter_id? }
+  async createClientShare(documentId, body, opts) {
+    return this.post('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', body, this.clientShareSendOptions(opts));
+  }
+
+  // The PDF a new share of this document sends, for marking where people
+  // sign: { bytes: ArrayBuffer, sha256, pageCount }. sha256 goes back as
+  // fields_document_sha256 with the marks.
+  async getClientSharePreview(documentId) {
+    return this.fetchClientSharePreview('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares/preview');
+  }
+
+  // The same for the document the next round of a share would send.
+  async getClientShareRoundPreview(shareId) {
+    return this.fetchClientSharePreview('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/rounds/next/preview');
+  }
+
+  async fetchClientSharePreview(endpoint) {
+    if (this.isInvalidUrl(this.baseUrl)) throw new ApiError('No server connection available', 0, null);
+    const headers = { Accept: 'application/pdf, application/json' };
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    const controller = new AbortController();
+    // Chef converts the Word file before it answers, like a send.
+    const timeoutId = setTimeout(() => controller.abort(), ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS);
+    let response;
+    try {
+      response = await fetch(this.baseUrl + endpoint, { method: 'GET', headers, cache: 'no-store', signal: controller.signal });
+    } catch (error) {
+      throw new ApiError('No answer from LANA. Check your connection and try again.', 0, null);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    if (!response.ok) {
+      let body = null;
+      try { body = JSON.parse(await response.text()); } catch (_) { body = null; }
+      throw new ApiError(extractApiErrorMessage(body || {}, 'The document could not be shown.'), response.status, body);
+    }
+    return {
+      bytes: await response.arrayBuffer(),
+      sha256: response.headers.get('X-Document-Sha256') || '',
+      pageCount: Number(response.headers.get('X-Page-Count')) || 0
+    };
+  }
+
+  async getClientShares(documentId, options) {
+    return this.get('/api/v1/documents/' + encodeURIComponent(documentId) + '/client-shares', options || {});
+  }
+
+  async getClientShare(shareId, options) {
+    return this.get('/api/v1/client-shares/' + encodeURIComponent(shareId), options || {});
+  }
+
+  // body { permissions, message? }: a new round on the document's current version.
+  async createClientShareRound(shareId, body, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/rounds', body, this.clientShareSendOptions(opts));
+  }
+
+  // body { body, in_reply_to? }: a firm reply in the share's conversation.
+  async postClientShareMessage(shareId, body, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/messages', body, this.clientShareSendOptions(opts));
+  }
+
+  // A new link for one person (new relay id and key); their old link stops working.
+  async replaceClientShareRecipientLink(shareId, recipientId, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/replace-link', {}, this.clientShareSendOptions(opts));
+  }
+
+  // Email every signer the executed copy again (a completed share).
+  async sendClientShareSignedCopy(shareId, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/send-signed-copy', {}, this.clientShareSendOptions(opts));
+  }
+
+  // A returned edit LANA could not turn into redlines, read and set aside.
+  async dismissClientShareSuggestion(shareId, suggestionId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/suggestions/' + encodeURIComponent(suggestionId) + '/dismiss', {});
+  }
+
+  async cancelClientShare(shareId) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/cancel', {});
+  }
+
+  async resendClientShareRecipient(shareId, recipientId, opts) {
+    return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/resend', {}, this.clientShareSendOptions(opts));
+  }
+
   // The copy is inactive and private; copying a letter step needs an admin.
   async duplicateAutomation(automationId, automationName) {
     return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});
@@ -4383,6 +4489,7 @@ class ApiClient {
 // About 10 seconds in all (0.5 + 1 + 1.5 + 2 + 2.5 + 3 s): longer than an engine restart.
 ApiClient.LOCAL_ENGINE_RETRIES = 6;
 ApiClient.LOCAL_ENGINE_RETRY_MS = 500;
+ApiClient.CLIENT_SHARE_SEND_TIMEOUT_MS = 180000;
 
 class ApiError extends Error {
   constructor(message, status, data) {
@@ -4507,6 +4614,6 @@ window.LanaSessionGate = LanaSessionGate;
 // Global instance — also exposed on window so IIFEs (Lex components) can access it
 const api = new ApiClient();
 // Key fragments that mark a request body value as a secret in debug logs.
-ApiClient.SECRET_KEY_HINTS = ['secret', 'password', 'passwd', 'token', 'api_key', 'apikey', 'private_key', 'credential', 'authorization'];
+ApiClient.SECRET_KEY_HINTS = ['secret', 'password', 'passwd', 'token', 'api_key', 'apikey', 'private_key', 'credential', 'authorization', 'signing_code'];
 
 window.api = api;

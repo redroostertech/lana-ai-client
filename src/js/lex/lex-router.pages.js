@@ -110,6 +110,10 @@
         'js/shared/feature-flags.js',
         'js/shared/engagement-letters.js',
         'js/components/engagement-letters-section.js',
+        'js/shared/client-share.js',
+        'js/components/client-share.js',
+        'js/shared/client-share-fields.js',
+        'js/components/client-share-fields.js',
         'js/components/engagement-template-setup.js',
         'js/components/template-upload.js',
         'js/shared/matter-assignee.js',
@@ -122,6 +126,7 @@
       ],
       stylesheets: [
         'css/components/engagement-letters.css',
+        'css/components/client-share.css',
         'css/components/matter-assignee.css',
         'css/components/document-metadata.css',
         'css/document-create-modal.css',
@@ -263,6 +268,12 @@
         'js/services/file-editor-collaboration-api.service.js',
         'js/services/file-editor-content-api.service.js',
         'js/shared/document-type-names.js',
+        'js/lex/components/form/lex-toggle.js',
+        'js/lex/components/form/lex-textarea.js',
+        'js/shared/client-share.js',
+        'js/components/client-share.js',
+        'js/shared/client-share-fields.js',
+        'js/components/client-share-fields.js',
         'js/file-editor.js',
         'js/companion-bridge-consent.js',
         'js/shared/safe-url.js',
@@ -290,6 +301,7 @@
       stylesheets: [
         'css/lex-chat.css',
         'css/file-editor.css',
+        'css/components/client-share.css',
         'css/companion-bridge-consent.css'
       ]
     },

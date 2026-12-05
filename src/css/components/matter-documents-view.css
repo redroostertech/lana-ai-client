@@ -481,16 +481,6 @@
   color: var(--lex-status-success-text, #15803d);
 }
 
-.mdv-wf-badge--sign {
-  background: var(--lex-status-info-bg, #dbeafe);
-  color: var(--lex-status-info-text, #1d4ed8);
-}
-
-.mdv-wf-badge--inactive {
-  background: var(--lex-bg-secondary);
-  color: var(--lex-text-secondary);
-}
-
 .mdv-connector-badge {
   background: var(--lex-bg-secondary);
   border-radius: 0.25rem;

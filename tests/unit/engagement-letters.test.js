@@ -125,8 +125,19 @@ describe('targets in plain words', () => {
     expect(all.find((o) => o.value === 'payment.1.amount').label).toBe('Payment step 1: amount');
     expect(all.find((o) => o.value === 'date.today_long').label).toBe("Today's date (long)");
   });
+  test('field names read as words a person would say, not as stored names', () => {
+    const label = (value) => L.targetLabel(L.parseTarget(value));
+    expect(label('contact.address_full')).toBe('Contact: full address');
+    expect(label('contact.address_zip')).toBe('Contact: ZIP code');
+    expect(label('contact.phone_mobile')).toBe('Contact: mobile phone');
+    expect(label('matter.assigned_user_name')).toBe('Matter: assigned to (name)');
+    expect(label('matter.created_at')).toBe('Matter: date opened');
+    expect(label('fee.co_counsel_fee')).toBe('Fee: co-counsel fee');
+    expect(label('org.zip')).toBe('Firm: ZIP code');
+    expect(label('participant.client.full_name')).toBe('Participant: client (full name)');
+  });
   test('a target reads and parses both ways', () => {
-    expect(L.targetLabel({ namespace: 'participant', path: 'spouse.full_name' })).toBe('Participant: spouse full name');
+    expect(L.targetLabel({ namespace: 'participant', path: 'spouse.full_name' })).toBe('Participant: spouse (full name)');
     expect(L.targetLabel({ namespace: 'matter', path: 'field.trust_name' })).toBe('Matter field: trust name');
     expect(L.targetLabel(null)).toBe('Not linked');
     expect(L.parseTarget('payment.final.due_date')).toEqual({ namespace: 'payment', path: 'final.due_date' });
@@ -209,4 +220,10 @@ test("a 403 on save shows the server's own words", () => {
 test("the automations app's errors (error.payload) read the same way", () => {
   const appError = Object.assign(new Error('Request failed'), { status: 403, payload: { error: { code: 'FORBIDDEN', message: 'Only system admins and org admins can change which letter an automation drafts.' } } });
   expect(L.errorText(appError)).toBe('Only system admins and org admins can change which letter an automation drafts.');
+});
+
+test('a letter reads by its template name in words (storage writes spaces as _)', () => {
+  const L = require('../../src/js/shared/engagement-letters.js');
+  const model = L.letterModel({ id: 'l-1', status: 'signed', template: { filename: 'Rivera_Family_Law_Letter.docx' } }, null);
+  expect(model.templateName).toBe('Rivera Family Law Letter.docx');
 });
