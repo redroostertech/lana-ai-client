@@ -35,7 +35,7 @@ function page(api = {}, user = null, search = '', admin = true) {
   let source = fs.readFileSync(path.join(__dirname, '../../src/js/admin/dashboard-detail.js'), 'utf8');
   const end = source.lastIndexOf('  init();');
   source = source.slice(0, end)
-    + '  window.testExports = { renderMetricCard, formatMetricCardValue, loadMetrics, loadDashboardById, readPeriodControls, setBanner, fetchSparkline, renderMetrics, openMetricModal, worklistHtml, drawRows, paintSparkline, cardPreviewRows, variantPicks, openReportTarget, detailPeriod, choosePeriod: function () { periodChosen = true; }, allMetrics: function () { return allDashboardMetrics; }, cardLoads: function () { return cardLoads; } };'
+    + '  window.testExports = { renderMetricCard, formatMetricCardValue, loadMetrics, loadDashboardById, readPeriodControls, setBanner, fetchSparkline, renderMetrics, openMetricModal, worklistHtml, drawRows, paintSparkline, cardPreviewRows, variantPicks, openReportTarget, detailPeriod, choosePeriod: function () { periodChosen = true; }, setControl, allMetrics: function () { return allDashboardMetrics; }, cardLoads: function () { return cardLoads; } };'
     + source.slice(end + '  init();'.length);
   const nodes = {};
   const document = { body: node(), addEventListener() {}, getElementById: (id) => (nodes[id] = nodes[id] || node()), querySelector: () => null, querySelectorAll: () => [] };
@@ -1069,6 +1069,58 @@ describe('the goal setter is only for people who may set goals', () => {
     expect(html).not.toContain('Owner goals for the year');
     expect(html).toContain('>Team<');
     expect(html).toContain('Total Active Cases');
+  });
+});
+
+// The Firm Financial bonus chapter (the template's bonus cards, trimmed),
+// with synthetic numbers. With no saved goal the server sends goal_input on
+// every answer, so an admin can still save one.
+describe('attorney bonus: what-if and the default target', () => {
+  const KEY = 'legal_firm.firm_financial.attorney_bonus';
+  const GOAL_INPUT = { metric_key: 'legal_firm.bonus_compensation.attorney_target_minimum', name: 'Attorney Target Minimum',
+    message: 'Set the Attorney Target Minimum goal in the Metric Catalog.' };
+  const layout = { chapters: [{ id: 'bonus', title: 'Attorney bonus' }], cards: [
+    { id: 'bonus_controls', kind: 'number', title: 'Attorney', visual: 'controls', metric_key: KEY, chapter: 'bonus', width: 'full',
+      visual_options: { frame: 'none', controls: [{ param: 'target_minimum', kind: 'slider', label: 'What-if target minimum', min: 0, max: 60, step: 1,
+        default_field: 'metadata.starting_target', reset_label: 'Back to the starting target' }] } },
+    { id: 'bonus_target', kind: 'number', title: 'Target minimum', header: 'none', visual: 'stat_grid', metric_key: KEY, chapter: 'bonus', width: 'sixth',
+      visual_options: { columns: 1, stats: [{ field: 'metadata.starting_target', label: 'Target minimum', format: 'number', caption_field: 'metadata.target_caption' }] } },
+    { id: 'bonus_total', kind: 'number', title: 'Total bonus', header: 'none', visual: 'stat_grid', metric_key: KEY, chapter: 'bonus', width: 'sixth',
+      visual_options: { columns: 1, stats: [{ field: 'metadata.bonus', label: 'Total bonus', format: 'currency', tone: 'good' }] } }] };
+  const metric = (state, metadata) => ({ metric_key: KEY, title: 'Attorney bonus', data_state: state, data_state_reason: state === 'no_goal' ? GOAL_INPUT.message : null,
+    goal_input: GOAL_INPUT, value: [], format: 'table', period_scope: 'snapshot',
+    metadata: Object.assign({ attorney: 'Pat Attorney', attorneys: ['Pat Attorney'], held: 7, saved_target: null, goal_input: GOAL_INPUT }, metadata) });
+  const NO_TARGET = metric('no_goal', { starting_target: null, target_minimum: null, above_target: null, bonus: null, target_source: 'missing', target_caption: null });
+
+  async function open(first, ...later) {
+    const getDashboardMetricCards = jest.fn().mockResolvedValueOnce({ data: [first] });
+    later.forEach((answer) => getDashboardMetricCards.mockResolvedValueOnce({ data: [answer] }));
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'Firm Financial', layout } }), getDashboardMetricCards });
+    await p.exports.loadDashboardById('d1');
+    return { p, getDashboardMetricCards, html: () => p.nodes.dashboardMetricGrid.innerHTML };
+  }
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  test('no saved goal and no default: waiting for a goal; the slider value unlocks the cards', async () => {
+    const whatIf = metric('ok', { starting_target: null, target_minimum: 4, above_target: 3, bonus: 15000, target_source: 'what_if', target_caption: null });
+    const { p, getDashboardMetricCards, html } = await open(NO_TARGET, whatIf);
+    expect(text(html())).toContain('Waiting for a goal');
+    expect(html()).toContain('data-control-param="target_minimum"');
+
+    p.exports.setControl('bonus', 'target_minimum', 4);
+    await flush();
+    expect(JSON.parse(getDashboardMetricCards.mock.calls[1][0].parameters)).toEqual({ target_minimum: 4 });
+    expect(text(html())).not.toContain('Waiting for a goal');
+    expect(text(html())).toContain('Total bonus $15,000');
+  });
+
+  test('no saved goal with history: the default target shows with its label', async () => {
+    const { html } = await open(metric('ok', { starting_target: 3, target_minimum: 3, above_target: 4, bonus: 20000, target_source: 'default',
+      target_caption: 'Default target (firm average): 3' }));
+    expect(text(html())).not.toContain('Waiting for a goal');
+    expect(text(html())).toContain('Target minimum 3 Default target (firm average): 3');
+    // The slider starts at the default.
+    expect(html()).toContain('value="3" aria-label="What-if target minimum"');
   });
 });
 
