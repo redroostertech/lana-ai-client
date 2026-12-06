@@ -70,6 +70,15 @@
   var currentPeriodIsPreset = true;
   // An as-of report (layout.period_mode 'as_of'): one day, not a range.
   var asOfMode = false;
+  // layout.style 'report': numbered report chapters, cards in rows by their
+  // declared width, no card footers (dashboard-cards.js pageHead).
+  var reportStyle = false;
+  // The page head a report declares (headline sentence, legend, definitions).
+  var currentHead = null;
+  // Control values per chapter ({ chapterId: { param: value } }); the
+  // chapter's cards are asked again with them as parameters.
+  var chapterParams = {};
+  var lastParamsDashboardId = null;
 
   function el(id) { return document.getElementById(id); }
 
@@ -814,13 +823,19 @@
     // Declared cards (layout.cards) leave out the catalog section eyebrow.
     var eyebrow = renderingDeclared ? ''
       : '<div class="dash-metric-card__eyebrow">' + escapeHtml(getGroupLabel(metric, currentDashboardType)) + '</div>';
-    return '<div class="dash-metric-card__top"><div class="dash-metric-card__label">'
+    // A declared card names the sources behind its number (metadata.sources)
+    // as pills, and may carry a pill and a line beside its title.
+    var pills = renderingDeclared ? sourcePillsHtml(metric) : '';
+    var pill = metric._pill ? ' <span class="dash-pill">' + escapeHtml(metric._pill) + '</span>' : '';
+    var subtitle = metric._subtitle ? '<span class="dash-metric-card__subtitle-inline">' + escapeHtml(metric._subtitle) + '</span>' : '';
+    return '<div class="dash-metric-card__top"><div class="dash-metric-card__label' + (pill || subtitle ? ' dash-metric-card__label--inline' : '') + '">'
       + eyebrow
       + (titleHref
         ? '<button type="button" class="dash-metric-card__title dash-metric-card__title-link" data-metric-detail-link="' + escapeHtml(titleHref) + '">' + titleText + '</button>'
         : '<div class="dash-metric-card__title">' + titleText + '</div>')
+      + pill + subtitle
       + '</div>'
-      + '<div class="dash-metric-card__tools">' + records
+      + '<div class="dash-metric-card__tools">' + pills + records
       + '<button class="dash-metric-card__info" type="button" aria-label="Metric details" data-metric-info="' + escapeHtml(cardId) + '">i</button>'
       + '</div></div>';
   }
@@ -847,6 +862,9 @@
 
   // The footer row: the period and the records link.
   function cardFooter(metric, recordsKey, linkLabel) {
+    // A report-style dashboard (layout.style 'report') has no card footers:
+    // titles still open the records.
+    if (renderingDeclared && reportStyle) return '';
     var link = recordsKey
       ? '<button class="dash-metric-card__link dash-card__records" type="button" data-metric-detail-link="' + escapeHtml(recordsHref(recordsKey)) + '">'
         + RECORDS_ICON + '<span>' + escapeHtml(linkLabel || 'See the records') + '</span></button>'
@@ -931,7 +949,9 @@
 
   function declaredTop(def, key, metric, withRecords, title, titleHref) {
     if (metric) metricInfoById[key] = metric;
-    var shown = Object.assign({}, metric || { metric_key: key }, { title: title || def.title || metricTitle(metric, key) });
+    var fromResult = def.options && def.options.title_field && metric ? window.CardVisuals.fieldValue(metric, def.options.title_field) : null;
+    var shown = Object.assign({}, metric || { metric_key: key }, { title: (typeof fromResult === 'string' && fromResult) || title || def.title || metricTitle(metric, key),
+      _pill: def.options && def.options.pill, _subtitle: def.options && def.options.subtitle });
     return cardTop(shown, key, withRecords, titleHref);
   }
 
@@ -1773,32 +1793,460 @@
     return formatWith(format)(n !== null && isFinite(n) ? n : null);
   }
 
-  function renderTable(resolved, layoutItem) {
-    var def = resolved.def;
-    var entry = resolved.metrics[0];
-    var metric = entry.metric;
-    var model = entry.waiting || !metric ? null : window.CardVisuals.tableModel(metric.value, def.options.columns);
-    if (!model) return renderDeclaredBreakdown(resolved, layoutItem);
-    var lines = def.options.summary.map(function (item) {
-      return detailLine(item.label, escapeHtml(cellText(window.CardVisuals.fieldValue(metric, item.field), item.format)), null);
-    });
+  // A body taller than max_height scrolls (steps of 80 px, 240 to 640).
+  function scrollClass(maxHeight) {
+    if (!maxHeight) return '';
+    var step = Math.min(640, Math.max(240, Math.round(maxHeight / 80) * 80));
+    return ' dash-table__wrap--scroll dash-table__wrap--h' + step;
+  }
+
+  // Rows by kind (total, child, muted, note) and cells by tone.
+  function tableHtml(model, maxHeight) {
     var head = model.columns.map(function (column) {
       return '<th scope="col" class="dash-table__head' + (column.numeric ? ' dash-table__cell--number' : '') + '">' + escapeHtml(column.label) + '</th>';
     }).join('');
     var body = model.rows.map(function (row) {
-      return '<tr class="dash-table__row">' + row.cells.map(function (cell, i) {
+      var rowClass = 'dash-table__row' + (row.kind ? ' dash-table__row--' + row.kind : '');
+      if (row.kind === 'note') {
+        return '<tr class="' + rowClass + '"><td class="dash-table__cell" colspan="' + model.columns.length + '">' + escapeHtml(row.text) + '</td></tr>';
+      }
+      return '<tr class="' + rowClass + '">' + row.cells.map(function (cell, i) {
         var tag = i === 0 ? 'th scope="row"' : 'td';
         var close = i === 0 ? 'th' : 'td';
-        return '<' + tag + ' class="dash-table__cell' + (cell.format !== 'text' ? ' dash-table__cell--number' : '') + '">'
-          + escapeHtml(cellText(cell.value, cell.format)) + '</' + close + '>';
+        var tone = toneClass(cell.tone);
+        return '<' + tag + ' class="dash-table__cell' + (cell.format !== 'text' ? ' dash-table__cell--number' : '') + (tone ? ' ' + tone : '') + '">'
+          + escapeHtml(tableCellText(cell)) + '</' + close + '>';
       }).join('') + '</tr>';
     }).join('');
+    return '<div class="dash-table__wrap' + scrollClass(maxHeight) + '"><table class="dash-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+  }
+
+  // A report leaves an empty cell blank; a change reads signed (+8.4%).
+  function tableCellText(cell) {
+    var empty = cell.value === null || cell.value === undefined || cell.value === '';
+    if (empty && reportStyle) return '';
+    var text = valueText(cell.value, cell.format);
+    return cell.signed && !empty && Number(cell.value) > 0 ? '+' + text : text;
+  }
+
+  function renderTable(resolved, layoutItem) {
+    var def = resolved.def;
+    var entry = resolved.metrics[0];
+    var metric = entry.metric;
+    var model = entry.waiting || !metric ? null : window.CardVisuals.tableModel(def.options.rows ? reportRows(metric, def) : metric.value, def.options.columns, metric);
+    if (!model) return renderDeclaredBreakdown(resolved, layoutItem);
+    var lines = def.options.summary.map(function (item) {
+      return detailLine(item.label, escapeHtml(cellText(window.CardVisuals.fieldValue(metric, item.field), item.format)), null);
+    });
     return '<article class="' + cardClass(accentClass(def, 'dash-metric-card--table'), layoutItem) + '">'
       + declaredTop(def, entry.key, metric, true, null, recordsHref(entry.key))
       + (lines.length ? '<ul class="dash-lines">' + lines.join('') + '</ul>' : '')
-      + '<div class="dash-table__wrap"><table class="dash-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>'
+      + tableHtml(model, def.options.max_height)
       + cardFooter(metric, entry.key)
       + '</article>';
+  }
+
+  // ── Report visuals (declared; card-visuals.js models, mini-charts.js marks) ──
+  // Each draws what the metric returns: words, tones and numbers come from
+  // the result and the layout, never from this page.
+  var TONE_CLASSES = { good: 'dash-tone--good', bad: 'dash-tone--bad', muted: 'dash-tone--muted', warning: 'dash-tone--warning' };
+
+  function toneClass(tone) {
+    return TONE_CLASSES[tone] || '';
+  }
+
+  // [{ text, tone }] as spans; tone colours a number.
+  function partsHtml(parts) {
+    return (parts || []).map(function (part) {
+      var cls = toneClass(part.tone);
+      return cls ? '<span class="' + cls + '">' + escapeHtml(part.text) + '</span>' : escapeHtml(part.text);
+    }).join('');
+  }
+
+  function sourcePillsHtml(metric) {
+    var sources = metric && metric.metadata && Array.isArray(metric.metadata.sources) ? metric.metadata.sources : [];
+    if (!sources.length) return '';
+    return '<span class="dash-sources">' + sources.map(function (source) {
+      return '<span class="dash-source-pill">' + escapeHtml(source) + '</span>';
+    }).join('') + '</span>';
+  }
+
+  // "What this means:" and the footnote (metadata.note).
+  function reportNoteHtml(metric) {
+    var note = window.CardVisuals.noteModel(metric && metric.metadata && metric.metadata.note);
+    if (!note) return '';
+    return '<div class="dash-report-note">'
+      + (note.parts.length ? '<p class="dash-report-note__text"><strong>What this means:</strong> ' + partsHtml(note.parts) + '</p>' : '')
+      + (note.footnote ? '<p class="dash-report-note__foot">' + escapeHtml(note.footnote) + '</p>' : '')
+      + '</div>';
+  }
+
+  // A value in a declared format; currency_compact reads $836K.
+  function valueText(value, format) {
+    if (format === 'signed_currency') {
+      var s = value === null || value === undefined || value === '' ? null : Number(value);
+      if (s === null || !isFinite(s)) return window.DataState.EMPTY_VALUE;
+      return (s > 0 ? '+' : '') + cellText(s, 'currency');
+    }
+    if (format === 'currency_compact') {
+      var n = value === null || value === undefined || value === '' ? null : Number(value);
+      return n === null || !isFinite(n) ? window.DataState.EMPTY_VALUE : window.CardVisuals.compactMoney(n, firmCurrency());
+    }
+    return cellText(value, format);
+  }
+
+  // The rows a chart reads: visual_options.rows (a dotted path), else the value list.
+  function reportRows(metric, def) {
+    var rows = def.options.rows ? window.CardVisuals.fieldValue(metric, def.options.rows) : (metric && metric.value);
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  // The chart box in pixels: about the card's width, so text keeps its size.
+  var CHART_WIDTHS = { full: 1030, two_thirds: 680, half: 490, third: 320, quarter: 230, sixth: 150 };
+
+  function chartWidth(def) {
+    return CHART_WIDTHS[def.options.width] || (def.options.full_width ? CHART_WIDTHS.full : CHART_WIDTHS.half);
+  }
+
+  // Money charts label in short money; counts in plain numbers.
+  function chartFormat(metric, def) {
+    var kind = def.options.value_format || def.options.format || (metric && metric.format) || '';
+    if (kind === 'currency' || kind === 'currency_compact' || kind === 'currency_short' || kind === 'currency_breakdown') {
+      return function (v) { return window.CardVisuals.compactMoney(v, firmCurrency()); };
+    }
+    if (kind === 'percentage' || kind === 'percent') return function (v) { return Math.round(v * 10) / 10 + '%'; };
+    return plainNumber;
+  }
+
+  function reportCard(resolved, layoutItem, bodyHtml, extraClass) {
+    var def = resolved.def;
+    var entry = resolved.metrics[0];
+    return '<article class="' + cardClass(accentClass(def, 'dash-metric-card--report' + (extraClass ? ' ' + extraClass : '')), layoutItem) + '">'
+      + (def.options.header === 'none' ? '' : declaredTop(def, entry.key, entry.metric, true, window.DashboardCards.compositeTitle(def, resolved.metrics), recordsHref(entry.key)))
+      + bodyHtml
+      + '</article>';
+  }
+
+  // A second table under a chart (visual_options.extra_table).
+  function extraTableHtml(metric, def) {
+    var extra = def.options.extra_table;
+    if (!extra) return '';
+    var rows = window.CardVisuals.fieldValue(metric, extra.rows_field);
+    var model = window.CardVisuals.tableModel(Array.isArray(rows) ? rows : [], extra.columns, metric);
+    return model ? tableHtml(model, 0) : '';
+  }
+
+  function statChangeHtml(stat, source) {
+    var change = window.CardVisuals.changeModel(window.CardVisuals.fieldValue(source, stat.change_field), stat.change_format, stat.change_tone);
+    if (!change) return '';
+    var arrow = change.direction === 'up' ? '▲ ' : (change.direction === 'down' ? '▼ ' : '');
+    var labelValue = stat.change_label_field ? window.CardVisuals.fieldValue(source, stat.change_label_field) : null;
+    var changeLabel = (typeof labelValue === 'string' && labelValue) || stat.change_label;
+    return '<p class="dash-kpi__change"><span class="' + toneClass(change.tone) + '">' + arrow + escapeHtml(change.text) + '</span>'
+      + (changeLabel ? ' ' + escapeHtml(changeLabel) : '') + '</p>';
+  }
+
+  function statHtml(stat, source, narrow) {
+    var suffix = stat.label_suffix_field && source ? window.CardVisuals.fieldValue(source, stat.label_suffix_field) : null;
+    var label = '<div class="dash-kpi__label">' + escapeHtml(stat.label + (suffix ? ' (' + suffix + ')' : '')) + '</div>';
+    if (!source || window.DashboardCards.isWaiting(source)) {
+      return '<div class="dash-kpi' + (stat.span === 2 ? ' dash-kpi--wide' : '') + '">' + label + waitingChip(source) + '</div>';
+    }
+    var value = window.CardVisuals.fieldValue(source, stat.field);
+    // Whole money is too wide for a narrow card's stat: it reads short ($203K).
+    var format = stat.format === 'currency' && narrow ? 'currency_compact' : stat.format;
+    var tone = stat.tone || (stat.tone_field ? window.CardVisuals.fieldValue(source, stat.tone_field) : '');
+    // A caption may be text or { parts } (numbers in tone); a field caption
+    // falls back to the written one.
+    var captionValue = stat.caption_field ? window.CardVisuals.fieldValue(source, stat.caption_field) : null;
+    var captionParts = captionValue && typeof captionValue === 'object' ? window.CardVisuals.partsModel(captionValue.parts) : [];
+    var caption = captionParts.length ? '' : ((typeof captionValue === 'string' && captionValue) || stat.caption);
+    var parts = stat.caption_parts_field ? window.CardVisuals.partsModel(window.CardVisuals.fieldValue(source, stat.caption_parts_field)) : captionParts;
+    var shownParts = stat.value_field ? window.CardVisuals.partsModel((window.CardVisuals.fieldValue(source, stat.value_field) || {}).parts) : [];
+    var valueHtml = shownParts.length ? partsHtml(shownParts) : escapeHtml(valueText(value, format));
+    return '<div class="dash-kpi' + (stat.span === 2 ? ' dash-kpi--wide' : '') + '">' + label
+      + '<div class="dash-kpi__value"><span class="' + toneClass(tone) + '">' + valueHtml + '</span>'
+      + (stat.value_suffix ? '<span class="dash-kpi__suffix">' + escapeHtml(stat.value_suffix) + '</span>' : '') + '</div>'
+      + (stat.change_field ? statChangeHtml(stat, source) : '')
+      + (parts.length ? '<p class="dash-kpi__caption">' + partsHtml(parts) + '</p>' : '')
+      + (caption ? '<p class="dash-kpi__caption">' + escapeHtml(caption) + '</p>' : '')
+      + '</div>';
+  }
+
+  // stat_grid: stats in rows of visual_options.columns, a progress bar
+  // after the first row when declared.
+  function renderStatGrid(resolved, layoutItem) {
+    var def = resolved.def;
+    var o = def.options;
+    var metric = resolved.metrics[0].metric;
+    var columns = o.stat_columns || Math.min(Math.max(o.stats.length, 1), 4);
+    var progress = o.progress && metric ? window.CardVisuals.progressModel(
+      window.CardVisuals.fieldValue(metric, o.progress.value_field), window.CardVisuals.fieldValue(metric, o.progress.target_field),
+      o.progress.marker_field ? window.CardVisuals.fieldValue(metric, o.progress.marker_field) : null) : null;
+    // A stat narrower than a sixth of the row (a quarter card in two columns,
+    // a row of six) shows money short.
+    var narrow = (window.CardVisuals.widthSpan(o.width) || 12) / columns < 2;
+    var used = 0;
+    var count = 0;
+    var placed = false;
+    var cells = o.stats.map(function (stat) {
+      var source = stat.metric_key ? window.DashboardCards.metricFor(declaredIndex, stat.metric_key) : metric;
+      var html = statHtml(stat, source, narrow);
+      used += stat.span;
+      count += 1;
+      if (progress && !placed && (o.progress_after ? count >= o.progress_after : used >= columns)) {
+        placed = true;
+        html += '<div class="dash-progress" role="img" aria-label="' + escapeHtml(Math.round(progress.fillPct) + '% of the target') + '">'
+          + '<svg class="dash-progress__svg" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+          + '<rect class="dash-progress__track" x="0" y="0" width="100" height="10" rx="5"></rect>'
+          + '<rect class="dash-progress__fill" x="0" y="0" width="' + progress.fillPct + '" height="10" rx="5"></rect>'
+          + (progress.markerPct !== null ? '<rect class="dash-progress__marker" x="' + Math.max(0, progress.markerPct - 0.15) + '" y="-3" width="0.3" height="16"></rect>' : '')
+          + '</svg></div>';
+      }
+      return html;
+    }).join('');
+    // Controls declared on the card sit above its stats.
+    var controls = o.controls.length ? '<div class="dash-controls dash-controls--in-card">' + controlsBodyHtml(def, metric) + '</div>' : '';
+    return reportCard(resolved, layoutItem, controls + '<div class="dash-kpis dash-kpis--cols-' + columns + '">' + cells + '</div>', 'dash-metric-card--kpis');
+  }
+
+  function renderSeriesChart(resolved, layoutItem, visual) {
+    var def = resolved.def;
+    var metric = resolved.metrics[0].metric;
+    var rows = reportRows(metric, def);
+    var format = chartFormat(metric, def);
+    var width = chartWidth(def);
+    var series = def.options.chart_series.length ? def.options.chart_series
+      : (def.options.series_field ? window.CardVisuals.fieldValue(metric, def.options.series_field) : null) || [];
+    var html = '';
+    if (visual === 'paired_columns') {
+      html = window.MiniCharts.pairedColumnsHtml(window.CardVisuals.pairedModel(rows, series),
+        { width: width, format: format, changeLabel: def.options.change_label || def.options.relation });
+    } else if (visual === 'combo_chart') {
+      html = window.MiniCharts.comboHtml(window.CardVisuals.comboModel(rows, def.options.bars, def.options.line), { width: width, format: format });
+    } else if (visual === 'stacked_columns') {
+      html = window.MiniCharts.stackedColumnsHtml(window.CardVisuals.stackModel(rows, series), { width: width, format: format });
+    } else if (visual === 'stacked_bars') {
+      html = window.MiniCharts.stackedBarsHtml(window.CardVisuals.stackModel(rows, series), { width: width, format: format });
+    } else if (visual === 'forecast_lines') {
+      html = window.MiniCharts.forecastHtml(window.CardVisuals.forecastModel(rows, series), { width: width, format: format, regionLabel: def.options.projected_label });
+    }
+    if (!html) return renderDeclaredBreakdown(resolved, layoutItem);
+    return reportCard(resolved, layoutItem, '<div class="dash-metric-card__chart dash-report-chart">' + html + '</div>' + extraTableHtml(metric, def), 'dash-metric-card--chart');
+  }
+
+  // Red flags left, levers right; each a card-like column.
+  function flagHtml(item, kind, unit) {
+    var valueHtml = '';
+    if (item.value_label) valueHtml = escapeHtml(item.value_label);
+    else if (item.value !== null) {
+      var money = window.CardVisuals.compactMoney(item.value, firmCurrency());
+      valueHtml = escapeHtml(kind === 'lever' ? '+' + money + unit : money);
+    }
+    return '<li class="dash-flag dash-flag--' + (kind === 'lever' ? 'good' : 'bad') + '">'
+      + '<div class="dash-flag__head"><span class="dash-flag__title">' + escapeHtml(item.title) + '</span>'
+      + (valueHtml ? '<span class="dash-flag__value ' + toneClass(kind === 'lever' ? 'good' : 'bad') + '">' + valueHtml + '</span>' : '') + '</div>'
+      + (item.text ? '<p class="dash-flag__text">' + escapeHtml(item.text) + '</p>' : '')
+      + (item.sources.length ? '<div class="dash-sources">' + item.sources.map(function (source) { return '<span class="dash-source-pill">' + escapeHtml(source) + '</span>'; }).join('') + '</div>' : '')
+      + '</li>';
+  }
+
+  function renderFlagList(resolved) {
+    var def = resolved.def;
+    var metric = resolved.metrics[0].metric;
+    var model = window.CardVisuals.flagListModel(reportRows(metric, def));
+    var labels = def.options.series_labels;
+    var column = function (items, kind, heading) {
+      return '<section class="dash-metric-card dash-flags__col">'
+        + (heading ? '<h3 class="dash-flags__heading">' + escapeHtml(heading) + '</h3>' : '')
+        + '<ul class="dash-flags__list">' + items.map(function (item) { return flagHtml(item, kind, def.options.lever_value_suffix || def.options.unit); }).join('') + '</ul></section>';
+    };
+    return '<div class="dash-bare dash-flags">' + column(model.red, 'red_flag', labels[0]) + column(model.levers, 'lever', labels[1]) + '</div>';
+  }
+
+  // A bare line under a chapter's cards (metadata.note parts, no frame).
+  function renderBareNote(resolved) {
+    var metric = resolved.metrics[0].metric;
+    var note = window.CardVisuals.noteModel(metric && metric.metadata && metric.metadata.note);
+    if (!note) return '';
+    return '<div class="dash-bare dash-bare-note"><p>' + partsHtml(note.parts) + '</p>'
+      + (note.footnote ? '<p class="dash-report-note__foot">' + escapeHtml(note.footnote) + '</p>' : '') + '</div>';
+  }
+
+  // Controls: segmented, slider (with its value), select. Each change asks
+  // the backend again for the chapter's cards with the values as parameters.
+  function controlValueText(control, value) {
+    if (value === null || value === undefined) return window.DataState.EMPTY_VALUE;
+    if (control.format === 'percent') return plainNumber(value) + '%';
+    if (control.format === 'currency') return valueText(value, 'currency');
+    return plainNumber(value);
+  }
+
+  function controlHtml(control, chapter) {
+    var data = ' data-control-param="' + escapeHtml(control.param) + '" data-control-chapter="' + escapeHtml(chapter) + '"';
+    var label = control.label ? '<span class="dash-control__label">' + escapeHtml(control.label) + '</span>' : '';
+    if (control.kind === 'segmented') {
+      return '<div class="dash-control dash-control--segmented">' + label
+        + '<lex-segmented' + data + ' value="' + escapeHtml(control.value === null ? '' : control.value) + '" options="' + escapeHtml(JSON.stringify(control.options)) + '"></lex-segmented></div>';
+    }
+    if (control.kind === 'select') {
+      return '<div class="dash-control dash-control--select">' + label
+        + '<lex-select' + data + ' value="' + escapeHtml(control.value === null ? '' : control.value) + '" options="' + escapeHtml(JSON.stringify(control.options)) + '"></lex-select></div>';
+    }
+    var value = control.value === null ? (control.min !== null ? control.min : 0) : control.value;
+    var reset = control.reset_label
+      ? '<lex-btn variant="secondary" size="sm" data-control-reset="' + escapeHtml(control.param) + '" data-control-chapter="' + escapeHtml(chapter) + '">' + escapeHtml(control.reset_label) + '</lex-btn>' : '';
+    return '<div class="dash-control dash-control--slider"><div class="dash-control__row">' + label
+      + '<output class="dash-control__value" data-control-output="' + escapeHtml(control.param) + '">' + escapeHtml(controlValueText(control, value)) + '</output></div>'
+      + '<input type="range" class="dash-control__range"' + data + ' data-control-format="' + escapeHtml(control.format) + '" min="' + (control.min !== null ? control.min : 0)
+      + '" max="' + (control.max !== null ? control.max : 100) + '" step="' + control.step + '" value="' + escapeHtml(value) + '" aria-label="' + escapeHtml(control.label) + '">'
+      + reset + '</div>';
+  }
+
+  function renderControls(resolved, layoutItem) {
+    var def = resolved.def;
+    var metric = resolved.metrics[0].metric;
+    var body = controlsBodyHtml(def, metric);
+    if (def.options.frame === 'none') return '<div class="dash-bare dash-controls">' + body + '</div>';
+    return '<article class="' + cardClass('dash-metric-card--report dash-metric-card--controls', layoutItem) + '">'
+      + (def.title ? '<div class="dash-metric-card__top"><div class="dash-metric-card__label"><div class="dash-metric-card__title">' + escapeHtml(def.title) + '</div></div></div>' : '')
+      + '<div class="dash-controls">' + body + '</div></article>';
+  }
+
+  // Segmented controls lead; the rest sit in a row of up to four.
+  function controlsBodyHtml(def, metric) {
+    var controls = window.CardVisuals.controlsModel(def.options.controls, metric, chapterParams[def.chapter] || {});
+    var segmented = controls.filter(function (c) { return c.kind === 'segmented'; });
+    var rest = controls.filter(function (c) { return c.kind !== 'segmented'; });
+    return (segmented.length ? '<div class="dash-controls__lead">' + segmented.map(function (c) { return controlHtml(c, def.chapter); }).join('') + '</div>' : '')
+      + (rest.length ? '<div class="dash-controls__grid dash-controls__grid--' + Math.min(rest.length, 4) + '">' + rest.map(function (c) { return controlHtml(c, def.chapter); }).join('') + '</div>' : '');
+  }
+
+  // Goal inputs: saved to the goal store (PUT metric-catalog/:key/goal), then
+  // the whole dashboard reads again.
+  function renderGoalInputs(resolved, layoutItem) {
+    var def = resolved.def;
+    var metric = resolved.metrics[0].metric;
+    var inputs = def.options.inputs.filter(function (input) { return input.goal_key; }).map(function (input) {
+      var source = input.metric_key ? window.DashboardCards.metricFor(declaredIndex, window.DashboardCards.normalizeKey(input.metric_key)) : metric;
+      var value = input.value_field && source ? window.CardVisuals.fieldValue(source, input.value_field) : null;
+      return '<div class="dash-goal-input"><lex-input type="number" label="' + escapeHtml(input.label || '') + '" data-goal-key="' + escapeHtml(input.goal_key) + '"'
+        + ' value="' + escapeHtml(value === null || value === undefined ? '' : value) + '"></lex-input></div>';
+    }).join('');
+    return '<article class="' + cardClass('dash-metric-card--report dash-metric-card--goals', layoutItem) + '">'
+      + declaredTop(def, resolved.metrics[0].key, metric ? Object.assign({}, metric, { metadata: Object.assign({}, metric.metadata, { sources: [] }) }) : null, false, def.title || 'Goals')
+      + '<div class="dash-goal-inputs">' + inputs
+      + '<div class="dash-goal-inputs__save"><lex-btn variant="primary" data-goal-save>' + escapeHtml(def.options.save_label || 'Save goals') + '</lex-btn></div></div>'
+      + '</article>';
+  }
+
+  async function saveGoalInputs(button) {
+    var card = button.closest('.dash-metric-card--goals');
+    if (!card) return;
+    var fields = Array.prototype.slice.call(card.querySelectorAll('[data-goal-key]'));
+    var goals = fields.map(function (field) {
+      var raw = field.value === undefined || field.value === null ? '' : String(field.value).trim();
+      return { key: field.getAttribute('data-goal-key'), value: raw === '' ? null : Number(raw) };
+    }).filter(function (goal) { return goal.value !== null; });
+    if (goals.some(function (goal) { return !isFinite(goal.value) || goal.value < 0; })) {
+      if (Lex.Toast) Lex.Toast.error('Enter each goal as a number.');
+      return;
+    }
+    button.setAttribute('loading', 'true');
+    try {
+      for (var i = 0; i < goals.length; i += 1) {
+        await api.upsertMetricGoal(goals[i].key, { target_value: goals[i].value, target_type: 'static', target_period: 'monthly' });
+      }
+      if (Lex.Toast) Lex.Toast.success('Goals saved');
+      reloadDashboardMetricsForCurrentPeriod();
+    } catch (err) {
+      if (Lex.Toast) Lex.Toast.error('The goals could not be saved: ' + ((err && err.message) || 'try again'));
+    } finally {
+      button.removeAttribute('loading');
+    }
+  }
+
+  // Asks the backend for one chapter's cards with its control values, then
+  // swaps those metrics in and draws again. The latest request wins.
+  var chapterLoads = {};
+  // metric key -> the id of the last drawn card that leads with it (its note goes there).
+  var noteOwners = {};
+
+  async function refetchChapter(chapter) {
+    if (!currentDeclaredCards || !chapter) return;
+    var keys = window.DashboardCards.chapterKeys(currentDeclaredCards, chapter);
+    if (!keys.length) return;
+    chapterLoads[chapter] = (chapterLoads[chapter] || 0) + 1;
+    var mine = chapterLoads[chapter];
+    var params = getMetricCardRequestParams(currentDashboardType, 500);
+    params.metric_keys = keys.join(',');
+    params.parameters = window.CardVisuals.parametersQuery(chapterParams[chapter] || {});
+    try {
+      var response = await api.getDashboardMetricCards(params);
+      if (mine !== chapterLoads[chapter]) return;
+      var fresh = normalizeCardResponse(response).metrics;
+      var byKey = {};
+      fresh.forEach(function (metric) { byKey[metric.metric_key || metric.key] = metric; });
+      allDashboardMetrics = allDashboardMetrics.map(function (metric) { return byKey[metric.metric_key || metric.key] || metric; });
+      renderMetrics(allDashboardMetrics, currentSummary, currentDashboardType);
+    } catch (err) {
+      console.warn('[DashboardDetail] Could not read the chapter again:', err && err.message);
+      if (Lex.Toast) Lex.Toast.error('These numbers could not be updated. Try again.');
+    }
+  }
+
+  function setControl(chapter, param, value) {
+    // The declared control and the result it reads (for a scenario's presets).
+    var found = null;
+    (currentDeclaredCards || []).some(function (card) {
+      if (card.chapter !== chapter) return false;
+      var control = card.options.controls.filter(function (c) { return c && c.param === param; })[0];
+      if (control) found = { control: control, metric: window.DashboardCards.metricFor(declaredIndex, card.keys[0]) };
+      return !!control;
+    });
+    chapterParams[chapter] = window.CardVisuals.nextParams(chapterParams[chapter], found ? found.control : { param: param }, found && found.metric, value);
+    refetchChapter(chapter);
+  }
+
+  // The page head: the headline sentence (headline_metric's note parts) and
+  // the source legend.
+  function pageHeadHtml() {
+    if (!currentHead) return '';
+    var headline = currentHead.headline_metric ? window.DashboardCards.metricFor(declaredIndex, currentHead.headline_metric) : null;
+    var note = headline ? window.CardVisuals.noteModel(headline.metadata && headline.metadata.note) : null;
+    var legend = currentHead.legend.map(function (item) {
+      return '<span class="dash-legend__item"><span class="dash-source-pill">' + escapeHtml(item.source) + '</span>'
+        + (item.text ? '<span class="dash-legend__text">' + escapeHtml(item.text) + '</span>' : '') + '</span>';
+    }).join('');
+    if (!(note && note.parts.length) && !legend) return '';
+    return '<div class="dash-report-head">'
+      + (note && note.parts.length ? '<p class="dash-report-head__sentence">' + partsHtml(note.parts) + '</p>' : '')
+      + (legend ? '<div class="dash-legend">' + legend + '</div>' : '') + '</div>';
+  }
+
+  function termsHtml(title, terms, extraClass) {
+    if (!terms || !terms.length) return '';
+    return '<details class="dash-terms' + (extraClass ? ' ' + extraClass : '') + '"><summary class="dash-terms__summary">' + escapeHtml(title) + '</summary>'
+      + '<dl class="dash-terms__list">' + terms.map(function (item) {
+        return '<div class="dash-terms__item"><dt>' + escapeHtml(item.term) + (item.term && item.text ? ':' : '') + '</dt><dd>' + escapeHtml(item.text) + '</dd></div>';
+      }).join('') + '</dl></details>';
+  }
+
+  // A chapter's bold-lead list ("Data still needed").
+  function leadListHtml(list) {
+    if (!list || !list.length) return '';
+    return '<ul class="dash-lead-list">' + list.map(function (item) {
+      return '<li>' + (item.lead ? '<strong>' + escapeHtml(item.lead) + '</strong> ' : '') + escapeHtml(item.text) + '</li>';
+    }).join('') + '</ul>';
+  }
+
+  // Report rows: each card takes its declared share of a 12-column row.
+  function reportRowsHtml(items) {
+    return '<div class="dash-report-rows">' + items.map(function (item) {
+      var o = item.resolved.def.options || {};
+      var span = window.CardVisuals.widthSpan(o.width) || (o.full_width ? 12 : 6);
+      return '<div class="dash-report-rows__cell dash-report-rows__cell--' + span + '">' + renderDeclaredCard(Object.assign({}, item, { role: '', span4: 0 })) + '</div>';
+    }).join('') + '</div>';
   }
 
   function renderDeclaredCard(item) {
@@ -1806,7 +2254,10 @@
       if (!cardInfoByKey[key]) cardInfoByKey[key] = item.resolved;
     });
     var note = item.resolved.def.options && item.resolved.def.options.note;
-    var html = appendToCard(renderDeclaredVisual(item), cardNotesHtml(item.resolved.metrics.map(function (entry) { return entry.metric; }), !!linkFor(item.resolved)));
+    var first = item.resolved.metrics[0] && item.resolved.metrics[0].metric;
+    // A metric's note shows once: on the last card that leads with it.
+    var showNote = first && !window.DashboardCards.isWaiting(first) && noteOwners[item.resolved.def.keys[0]] === item.resolved.def.id;
+    var html = appendToCard(renderDeclaredVisual(item), (showNote ? reportNoteHtml(first) : '') + cardNotesHtml(item.resolved.metrics.map(function (entry) { return entry.metric; }), !!linkFor(item.resolved)));
     // The card's note: one muted line above the footer.
     return note ? appendToCard(html, '<p class="dash-card__note">' + escapeHtml(note) + '</p>') : html;
   }
@@ -1850,7 +2301,18 @@
       case 'columns':
         return def.kind === 'breakdown' || (resolved.metrics.length === 1 && resolved.metrics[0].metric && Array.isArray(resolved.metrics[0].metric.value))
           ? renderDeclaredBreakdown(resolved, layoutItem) : seriesCard(resolved, layoutItem, 'columns');
-      case 'paired_columns': return renderPairedColumns(resolved, layoutItem);
+      case 'paired_columns':
+        return def.options.chart_series.length ? renderSeriesChart(resolved, layoutItem, visual) : renderPairedColumns(resolved, layoutItem);
+      case 'combo_chart':
+      case 'stacked_columns':
+      case 'stacked_bars':
+      case 'forecast_lines':
+        return renderSeriesChart(resolved, layoutItem, visual);
+      case 'stat_grid': return renderStatGrid(resolved, layoutItem);
+      case 'flag_list': return renderFlagList(resolved);
+      case 'note_line': return renderBareNote(resolved);
+      case 'controls': return renderControls(resolved, layoutItem);
+      case 'goal_inputs': return renderGoalInputs(resolved, layoutItem);
       case 'ranked_bars':
       case 'donut':
       case 'stacked_bar':
@@ -2401,7 +2863,7 @@
     // A short declared dashboard needs no section tabs (catalog section names
     // mean little to people); the search stays. Older dashboards keep tabs.
     var tabs = el('dashboardTypeFilters');
-    if (tabs) tabs.hidden = !!(currentDeclaredCards && currentDeclaredCards.length <= 12);
+    if (tabs) tabs.hidden = !!(currentDeclaredCards && (currentDeclaredCards.length <= 12 || reportStyle));
 
     if (!filteredMetrics.length) {
       grid.innerHTML = '';
@@ -2417,19 +2879,36 @@
     if (currentDeclaredCards && unfiltered) {
       // The saved dashboard's own cards, in its order (dashboard-cards.js).
       var plan = window.DashboardCards.planDeclared(window.DashboardCards.resolveCards(currentDeclaredCards, declaredIndex), currentChapters);
+      noteOwners = {};
+      plan.items.forEach(function (item) {
+        if (item.resolved.def.visual !== 'goal_inputs') noteOwners[item.resolved.def.keys[0]] = item.resolved.def.id;
+      });
       renderingDeclared = true;
       try {
         // Chapters: a quiet label row before each chapter's first card.
         // Each chapter is its own masonry (chapters stay section breaks).
         var columns = masonryColumnsFor(grid);
-        grid.innerHTML = plan.sections.map(function (section) {
+        grid.innerHTML = (reportStyle ? pageHeadHtml() : '') + plan.sections.map(function (section) {
           var items = withSpans(section.items).map(function (item) {
             return Object.assign({}, item, { full: !!(item.resolved.def.options && item.resolved.def.options.full_width) });
           });
+          if (reportStyle) {
+            // A report chapter: heading (with an "Owner only" pill), intro,
+            // cards in rows by width, its list and its collapsible details.
+            return '<section class="dash-report-chapter">'
+              + (section.label ? '<div class="dash-chapter dash-chapter--report" role="heading" aria-level="2"><span>' + escapeHtml(section.label) + '</span>'
+                + (section.owner_only ? '<span class="dash-pill">Owner only</span>' : '') + '</div>' : '')
+              + (section.intro ? '<p class="dash-chapter__intro">' + escapeHtml(section.intro) + '</p>' : '')
+              + (section.items.length ? reportRowsHtml(items) : '')
+              + leadListHtml(section.list)
+              + termsHtml(section.details_title, section.details)
+              + '</section>';
+          }
           return (section.label ? '<div class="dash-chapter" role="heading" aria-level="2">' + escapeHtml(section.label) + '</div>' : '')
             + (section.label && section.intro ? '<p class="dash-chapter__intro">' + escapeHtml(section.intro) + '</p>' : '')
             + masonryHtml(items, renderDeclaredCard, columns);
-        }).join('') + renderWaitingStrip(plan.waiting.map(renderDeclaredWaitingCard));
+        }).join('') + renderWaitingStrip(plan.waiting.map(renderDeclaredWaitingCard))
+          + (reportStyle && currentHead ? termsHtml(currentHead.definitions_title, currentHead.definitions, 'dash-terms--page') : '');
       } finally {
         renderingDeclared = false;
       }
@@ -2572,6 +3051,8 @@
     var keepHeader = !!(options && options.keepHeader);
     var myLoad = cardLoads.begin();
     currentDeclaredCards = null;
+    reportStyle = false;
+    currentHead = null;
     var config = VIEW_CONFIG[type];
     var banner = el('dashboardDetailBanner');
     if (banner) banner.classList.add('detail-banner--no-actions');
@@ -2672,6 +3153,9 @@
       var declared = window.DashboardCards.normalizeLayout(layout);
       currentDeclaredCards = declared.mode === 'cards' ? declared.cards : null;
       currentChapters = declared.chapters || [];
+      reportStyle = declared.mode === 'cards' && declared.report;
+      currentHead = declared.head || null;
+      if (currentDashboardId !== lastParamsDashboardId) { chapterParams = {}; lastParamsDashboardId = currentDashboardId; }
       var metricKeys = window.DashboardCards.requestKeys(layout);
       currentDashboardMetricKeys = new Set(metricKeys.concat(metricKeys.map(function (key) { return key.split('.').pop(); })));
       currentDashboardType = type;
@@ -2698,6 +3182,10 @@
       animateNextRender = true;
       currentSummary = null;
       renderMetrics(allDashboardMetrics, currentSummary, type);
+      // Chapters whose controls were moved keep their values across reloads.
+      Object.keys(chapterParams).forEach(function (chapter) {
+        if (Object.keys(chapterParams[chapter]).length) refetchChapter(chapter);
+      });
     } catch (err) {
       if (!cardLoads.fail(myLoad)) return;
       console.error('[DashboardDetail] Failed to load dashboard:', err);
@@ -2812,6 +3300,18 @@
         return;
       }
 
+      var goalSave = event.target.closest('[data-goal-save]');
+      if (goalSave) {
+        saveGoalInputs(goalSave);
+        return;
+      }
+
+      var resetBtn = event.target.closest('[data-control-reset]');
+      if (resetBtn) {
+        setControl(resetBtn.getAttribute('data-control-chapter'), resetBtn.getAttribute('data-control-reset'), null);
+        return;
+      }
+
       var expandBtn = event.target.closest('[data-expand-toggle]');
       if (expandBtn) {
         toggleExpand(expandBtn);
@@ -2873,6 +3373,25 @@
         renderMetrics(allDashboardMetrics, currentSummary, currentDashboardType);
       });
     }
+
+    // Report controls: a segmented or select pick asks again at once; a
+    // slider shows its value while it moves and asks again when let go.
+    content.addEventListener('lex-change', function (event) {
+      var control = event.target && event.target.closest ? event.target.closest('[data-control-param]') : null;
+      if (!control || control.tagName === 'INPUT') return;
+      setControl(control.getAttribute('data-control-chapter'), control.getAttribute('data-control-param'), String((event.detail && event.detail.value) || ''));
+    });
+    content.addEventListener('input', function (event) {
+      var range = event.target;
+      if (!range || range.tagName !== 'INPUT' || !range.hasAttribute('data-control-param')) return;
+      var output = range.closest('.dash-control') && range.closest('.dash-control').querySelector('[data-control-output]');
+      if (output) output.textContent = controlValueText({ format: range.getAttribute('data-control-format') }, Number(range.value));
+    });
+    content.addEventListener('change', function (event) {
+      var range = event.target;
+      if (!range || range.tagName !== 'INPUT' || !range.hasAttribute('data-control-param')) return;
+      setControl(range.getAttribute('data-control-chapter'), range.getAttribute('data-control-param'), Number(range.value));
+    });
 
     function handleSearchEvent(event) {
       if (event.target && event.target.id === 'dashboardMetricSearch') {

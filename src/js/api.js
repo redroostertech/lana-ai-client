@@ -3952,7 +3952,7 @@ class ApiClient {
 
   /**
    * Get computed dashboard metric card data for a dashboard view.
-   * @param {Object} params - Query parameters (type, limit)
+   * @param {Object} params - Query parameters (type, limit, period, metric_keys, parameters)
    * @returns {Promise<Object>} Dashboard metric card payload
    */
   async getDashboardMetricCards(params = {}) {
@@ -3967,6 +3967,8 @@ class ApiClient {
     if (params.compareMode) queryParts.push('compareMode=' + encodeURIComponent(params.compareMode));
     if (params.periodType) queryParts.push('periodType=' + encodeURIComponent(params.periodType));
     if (params.metric_keys) queryParts.push('metric_keys=' + encodeURIComponent(params.metric_keys));
+    // A card's control values (a JSON object string); the backend validates them.
+    if (params.parameters) queryParts.push('parameters=' + encodeURIComponent(params.parameters));
     if (queryParts.length > 0) url += '?' + queryParts.join('&');
     return this.get(url);
   }
