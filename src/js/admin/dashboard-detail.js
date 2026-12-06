@@ -336,6 +336,11 @@
   // gives up when a newer pick happened, so a slow first click can never
   // overwrite the dates of a later one.
   var periodPickToken = 0;
+  // Dates someone chose (a quick pick, edited dates, or the dates a metric
+  // page sent back) win over a dashboard's own opening dates
+  // (layout.default_period); openingApplied is the preset last opened on.
+  var periodChosen = false;
+  var openingApplied = window.DashboardPeriod.DEFAULT_PRESET;
 
   async function selectDashboardPeriodPreset(preset, reload) {
     periodPickToken += 1;
@@ -3174,6 +3179,13 @@
       currentDashboardMetricKeys = new Set(metricKeys.concat(metricKeys.map(function (key) { return key.split('.').pop(); })));
       currentDashboardType = type;
       setAsOfMode(window.AsOfCards.isAsOf(dashboard));
+      // The dashboard's own opening dates until someone picks dates.
+      var opening = window.DashboardPeriod.openingPreset(layout);
+      if (!asOfMode && !periodChosen && opening !== openingApplied) {
+        openingApplied = opening;
+        await selectDashboardPeriodPreset(opening, false);
+        if (!cardLoads.isLatest(myLoad)) return;
+      }
       setBannerForDashboard(dashboard);
       setStory(dashboard);
       setActiveDashboardBreadcrumb(dashboard);
@@ -3240,10 +3252,11 @@
       if (startNode) startNode.value = backStart;
       if (endNode) endNode.value = backEnd;
       currentPeriodIsPreset = false;
+      periodChosen = true;
       readPeriodControls();
       initialPeriod = Promise.resolve();
     } else {
-      initialPeriod = selectDashboardPeriodPreset('last7days', false);
+      initialPeriod = selectDashboardPeriodPreset(openingApplied, false);
     }
 
     var presets = el('dashboardPeriodPresets');
@@ -3252,6 +3265,7 @@
         var btn = event.target.closest('lex-btn[data-dashboard-preset]');
         if (!btn) return;
         setPeriodPanelOpen(false);
+        periodChosen = true;
         selectDashboardPeriodPreset(btn.getAttribute('data-dashboard-preset'), true);
       });
     }
@@ -3262,6 +3276,7 @@
       // A manual edit to the start/end inputs is a custom range, not a preset.
       periodPickToken += 1;
       currentPeriodIsPreset = false;
+      periodChosen = true;
       if (start && end && start.value && end.value) {
         updateCompareByOptions(start.value, end.value, null);
       }

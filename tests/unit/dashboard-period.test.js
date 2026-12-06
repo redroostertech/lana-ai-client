@@ -115,3 +115,12 @@ test('metricDetailHref: an as-of link carries asOf alone, no range', () => {
   const link = href('a.b', { asOf: '2026-11-27', periodStart: '', periodEnd: '2026-11-27', compareBy: 'monthly' }, { filters: { month: '2026-10' } });
   expect(link).toBe('admin/metric_detail.html?metric_key=a.b&asOf=2026-11-27&raw_filter%5Bmonth%5D=2026-10');
 });
+
+test('openingPreset: a layout\'s known default_period, else the page default', () => {
+  const P = require('../../src/js/shared/dashboard-period.js');
+  expect(P.openingPreset({ default_period: 'thisYear' })).toBe('thisYear');
+  expect(P.openingPreset({ default_period: 'sometime' })).toBe('last7days');
+  expect(P.openingPreset({})).toBe('last7days');
+  expect(P.openingPreset(null)).toBe('last7days');
+});
+

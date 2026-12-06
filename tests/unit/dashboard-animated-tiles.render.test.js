@@ -35,16 +35,17 @@ function page(api = {}, user = null, search = '', admin = true) {
   let source = fs.readFileSync(path.join(__dirname, '../../src/js/admin/dashboard-detail.js'), 'utf8');
   const end = source.lastIndexOf('  init();');
   source = source.slice(0, end)
-    + '  window.testExports = { renderMetricCard, formatMetricCardValue, loadMetrics, loadDashboardById, readPeriodControls, setBanner, fetchSparkline, renderMetrics, openMetricModal, worklistHtml, drawRows, paintSparkline, cardPreviewRows, variantPicks, openReportTarget, detailPeriod, allMetrics: function () { return allDashboardMetrics; }, cardLoads: function () { return cardLoads; } };'
+    + '  window.testExports = { renderMetricCard, formatMetricCardValue, loadMetrics, loadDashboardById, readPeriodControls, setBanner, fetchSparkline, renderMetrics, openMetricModal, worklistHtml, drawRows, paintSparkline, cardPreviewRows, variantPicks, openReportTarget, detailPeriod, choosePeriod: function () { periodChosen = true; }, allMetrics: function () { return allDashboardMetrics; }, cardLoads: function () { return cardLoads; } };'
     + source.slice(end + '  init();'.length);
   const nodes = {};
   const document = { body: node(), addEventListener() {}, getElementById: (id) => (nodes[id] = nodes[id] || node()), querySelector: () => null, querySelectorAll: () => [] };
   const window = withDashboardScripts(withReportSharedScripts({ location: { search: '' }, setInterval() {}, addEventListener() {} }));
   // The real date formats (window.LanaTime, loaded like the page does) with a fixed clock and range label.
   const LanaTime = { formatMonth: window.LanaTime.formatMonth, formatDay: window.LanaTime.formatDay, formatWeekday: window.LanaTime.formatWeekday,
-    formatMoment: window.LanaTime.formatMoment, formatDayRange: window.LanaTime.formatDayRange, isPlainDay: window.LanaTime.isPlainDay,
+    formatMoment: window.LanaTime.formatMoment, formatDayRange: window.LanaTime.formatDayRange, isPlainDay: window.LanaTime.isPlainDay, utcDayStart: window.LanaTime.utcDayStart, utcDayEnd: window.LanaTime.utcDayEnd,
     nowMs: () => 0, formatUtcDayRange: (a, b) => a + ' to ' + b, MS_PER_DAY: 86400000,
-    reportPresetDays: (preset, zone) => (preset === 'today' ? { start: zone === 'America/New_York' ? '2026-11-26' : '2026-11-27', end: '' } : { start: '2026-01-01', end: '2026-01-31' }) };
+    reportPresetDays: jest.fn((preset, zone) => (preset === 'today' ? { start: zone === 'America/New_York' ? '2026-11-26' : '2026-11-27', end: '' }
+      : preset === 'thisYear' ? { start: '2026-01-01', end: '2026-11-26' } : { start: '2026-01-01', end: '2026-01-31' })) };
   const Lex = { Auth: { isAdmin: () => admin }, Utils: { getFirmTimezone: () => 'America/New_York' }, Nav: { getParams: () => new URLSearchParams(search), updateParams: jest.fn() } };
   window.Lex = Lex;
   window.api = { user };
@@ -54,7 +55,7 @@ function page(api = {}, user = null, search = '', admin = true) {
     setTimeout: jest.fn(), clearTimeout: jest.fn(), LanaTime, Lex, api: Object.assign({ listBIDashboards: jest.fn().mockResolvedValue({ data: [] }) }, api),
     DashboardTiles: window.DashboardTiles });
   window.testExports.readPeriodControls();
-  return { exports: window.testExports, nodes, today: '2026-11-26', Lex, window };
+  return { exports: window.testExports, nodes, today: '2026-11-26', Lex, window, LanaTime };
 }
 
 describe('tiles', () => {
@@ -1495,6 +1496,29 @@ describe('month bars on an average card', () => {
     expect(html).toContain('data-tip="Oct · Avg 42 · 18 records"');
     expect(html.split('dash-metric-card__value')[1]).toContain('>40<');
     expect(text(html)).not.toContain('72');
+  });
+});
+
+describe('a dashboard opens on the dates its layout declares', () => {
+  const layout = { default_period: 'thisYear', cards: [{ id: 'a', kind: 'number', metric_key: 'finance.gross_revenue' }] };
+  const open = (chosen) => {
+    const getDashboardMetricCards = jest.fn().mockResolvedValue({ data: [] });
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'Money', layout } }), getDashboardMetricCards,
+      ensureFirmTimezone: jest.fn().mockResolvedValue() });
+    if (chosen) p.exports.choosePeriod();
+    return p.exports.loadDashboardById('d1').then(() => ({ p, params: getDashboardMetricCards.mock.calls[0][0] }));
+  };
+
+  test('layout.default_period is the first card request\'s dates', async () => {
+    const { params, p } = await open(false);
+    expect(p.LanaTime.reportPresetDays).toHaveBeenCalledWith('thisYear', 'America/New_York');
+    expect(params).toMatchObject({ periodStart: '2026-01-01', periodEnd: '2026-11-26' });
+  });
+
+  test('dates someone chose win over the declared default', async () => {
+    const { params, p } = await open(true);
+    expect(p.LanaTime.reportPresetDays).not.toHaveBeenCalledWith('thisYear', expect.anything());
+    expect(params).toMatchObject({ periodStart: '2026-01-01', periodEnd: '2026-01-31' });
   });
 });
 
