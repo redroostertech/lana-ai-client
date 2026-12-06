@@ -53,12 +53,29 @@ test('the goals card draws only for a goal admin', () => {
 
 test('a save attempt without goal permission sends nothing', async () => {
   const p = page(false);
-  await p.exports.saveGoalInputs(saveButtonIn([{ value: '5', getAttribute: () => 'firm.revenue_goal' }]));
+  await p.exports.saveGoalInputs(saveButtonIn([field('5', 'firm.revenue_goal', 'yearly')]));
   expect(p.api.upsertMetricGoal).not.toHaveBeenCalled();
 });
 
-test('a goal admin save writes each goal to the goal store as a monthly static goal', async () => {
+// A field as renderGoalInputs draws it: data-goal-key and data-goal-period.
+function field(value, key, period) {
+  return { value, getAttribute: (name) => ({ 'data-goal-key': key, 'data-goal-period': period })[name] };
+}
+
+test('a goal admin save writes each goal to the goal store at the period its input declares', async () => {
   const p = page(true);
-  await p.exports.saveGoalInputs(saveButtonIn([{ value: '5', getAttribute: () => 'firm.revenue_goal' }]));
-  expect(p.api.upsertMetricGoal).toHaveBeenCalledWith('firm.revenue_goal', { target_value: 5, target_type: 'static', target_period: 'monthly' });
+  await p.exports.saveGoalInputs(saveButtonIn([field('1250000', 'firm.revenue_goal', 'yearly'),
+    field('12', 'firm.attorney_target', 'quarterly'), field('5', 'firm.other_goal', '')]));
+  expect(p.api.upsertMetricGoal.mock.calls).toEqual([
+    ['firm.revenue_goal', { target_value: 1250000, target_type: 'static', target_period: 'yearly' }],
+    ['firm.attorney_target', { target_value: 12, target_type: 'static', target_period: 'quarterly' }],
+    // An input that declares no period saves monthly.
+    ['firm.other_goal', { target_value: 5, target_type: 'static', target_period: 'monthly' }],
+  ]);
+});
+
+test('the goals card carries each input\'s declared period', () => {
+  const html = page(true).exports.renderGoalInputs({ ...resolved, def: { ...resolved.def, options: { inputs: [
+    { label: 'Revenue goal', goal_key: 'firm.revenue_goal', goal_period: 'yearly' }] } } }, {});
+  expect(html).toContain('data-goal-key="firm.revenue_goal" data-goal-period="yearly"');
 });

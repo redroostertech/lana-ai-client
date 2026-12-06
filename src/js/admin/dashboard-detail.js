@@ -2134,7 +2134,8 @@
     return !!(window.Lex && Lex.Auth && typeof Lex.Auth.canEditMetricGoals === 'function' && Lex.Auth.canEditMetricGoals());
   }
 
-  // Goal inputs: saved to the goal store (PUT metric-catalog/:key/goal), then
+  // Goal inputs: saved to the goal store (PUT metric-catalog/:key/goal) at the
+  // period each input declares (goal_period, metric-goal-form-mapper), then
   // the whole dashboard reads again. Drawn only for people who may set goals
   // (renderMetrics leaves the card out for anyone else).
   function renderGoalInputs(resolved, layoutItem) {
@@ -2145,6 +2146,7 @@
       var source = input.metric_key ? window.DashboardCards.metricFor(declaredIndex, window.DashboardCards.normalizeKey(input.metric_key)) : metric;
       var value = input.value_field && source ? window.CardVisuals.fieldValue(source, input.value_field) : null;
       return '<div class="dash-goal-input"><lex-input type="number" label="' + escapeHtml(input.label || '') + '" data-goal-key="' + escapeHtml(input.goal_key) + '"'
+        + ' data-goal-period="' + escapeHtml(input.goal_period || '') + '"'
         + ' value="' + escapeHtml(value === null || value === undefined ? '' : value) + '"></lex-input></div>';
     }).join('');
     return '<article class="' + cardClass('dash-metric-card--report dash-metric-card--goals', layoutItem) + '">'
@@ -2160,7 +2162,7 @@
     var fields = Array.prototype.slice.call(card.querySelectorAll('[data-goal-key]'));
     var goals = fields.map(function (field) {
       var raw = field.value === undefined || field.value === null ? '' : String(field.value).trim();
-      return { key: field.getAttribute('data-goal-key'), value: raw === '' ? null : Number(raw) };
+      return { key: field.getAttribute('data-goal-key'), period: field.getAttribute('data-goal-period'), value: raw === '' ? null : Number(raw) };
     }).filter(function (goal) { return goal.value !== null; });
     if (goals.some(function (goal) { return !isFinite(goal.value) || goal.value < 0; })) {
       if (Lex.Toast) Lex.Toast.error('Enter each goal as a number.');
@@ -2169,7 +2171,9 @@
     button.setAttribute('loading', 'true');
     try {
       for (var i = 0; i < goals.length; i += 1) {
-        await api.upsertMetricGoal(goals[i].key, { target_value: goals[i].value, target_type: 'static', target_period: 'monthly' });
+        // Each goal is saved at the period its input declares (a revenue goal
+        // for the year, an attorney target for the quarter).
+        await api.upsertMetricGoal(goals[i].key, window.MetricGoalFormMapper.goalInputPayload(goals[i].period, goals[i].value));
       }
       if (Lex.Toast) Lex.Toast.success('Goals saved');
       reloadDashboardMetricsForCurrentPeriod();
