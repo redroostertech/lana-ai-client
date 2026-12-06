@@ -93,7 +93,7 @@
     return Promise.race([promise, timeout]).finally(function () { clearTimeout(timer); });
   }
 
-  // Goal index: metric_key -> { weekly?: goal, monthly?: goal }. Loaded once
+  // Goal index: metric_key -> { <target_period>: goal }. Loaded once
   // after the catalog loads (see loadGoals). The actions cell reads this to
   // render the read-only goal pill and, for admins, the Goal editor button.
   var goalIndex = {};
@@ -213,17 +213,18 @@
     return '<span class="metric-catalog-runcell-value">' + escapeHtml(summary) + '</span>';
   }
 
-  // Read-only Goal column cell. Prefers the monthly target value (the common
-  // case); falls back to the weekly one. Shows a muted dash when no goal is set.
-  // Visible to everyone; the editor button stays admin-only in the Actions cell.
+  // Read-only Goal column cell. Shows the monthly goal when there is one, else
+  // the weekly, quarterly or yearly one (mapper.primaryGoalPeriod). Shows a
+  // muted dash when no goal is set. Visible to everyone; the editor button
+  // stays admin-only in the Actions cell.
   function goalCell(metric) {
     var mapper = goalMapper();
-    if (!mapper || !mapper.hasAnyGoal(goalIndex, metric.key)) {
+    var period = mapper ? mapper.primaryGoalPeriod(goalIndex, metric.key) : null;
+    if (!period) {
       return '<span class="metric-catalog-muted">\u2014</span>';
     }
-    var period = mapper.getGoal(goalIndex, metric.key, 'monthly') ? 'monthly' : 'weekly';
     var goal = mapper.getGoal(goalIndex, metric.key, period);
-    var periodLabel = period === 'monthly' ? 'mo' : 'wk';
+    var periodLabel = mapper.periodShortLabel(period);
     var valueText = goal && goal.target_value != null ? displayText(goal.target_value) : 'set';
     return '<span class="metric-catalog-goal-pill" title="Goal target (' + period + ')">'
       + escapeHtml(valueText) + ' / ' + periodLabel + '</span>';
@@ -302,14 +303,15 @@
     if (toolbar) toolbar.updateCount();
   }
 
-  // Stamp each visible metric with its sortable goal target (monthly preferred,
-  // then weekly) so the Goal column sorts numerically. The cell renderer reads
+  // Stamp each visible metric with its sortable goal target (the goal the
+  // Goal column shows) so the column sorts numerically. The cell renderer reads
   // goalIndex live for display; this only feeds the table's built-in sort.
   function stampGoalsToRows() {
     var mapper = goalMapper();
     for (var i = 0; i < allMetrics.length; i++) {
       var m = allMetrics[i];
-      var goal = mapper && (mapper.getGoal(goalIndex, m.key, 'monthly') || mapper.getGoal(goalIndex, m.key, 'weekly'));
+      var shown = mapper ? mapper.primaryGoalPeriod(goalIndex, m.key) : null;
+      var goal = shown ? mapper.getGoal(goalIndex, m.key, shown) : null;
       var raw = goal ? goal.target_value : null;
       m.goal_target = (raw != null && isFinite(Number(raw))) ? Number(raw) : null;
     }
@@ -1049,7 +1051,7 @@
     html += '<div class="metric-catalog-goal-form__row">';
     html += '<div class="metric-catalog-goal-field">'
       + '<span class="metric-catalog-goal-field__label">Period</span>'
-      + lexSelect('metricGoalPeriod', [{ value: 'monthly', label: 'Monthly' }, { value: 'weekly', label: 'Weekly' }], period)
+      + lexSelect('metricGoalPeriod', mapper ? mapper.periodOptions() : [{ value: 'monthly', label: 'Monthly' }], period)
       + '</div>';
     html += '<div class="metric-catalog-goal-field">'
       + '<span class="metric-catalog-goal-field__label">Type</span>'
@@ -1122,9 +1124,8 @@
     if (!mapper) return;
 
     // currentPeriod tracks the period select so the body can be re-rendered
-    // with the right pre-filled values when the operator switches Weekly/Monthly.
-    var currentPeriod = mapper.getGoal(goalIndex, metric.key, 'monthly') ? 'monthly'
-      : (mapper.getGoal(goalIndex, metric.key, 'weekly') ? 'weekly' : 'monthly');
+    // with the right pre-filled values when the operator switches period.
+    var currentPeriod = mapper.primaryGoalPeriod(goalIndex, metric.key) || 'monthly';
 
     // Reset the per-open format/recommendation cache. The form renders without
     // these (label has no unit, no suggestion); both are patched in once the

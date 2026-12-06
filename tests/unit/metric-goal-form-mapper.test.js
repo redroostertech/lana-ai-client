@@ -138,11 +138,61 @@ describe('metric-goal-form-mapper', () => {
       const result = mapper.buildGoalPayload({
         target_value: '1',
         target_type: 'bogus',
-        target_period: 'yearly',
+        target_period: 'fortnightly',
       });
       expect(result.ok).toBe(true);
       expect(result.payload.target_type).toBe('static');
       expect(result.payload.target_period).toBe('monthly');
+    });
+
+    // A goal can be set for a quarter or a year (the backend GOAL_EDITOR_PERIODS).
+    test.each(['weekly', 'monthly', 'quarterly', 'yearly'])('keeps a %s period', (period) => {
+      expect(mapper.buildGoalPayload({ target_value: '5', target_period: period }).payload.target_period).toBe(period);
+    });
+  });
+
+  describe('goal editor periods', () => {
+    test('the Period choices are weekly, monthly, quarterly and yearly', () => {
+      expect(mapper.TARGET_PERIODS).toEqual(['weekly', 'monthly', 'quarterly', 'yearly']);
+      expect(mapper.periodOptions()).toEqual([
+        { value: 'weekly', label: 'Weekly' },
+        { value: 'monthly', label: 'Monthly' },
+        { value: 'quarterly', label: 'Quarterly' },
+        { value: 'yearly', label: 'Yearly' },
+      ]);
+    });
+
+    test.each([['weekly', 'wk'], ['monthly', 'mo'], ['quarterly', 'qtr'], ['yearly', 'yr']])('%s reads %s on the Goal pill', (period, label) => {
+      expect(mapper.periodShortLabel(period)).toBe(label);
+    });
+
+    test('the catalog shows the monthly goal first, else weekly, quarterly, yearly', () => {
+      const index = mapper.indexGoals([
+        { metric_key: 'a', target_period: 'yearly', target_value: 120 },
+        { metric_key: 'a', target_period: 'monthly', target_value: 10 },
+        { metric_key: 'b', target_period: 'yearly', target_value: 1200 },
+        { metric_key: 'c', target_period: 'quarterly', target_value: 30 },
+        { metric_key: 'c', target_period: 'yearly', target_value: 120 },
+      ]);
+      expect(mapper.primaryGoalPeriod(index, 'a')).toBe('monthly');
+      expect(mapper.primaryGoalPeriod(index, 'b')).toBe('yearly');
+      expect(mapper.primaryGoalPeriod(index, 'c')).toBe('quarterly');
+      expect(mapper.primaryGoalPeriod(index, 'none')).toBeNull();
+    });
+  });
+
+  describe('goalInputPayload (dashboard Save goals)', () => {
+    test.each([
+      ['yearly', 'yearly'],
+      ['quarterly', 'quarterly'],
+      ['monthly', 'monthly'],
+    ])('an input declaring %s saves the goal for that period', (declared, saved) => {
+      expect(mapper.goalInputPayload(declared, 1250000))
+        .toEqual({ target_value: 1250000, target_type: 'static', target_period: saved });
+    });
+
+    test.each([['no goal_period', ''], ['a missing attribute', null], ['an unknown period', 'fortnightly']])('%s saves monthly', (_label, declared) => {
+      expect(mapper.goalInputPayload(declared, 12).target_period).toBe('monthly');
     });
   });
 
