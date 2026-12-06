@@ -3,8 +3,8 @@
 /**
  * Runs the real Dashboards page script. The goals card follows the backend's
  * goal permission (Lex.Auth.canEditMetricGoals, from GET metric-goals/permission):
- * a system admin or org admin gets editable boxes and Save; anyone else sees
- * the goals read-only, with no Save, and a save attempt sends nothing.
+ * only a system admin or org admin gets the goals card; for anyone else it is
+ * not drawn, and a save attempt sends nothing.
  */
 
 const fs = require('fs');
@@ -44,19 +44,11 @@ function saveButtonIn(cardFields) {
   return { closest: () => card, setAttribute: jest.fn(), removeAttribute: jest.fn() };
 }
 
-test('a goal admin gets editable goals and a Save button', () => {
+test('the goals card draws only for a goal admin', () => {
   const html = page(true).exports.renderGoalInputs(resolved, {});
   expect(html).toContain('data-goal-save');
-  expect(html).not.toMatch(/data-goal-key="firm.revenue_goal"[^>]*readonly/);
   expect(html).toContain('value="900000"');
-});
-
-test('anyone else sees the goals read-only, with no Save button', () => {
-  const html = page(false).exports.renderGoalInputs(resolved, {});
-  expect(html).not.toContain('data-goal-save');
-  expect(html).toMatch(/data-goal-key="firm.revenue_goal"[^>]*readonly/);
-  expect(html).toContain('Only a system admin or org admin can change these goals.');
-  expect(html).toContain('value="900000"');
+  expect(page(false).exports.renderGoalInputs(resolved, {})).toBe('');
 });
 
 test('a save attempt without goal permission sends nothing', async () => {

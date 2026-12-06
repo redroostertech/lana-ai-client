@@ -2129,25 +2129,22 @@
   }
 
   // Goal inputs: saved to the goal store (PUT metric-catalog/:key/goal), then
-  // the whole dashboard reads again. People who may not set goals see them
-  // read-only, with no Save button.
+  // the whole dashboard reads again. Drawn only for people who may set goals
+  // (renderMetrics leaves the card out for anyone else).
   function renderGoalInputs(resolved, layoutItem) {
     var def = resolved.def;
     var metric = resolved.metrics[0].metric;
-    var editable = canEditGoals();
+    if (!canEditGoals()) return '';
     var inputs = def.options.inputs.filter(function (input) { return input.goal_key; }).map(function (input) {
       var source = input.metric_key ? window.DashboardCards.metricFor(declaredIndex, window.DashboardCards.normalizeKey(input.metric_key)) : metric;
       var value = input.value_field && source ? window.CardVisuals.fieldValue(source, input.value_field) : null;
       return '<div class="dash-goal-input"><lex-input type="number" label="' + escapeHtml(input.label || '') + '" data-goal-key="' + escapeHtml(input.goal_key) + '"'
-        + ' value="' + escapeHtml(value === null || value === undefined ? '' : value) + '"' + (editable ? '' : ' readonly') + '></lex-input></div>';
+        + ' value="' + escapeHtml(value === null || value === undefined ? '' : value) + '"></lex-input></div>';
     }).join('');
     return '<article class="' + cardClass('dash-metric-card--report dash-metric-card--goals', layoutItem) + '">'
       + declaredTop(def, resolved.metrics[0].key, metric ? Object.assign({}, metric, { metadata: Object.assign({}, metric.metadata, { sources: [] }) }) : null, false, def.title || 'Goals')
       + '<div class="dash-goal-inputs">' + inputs
-      + (editable
-        ? '<div class="dash-goal-inputs__save"><lex-btn variant="primary" data-goal-save>' + escapeHtml(def.options.save_label || 'Save goals') + '</lex-btn></div>'
-        : '<p class="dash-goal-inputs__readonly">Only a system admin or org admin can change these goals.</p>')
-      + '</div>'
+      + '<div class="dash-goal-inputs__save"><lex-btn variant="primary" data-goal-save>' + escapeHtml(def.options.save_label || 'Save goals') + '</lex-btn></div></div>'
       + '</article>';
   }
 
@@ -2889,7 +2886,12 @@
     cardInfoByKey = {};
     if (currentDeclaredCards && unfiltered) {
       // The saved dashboard's own cards, in its order (dashboard-cards.js).
-      var plan = window.DashboardCards.planDeclared(window.DashboardCards.resolveCards(currentDeclaredCards, declaredIndex), currentChapters);
+      // The goal setter is only for people who may set goals; for anyone
+      // else it is left out (and its chapter with it, when nothing else is in it).
+      var declared = window.DashboardCards.resolveCards(currentDeclaredCards, declaredIndex).filter(function (resolved) {
+        return resolved.def.visual !== 'goal_inputs' || canEditGoals();
+      });
+      var plan = window.DashboardCards.planDeclared(declared, currentChapters);
       noteOwners = {};
       plan.items.forEach(function (item) {
         if (item.resolved.def.visual !== 'goal_inputs') noteOwners[item.resolved.def.keys[0]] = item.resolved.def.id;

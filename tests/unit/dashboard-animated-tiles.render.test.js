@@ -1040,6 +1040,37 @@ describe('layout.chapters on the dashboard', () => {
   });
 });
 
+describe('the goal setter is only for people who may set goals', () => {
+  const declared = require(path.join(__dirname, '../fixtures/dashboard/declared-layouts.json'));
+  const layout = {
+    chapters: [{ id: 'goals', title: 'Owner goals for the year', intro: 'Enter once a year and save.', visibility: 'owner' },
+      { id: 'team', title: 'Team', intro: 'Who is doing the work.' }],
+    cards: [{ id: 'g', kind: 'number', visual: 'goal_inputs', metric_key: 'finance.gross_revenue_total', chapter: 'goals', title: 'Owner goals',
+      visual_options: { inputs: [{ goal_key: 'legal_firm.finance.annual_revenue_target', label: 'Gross revenue goal ($)' }] } },
+    { id: 'a', kind: 'number', metric_key: 'case_volume.active_cases_total', chapter: 'team' }],
+  };
+  async function render(canEdit) {
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'Firm Financial', layout } }), getDashboardMetricCards: jest.fn().mockResolvedValue({ data: declared.cards_synthetic }) });
+    p.Lex.Auth.canEditMetricGoals = () => canEdit;
+    await p.exports.loadDashboardById('d1');
+    return p.nodes.dashboardMetricGrid.innerHTML;
+  }
+  test('a system admin or org admin gets the goals card with Save', async () => {
+    const html = await render(true);
+    expect(html).toContain('Owner goals for the year');
+    expect(html).toContain('data-goal-key="legal_firm.finance.annual_revenue_target"');
+    expect(html).toContain('data-goal-save');
+  });
+  test('anyone else gets no goals card and no empty goals chapter; the rest still shows', async () => {
+    const html = await render(false);
+    expect(html).not.toContain('data-goal-key');
+    expect(html).not.toContain('data-goal-save');
+    expect(html).not.toContain('Owner goals for the year');
+    expect(html).toContain('>Team<');
+    expect(html).toContain('Total Active Cases');
+  });
+});
+
 test('worklist rows with refs open the record panel by click or keyboard', () => {
   const html = page().exports.worklistHtml([{ client_name: 'Jordan Smith', amount: 4500, refs: [{ object: 'deal', id: 'd-1' }] }, { client_name: 'No ref', amount: 1 }]);
   const rows = html.split('<tr').slice(2);
