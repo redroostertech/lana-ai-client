@@ -378,7 +378,7 @@ describe('chapters from the layout (layout.chapters)', () => {
   test('normalizeLayout keeps the declared chapters in order', () => {
     const layout = Cards.normalizeLayout({ chapters: chapters.concat([{ title: 'no id' }, null]), cards: [{ id: 'a', kind: 'number', metric_key: 'a.b', chapter: 'team' }] });
     expect(layout.chapters.map((c) => c.id)).toEqual(['coming_in', 'booked_and_showed', 'closing', 'team']);
-    expect(layout.chapters[0]).toEqual({ id: 'coming_in', title: 'Coming in', intro: 'New leads and where they came from.' });
+    expect(layout.chapters[0]).toEqual({ id: 'coming_in', title: 'Coming in', intro: 'New leads and where they came from.', owner_only: false, details: [], details_title: 'Details', list: [] });
     expect(Cards.normalizeLayout({ cards: [{ id: 'a', kind: 'number', metric_key: 'a.b' }] }).chapters).toEqual([]);
   });
 
@@ -427,4 +427,106 @@ test('a table card keeps its columns and summary fields; an unknown format reads
   const { options } = layout.cards[0];
   expect(options.columns).toEqual([{ field: 'label', label: 'Group', format: 'text' }, { field: 'value', label: 'Today', format: 'currency' }, { field: 'x', label: '', format: 'text' }]);
   expect(options.summary).toEqual([{ field: 'metadata.total_debt', label: 'Debt', format: 'currency' }]);
+});
+
+describe('report layouts (layout.style report)', () => {
+  const layout = {
+    style: 'report',
+    headline_metric: 'firm.plan_headline',
+    legend: [{ source: 'Books', text: 'profit and loss' }, { text: 'no source' }],
+    definitions: [{ term: 'On pace', text: 'won over needed' }, {}],
+    chapters: [
+      { id: 'goals', title: '' },
+      { id: 'goal', title: '1. Goal tracker', visibility: 'owner', details: [{ term: '', text: 'How it works' }], details_title: 'How the goal works' },
+      { id: 'data', title: '9. Data still needed', list: [{ lead: 'Balance sheet', text: 'each month' }, {}] },
+      { id: 'empty', title: 'Nothing here' },
+    ],
+    cards: [
+      { id: 'inputs', kind: 'number', visual: 'goal_inputs', metric_key: 'firm.goal_tracker', chapter: 'goals',
+        visual_options: { inputs: [{ goal_key: 'annual_revenue_target', label: 'Gross revenue goal' }], save_label: 'Save goals' } },
+      { id: 'tracker', kind: 'number', visual: 'stat_grid', metric_key: 'firm.goal_tracker', chapter: 'goal',
+        visual_options: { width: 'two_thirds', columns: 2, progress: { value_field: 'value', target_field: 'metadata.goal', marker_field: 'metadata.pace' },
+          stats: [{ field: 'value', label: 'Revenue', format: 'currency_compact', change_field: 'comparison.percent_change', change_format: 'points', change_tone: 'inverse', span: 2 },
+            { metric_key: 'firm.clients_needed', field: 'value', label: 'Clients', format: 'fancy', change_format: 'odd' }, { label: 'no field' }] } },
+      { id: 'table', kind: 'breakdown', visual: 'table', metric_key: 'firm.expenses', chapter: 'goal',
+        visual_options: { max_height: 330, columns: [{ field: 'change', label: 'Change', format: 'percentage', tone: 'change_inverse', tone_map: { A: 'good' }, tone_field: 't', label_field: 'metadata.h' }, { field: 'x', tone: 'loud' }] } },
+    ],
+  };
+
+  test('normalizeLayout carries the page head, chapter visibility, details, list, and an explicit empty title', () => {
+    const declared = Cards.normalizeLayout(layout);
+    expect(declared.head).toEqual({
+      headline_metric: 'legal_firm.firm.plan_headline',
+      legend: [{ source: 'Books', text: 'profit and loss' }],
+      definitions: [{ term: 'On pace', text: 'won over needed' }],
+      definitions_title: 'Definitions and data notes',
+    });
+    expect(declared.chapters.map((c) => [c.id, c.title, c.owner_only])).toEqual([['goals', '', false], ['goal', '1. Goal tracker', true], ['data', '9. Data still needed', false], ['empty', 'Nothing here', false]]);
+    expect(declared.chapters[1]).toMatchObject({ details: [{ term: '', text: 'How it works' }], details_title: 'How the goal works' });
+    expect(declared.chapters[2].list).toEqual([{ lead: 'Balance sheet', text: 'each month' }]);
+  });
+
+  test('card options: stats normalised, progress, width, inputs; columns keep tone, tone_map, tone_field and label_field; max_height', () => {
+    const cards = Cards.normalizeLayout(layout).cards;
+    const tracker = cards.find((c) => c.id === 'tracker').options;
+    expect(tracker.stats).toHaveLength(2);
+    expect(tracker.stats[0]).toMatchObject({ metric_key: '', format: 'currency_compact', change_format: 'points', change_tone: 'inverse', span: 2 });
+    expect(tracker.stats[1]).toMatchObject({ metric_key: 'legal_firm.firm.clients_needed', format: 'number', change_format: 'percent', span: 1 });
+    expect(tracker.stat_columns).toBe(2);
+    expect(tracker.progress).toEqual({ value_field: 'value', target_field: 'metadata.goal', marker_field: 'metadata.pace' });
+    expect(tracker.width).toBe('two_thirds');
+    const table = cards.find((c) => c.id === 'table').options;
+    expect(table.columns).toEqual([
+      { field: 'change', label: 'Change', format: 'percentage', tone: 'change_inverse', tone_map: { A: 'good' }, tone_field: 't', label_field: 'metadata.h' },
+      { field: 'x', label: '', format: 'text' },
+    ]);
+    expect(table.max_height).toBe(330);
+    expect(table.stats).toEqual([]);
+    expect(cards.find((c) => c.id === 'inputs').options).toMatchObject({ inputs: [{ goal_key: 'annual_revenue_target', label: 'Gross revenue goal' }], save_label: 'Save goals' });
+  });
+
+  test('requestKeys asks for the headline metric and every stat metric_key; chapterKeys names one chapter\'s keys', () => {
+    const keys = Cards.requestKeys(layout);
+    expect(keys).toEqual(expect.arrayContaining(['legal_firm.firm.plan_headline', 'legal_firm.firm.clients_needed', 'legal_firm.firm.goal_tracker', 'legal_firm.firm.expenses']));
+    const cards = Cards.normalizeLayout(layout).cards;
+    expect(Cards.chapterKeys(cards, 'goal')).toEqual(['legal_firm.firm.goal_tracker', 'legal_firm.firm.clients_needed', 'legal_firm.firm.expenses']);
+    expect(Cards.chapterKeys(cards, 'none')).toEqual([]);
+  });
+
+  test('planDeclared keeps a text-only chapter, hides an empty one, and keeps goal inputs on screen while their metric waits', () => {
+    const declared = Cards.normalizeLayout(layout);
+    const waitingIndex = Cards.indexMetrics([{ metric_key: 'legal_firm.firm.expenses', data_state: 'ok', value: [] }]);
+    const plan = Cards.planDeclared(Cards.resolveCards(declared.cards, waitingIndex), declared.chapters);
+    expect(plan.sections.map((s) => [s.chapter, s.label, s.items.map((i) => i.resolved.def.id)])).toEqual([
+      ['goals', '', ['inputs']], ['goal', '1. Goal tracker', ['table']], ['data', '9. Data still needed', []]]);
+    expect(plan.sections[1]).toMatchObject({ owner_only: true, details_title: 'How the goal works' });
+    expect(plan.waiting.map((w) => w.def.id)).toEqual(['tracker']);
+  });
+
+  test('backend template shapes: card width marks a report, formats alias, stat and chart fields, input metric keys', () => {
+    const template = {
+      chapters: [{ id: 'a', title: 'A' }],
+      cards: [
+        { id: 'goals', kind: 'goal', visual: 'goal_inputs', chapter: 'a', width: 'full', metric_keys: ['firm.tracker'],
+          visual_options: { inputs: [{ goal_key: 'legal_firm.finance.goal', metric_key: 'firm.bonus', value_field: 'metadata.saved' }] } },
+        { id: 'stats', kind: 'number', visual: 'stat_grid', metric_key: 'firm.tracker', chapter: 'a',
+          visual_options: { progress: { value_field: 'value', target_field: 'metadata.goal' }, progress_after: 2,
+            stats: [{ field: 'metadata.behind', value_field: 'metadata.captions.pace', label_suffix_field: 'metadata.quarter', change_field: 'metadata.change', change_label_field: 'metadata.change_label', format: 'currency_short' }] } },
+        { id: 'chart', kind: 'breakdown', visual: 'stacked_bars', metric_key: 'firm.cash', chapter: 'a', title_field: 'metadata.title',
+          visual_options: { series_field: 'metadata.series', format: 'currency', projected_label: 'Forecast', change_label: 'vs. last year', lever_value_suffix: '/yr',
+            columns: [{ field: 'change', format: 'signed_currency' }, { field: 'x', format: 'currency_short' }] } },
+      ],
+    };
+    const declared = Cards.normalizeLayout(template);
+    expect(declared.report).toBe(true);
+    expect(Cards.normalizeLayout({ cards: [{ id: 'n', kind: 'number', metric_key: 'a.b' }] }).report).toBe(false);
+    expect(Cards.normalizeLayout({ style: 'report', cards: [{ id: 'n', kind: 'number', metric_key: 'a.b' }] }).report).toBe(true);
+    const stats = declared.cards[1].options;
+    expect(stats.progress_after).toBe(2);
+    expect(stats.stats[0]).toMatchObject({ format: 'currency_compact', value_field: 'metadata.captions.pace', label_suffix_field: 'metadata.quarter', change_label_field: 'metadata.change_label' });
+    const chart = declared.cards[2].options;
+    expect(chart).toMatchObject({ series_field: 'metadata.series', format: 'currency', projected_label: 'Forecast', change_label: 'vs. last year', lever_value_suffix: '/yr', title_field: 'metadata.title' });
+    expect(chart.columns.map((c) => c.format)).toEqual(['signed_currency', 'currency_compact']);
+    expect(Cards.requestKeys(template)).toEqual(expect.arrayContaining(['legal_firm.firm.bonus', 'legal_firm.firm.tracker', 'legal_firm.firm.cash']));
+  });
 });

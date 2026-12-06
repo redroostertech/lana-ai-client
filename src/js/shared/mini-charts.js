@@ -671,6 +671,263 @@
   }
 
   // ── Count-up ──────────────────────────────────────────────────
+  // ── Report charts (declared visuals) ──────────────────────────
+  // Paired columns, bars with a line, stacked columns and bars, forecast
+  // lines. Models come from card-visuals.js; the box is about the card's own
+  // width in pixels (opts.width), so text keeps its size. Series colours come
+  // from classes that set --vz-color from the Lex chart tokens
+  // (mini-charts.css): vz-s0..vz-s5 in order, or a series tone.
+  var VZ_TONES = { good: true, bad: true, warning: true, muted: true };
+
+  function vzClass(series) {
+    if (series && VZ_TONES[series.tone]) return 'vz-tone--' + series.tone;
+    return 'vz-s' + (((series && series.index) || 0) % 6);
+  }
+
+  function vzLegend(items) {
+    if (!items.length) return '';
+    return '<div class="vz-legend" aria-hidden="true">' + items.map(function (item) {
+      return '<span class="vz-legend__item"><span class="vz-legend__key vz-legend__key--' + (item.shape || 'box') + ' ' + item.cls + '"></span>'
+        + escapeHtml(item.label) + '</span>';
+    }).join('') + '</div>';
+  }
+
+  function vzFormat(opts) {
+    return opts && typeof opts.format === 'function' ? opts.format : function (v) { return String(v); };
+  }
+
+  function vzAxis(axis, x0, x1, yOf, format) {
+    return '<g class="vz-axis">' + axis.ticks.map(function (t) {
+      var y = round1(yOf(t));
+      return '<line class="vz-grid' + (t === 0 ? ' vz-grid--zero' : '') + '" x1="' + x0 + '" x2="' + x1 + '" y1="' + y + '" y2="' + y + '"></line>'
+        + '<text class="vz-tick" x="' + (x0 - 6) + '" y="' + round1(y + 4) + '" text-anchor="end">' + escapeHtml(t === 0 ? (format(0) === '' ? '0' : format(0)) : format(t)) + '</text>';
+    }).join('') + '</g>';
+  }
+
+  // Show every label when they fit, else every few.
+  function vzLabelEvery(labels, slot) {
+    var widest = labels.reduce(function (w, label) { return Math.max(w, String(label).length); }, 1);
+    return Math.max(1, Math.ceil((widest * 6.4 + 6) / slot));
+  }
+
+  function vzRect(cls, x, y, w, h, attrs) {
+    if (!(h > 0) || !(w > 0)) return '';
+    return '<rect class="vz-mark ' + cls + '" x="' + round1(x) + '" y="' + round1(y) + '" width="' + round1(w) + '" height="' + round1(h) + '"' + (attrs || '') + '></rect>';
+  }
+
+  function vzBox(width, height, body, label) {
+    return '<svg class="vz-svg" viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + escapeHtml(label || 'Chart') + '" focusable="false">' + body + '</svg>';
+  }
+
+  /** Paired columns with value labels, and label, sub label and change under each pair. */
+  function pairedColumnsHtml(model, opts) {
+    if (!model) return '';
+    var format = vzFormat(opts);
+    var W = (opts && opts.width) || 600;
+    var H = 300;
+    var top = 22;
+    var bottom = H - 58;
+    var n = model.rows.length;
+    var slot = W / n;
+    var count = model.series.length;
+    var bw = Math.min(slot * 0.32, 64);
+    var gap = 6;
+    var groups = model.rows.map(function (row, i) {
+      var center = slot * (i + 0.5);
+      var start = center - (count * bw + (count - 1) * gap) / 2;
+      var tip = row.label + DOT + row.values.map(function (v, k) { return model.series[k].label + ' ' + format(v); }).join(DOT);
+      var bars = row.values.map(function (v, k) {
+        var h = ((row.pcts[k] || 0) / 100) * (bottom - top);
+        var x = start + k * (bw + gap);
+        return vzRect(vzClass(model.series[k]), x, bottom - h, bw, h)
+          + (v === null ? '' : '<text class="vz-value" x="' + round1(x + bw / 2) + '" y="' + round1(bottom - h - 5) + '" text-anchor="middle">' + escapeHtml(format(v)) + '</text>');
+      }).join('');
+      var change = row.change
+        ? '<text class="vz-change vz-text--' + (row.change.tone || 'plain') + '" x="' + round1(center) + '" y="' + (bottom + 46) + '" text-anchor="middle">'
+          + escapeHtml(row.change.text + (opts && opts.changeLabel ? ' ' + opts.changeLabel : '')) + '</text>' : '';
+      return '<g class="vz-group" data-tip="' + escapeHtml(tip) + '" tabindex="0">' + bars
+        + '<text class="vz-label" x="' + round1(center) + '" y="' + (bottom + 17) + '" text-anchor="middle">' + escapeHtml(row.label) + '</text>'
+        + (row.sub_label ? '<text class="vz-sub" x="' + round1(center) + '" y="' + (bottom + 31) + '" text-anchor="middle">' + escapeHtml(row.sub_label) + '</text>' : '')
+        + change + '</g>';
+    }).join('');
+    var legend = vzLegend(model.series.map(function (s) { return { label: s.label, cls: vzClass(s) }; }));
+    return '<div class="mini-cols vz">' + legend + vzBox(W, H, '<line class="vz-grid vz-grid--zero" x1="0" x2="' + W + '" y1="' + bottom + '" y2="' + bottom + '"></line>' + groups, 'Paired columns') + '</div>';
+  }
+
+  /** Grouped bars with a line on the same axis; negative line points marked. */
+  function comboHtml(model, opts) {
+    if (!model) return '';
+    var format = vzFormat(opts);
+    var tick = (opts && opts.tick) || format;
+    var W = (opts && opts.width) || 600;
+    var H = 280;
+    var left = 52;
+    var top = 10;
+    var bottom = H - 26;
+    var axis = model.axis;
+    var yOf = function (v) { return bottom - ((v - axis.min) / (axis.max - axis.min)) * (bottom - top); };
+    var zero = yOf(0);
+    var n = model.rows.length;
+    var slot = (W - left) / n;
+    var count = model.series.length;
+    var bw = Math.min((slot * 0.7) / count, 22);
+    var every = vzLabelEvery(model.rows.map(function (row) { return row.label; }), slot);
+    var xOf = function (i) { return left + slot * (i + 0.5); };
+    var bars = model.rows.map(function (row, i) {
+      var start = xOf(i) - (count * bw + (count - 1) * 2) / 2;
+      var tip = row.label + DOT + row.values.map(function (v, k) { return model.series[k].label + ' ' + format(v); }).join(DOT)
+        + (model.line && row.line !== null ? DOT + model.line.label + ' ' + format(row.line) : '');
+      return '<g class="vz-group" data-tip="' + escapeHtml(tip) + '" tabindex="0">'
+        + '<rect class="vz-hit" x="' + round1(left + slot * i) + '" y="' + top + '" width="' + round1(slot) + '" height="' + (bottom - top) + '"></rect>'
+        + row.values.map(function (v, k) {
+          if (v === null) return '';
+          var y = yOf(v);
+          return vzRect(vzClass(model.series[k]), start + k * (bw + 2), Math.min(y, zero), bw, Math.abs(zero - y));
+        }).join('')
+        + (i % every === 0 ? '<text class="vz-label" x="' + round1(xOf(i)) + '" y="' + (bottom + 18) + '" text-anchor="middle">' + escapeHtml(dateTick(row.label) || row.label) + '</text>' : '')
+        + '</g>';
+    }).join('');
+    var line = '';
+    if (model.line) {
+      var points = model.rows.map(function (row, i) { return row.line === null ? null : { x: round1(xOf(i)), y: round1(yOf(row.line)), bad: row.lineTone === 'bad' }; });
+      var path = '';
+      var pen = false;
+      points.forEach(function (p) {
+        if (!p) { pen = false; return; }
+        path += (pen ? ' L' : ' M') + p.x + ' ' + p.y;
+        pen = true;
+      });
+      line = '<path class="vz-line vz-line--combo" d="' + path.trim() + '"></path>'
+        + points.map(function (p) { return p ? '<circle class="vz-dot' + (p.bad ? ' vz-dot--bad' : ' vz-dot--line') + '" cx="' + p.x + '" cy="' + p.y + '" r="3.5"></circle>' : ''; }).join('');
+    }
+    var legend = vzLegend(model.series.map(function (s) { return { label: s.label, cls: vzClass(s) }; })
+      .concat(model.line ? [{ label: model.line.label, cls: 'vz-line-key', shape: 'line' }] : []));
+    return '<div class="mini-cols vz">' + legend + vzBox(W, H, vzAxis(axis, left, W, yOf, tick) + bars + line, 'Bars and line') + '</div>';
+  }
+
+  /** Stacked columns by series, with a legend and an axis. */
+  function stackedColumnsHtml(model, opts) {
+    if (!model) return '';
+    var format = vzFormat(opts);
+    var tick = (opts && opts.tick) || format;
+    var W = (opts && opts.width) || 600;
+    var H = 280;
+    var left = 40;
+    var top = 10;
+    var bottom = H - 26;
+    var axis = model.axis;
+    var plot = bottom - top;
+    var yOf = function (v) { return bottom - (v / axis.max) * plot; };
+    var n = model.rows.length;
+    var slot = (W - left) / n;
+    var bw = Math.min(slot * 0.72, 48);
+    var every = vzLabelEvery(model.rows.map(function (row) { return dateTick(row.label) || row.label; }), slot);
+    var columns = model.rows.map(function (row, i) {
+      var center = left + slot * (i + 0.5);
+      var tip = row.label + DOT + row.segments.filter(function (seg) { return seg.value > 0; })
+        .map(function (seg) { return seg.label + ' ' + format(seg.value); }).concat(['Total ' + format(row.total)]).join(DOT);
+      return '<g class="vz-group" data-tip="' + escapeHtml(tip) + '" tabindex="0">'
+        + '<rect class="vz-hit" x="' + round1(left + slot * i) + '" y="' + top + '" width="' + round1(slot) + '" height="' + plot + '"></rect>'
+        + row.segments.map(function (seg) {
+          var h = (seg.pct / 100) * plot;
+          var y = bottom - ((seg.start + seg.pct) / 100) * plot;
+          return vzRect(vzClass(model.series[seg.index]) + ' vz-seg', center - bw / 2, y, bw, h);
+        }).join('')
+        + (i % every === 0 ? '<text class="vz-label" x="' + round1(center) + '" y="' + (bottom + 18) + '" text-anchor="middle">' + escapeHtml(dateTick(row.label) || row.label) + '</text>' : '')
+        + '</g>';
+    }).join('');
+    var legend = vzLegend(model.series.map(function (s) { return { label: s.label, cls: vzClass(s) }; }));
+    return '<div class="mini-cols vz">' + legend + vzBox(W, H, vzAxis(axis, left, W, yOf, tick) + columns, 'Stacked columns') + '</div>';
+  }
+
+  /** Horizontal stacked bars: name (and sub label) left, total at the bar end. */
+  function stackedBarsHtml(model, opts) {
+    if (!model) return '';
+    var format = vzFormat(opts);
+    var total = (opts && opts.total) || format;
+    var W = (opts && opts.width) || 600;
+    // The name column fits the longest name (up to 40% of the box).
+    var longest = model.rows.reduce(function (w, row) { return Math.max(w, row.label.length, row.sub_label.length * 0.85); }, 0);
+    var labelW = (opts && opts.labelWidth) || Math.round(Math.min(W * 0.4, Math.max(110, longest * 6.6 + 14)));
+    var rowH = 40;
+    var barH = 20;
+    var hasSub = model.rows.some(function (row) { return row.sub_label; });
+    var H = model.rows.length * rowH + 4;
+    var span = W - labelW - 70;
+    var rows = model.rows.map(function (row, i) {
+      var y = i * rowH + (rowH - barH) / 2;
+      var length = (row.pctOfMax / 100) * span;
+      var at = labelW;
+      var tip = row.label + DOT + row.segments.filter(function (seg) { return seg.value > 0; })
+        .map(function (seg) { return seg.label + ' ' + format(seg.value); }).concat(['Total ' + total(row.total)]).join(DOT);
+      var segs = row.segments.map(function (seg) {
+        var w = (seg.share / 100) * length;
+        var rect = vzRect(vzClass(model.series[seg.index]) + ' vz-seg', at, y, w, barH);
+        at += w;
+        return rect;
+      }).join('');
+      var labelY = hasSub && row.sub_label ? y + 8 : y + barH / 2 + 4;
+      return '<g class="vz-group" data-tip="' + escapeHtml(tip) + '" tabindex="0">'
+        + '<rect class="vz-hit" x="0" y="' + (i * rowH) + '" width="' + W + '" height="' + rowH + '"></rect>'
+        + '<text class="vz-row-label" x="0" y="' + round1(labelY) + '">' + escapeHtml(row.label) + '</text>'
+        + (row.sub_label ? '<text class="vz-sub" x="0" y="' + round1(labelY + 15) + '">' + escapeHtml(row.sub_label) + '</text>' : '')
+        + segs
+        + '<text class="vz-total" x="' + round1(labelW + length + 6) + '" y="' + round1(y + barH / 2 + 4) + '">' + escapeHtml(total(row.total)) + '</text>'
+        + '</g>';
+    }).join('');
+    var legend = vzLegend(model.series.map(function (s) { return { label: s.label, cls: vzClass(s) }; }));
+    return '<div class="mini-cols vz">' + legend + vzBox(W, H, rows, 'Stacked bars') + '</div>';
+  }
+
+  /** Lines over time: actual solid, projected dashed, the projected months shaded. */
+  function forecastHtml(model, opts) {
+    if (!model) return '';
+    var format = vzFormat(opts);
+    var tick = (opts && opts.tick) || format;
+    var W = (opts && opts.width) || 1200;
+    var H = 300;
+    var left = 60;
+    var right = 16;
+    var top = 14;
+    var bottom = H - 26;
+    var axis = model.axis;
+    var n = model.labels.length;
+    var step = n > 1 ? (W - left - right) / (n - 1) : 0;
+    var xOf = function (i) { return round1(left + step * i); };
+    var yOf = function (v) { return bottom - ((v - axis.min) / (axis.max - axis.min)) * (bottom - top); };
+    var region = '';
+    if (model.firstProjected > 0) {
+      var x0 = round1(xOf(model.firstProjected) - step / 2);
+      region = '<rect class="vz-region" x="' + x0 + '" y="' + top + '" width="' + round1(W - right - x0) + '" height="' + (bottom - top) + '"></rect>'
+        + '<text class="vz-region__label" x="' + round1(x0 + 6) + '" y="' + (top + 12) + '">' + escapeHtml((opts && opts.regionLabel) || 'Forecast') + '</text>';
+    }
+    var every = vzLabelEvery(model.labels, step || W);
+    var labels = model.labels.map(function (label, i) {
+      return i % every === 0 ? '<text class="vz-label" x="' + xOf(i) + '" y="' + (bottom + 18) + '" text-anchor="middle">' + escapeHtml(label) + '</text>' : '';
+    }).join('');
+    var lines = model.series.map(function (s) {
+      var cls = s.style === 'muted' ? 'vz-tone--muted' : vzClass(s);
+      var paths = s.runs.map(function (run) {
+        var d = run.points.map(function (p, k) { return (k ? 'L' : 'M') + xOf(p.i) + ' ' + round1(yOf(p.v)); }).join(' ');
+        return '<path class="vz-line ' + cls + (run.dashed ? ' vz-line--dashed' : '') + (s.style === 'muted' ? ' vz-line--muted' : '') + '" d="' + d + '"></path>';
+      }).join('');
+      var dots = s.style === 'muted' ? '' : s.values.map(function (v, i) {
+        return v === null ? '' : '<circle class="vz-dot ' + cls + '" cx="' + xOf(i) + '" cy="' + round1(yOf(v)) + '" r="3"></circle>';
+      }).join('');
+      return '<g class="vz-series">' + paths + dots + '</g>';
+    }).join('');
+    var hits = model.labels.map(function (label, i) {
+      var tip = label + (model.projected[i] ? ' (projected)' : '') + DOT + model.series.filter(function (s) { return s.values[i] !== null; })
+        .map(function (s) { return s.label + ' ' + format(s.values[i]); }).join(DOT);
+      return '<rect class="vz-hit" data-tip="' + escapeHtml(tip) + '" tabindex="0" x="' + round1(xOf(i) - step / 2) + '" y="' + top + '" width="' + round1(step || W) + '" height="' + (bottom - top) + '"></rect>';
+    }).join('');
+    var legend = vzLegend(model.series.map(function (s) {
+      return { label: s.label, cls: s.style === 'muted' ? 'vz-tone--muted' : vzClass(s), shape: s.style === 'muted' || s.style === 'dashed' ? 'dash' : 'box' };
+    }));
+    return '<div class="mini-cols vz">' + legend + vzBox(W, H, region + vzAxis(axis, left, W - right, yOf, tick) + labels + lines + hits, 'Forecast') + '</div>';
+  }
+
+
   function prefersReducedMotion() {
     return typeof window !== 'undefined' && !!window.matchMedia
       && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -737,5 +994,10 @@
     ringHtml: ringHtml,
     countUp: countUp,
     prefersReducedMotion: prefersReducedMotion,
+    pairedColumnsHtml: pairedColumnsHtml,
+    comboHtml: comboHtml,
+    stackedColumnsHtml: stackedColumnsHtml,
+    stackedBarsHtml: stackedBarsHtml,
+    forecastHtml: forecastHtml,
   };
 });

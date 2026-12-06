@@ -980,3 +980,158 @@
 .mini-cols__svg--small-ticks .mini-cols__label {
   font-size: 7px;
 }
+
+/* ── Report charts (MiniCharts.pairedColumnsHtml, comboHtml, stacked*Html,
+   forecastHtml). Each series class sets --vz-color from the Lex chart
+   tokens; marks, keys and lines read it, so light and dark both follow. */
+.vz-s0 { --vz-color: var(--lex-chart-evergreen); }
+.vz-s1 { --vz-color: var(--lex-chart-color-3); }
+.vz-s2 { --vz-color: var(--lex-chart-color-4); }
+.vz-s3 { --vz-color: var(--lex-chart-color-1); }
+.vz-s4 { --vz-color: var(--lex-chart-color-7); }
+.vz-s5 { --vz-color: var(--lex-chart-color-8); }
+.vz-tone--good { --vz-color: var(--lex-status-success); }
+.vz-tone--warning { --vz-color: var(--lex-status-warning); }
+.vz-tone--bad { --vz-color: var(--lex-status-danger); }
+.vz-tone--muted { --vz-color: var(--lex-chart-color-6); }
+
+.vz-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.vz-mark {
+  fill: var(--vz-color);
+}
+
+.vz-seg {
+  stroke: var(--lex-bg-card);
+  stroke-width: 0.75;
+}
+
+.vz-hit {
+  fill: transparent;
+}
+
+.vz-group:hover .vz-mark,
+.vz-group:focus .vz-mark {
+  filter: brightness(1.08);
+}
+
+.vz-group:focus {
+  outline: none;
+}
+
+.vz-grid {
+  stroke: var(--lex-border-subtle);
+  stroke-width: 1;
+}
+
+.vz-grid--zero {
+  stroke: var(--lex-border-strong);
+}
+
+.vz-tick,
+.vz-label,
+.vz-sub,
+.vz-value,
+.vz-change,
+.vz-total,
+.vz-row-label,
+.vz-region__label {
+  font-family: var(--lex-font-sans);
+  font-size: 11px;
+  fill: var(--lex-text-tertiary);
+}
+
+.vz-label,
+.vz-row-label {
+  font-size: 12px;
+  fill: var(--lex-text-secondary);
+}
+
+.vz-value,
+.vz-total {
+  fill: var(--lex-text-primary);
+}
+
+.vz-change { font-size: 11px; }
+.vz-text--plain { fill: var(--lex-text-secondary); }
+.vz-text--good { fill: var(--lex-status-success-text); }
+.vz-text--bad { fill: var(--lex-status-danger-text); }
+.vz-text--muted { fill: var(--lex-text-tertiary); }
+
+.vz-line {
+  fill: none;
+  stroke: var(--vz-color);
+  stroke-width: 2.25;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.vz-line--dashed {
+  stroke-dasharray: 6 5;
+}
+
+.vz-line--muted {
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+}
+
+.vz-line--combo {
+  stroke: var(--lex-text-secondary);
+  stroke-width: 2;
+}
+
+.vz-dot {
+  fill: var(--vz-color);
+}
+
+.vz-dot--line {
+  fill: var(--lex-text-secondary);
+}
+
+.vz-dot--bad {
+  fill: var(--lex-status-danger);
+}
+
+.vz-region {
+  fill: var(--lex-bg-secondary);
+}
+
+.vz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.vz-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.vz-legend__key {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 2px;
+  background: var(--vz-color);
+}
+
+.vz-legend__key--line {
+  width: 0.875rem;
+  height: 2px;
+  background: var(--lex-text-secondary);
+}
+
+.vz-legend__key--dash {
+  width: 0.875rem;
+  height: 0;
+  border-top: 2px dashed var(--vz-color);
+  background: none;
+}

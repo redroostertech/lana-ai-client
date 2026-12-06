@@ -105,6 +105,8 @@
       group_by: raw.group_by ? String(raw.group_by) : '',
       value_key: raw.value_key ? String(raw.value_key) : '',
       value_format: raw.value_format ? String(raw.value_format) : '',
+      // A chart's number format (currency, number, percentage).
+      format: raw.format ? String(raw.format) : '',
       accent: ACCENTS[raw.accent] ? raw.accent : null,
       sort: raw.sort ? String(raw.sort) : '',
       unit: raw.unit ? String(raw.unit) : '',
@@ -123,15 +125,98 @@
       // metric for summary: metadata.total).
       columns: fieldList(raw.columns),
       summary: fieldList(raw.summary),
+      // A table body taller than this (px) scrolls.
+      max_height: positiveNumber(raw.max_height),
+      // stat_grid: the stats, how many per row, and an optional progress bar.
+      stats: statList(raw.stats),
+      stat_columns: positiveNumber(typeof raw.columns === 'number' ? raw.columns : null),
+      progress: raw.progress && typeof raw.progress === 'object' && raw.progress.value_field && raw.progress.target_field
+        ? { value_field: String(raw.progress.value_field), target_field: String(raw.progress.target_field), marker_field: raw.progress.marker_field ? String(raw.progress.marker_field) : '' }
+        : null,
+      // progress_after: how many stats come before the progress bar.
+      progress_after: positiveNumber(raw.progress_after),
+      // Chart series: [{ field | key, label, style? }], or series_field (a
+      // dotted path to them in the result); bars and line (combo_chart).
+      chart_series: plainList(raw.series),
+      series_field: raw.series_field ? String(raw.series_field) : '',
+      // The card title read from the result (metadata.title), the paired
+      // change label and the forecast region label.
+      title_field: raw.title_field ? String(raw.title_field) : '',
+      change_label: raw.change_label ? String(raw.change_label) : '',
+      projected_label: raw.projected_label ? String(raw.projected_label) : '',
+      lever_value_suffix: raw.lever_value_suffix ? String(raw.lever_value_suffix) : '',
+      bars: plainList(raw.bars),
+      line: raw.line && typeof raw.line === 'object' && raw.line.field ? { field: String(raw.line.field), label: raw.line.label ? String(raw.line.label) : '' } : null,
+      // Controls re-ask the backend with parameters; goal inputs save goals.
+      controls: plainList(raw.controls),
+      inputs: plainList(raw.inputs),
+      save_label: raw.save_label ? String(raw.save_label) : '',
+      // A second table under the chart ({ rows_field, columns }).
+      extra_table: raw.extra_table && typeof raw.extra_table === 'object' && raw.extra_table.rows_field
+        ? { rows_field: String(raw.extra_table.rows_field), columns: fieldList(raw.extra_table.columns) } : null,
+      // The card's share of its row (full, two_thirds, half, third, quarter, sixth).
+      width: raw.width ? String(raw.width) : '',
+      frame: raw.frame === 'none' ? 'none' : '',
+      // header 'none': a card with no title row (a lone stat in a row of them).
+      header: raw.header === 'none' ? 'none' : '',
+      pill: raw.pill ? String(raw.pill) : '',
+      subtitle: raw.subtitle ? String(raw.subtitle) : '',
     };
   }
 
-  var FIELD_FORMATS = { text: true, currency: true, percentage: true, number: true, days: true };
+  var FIELD_FORMATS = { text: true, currency: true, currency_compact: true, signed_currency: true, percentage: true, number: true, days: true };
+  // Other names for a format (currency_short reads as currency_compact).
+  var FORMAT_ALIASES = { currency_short: 'currency_compact' };
+
+  function fieldFormat(format, fallback) {
+    var name = FORMAT_ALIASES[format] || format;
+    return FIELD_FORMATS[name] ? name : fallback;
+  }
+  var COLUMN_TONES = { change: true, change_inverse: true };
+
+  function positiveNumber(value) {
+    var n = Number(value);
+    return value !== null && value !== undefined && value !== '' && isFinite(n) && n > 0 ? n : null;
+  }
+
+  // Plain objects only; the visuals read the fields they know.
+  function plainList(value) {
+    return Array.isArray(value) ? value.filter(function (item) { return item && typeof item === 'object'; }) : [];
+  }
 
   function fieldList(value) {
     if (!Array.isArray(value)) return [];
     return value.filter(function (item) { return item && typeof item === 'object' && item.field; }).map(function (item) {
-      return { field: String(item.field), label: item.label ? String(item.label) : '', format: FIELD_FORMATS[item.format] ? item.format : 'text' };
+      var out = { field: String(item.field), label: item.label ? String(item.label) : '', format: fieldFormat(item.format, 'text') };
+      if (COLUMN_TONES[item.tone]) out.tone = item.tone;
+      if (item.tone_map && typeof item.tone_map === 'object') out.tone_map = item.tone_map;
+      if (item.tone_field) out.tone_field = String(item.tone_field);
+      if (item.label_field) out.label_field = String(item.label_field);
+      return out;
+    });
+  }
+
+  var CHANGE_FORMATS = { percent: true, points: true };
+
+  // stat_grid stats: { metric_key?, field, label, format, caption?, caption_field?,
+  // caption_parts_field?, change_field?, change_format, change_label?, change_tone?,
+  // tone_field?, tone?, value_suffix?, span? }.
+  function statList(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (item) { return item && typeof item === 'object' && item.field; }).map(function (item) {
+      var text = function (key) { return item[key] ? String(item[key]) : ''; };
+      return {
+        metric_key: item.metric_key ? normalizeKey(item.metric_key) : '',
+        field: String(item.field), label: text('label'), format: fieldFormat(item.format, 'number'),
+        // value_field: { parts } shown in place of the formatted value; label_suffix_field
+        // adds to the label; change_label_field names the change's comparison.
+        value_field: text('value_field'), label_suffix_field: text('label_suffix_field'), change_label_field: text('change_label_field'),
+        caption: text('caption'), caption_field: text('caption_field'), caption_parts_field: text('caption_parts_field'),
+        change_field: text('change_field'), change_format: CHANGE_FORMATS[item.change_format] ? item.change_format : 'percent',
+        change_label: text('change_label'), change_tone: item.change_tone === 'inverse' || item.change_tone === 'none' ? item.change_tone : '',
+        tone_field: text('tone_field'), tone: text('tone'), value_suffix: text('value_suffix'),
+        span: item.span === 2 ? 2 : 1,
+      };
     });
   }
 
@@ -152,24 +237,75 @@
       seen[c.id] = true;
       return true;
     }).map(function (c) {
-      return { id: String(c.id), title: c.title ? String(c.title) : chapterLabel(String(c.id)), intro: c.intro ? String(c.intro) : '' };
+      // An explicit empty title draws no heading (a panel before chapter 1).
+      var title = c.title === '' ? '' : (c.title ? String(c.title) : chapterLabel(String(c.id)));
+      return {
+        id: String(c.id), title: title, intro: c.intro ? String(c.intro) : '',
+        owner_only: c.visibility === 'owner',
+        details: termList(c.details),
+        details_title: c.details_title ? String(c.details_title) : 'Details',
+        list: (Array.isArray(c.list) ? c.list : []).filter(function (item) { return item && (item.lead || item.text); })
+          .map(function (item) { return { lead: item.lead ? String(item.lead) : '', text: item.text ? String(item.text) : '' }; }),
+      };
     });
+  }
+
+  // [{ term, text }] for a collapsible list of definitions.
+  function termList(list) {
+    return (Array.isArray(list) ? list : []).filter(function (item) { return item && (item.term || item.text); })
+      .map(function (item) { return { term: item.term ? String(item.term) : '', text: item.text ? String(item.text) : '' }; });
+  }
+
+  /**
+   * The page head a layout declares: headline_metric (its metadata.note.parts
+   * is the sentence), legend [{ source, text }] and definitions [{ term, text }].
+   */
+  function pageHead(layout) {
+    var l = layout && typeof layout === 'object' ? layout : {};
+    return {
+      headline_metric: l.headline_metric ? normalizeKey(l.headline_metric) : '',
+      legend: (Array.isArray(l.legend) ? l.legend : []).filter(function (item) { return item && item.source; })
+        .map(function (item) { return { source: String(item.source), text: item.text ? String(item.text) : '' }; }),
+      definitions: termList(l.definitions),
+      definitions_title: l.definitions_title ? String(l.definitions_title) : 'Definitions and data notes',
+    };
   }
 
   function normalizeLayout(layout) {
     var cards = layout && Array.isArray(layout.cards) ? layout.cards.map(normalizeCard).filter(Boolean) : [];
     var chapters = normalizeChapters(layout && layout.chapters);
-    return cards.length ? { mode: 'cards', cards: cards, chapters: chapters } : { mode: 'keys', cards: [] };
+    return cards.length ? { mode: 'cards', cards: cards, chapters: chapters, head: pageHead(layout), report: isReport(layout, cards) } : { mode: 'keys', cards: [] };
+  }
+
+  // A report: layout.style 'report', or cards that declare their share of a
+  // row (widths only mean something in report rows).
+  function isReport(layout, cards) {
+    if (layout && layout.style === 'report') return true;
+    return cards.some(function (card) { return !!card.options.width; });
   }
 
   /** The flat union of keys the card request sends. */
   function requestKeys(layout) {
     var keys = layout && Array.isArray(layout.metric_keys) ? layout.metric_keys.slice() : [];
+    var head = pageHead(layout);
+    if (head.headline_metric) keys.push(head.headline_metric);
     normalizeLayout(layout).cards.forEach(function (card) {
       // (options already include visual_options)
       var o = card.options;
       keys = keys.concat(card.keys, card.variants.map(function (variant) { return variant.key; }),
+        o.stats.map(function (stat) { return stat.metric_key; }).filter(Boolean),
+        o.inputs.map(function (input) { return input.metric_key; }).filter(Boolean),
         o.detail, o.chips, o.metric_keys_override, o.headline_keys, o.centre_key ? [o.centre_key] : [], o.badge_key ? [o.badge_key] : []);
+    });
+    return uniqueKeys(keys);
+  }
+
+  /** Every key the cards of one chapter read (the controls re-ask for these). */
+  function chapterKeys(cards, chapterId) {
+    var keys = [];
+    (cards || []).forEach(function (card) {
+      if (card.chapter !== chapterId) return;
+      keys = keys.concat(card.keys, card.options.stats.map(function (stat) { return stat.metric_key; }).filter(Boolean), card.options.detail);
     });
     return uniqueKeys(keys);
   }
@@ -285,6 +421,7 @@
 
   /** Cards to draw ({ resolved, role, span }) in declared order, and the waiting ones for the strip. */
   var CHAPTER_MIN_CARDS = 6;
+  var STAYS_WHEN_WAITING = { goal_inputs: true, controls: true };
   var CHAPTER_LABELS = { now: 'Now', attention: 'Needs attention', coming_up: 'Coming up', wrapping_up: 'Wrapping up', pace: 'Pace' };
 
   function chapterLabel(chapter) {
@@ -305,7 +442,8 @@
     (resolved || []).forEach(function (entry) {
       // A waiting headline stays in place as a calm hero; other waiting
       // cards go to the strip.
-      if (entry.state === 'waiting' && entry.def.kind !== 'headline') { waiting.push(entry); return; }
+      // Inputs and controls stay too: they are how a waiting number gets its goal.
+      if (entry.state === 'waiting' && entry.def.kind !== 'headline' && !STAYS_WHEN_WAITING[entry.def.visual]) { waiting.push(entry); return; }
       var size = sizeFor(entry.def.kind);
       items.push({ resolved: entry, role: size.role, span: size.span });
     });
@@ -318,10 +456,17 @@
     var sections = [];
     if (declaredChapters.length) {
       var byId = {};
-      declaredChapters.forEach(function (c) { byId[c.id] = { chapter: c.id, label: c.title || chapterLabel(c.id), intro: c.intro || '', items: [] }; });
+      declaredChapters.forEach(function (c) {
+        byId[c.id] = { chapter: c.id, label: c.title === '' ? '' : (c.title || chapterLabel(c.id)), intro: c.intro || '', items: [],
+          owner_only: !!c.owner_only, details: c.details || [], details_title: c.details_title || '', list: c.list || [] };
+      });
       var rest = { chapter: '', label: '', intro: '', items: [] };
       items.forEach(function (item) { (byId[item.resolved.def.chapter] || rest).items.push(item); });
-      declaredChapters.forEach(function (c) { if (byId[c.id].items.length) sections.push(byId[c.id]); });
+      // A chapter with only text (a list or details) still shows.
+      declaredChapters.forEach(function (c) {
+        var section = byId[c.id];
+        if (section.items.length || section.list.length || section.details.length) sections.push(section);
+      });
       if (rest.items.length) sections.push(rest);
     } else if (chaptered) {
       var at = {};
@@ -475,6 +620,8 @@
 
   return {
     chapterLabel: chapterLabel,
+    pageHead: pageHead,
+    chapterKeys: chapterKeys,
     storyFor: storyFor,
     compositeTitle: compositeTitle,
     worklistColumns: worklistColumns,
