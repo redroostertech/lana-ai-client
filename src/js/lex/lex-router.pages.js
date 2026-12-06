@@ -594,6 +594,8 @@
     'admin/dashboard-detail.html': {
       title: 'Dashboard',
       activeNav: 'insights-dashboards',
+      // Light and dark: the dashboard CSS reads only Lex tokens.
+      themed: true,
       scripts: [
         'js/shared/current-pipeline-presentation.js',
         'js/shared/acquisition-source-presentation.js',

@@ -1416,6 +1416,10 @@
       var metric = window.DashboardCards.metricFor(declaredIndex, key);
       return detailLine(metricTitle(metric, key), window.DashboardCards.isWaiting(metric) ? waitingChip(metric) : escapeHtml(formatMetricCardValue(metric)), key);
     });
+    // Fields of the card's own metric the layout names (visual_options.summary).
+    lines = lines.concat(o.summary.map(function (field) {
+      return detailLine(field.label, escapeHtml(cellText(window.CardVisuals.fieldValue(entry.metric, field.field), field.format)), null);
+    }));
     if (lines.length) extra += '<ul class="dash-lines">' + lines.join('') + '</ul>';
     var item = Object.assign({}, layoutItem, { role: visual === 'hero' ? 'hero' : layoutItem.role });
     // The declared card title wins over the catalog title.

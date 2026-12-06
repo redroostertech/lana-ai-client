@@ -39,7 +39,11 @@ describe('lex-router and the theme', () => {
     expect(w.LexTheme.rootThemed()).toBe(false);
   });
 
-  test('no fragment is marked themed yet (the batches add the flag page by page)', () => {
-    expect(read('js/lex/lex-router.pages.js').replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/themed:\s*true/);
+  test('only the pages converted so far are marked themed (the batches add the flag page by page)', () => {
+    const w = new JSDOM('<!doctype html><html></html>', { runScripts: 'outside-only', virtualConsole: new VirtualConsole() }).window;
+    w.eval(read('js/lex/lex-router.pages.js'));
+    const pages = w.Lex._pageDescriptors;
+    const themed = Object.entries(pages).filter(([, page]) => page.themed === true).map(([name]) => name);
+    expect(themed).toEqual(['admin/dashboard-detail.html']);
   });
 });
