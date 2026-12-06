@@ -707,7 +707,7 @@
       activeNav: 'admin',
       scripts: [
         'js/vendor/chart.js',
-        'js/search-analytics.js'
+        'admin/js/search-analytics.js'
       ],
       stylesheets: []
     },
@@ -716,7 +716,7 @@
       title: 'Relevance Labeling',
       activeNav: 'admin',
       scripts: [
-        'js/relevance-labeling.js'
+        'admin/js/relevance-labeling.js'
       ],
       stylesheets: []
     },

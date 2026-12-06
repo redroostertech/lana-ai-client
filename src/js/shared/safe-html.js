@@ -57,13 +57,15 @@
     chat: {
       tags: set('A B BLOCKQUOTE BR BUTTON CODE DETAILS DIV EM H1 H2 H3 H4 H5 H6 HR I KBD LI OL P PRE ' +
         'SPAN STRONG SUB SUMMARY SUP TABLE TBODY TD TH THEAD TR U UL'),
-      attrs: set('class data-citation-num data-document-id data-filename data-page href rel target title'),
-      // Only the formatter's citation links and buttons carry data-*.
+      attrs: set('class data-citation-num data-document-id data-filename data-page data-view-url href rel target title'),
+      // Only the formatter's citation links and buttons and its view links
+      // carry data-*.
       onlyOn: {
         'data-citation-num': set('A BUTTON'),
         'data-document-id': set('A BUTTON'),
         'data-filename': set('A BUTTON'),
-        'data-page': set('A BUTTON')
+        'data-page': set('A BUTTON'),
+        'data-view-url': set('BUTTON')
       },
       idPrefix: null,
       appLinks: true

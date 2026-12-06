@@ -211,7 +211,7 @@
         // Send to backend
         if (window.api && typeof window.api.post === 'function') {
           const response = await window.api.post(
-            '/api/processor/analytics/events/batch',
+            window.AnalyticsEndpoints.analyticsEventsPath('batch'),
             { events: enrichedEvents }
           );
 
@@ -269,9 +269,7 @@
         const token = window.lanaAuthToken?.get() || sessionStorage.getItem('token');
 
         // Use sendBeacon for best-effort delivery on page unload
-        const endpoint = window.api?.baseUrl
-          ? `${window.api.baseUrl}/api/processor/analytics/events/beacon`
-          : '/api/processor/analytics/events/beacon';
+        const endpoint = window.AnalyticsEndpoints.analyticsBeaconUrl(window.api?.baseUrl);
 
         // Include token in request body (sendBeacon can't set headers)
         const payload = {
