@@ -54,7 +54,7 @@ function page(api = {}, user = null, search = '', admin = true) {
     setTimeout: jest.fn(), clearTimeout: jest.fn(), LanaTime, Lex, api: Object.assign({ listBIDashboards: jest.fn().mockResolvedValue({ data: [] }) }, api),
     DashboardTiles: window.DashboardTiles });
   window.testExports.readPeriodControls();
-  return { exports: window.testExports, nodes, today: '2026-11-26', Lex };
+  return { exports: window.testExports, nodes, today: '2026-11-26', Lex, window };
 }
 
 describe('tiles', () => {
@@ -1510,6 +1510,28 @@ describe('mappings links are for admins and org admins only', () => {
     expect(text(html)).toContain('42 matters are not mapped to a service yet');
     expect(html).not.toContain('settings-v2.html#mappings');
     expect(text(html)).not.toContain('Map them');
+  });
+
+  test('with value mappings off for the firm, an admin sees the caveat words but no Map them link or Open Mappings action', async () => {
+    const cards = declared.cards_synthetic.map((c) => (c.metric_key.endsWith('closed_cases_by_service_offering')
+      ? Object.assign({}, c, { metadata: Object.assign({}, c.metadata, { mapping_coverage: { mapped: 8, not_mapped: 42, unlinked: 5 } }) }) : c));
+    const waiting = { metric_key: 'legal_firm.case_volume.new_cases_opened_by_service_offering', data_state: 'not_mapped', data_state_reason: '' };
+    const layout = { cards: [{ id: 'b', kind: 'breakdown', metric_key: 'case_volume.closed_cases_by_service_offering' },
+      { id: 'w', kind: 'breakdown', metric_key: 'case_volume.new_cases_opened_by_service_offering' }] };
+    const draw = async (mappingsOn) => {
+      const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'X', layout } }), getDashboardMetricCards: jest.fn().mockResolvedValue({ data: cards.concat([waiting]) }) });
+      p.window.LanaFeatures = { isOn: (name) => (name === 'value_mappings' ? mappingsOn : null) };
+      await p.exports.loadDashboardById('d1');
+      return p.nodes.dashboardMetricGrid.innerHTML;
+    };
+    const off = await draw(false);
+    expect(text(off)).toContain('42 matters are not mapped to a service yet');
+    expect(off).not.toContain('settings-v2.html#mappings');
+    expect(text(off)).not.toContain('Map them');
+    expect(text(off)).not.toContain('Open Mappings');
+    const on = await draw(true);
+    expect(text(on)).toContain('Map them');
+    expect(on).toContain('data-data-state-action="settings-v2.html#mappings"');
   });
 });
 

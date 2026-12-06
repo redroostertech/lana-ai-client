@@ -1718,10 +1718,11 @@
   // Settings > Mappings, where a firm maps its case and appointment types.
   var MAPPINGS_PAGE = 'settings-v2.html#mappings';
 
-  // Settings > Mappings is for admins and org admins (Lex.Auth.isAdmin);
-  // nobody else gets a link into it.
+  // Settings > Mappings is for admins and org admins, and only while value
+  // mappings are on for the firm (DataState.canOpenMappings); nobody else
+  // gets a link into it.
   function canManageMappings() {
-    return !!(window.Lex && Lex.Auth && typeof Lex.Auth.isAdmin === 'function' && Lex.Auth.isAdmin());
+    return window.DataState.canOpenMappings();
   }
 
   // "42 matters are not mapped to a service yet" with a link, from the
@@ -3462,7 +3463,9 @@
     // The goals card follows the backend's goal permission; have it first.
     var goalPermission = Lex.Auth && typeof Lex.Auth.loadMetricGoalPermission === 'function'
       ? Lex.Auth.loadMetricGoalPermission() : Promise.resolve(false);
-    Promise.all([initialPeriod, goalPermission]).then(function () {
+    // Whether value mappings are on decides the Mappings links on cards.
+    var features = window.LanaFeatures ? window.LanaFeatures.load(window.api) : Promise.resolve(null);
+    Promise.all([initialPeriod, goalPermission, features]).then(function () {
       if (id) loadDashboardById(id);
       else loadMetrics(getCurrentType());
     });

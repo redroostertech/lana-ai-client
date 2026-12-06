@@ -160,3 +160,18 @@ test('not mapped: only admins and org admins get the Open Mappings action', () =
   expect(load(false).render(item, { calm: true })).not.toContain('settings-v2.html#mappings');
   expect(load(true).view(item, { calm: true }).action).toEqual({ label: 'Open Mappings', href: 'settings-v2.html#mappings' });
 });
+
+test('not mapped: value mappings off for the firm means no Open Mappings action, even for an admin', () => {
+  const item = { data_state: 'not_mapped', data_state_reason: '' };
+  const withFeatures = (on) => {
+    const window = { Lex: { Auth: { isAdmin: () => true } }, LanaFeatures: { isOn: (name) => (name === 'value_mappings' ? on : null) } };
+    new Function('window', fs.readFileSync(path.join(__dirname, '../../src/js/shared/data-state.js'), 'utf8'))(window);
+    return window.DataState;
+  };
+  expect(withFeatures(false).view(item, { calm: true }).action).toBeNull();
+  expect(withFeatures(false).render(item, { calm: true })).not.toContain('settings-v2.html#mappings');
+  expect(withFeatures(false).canOpenMappings()).toBe(false);
+  expect(withFeatures(true).view(item, { calm: true }).action).toEqual({ label: 'Open Mappings', href: 'settings-v2.html#mappings' });
+  // Not known yet (the list could not be read): the admin keeps the link, as the setup banner does.
+  expect(withFeatures(null).canOpenMappings()).toBe(true);
+});
