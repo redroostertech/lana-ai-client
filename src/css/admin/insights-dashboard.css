@@ -5086,6 +5086,12 @@ button.dash-lines__label:hover,
   display: block;
 }
 
+.dash-goal-inputs__readonly {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--lex-text-secondary);
+}
+
 /* Collapsibles and lists */
 .dash-terms__summary {
   cursor: pointer;

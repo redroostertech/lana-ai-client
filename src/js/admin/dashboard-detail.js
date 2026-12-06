@@ -2122,27 +2122,38 @@
       + (rest.length ? '<div class="dash-controls__grid dash-controls__grid--' + Math.min(rest.length, 4) + '">' + rest.map(function (c) { return controlHtml(c, def.chapter); }).join('') + '</div>' : '');
   }
 
+  // Whether this person may set goals: the backend's answer (Lex.Auth,
+  // GET metric-goals/permission), the same rule the goal writes enforce.
+  function canEditGoals() {
+    return !!(window.Lex && Lex.Auth && typeof Lex.Auth.canEditMetricGoals === 'function' && Lex.Auth.canEditMetricGoals());
+  }
+
   // Goal inputs: saved to the goal store (PUT metric-catalog/:key/goal), then
-  // the whole dashboard reads again.
+  // the whole dashboard reads again. People who may not set goals see them
+  // read-only, with no Save button.
   function renderGoalInputs(resolved, layoutItem) {
     var def = resolved.def;
     var metric = resolved.metrics[0].metric;
+    var editable = canEditGoals();
     var inputs = def.options.inputs.filter(function (input) { return input.goal_key; }).map(function (input) {
       var source = input.metric_key ? window.DashboardCards.metricFor(declaredIndex, window.DashboardCards.normalizeKey(input.metric_key)) : metric;
       var value = input.value_field && source ? window.CardVisuals.fieldValue(source, input.value_field) : null;
       return '<div class="dash-goal-input"><lex-input type="number" label="' + escapeHtml(input.label || '') + '" data-goal-key="' + escapeHtml(input.goal_key) + '"'
-        + ' value="' + escapeHtml(value === null || value === undefined ? '' : value) + '"></lex-input></div>';
+        + ' value="' + escapeHtml(value === null || value === undefined ? '' : value) + '"' + (editable ? '' : ' readonly') + '></lex-input></div>';
     }).join('');
     return '<article class="' + cardClass('dash-metric-card--report dash-metric-card--goals', layoutItem) + '">'
       + declaredTop(def, resolved.metrics[0].key, metric ? Object.assign({}, metric, { metadata: Object.assign({}, metric.metadata, { sources: [] }) }) : null, false, def.title || 'Goals')
       + '<div class="dash-goal-inputs">' + inputs
-      + '<div class="dash-goal-inputs__save"><lex-btn variant="primary" data-goal-save>' + escapeHtml(def.options.save_label || 'Save goals') + '</lex-btn></div></div>'
+      + (editable
+        ? '<div class="dash-goal-inputs__save"><lex-btn variant="primary" data-goal-save>' + escapeHtml(def.options.save_label || 'Save goals') + '</lex-btn></div>'
+        : '<p class="dash-goal-inputs__readonly">Only a system admin or org admin can change these goals.</p>')
+      + '</div>'
       + '</article>';
   }
 
   async function saveGoalInputs(button) {
     var card = button.closest('.dash-metric-card--goals');
-    if (!card) return;
+    if (!card || !canEditGoals()) return;
     var fields = Array.prototype.slice.call(card.querySelectorAll('[data-goal-key]'));
     var goals = fields.map(function (field) {
       var raw = field.value === undefined || field.value === null ? '' : String(field.value).trim();
@@ -3446,7 +3457,10 @@
 
     var params = getParams();
     var id = params.get('id');
-    initialPeriod.then(function () {
+    // The goals card follows the backend's goal permission; have it first.
+    var goalPermission = Lex.Auth && typeof Lex.Auth.loadMetricGoalPermission === 'function'
+      ? Lex.Auth.loadMetricGoalPermission() : Promise.resolve(false);
+    Promise.all([initialPeriod, goalPermission]).then(function () {
       if (id) loadDashboardById(id);
       else loadMetrics(getCurrentType());
     });
