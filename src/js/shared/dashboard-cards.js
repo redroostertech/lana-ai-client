@@ -118,7 +118,21 @@
       sparkline: raw.sparkline === true,
       // A link card's report: { slug } or { dashboard_id }, else null.
       target: targetOption(raw.target),
+      // A table card's columns, and the numbers shown above the table:
+      // [{ field, label, format }], field a dotted path on a row (or on the
+      // metric for summary: metadata.total).
+      columns: fieldList(raw.columns),
+      summary: fieldList(raw.summary),
     };
+  }
+
+  var FIELD_FORMATS = { text: true, currency: true, percentage: true, number: true, days: true };
+
+  function fieldList(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (item) { return item && typeof item === 'object' && item.field; }).map(function (item) {
+      return { field: String(item.field), label: item.label ? String(item.label) : '', format: FIELD_FORMATS[item.format] ? item.format : 'text' };
+    });
   }
 
   function targetOption(value) {

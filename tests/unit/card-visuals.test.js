@@ -13,7 +13,7 @@ const TODAY = '2026-11-24';
 describe('visualFor', () => {
   test('the saved visual wins when it is one of the vocabulary', () => {
     expect(V.visualFor({ kind: 'group', visual: 'donut' })).toBe('donut');
-    expect(V.VOCABULARY).toHaveLength(17);
+    expect(V.VOCABULARY).toHaveLength(18);
     expect(V.visualFor({ kind: 'number', visual: 'month_bars' })).toBe('month_bars');
   });
   test('without one (or an unknown one), the kind decides', () => {
@@ -197,5 +197,26 @@ describe('topRows: the top 8 for the card, zero rows hidden', () => {
   });
   test('waiting rows stay', () => {
     expect(V.topRows([{ label: 'w', value: null, waiting: true }], 8).rows).toHaveLength(1);
+  });
+});
+
+describe('tableModel', () => {
+  const columns = [{ field: 'label', label: 'Group', format: 'text' }, { field: 'values.1', label: 'Today', format: 'currency' }, { field: 'missing', label: 'Gone', format: 'number' }];
+
+  test('one cell per declared column, in the server\'s row order, dotted paths read; a missing field is null', () => {
+    const model = V.tableModel([{ key: 'cash', label: 'Cash', values: [5, 9] }, { key: 'loans', label: 'Loans', values: [1, 2] }], columns);
+    expect(model.columns).toEqual([{ label: 'Group', format: 'text', numeric: false }, { label: 'Today', format: 'currency', numeric: true }, { label: 'Gone', format: 'number', numeric: true }]);
+    expect(model.rows.map((row) => [row.key, row.cells.map((cell) => cell.value)])).toEqual([['cash', ['Cash', 9, null]], ['loans', ['Loans', 2, null]]]);
+  });
+
+  test('no rows or no columns: null, so the card falls back to a list', () => {
+    expect(V.tableModel([], columns)).toBeNull();
+    expect(V.tableModel([{ key: 'a' }], [])).toBeNull();
+    expect(V.tableModel(null, columns)).toBeNull();
+  });
+
+  test('fieldValue reads the metric too (metadata.total)', () => {
+    expect(V.fieldValue({ metadata: { total: 4 } }, 'metadata.total')).toBe(4);
+    expect(V.fieldValue({ metadata: null }, 'metadata.total')).toBeNull();
   });
 });

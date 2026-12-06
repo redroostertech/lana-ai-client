@@ -1760,6 +1760,43 @@
     return '';
   }
 
+  // A table card: the numbers the layout names above (visual_options.summary),
+  // then one row per server row with the declared columns
+  // (visual_options.columns). Without rows or columns it is a list card.
+  function cellText(value, format) {
+    if (format === 'text') return value === null || value === undefined || value === '' ? window.DataState.EMPTY_VALUE : displayText(value);
+    var n = value === null || value === undefined || value === '' ? null : Number(value);
+    return formatWith(format)(n !== null && isFinite(n) ? n : null);
+  }
+
+  function renderTable(resolved, layoutItem) {
+    var def = resolved.def;
+    var entry = resolved.metrics[0];
+    var metric = entry.metric;
+    var model = entry.waiting || !metric ? null : window.CardVisuals.tableModel(metric.value, def.options.columns);
+    if (!model) return renderDeclaredBreakdown(resolved, layoutItem);
+    var lines = def.options.summary.map(function (item) {
+      return detailLine(item.label, escapeHtml(cellText(window.CardVisuals.fieldValue(metric, item.field), item.format)), null);
+    });
+    var head = model.columns.map(function (column) {
+      return '<th scope="col" class="dash-table__head' + (column.numeric ? ' dash-table__cell--number' : '') + '">' + escapeHtml(column.label) + '</th>';
+    }).join('');
+    var body = model.rows.map(function (row) {
+      return '<tr class="dash-table__row">' + row.cells.map(function (cell, i) {
+        var tag = i === 0 ? 'th scope="row"' : 'td';
+        var close = i === 0 ? 'th' : 'td';
+        return '<' + tag + ' class="dash-table__cell' + (cell.format !== 'text' ? ' dash-table__cell--number' : '') + '">'
+          + escapeHtml(cellText(cell.value, cell.format)) + '</' + close + '>';
+      }).join('') + '</tr>';
+    }).join('');
+    return '<article class="' + cardClass(accentClass(def, 'dash-metric-card--table'), layoutItem) + '">'
+      + declaredTop(def, entry.key, metric, true, null, recordsHref(entry.key))
+      + (lines.length ? '<ul class="dash-lines">' + lines.join('') + '</ul>' : '')
+      + '<div class="dash-table__wrap"><table class="dash-table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>'
+      + cardFooter(metric, entry.key)
+      + '</article>';
+  }
+
   function renderDeclaredCard(item) {
     item.resolved.def.keys.concat(item.resolved.def.options.metric_keys_override || []).forEach(function (key) {
       if (!cardInfoByKey[key]) cardInfoByKey[key] = item.resolved;
@@ -1816,6 +1853,7 @@
         return seriesCard(resolved, layoutItem, visual);
       case 'funnel': return renderDeclaredGroup(resolved, layoutItem);
       case 'compare': return renderCompare(resolved, layoutItem);
+      case 'table': return renderTable(resolved, layoutItem);
       case 'worklist':
       case 'timeline':
       case 'aging':

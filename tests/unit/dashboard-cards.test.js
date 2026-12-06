@@ -419,3 +419,12 @@ test('a card the layout marks full width keeps the flag (full_width: true or wid
     { id: 'c', kind: 'number', metric_key: 'a.d' }] }).cards;
   expect(cards.map((c) => c.options.full_width)).toEqual([true, true, false]);
 });
+
+test('a table card keeps its columns and summary fields; an unknown format reads as text and a field-less column is dropped', () => {
+  const layout = Cards.normalizeLayout({ cards: [{ id: 'books', kind: 'breakdown', visual: 'table', metric_key: 'firm_financial.balance_sheet',
+    visual_options: { columns: [{ field: 'label', label: 'Group' }, { field: 'value', label: 'Today', format: 'currency' }, { label: 'No field' }, { field: 'x', format: 'html' }],
+      summary: [{ field: 'metadata.total_debt', label: 'Debt', format: 'currency' }] } }] });
+  const { options } = layout.cards[0];
+  expect(options.columns).toEqual([{ field: 'label', label: 'Group', format: 'text' }, { field: 'value', label: 'Today', format: 'currency' }, { field: 'x', label: '', format: 'text' }]);
+  expect(options.summary).toEqual([{ field: 'metadata.total_debt', label: 'Debt', format: 'currency' }]);
+});

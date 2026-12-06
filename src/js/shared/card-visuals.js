@@ -17,7 +17,7 @@
   'use strict';
 
   var VOCABULARY = ['hero', 'stat', 'gauge', 'ring', 'bullet', 'columns', 'ranked_bars', 'paired_columns', 'donut',
-    'stacked_bar', 'funnel', 'compare', 'worklist', 'timeline', 'aging', 'month_bars', 'link'];
+    'stacked_bar', 'funnel', 'compare', 'worklist', 'timeline', 'aging', 'month_bars', 'link', 'table'];
   var BY_KIND = { headline: 'hero', number: 'stat', goal: 'ring', breakdown: 'columns', pair: 'compare', worklist: 'worklist' };
   var MS_PER_DAY = 86400000;
   var TIMELINE_DAYS = 14;
@@ -154,6 +154,36 @@
       return aging ? { visual: 'aging', model: aging } : { visual: other, model: null, sort: 'oldest_first' };
     }
     return { visual: visual, model: null };
+  }
+
+  // A value at a dotted path ('label', 'values.2', 'metadata.total').
+  function fieldValue(source, field) {
+    return String(field).split('.').reduce(function (node, part) {
+      return node === null || node === undefined ? null : node[part];
+    }, source);
+  }
+
+  /**
+   * A declared table: the server's rows in its order, one cell per declared
+   * column ({ field, label, format }). Null with no rows or no columns, so the
+   * card falls back to a list.
+   */
+  function tableModel(rows, columns) {
+    if (!Array.isArray(rows) || !rows.length || !Array.isArray(columns) || !columns.length) return null;
+    return {
+      columns: columns.map(function (column) {
+        return { label: column.label || '', format: column.format || 'text', numeric: (column.format || 'text') !== 'text' };
+      }),
+      rows: rows.map(function (row) {
+        return {
+          key: row && row.key !== null && row.key !== undefined ? String(row.key) : null,
+          cells: columns.map(function (column) {
+            var value = fieldValue(row, column.field);
+            return { value: value === undefined ? null : value, format: column.format || 'text' };
+          }),
+        };
+      }),
+    };
   }
 
   function gaugeModel(value) {
@@ -343,5 +373,7 @@
     sortRows: sortRows,
     initials: initials,
     extraKeys: extraKeys,
+    fieldValue: fieldValue,
+    tableModel: tableModel,
   };
 });

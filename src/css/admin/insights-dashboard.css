@@ -4571,3 +4571,47 @@ button.dash-lines__label:hover,
 .dash-expand__all[hidden] {
   display: none;
 }
+
+/* Table card (visual 'table'): the server's rows under declared columns. */
+.dash-table__wrap {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+}
+
+.dash-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dash-table__head {
+  padding: 0 0.5rem 0.375rem;
+  border-bottom: 1px solid var(--lex-border-default);
+  color: var(--lex-text-tertiary);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dash-table__cell {
+  padding: 0.375rem 0.5rem;
+  border-bottom: 1px solid var(--lex-border-subtle);
+  color: var(--lex-text-primary);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+}
+
+.dash-table__row:last-child .dash-table__cell {
+  border-bottom: none;
+}
+
+.dash-table th.dash-table__cell {
+  color: var(--lex-text-secondary);
+}
+
+.dash-table__cell--number {
+  text-align: right;
+  white-space: nowrap;
+}
