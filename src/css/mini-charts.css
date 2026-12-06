@@ -1007,7 +1007,7 @@
 }
 
 .vz-seg {
-  stroke: var(--lex-bg-card);
+  stroke: var(--lex-bg-card, var(--lex-bg-primary));
   stroke-width: 0.75;
 }
 

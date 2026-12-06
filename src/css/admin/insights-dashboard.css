@@ -4895,7 +4895,7 @@ button.dash-lines__label:hover,
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--lex-bg-card);
+  background: var(--lex-bg-card, var(--lex-bg-primary));
 }
 
 .dash-table__wrap--h240 { max-height: 15rem; }
