@@ -1338,6 +1338,8 @@ export interface RecordingView {
   progress: number;
   /** Plain guidance: why something failed, or what to do about missing meeting audio. */
   message: string | null;
+  /** Once done: the step that did not finish (no transcript, or no notes), else null. */
+  stopped: "transcribing" | "writingNotes" | null;
 }
 
 export interface RecordingStart {

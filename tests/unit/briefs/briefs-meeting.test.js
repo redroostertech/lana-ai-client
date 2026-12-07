@@ -179,6 +179,16 @@ describe('speaker names and who decided', () => {
     expect(M.speakersNotice({ speakersNamed: false, unnamedSpeakers: ['S3'] }, false)).toBe('1 speaker has no name yet (S3). Name them in the transcript so notes and exports use names.');
     expect(M.speakersNotice({ speakersNamed: true, unnamedSpeakers: [] }, true)).toBe('');
     expect(M.speakersNotice({ unnamedSpeakers: [] }, true)).toBe('');
+    // 2026-12-07 demo: named after the notes were written, the notes still said "Speaker 2".
+    const renamed = {
+      unnamedSpeakers: [],
+      speakers: [{ id: 'S1', name: 'Avery Whitfield' }, { id: 'S2', name: 'Jordan Ellis' }],
+      keyPoints: [{ text: 'The guardians are Casey Ellis and Chris Avery.' }],
+      actions: [{ title: 'Speaker 2 agreed to get the forms by Friday' }]
+    };
+    expect(M.speakersNotice(renamed, true)).toBe('Speaker 2 is now Jordan Ellis. Write the notes again so they use the names.');
+    expect(M.speakersNotice(renamed, false)).toBe('');
+    expect(M.speakersNotice({ ...renamed, actions: [{ title: 'Get the forms by Friday' }] }, true)).toBe('');
     expect(M.speakersNotice({}, true)).toBe('');
   });
 
