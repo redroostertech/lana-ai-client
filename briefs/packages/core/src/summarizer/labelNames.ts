@@ -1,4 +1,5 @@
 import type { Speaker } from "../intent/meetingParts.js";
+import { textSimilarity } from "./textNormalizer.js";
 
 /**
  * Speaker labels in text LANA writes (Amendment 9, notes and Find more, both platforms): a bare
@@ -63,4 +64,21 @@ export function taskTitle(title: string, speakers: readonly Speaker[] = []): str
 export function ownerHint(owner: string | undefined): string | undefined {
   if (owner === undefined) return undefined;
   return owner.trim().split(/\s+/u).length > 4 ? undefined : owner;
+}
+
+/** A key point this close to a cited line (or the cited lines together) repeats it. */
+export const COPIED_LINE_SIMILARITY = 0.8;
+
+/** Words that mark a sentence as someone talking (first or second person), or a question. */
+const SPOKEN = /\b(?:I|I'm|I'll|I've|me|my|we|we're|we'll|we've|us|our|you|you're|you'll|your)\b|\?/i;
+
+/**
+ * Whether `text` is pasted conversation: it reads as speech (I, we, you, a question) and repeats
+ * one cited transcript line, or all of them, nearly word for word. A plain statement that happens
+ * to match its line ("The retainer is 2,500 dollars.") stays a key point.
+ */
+export function copiesTranscript(text: string, citedLines: readonly string[]): boolean {
+  if (citedLines.length === 0 || !SPOKEN.test(text)) return false;
+  const candidates = citedLines.length > 1 ? [...citedLines, citedLines.join(" ")] : citedLines;
+  return candidates.some((line) => textSimilarity(text, line) >= COPIED_LINE_SIMILARITY);
 }

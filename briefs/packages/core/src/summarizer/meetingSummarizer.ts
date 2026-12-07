@@ -9,7 +9,7 @@ import { INTENT_LIMITS } from "../intent/validator.js";
 import { graphemes } from "../text/graphemes.js";
 import { resolveDueText } from "./dueDates.js";
 import { checkDueYear, checkYears } from "./yearCheck.js";
-import { namesForLabels, ownerHint, taskTitle } from "./labelNames.js";
+import { copiesTranscript, namesForLabels, ownerHint, taskTitle } from "./labelNames.js";
 import { groundQuotes } from "./evidenceGrounder.js";
 import { verifiedLines } from "./lineMatcher.js";
 import { quoteOf, type ChunkExtraction, type ChunkPhrasing, type ChunkRequest, type ExtractedPoint, type QuotedCandidate } from "./notesFormat.js";
@@ -152,7 +152,11 @@ export class MeetingSummarizer {
         }
         const draft = attributePoint(point, chunk);
         // Years the cited lines never said (Amendment 8): fixed after a date, else the point is dropped.
-        const citedText = chunk.segments.filter((segment) => draft.sources.some((span) => segment.end > span.start && segment.start < span.end)).map((segment) => segment.text).join(" ");
+        const cited = chunk.segments.filter((segment) => draft.sources.some((span) => segment.end > span.start && segment.start < span.end));
+        const citedText = cited.map((segment) => segment.text).join(" ");
+        // A point that only repeats what was said is a quote, not a note (2026-12-07 demo finding #15).
+        // (Summaries only: an open question or a decision may rightly repeat the words.)
+        if (draft.kind === "summary" && copiesTranscript(draft.text, cited.map((segment) => segment.text))) continue;
         const text = checkYears(draft.text, citedText, start);
         if (text !== undefined) points.push({ ...draft, text: namesForLabels(text, options.speakers), chunk: chunk.index });
       }
