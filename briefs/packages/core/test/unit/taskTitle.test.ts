@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { namesForLabels, taskTitle } from "../../src/summarizer/labelNames.js";
+import { namesForLabels, ownerHint, taskTitle } from "../../src/summarizer/labelNames.js";
 
 const speakers = [{ id: "S1", name: "Avery Whitfield" }, { id: "S2" }];
 
@@ -14,6 +14,9 @@ describe("taskTitle (2026-12-07 demo: narration filed as the task)", () => {
     ["The firm agreed to prepare and record a new deed to move the house into the trust", "Prepare and record a new deed to move the house into the trust"],
     ["The client agreed to send the current beneficiary forms by Friday", "Send the current beneficiary forms by Friday"],
     ["We will send the engagement letter today", "Send the engagement letter today"],
+    // Notes are written before the speakers are named: a name the model heard.
+    ["Jordan agreed to send the beneficiary forms by Friday", "Send the beneficiary forms by Friday"],
+    ["Taylor Ellis said she will bring the current deed", "Bring the current deed"],
   ])("%s", (narration, task) => {
     expect(taskTitle(narration, speakers)).toBe(task);
   });
@@ -32,5 +35,14 @@ describe("taskTitle (2026-12-07 demo: narration filed as the task)", () => {
 describe("namesForLabels", () => {
   it("names a speaker written out as Speaker N, like the bare label", () => {
     expect(namesForLabels("Speaker 1 and S1 and Speaker 2", speakers)).toBe("Avery Whitfield and Avery Whitfield and Speaker 2");
+  });
+});
+
+describe("ownerHint", () => {
+  it("keeps a label or a name and drops a sentence", () => {
+    expect(ownerHint("Speaker 1")).toBe("Speaker 1");
+    expect(ownerHint("Jordan Ellis")).toBe("Jordan Ellis");
+    expect(ownerHint("Send the current 401k beneficiary forms by Friday")).toBeUndefined();
+    expect(ownerHint(undefined)).toBeUndefined();
   });
 });

@@ -44,9 +44,21 @@ export function taskTitle(title: string, speakers: readonly Speaker[] = []): str
     `^(?:${subject})\\s+(?:(?:${REPORTING})(?:\\s+that)?\\s+(?:(?:they|he|she|I|we)\\s+)?(?:${WILL})|will|is going to|plans to|needs to)\\s+(\\p{Ll}.*)$`,
     "u",
   );
-  const match = narration.exec(title.trim());
+  // Before the speakers are named, the model may still narrate with a name it heard
+  // ("Jordan agreed to send the forms"): any name followed by a reporting verb.
+  const heard = new RegExp(
+    `^\\p{Lu}[\\p{L}'.-]*(?:\\s+\\p{Lu}[\\p{L}'.-]*){0,2}\\s+(?:${REPORTING})(?:\\s+that)?\\s+(?:(?:they|he|she|I|we)\\s+)?(?:${WILL})\\s+(\\p{Ll}.*)$`,
+    "u",
+  );
+  const match = narration.exec(title.trim()) ?? heard.exec(title.trim());
   if (match === null) return title;
   const task = match[1]!.replace(/[.\s]+$/u, "");
   if (task.split(/\s+/u).length < 2) return title;
   return task.charAt(0).toUpperCase() + task.slice(1);
+}
+
+/** An owner is a person: a label or a name. A sentence there (the model shifted the fields) is no owner. */
+export function ownerHint(owner: string | undefined): string | undefined {
+  if (owner === undefined) return undefined;
+  return owner.trim().split(/\s+/u).length > 4 ? undefined : owner;
 }
