@@ -36,6 +36,15 @@
     return document.getElementById(id);
   }
 
+  /**
+   * The description as a person reads it: without the trailing "Lana:<action id>" line a
+   * Briefs action adds so a retry never files the task twice (2026-12-07 demo finding #14).
+   * The stored description keeps it.
+   */
+  function shownDescription(text) {
+    return String(text || '').replace(/\s*\n?Lana:(?:int|act)_[0-9A-Za-z]{26}\s*$/u, '').trim();
+  }
+
   function esc(value) {
     return Lex.Utils.escapeHtml(value === null || value === undefined ? '' : String(value));
   }
@@ -650,8 +659,8 @@
     return [
       '<section class="my-task-issue-section">',
       sectionHeader('Description'),
-      task.description
-        ? '<p class="my-task-description">' + esc(task.description) + '</p>'
+      shownDescription(task.description)
+        ? '<p class="my-task-description">' + esc(shownDescription(task.description)) + '</p>'
         : '<p class="my-task-detail__muted">No description added.</p>',
       '</section>'
     ].join('');
