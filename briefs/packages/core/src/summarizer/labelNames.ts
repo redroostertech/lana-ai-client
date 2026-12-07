@@ -1,5 +1,5 @@
 import type { Speaker } from "../intent/meetingParts.js";
-import { textSimilarity } from "./textNormalizer.js";
+import { normalizedWords } from "./textNormalizer.js";
 
 /**
  * Speaker labels in text LANA writes (Amendment 9, notes and Find more, both platforms): a bare
@@ -66,19 +66,23 @@ export function ownerHint(owner: string | undefined): string | undefined {
   return owner.trim().split(/\s+/u).length > 4 ? undefined : owner;
 }
 
-/** A key point this close to a cited line (or the cited lines together) repeats it. */
-export const COPIED_LINE_SIMILARITY = 0.8;
+/** A spoken key point whose words come this much from its cited lines only repeats them. */
+export const COPIED_WORDS_SHARE = 0.9;
 
 /** Words that mark a sentence as someone talking (first or second person), or a question. */
 const SPOKEN = /\b(?:I|I'm|I'll|I've|me|my|we|we're|we'll|we've|us|our|you|you're|you'll|your)\b|\?/i;
 
 /**
- * Whether `text` is pasted conversation: it reads as speech (I, we, you, a question) and repeats
- * one cited transcript line, or all of them, nearly word for word. A plain statement that happens
- * to match its line ("The retainer is 2,500 dollars.") stays a key point.
+ * Whether `text` is pasted conversation: it reads as speech (I, we, you, a question) and nearly all
+ * its words come from the cited transcript lines (a whole line, part of one, or several joined).
+ * A plain statement that happens to match its line ("The retainer is 2,500 dollars.") stays a key point.
  */
 export function copiesTranscript(text: string, citedLines: readonly string[]): boolean {
   if (citedLines.length === 0 || !SPOKEN.test(text)) return false;
-  const candidates = citedLines.length > 1 ? [...citedLines, citedLines.join(" ")] : citedLines;
-  return candidates.some((line) => textSimilarity(text, line) >= COPIED_LINE_SIMILARITY);
+  const words = new Set(normalizedWords(text));
+  if (words.size === 0) return false;
+  const said = new Set(citedLines.flatMap((line) => normalizedWords(line)));
+  let shared = 0;
+  for (const word of words) if (said.has(word)) shared += 1;
+  return shared / words.size >= COPIED_WORDS_SHARE;
 }
