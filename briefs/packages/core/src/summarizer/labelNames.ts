@@ -26,7 +26,8 @@ function escapeForPattern(text: string): string {
  * An action title written as narration ("Speaker 1 stated they will prepare and record a new
  * deed", "Jordan agreed to get the forms by Friday") becomes the task itself ("Prepare and
  * record a new deed", "Get the forms by Friday"). The narration must start with one of this
- * meeting's speakers (a label, "Speaker N", a name or a first name), so a task that names
+ * meeting's speakers (a label, "Speaker N", a name or a first name) or a role ("The firm",
+ * "The client", "We"), so a task that names
  * someone ("Confirm Jordan will send the forms") is kept. Who does it stays in the action's
  * owner. Any other title is returned as written.
  */
@@ -37,7 +38,8 @@ export function taskTitle(title: string, speakers: readonly Speaker[] = []): str
     const first = name.split(/\s+/u)[0]!;
     return first === name ? [name] : [name, first];
   });
-  const subject = ["S\\d+", "Speaker\\s+\\d+", ...names.map(escapeForPattern)].join("|");
+  const roles = "(?:The|Our|Their)\\s+(?:clients?|firm|attorneys?|lawyers?|team|couple|family)|They|We|He|She|I";
+  const subject = ["S\\d+", "Speaker\\s+\\d+", roles, ...names.map(escapeForPattern)].join("|");
   const narration = new RegExp(
     `^(?:${subject})\\s+(?:(?:${REPORTING})(?:\\s+that)?\\s+(?:(?:they|he|she|I|we)\\s+)?(?:${WILL})|will|is going to|plans to|needs to)\\s+(\\p{Ll}.*)$`,
     "u",

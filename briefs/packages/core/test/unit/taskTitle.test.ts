@@ -10,6 +10,10 @@ describe("taskTitle (2026-12-07 demo: narration filed as the task)", () => {
     ["S2 will send the beneficiary forms.", "Send the beneficiary forms"],
     ["Avery Whitfield said that she will schedule the signing", "Schedule the signing"],
     ["Avery stated she is going to draft the trust and will", "Draft the trust and will"],
+    // 2026-12-07 take d: the model narrated with roles instead of labels.
+    ["The firm agreed to prepare and record a new deed to move the house into the trust", "Prepare and record a new deed to move the house into the trust"],
+    ["The client agreed to send the current beneficiary forms by Friday", "Send the current beneficiary forms by Friday"],
+    ["We will send the engagement letter today", "Send the engagement letter today"],
   ])("%s", (narration, task) => {
     expect(taskTitle(narration, speakers)).toBe(task);
   });
@@ -19,6 +23,7 @@ describe("taskTitle (2026-12-07 demo: narration filed as the task)", () => {
     "Add Chris Avery as backup trustee",
     "Confirm Jordan will send the forms",
     "Speaker 1 will go",
+    "The clients have term life insurance policies of 500,000 each and agreed to review the beneficiaries",
   ])("keeps a title that is already a task: %s", (title) => {
     expect(taskTitle(title, speakers)).toBe(title);
   });

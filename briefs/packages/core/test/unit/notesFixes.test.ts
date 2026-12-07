@@ -56,6 +56,13 @@ describe("strict parsing of the notes reply", () => {
     expect(parsed.candidates[0]).toMatchObject({ type: "task.create", title: "Send the draft checklist", assigneeHint: "S2", regardingName: "Harbor" });
   });
 
+  it("reads a field the model copied from the format's example as empty (2026-12-07 demo)", () => {
+    const parsed = parseNotes("ACTION: task | L4 | Send the draft checklist | tonight | who will do it | client, matter or company, or none", chunk);
+    expect(parsed.candidates).toHaveLength(1);
+    expect(parsed.candidates[0]!.assigneeHint).toBeUndefined();
+    expect(parsed.candidates[0]!.regardingName).toBeUndefined();
+  });
+
   it("keeps who decided on a decision, and drops a decision whose third field is not a person", () => {
     const parsed = parseNotes([
       "POINT: decision | L8, L9 | S1 | The pilot starts on the bronze plan at 150 a month.",
