@@ -261,6 +261,8 @@ class ApiClient {
         // must enroll in MFA first gets them once enrollment is done.
         if (this.token && !LanaSessionGate.holdsSession(this.user)) {
           this.startSessionServices();
+          // A user stored by an older sign in has no roles yet.
+          Promise.resolve(this._readyPromise).then(() => this.ensureUserRoles());
         }
       }
     }
@@ -1840,6 +1842,7 @@ class ApiClient {
     // enroll in MFA first can reach only enrollment until then (403
     // MFA_ENROLLMENT_REQUIRED), so they start after completeMfaEnrollment().
     if (!LanaSessionGate.holdsSession(this.user)) {
+      await this.ensureUserRoles();
       await this.startSessionServices();
     }
 
@@ -1986,6 +1989,29 @@ class ApiClient {
     localStorage.setItem('user', JSON.stringify(this.user));
     
     return { user: this.user, profile };
+  }
+
+  /**
+   * Admin-only controls read roles from the stored user (Lex.Auth). Sign in
+   * stores the short login user, which has none, and only the dashboard
+   * loaded the full profile, so a page opened before it (a matter, a file)
+   * showed an admin the non-admin view. Load the profile once when the stored
+   * user has no role. Never while the session is held (MFA enrollment, a
+   * password change): the profile does not carry those flags. A failed load
+   * is logged and the page keeps the stored user.
+   */
+  ensureUserRoles() {
+    const user = this.user;
+    // A frame borrows the top window's session; the top window loads it.
+    if (this.framed || this.demoMode || !this.token || !user || typeof user !== 'object') return Promise.resolve();
+    if (LanaSessionGate.holdsSession(user) || user.mustChangePassword) return Promise.resolve();
+    if (user.role_name || (Array.isArray(user.roles) && user.roles.length)) return Promise.resolve();
+    if (!this._userRolesLoad) {
+      this._userRolesLoad = this.loadUserProfile()
+        .catch((err) => { console.warn('[API] Could not load the user profile:', err && err.message); })
+        .then(() => { this._userRolesLoad = null; });
+    }
+    return this._userRolesLoad;
   }
 
   /**
