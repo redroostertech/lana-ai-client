@@ -300,7 +300,7 @@ registerAppearanceIpc({ ipcMain: ipc, appearance });
 // LANA Briefs (Briefs integration plan): runs only while discovery lists lana-notes and
 // someone is signed in. Its model work goes to the local AI engine's runtime route.
 const { createBriefs, registerBriefsSchemes } = require('./electron-briefs');
-const { isEngineInUse, withoutFirmSecrets, keepStoredFirmSecrets } = require('./electron-api-base');
+const { withoutFirmSecrets, keepStoredFirmSecrets } = require('./electron-api-base');
 const BRIEFS_DIST = path.join(__dirname, 'briefs', 'dist');
 // Loaded only when Briefs starts. A computed path keeps the client's bundler from
 // inlining it: the host ships as its own file in briefs/dist.
@@ -312,10 +312,9 @@ const briefs = createBriefs({
   loadHost: loadBriefsHost,
   distDir: BRIEFS_DIST,
   appearance,
-  engineBase: () => {
-    const state = localEngine.supervisor.getState();
-    return isEngineInUse(state) ? state.url : null;
-  },
+  // Model work (notes, Ask) goes to the local engine while it is in use, else to the
+  // firm's server, which serves the same runtime requests (2026-12-07 demo finding #8).
+  engineBase: () => localEngine.apiBase(),
   ipcMain: ipc,
   // Briefs' own channels answer only the app's pages (electron-ipc-guard.js).
   isAppUrl: ipc.isAppUrl,

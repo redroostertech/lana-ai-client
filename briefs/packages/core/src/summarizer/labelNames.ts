@@ -7,8 +7,44 @@ import type { Speaker } from "../intent/meetingParts.js";
  * their labels.
  */
 export function namesForLabels(text: string, speakers: readonly Speaker[]): string {
-  return text.replace(/\bS(\d+)\b/gu, (_whole, number: string) => {
+  // The model sometimes writes the label out ("Speaker 1") instead of the bare label (S1);
+  // both name the same speaker (2026-12-07 demo: "Speaker 1 stated..." while S1 was named).
+  return text.replace(/\b(?:S|Speaker\s+)(\d+)\b/gu, (_whole, number: string) => {
     const name = speakers.find((speaker) => speaker.id === `S${number}`)?.name?.trim();
     return name === undefined || name === "" ? `Speaker ${number}` : name;
   });
+}
+
+const REPORTING = "stated|said|mentioned|noted|confirmed|agreed|promised|committed|offered|explained|indicated|added";
+const WILL = "will|would|shall|can|is going to|are going to|am going to|plans to|needs to|to";
+
+function escapeForPattern(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+/**
+ * An action title written as narration ("Speaker 1 stated they will prepare and record a new
+ * deed", "Jordan agreed to get the forms by Friday") becomes the task itself ("Prepare and
+ * record a new deed", "Get the forms by Friday"). The narration must start with one of this
+ * meeting's speakers (a label, "Speaker N", a name or a first name), so a task that names
+ * someone ("Confirm Jordan will send the forms") is kept. Who does it stays in the action's
+ * owner. Any other title is returned as written.
+ */
+export function taskTitle(title: string, speakers: readonly Speaker[] = []): string {
+  const names = speakers.flatMap((speaker) => {
+    const name = speaker.name?.trim();
+    if (name === undefined || name === "") return [];
+    const first = name.split(/\s+/u)[0]!;
+    return first === name ? [name] : [name, first];
+  });
+  const subject = ["S\\d+", "Speaker\\s+\\d+", ...names.map(escapeForPattern)].join("|");
+  const narration = new RegExp(
+    `^(?:${subject})\\s+(?:(?:${REPORTING})(?:\\s+that)?\\s+(?:(?:they|he|she|I|we)\\s+)?(?:${WILL})|will|is going to|plans to|needs to)\\s+(\\p{Ll}.*)$`,
+    "u",
+  );
+  const match = narration.exec(title.trim());
+  if (match === null) return title;
+  const task = match[1]!.replace(/[.\s]+$/u, "");
+  if (task.split(/\s+/u).length < 2) return title;
+  return task.charAt(0).toUpperCase() + task.slice(1);
 }

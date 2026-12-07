@@ -344,10 +344,33 @@
       : `${unnamed.length} speakers have no names yet (${unnamed.join(', ')}).`;
   }
 
+  /**
+   * "Speaker 2 is now Jordan Ellis." for each speaker named after the notes were written while
+   * the notes (key points or actions) still say "Speaker N" for them, else "".
+   */
+  function staleNamesText(record) {
+    const speakers = (record && Array.isArray(record.speakers)) ? record.speakers : [];
+    const written = [
+      ...((record && record.keyPoints) || []).map((point) => point && point.text),
+      ...((record && record.actions) || []).map((action) => action && action.title)
+    ].filter(Boolean).join('\n');
+    if (!written) return '';
+    const stale = speakers.filter((speaker) => {
+      const number = /^S(\d+)$/.exec(String(speaker && speaker.id));
+      const name = speaker && typeof speaker.name === 'string' ? speaker.name.trim() : '';
+      return number && name && new RegExp(`\\bSpeaker ${number[1]}\\b`).test(written);
+    });
+    return stale.map((speaker) => `Speaker ${speaker.id.slice(1)} is now ${speaker.name.trim()}.`).join(' ');
+  }
+
   /** The line asking for the missing speaker names, or "" when every speaker in the meeting has one. */
   function speakersNotice(record, recordedHere) {
     const which = unnamedText(record);
-    if (!which) return '';
+    if (!which) {
+      // Named after the notes were written: only a meeting recorded here can write them again.
+      const renamed = recordedHere ? staleNamesText(record) : '';
+      return renamed ? `${renamed} Write the notes again so they use the names.` : '';
+    }
     return `${which} ${recordedHere ? 'Name them in the transcript, then write the notes again.' : 'Name them in the transcript so notes and exports use names.'}`;
   }
 
@@ -360,7 +383,7 @@
 
   const api = {
     SKIP_SECONDS, SPEEDS,
-    reasonLabel, setAsideSummary, setAsideLabel, setAsideLines, speakersNotice, unnamedText, decidedByText,
+    reasonLabel, setAsideSummary, setAsideLabel, setAsideLines, speakersNotice, unnamedText, staleNamesText, decidedByText,
     clock, duration,
     clipLineIndices, clipPositions,
     selection: { first, last, count, contains, tapLine, extendTo, moveBy, extendBy },

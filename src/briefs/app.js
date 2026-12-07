@@ -1025,11 +1025,11 @@
     if (state.selectedId !== id || !recordedHere() || state.rewriting) return;
     state.rewriting = true;
     renderSide();
-    Lex.Toast.info('LANA is writing the notes again.');
+    Lex.Toast.info('LANA is writing the notes.');
     const done = await attempt(() => bridge().recording.writeNotes(id));
     state.rewriting = false;
     if (state.selectedId !== id) return;
-    if (done) Lex.Toast.success('Notes written again.');
+    if (done) Lex.Toast.success('Notes written.');
     await loadMeeting(id, true);
   }
 
@@ -1303,7 +1303,17 @@
   function keyPointGroupsHtml() {
     const record = state.record;
     if (record.keyPoints.length === 0 && record.gaps.length === 0) {
-      return `<section class="briefs-points-group"><p class="briefs-overline">Key points</p><p class="briefs-list-note">${record.transcript.length === 0 ? 'No notes yet. LANA writes them once the transcript is ready.' : 'No AI notes came with this meeting. The transcript is complete.'}</p></section>`;
+      if (record.transcript.length === 0) {
+        return '<section class="briefs-points-group"><p class="briefs-overline">Key points</p><p class="briefs-list-note">No notes yet. LANA writes them once the transcript is ready.</p></section>';
+      }
+      // Recorded here: the notes can be written (or tried again) from this page (2026-12-07 demo finding #9).
+      if (recordedHere()) {
+        const recording = state.recording;
+        const writing = state.rewriting || Boolean(recording && recording.phase === 'writingNotes' && recording.meetingID === state.selectedId);
+        const button = `<lex-btn variant="secondary" size="sm" leading-icon="refresh-cw" data-write-notes ${writing || findMoreRunning() ? 'disabled' : ''}>${writing ? 'Writing notes' : 'Write notes'}</lex-btn>`;
+        return `<section class="briefs-points-group briefs-notice" aria-label="Key points"><p class="briefs-notice-text">${icon('file-text')}<span>${writing ? 'LANA is writing the notes for this meeting.' : 'LANA has not written notes for this meeting yet. The transcript is complete.'}</span></p>${button}</section>`;
+      }
+      return '<section class="briefs-points-group"><p class="briefs-overline">Key points</p><p class="briefs-list-note">No AI notes came with this meeting. The transcript is complete.</p></section>';
     }
     const groups = KIND_ORDER.map((kind) => {
       const points = record.keyPoints.filter((point) => point.kind === kind);
@@ -1707,11 +1717,11 @@
   }
 
   function renderProgress(view) {
-    els.newOverline.textContent = 'Writing notes';
+    els.newOverline.textContent = R.progressOverline(view);
     els.newTitle.textContent = view.title || 'New meeting';
     els.newSubtitle.textContent = `${M.clock(view.elapsedSeconds)} recorded. You can open other pages; LANA keeps working.`;
     els.progressSteps.innerHTML = R.progressSteps(view).map((step) => {
-      const mark = step.state === 'done' ? icon('check') : step.state === 'active' ? '<lex-spinner size="sm"></lex-spinner>' : icon('clock');
+      const mark = step.state === 'done' ? icon('check') : step.state === 'active' ? '<lex-spinner size="sm"></lex-spinner>' : step.state === 'stopped' ? icon('alert-circle') : icon('clock');
       const bar = step.progress === null ? '' : `<span class="briefs-progress-bar"><span class="briefs-progress-fill" data-progress="${step.progress}"></span></span>`;
       return `<li class="briefs-progress-step is-${step.state}"><span class="briefs-progress-mark" aria-hidden="true">${mark}</span><span class="briefs-progress-text"><span>${escape(step.title)}</span>${bar}</span></li>`;
     }).join('');

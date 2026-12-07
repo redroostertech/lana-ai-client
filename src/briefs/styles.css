@@ -1332,6 +1332,14 @@ body {
   color: var(--briefs-ink);
 }
 
+.briefs-progress-step.is-stopped {
+  color: var(--briefs-ink);
+}
+
+.briefs-progress-step.is-stopped .briefs-progress-mark {
+  color: var(--lex-icon-warning);
+}
+
 .briefs-progress-mark {
   display: inline-flex;
   width: 20px;

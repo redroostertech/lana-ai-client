@@ -3,7 +3,7 @@ export {
   type NotesBackend, type SkippedChunk, type SummarizeOptions, type SummaryResult,
 } from "./meetingSummarizer.js";
 export { resolveDueText } from "./dueDates.js";
-export { namesForLabels } from "./labelNames.js";
+export { namesForLabels, taskTitle } from "./labelNames.js";
 export { checkDueYear, checkYears, nearestYear } from "./yearCheck.js";
 export { excerpt, lineScores, stems, verifiedLines } from "./lineMatcher.js";
 export {
