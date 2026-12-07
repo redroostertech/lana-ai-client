@@ -53,6 +53,7 @@ describe("copiesTranscript (2026-12-07 demo finding #15)", () => {
   it("finds a key point that repeats its line", () => {
     expect(copiesTranscript("We have my sister Casey Ellis in Fisher's. If she can't do it, Taylor's brother Chris Avery.", [line])).toBe(true);
     expect(copiesTranscript("You own the home on Maple Ridge Drive in Carmel, is that correct? Yes, we bought it in 2018.", ["You own the home on Maple Ridge Drive in Carmel, is that correct?", "Yes, we bought it in 2018."])).toBe(true);
+    expect(copiesTranscript("We can add language so any inheritance can go straight into the trust. I'll confirm the best approach before the draft.", ["It's a good question, and I'm going to note it as an open question. We can add language so any inheritance can go straight into the trust. I'll confirm the best approach before the draft."])).toBe(true);
   });
   it("keeps a summary of the line", () => {
     expect(copiesTranscript("The guardians are Casey Ellis, then Chris Avery as the backup.", [line])).toBe(false);

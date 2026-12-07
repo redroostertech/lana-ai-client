@@ -702,3 +702,13 @@ describe("Amendment 9: speaker labels in text LANA writes", () => {
   });
 });
 
+
+describe("an answer that is the reply pasted in (2026-12-07 demo finding #15)", () => {
+  it("closes the question and adds no key point", async () => {
+    const { applyQuestionCheck } = await import("../../src/summarizer/questionCheck.js");
+    const reply = "We have my sister Casey Ellis in Fisher's. If she can't do it, Taylor's brother Chris Avery.";
+    const question = { kind: "open_question" as const, text: "Who will they name as guardian?", sources: [{ start: 21, end: 25 }], precision: "exact" as const, chunk: 0 };
+    const plan = { drafts: [[0]], request: { questions: [question.text], speakers: [], lines: { index: 0, estimatedTokens: 0, segments: [{ speaker: "S2", start: 26, end: 32, text: reply }] } } };
+    expect(applyQuestionCheck([{ question: 0, answer: reply, lines: [1] }], plan, [question])).toEqual([]);
+  });
+});
