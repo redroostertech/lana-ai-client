@@ -347,6 +347,11 @@ export interface RecordsApi {
   /** Takes a queued meeting back before that phone's sync; never stops one being delivered. */
   cancelSend(meetingID: string, phoneID: string): Promise<Result<CancelSendView>>;
   rename(meetingID: string, title: string): Promise<Result<null>>;
+  /**
+   * Deletes a meeting recorded on this computer for good (recording, transcript, notes and
+   * actions). Refused ("sent") for a meeting that went to a phone, and ("notFound") for any other.
+   */
+  deleteMeeting(meetingID: string): Promise<Result<null>>;
   renameSpeaker(meetingID: string, speakerID: string, name: string): Promise<Result<null>>;
   correctLine(meetingID: string, index: number, text: string): Promise<Result<null>>;
   /** Saves lines `first` to `last` as a clip (a highlight). Returns the clip, or the one already covering exactly those lines. */
@@ -560,7 +565,7 @@ export const API_METHODS = {
   access: ["state", "checkAgain"],
   devices: ["list", "revoke", "pairingState", "startPairing", "cancelPairing", "answerPairing", "resetPairing", "gatewayStatus"],
   meetings: ["list", "get", "audio"],
-  records: ["state", "resolve", "sendToPhone", "cancelSend", "rename", "renameSpeaker", "correctLine", "saveClip", "removeClip", "editKeyPoint", "removeKeyPoint", "restoreSetAside", "setAside", "requestDraft", "drafts", "cancelDraft", "addDecision"],
+  records: ["state", "resolve", "sendToPhone", "cancelSend", "rename", "deleteMeeting", "renameSpeaker", "correctLine", "saveClip", "removeClip", "editKeyPoint", "removeKeyPoint", "restoreSetAside", "setAside", "requestDraft", "drafts", "cancelDraft", "addDecision"],
   inbox: ["pendingCount", "unreadCount", "list"],
   audit: ["list", "verify"],
   settings: ["get", "setTheme", "walkthroughCompleted", "setWalkthroughCompleted"],

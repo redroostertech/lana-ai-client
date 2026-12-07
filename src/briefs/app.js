@@ -348,12 +348,34 @@
     const record = state.record;
     els.when.textContent = Lex.Utils.formatDateTime(record.startedAt);
     els.facts.textContent = M.facts(record);
+    els.deleteButton.classList.toggle('hidden', !recordedHere());
     if (state.editingTitle) {
       els.title.innerHTML = inlineEdit(record.title, 'Meeting title', 'title', false);
       focusInlineEdit(els.title);
     } else {
       els.title.innerHTML = `<button type="button" class="briefs-editable briefs-title-button" data-edit-title title="Rename this meeting">${escape(record.title || 'Untitled meeting')}</button>`;
     }
+  }
+
+  // ── Delete (meetings recorded on this computer, never sent) ──
+  // 2026-12-07 demo finding #10. The host refuses a meeting that went to a phone.
+
+  async function deleteMeeting() {
+    const id = state.selectedId;
+    if (!id || !recordedHere() || state.deleting) return;
+    const confirmed = await Lex.Modal.confirmAsync(
+      'Delete this meeting?',
+      'LANA removes the recording, transcript, notes and proposed actions from this computer for good. This cannot be undone.',
+      { variant: 'danger', confirmText: 'Delete meeting' }
+    );
+    if (!confirmed || state.selectedId !== id) return;
+    state.deleting = true;
+    const done = await attempt(() => bridge().records.deleteMeeting(id));
+    state.deleting = false;
+    if (!done) return;
+    Lex.Toast.success('Meeting deleted.');
+    if (state.selectedId === id) closeMeeting();
+    await loadMeetings();
   }
 
   // ── Export (saved on this computer) ───────────────────
@@ -2078,6 +2100,8 @@
     els.error = byId('briefs-meeting-error');
     els.share = byId('briefs-share');
     els.shareButton = byId('briefs-share-button');
+    els.deleteButton = byId('briefs-delete');
+    els.deleteButton.addEventListener('click', () => { deleteMeeting(); });
     els.sharePopover = byId('briefs-share-popover');
     els.exportMenu = byId('briefs-export');
     els.review = byId('briefs-review');
