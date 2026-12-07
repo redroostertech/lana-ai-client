@@ -143,7 +143,87 @@
     return code === 'NOT_CONFIGURED';
   }
 
+  // ── Sorting lists: LANA's two standard tabs, then the firm's own lists ──
+  var STANDARD_TABS = [
+    { id: 'matter_service', label: 'Matter types', noun: ['matter', 'matters'] },
+    { id: 'meeting_type', label: 'Meeting types', noun: ['appointment', 'appointments'] },
+  ];
+
+  /**
+   * The tabs: the standard ones always (even when the lists did not load),
+   * then each firm list (GET /mappings/lists, firm: true) by its label.
+   * [{ id, label, firm, noun }]
+   */
+  function listTabs(lists) {
+    var own = (Array.isArray(lists) ? lists : []).filter(function (list) { return list && list.firm && list.name; })
+      .slice().sort(function (a, b) { return String(a.label).localeCompare(String(b.label)); })
+      .map(function (list) { return { id: list.name, label: list.label || list.name, firm: true, noun: ['record', 'records'] }; });
+    return STANDARD_TABS.map(function (tab) { return { id: tab.id, label: tab.label, firm: false, noun: tab.noun }; }).concat(own);
+  }
+
+  function labelKey(label) {
+    return String(label || '').trim().toLowerCase();
+  }
+
+  /**
+   * The keys typed one per line, as the list's keys: blank lines dropped, a
+   * label repeated (case ignored) kept once, and a label the list already has
+   * sent with its key, so saving never renames a key.
+   */
+  function keysFromText(text, currentKeys) {
+    var byLabel = {};
+    (Array.isArray(currentKeys) ? currentKeys : []).forEach(function (entry) { byLabel[labelKey(entry.label)] = entry.key; });
+    var seen = {};
+    var out = [];
+    String(text || '').split('\n').forEach(function (line) {
+      var label = line.trim();
+      if (!label || seen[labelKey(label)]) return;
+      seen[labelKey(label)] = true;
+      var key = byLabel[labelKey(label)];
+      out.push(key ? { key: key, label: label } : { label: label });
+    });
+    return out;
+  }
+
+  function keysToText(keys) {
+    return (Array.isArray(keys) ? keys : []).map(function (entry) { return entry.label; }).join('\n');
+  }
+
+  /** Labels of the list's keys that the new keys no longer have. */
+  function removedKeys(currentKeys, nextKeys) {
+    var kept = {};
+    (Array.isArray(nextKeys) ? nextKeys : []).forEach(function (entry) { if (entry.key) kept[entry.key] = true; });
+    return (Array.isArray(currentKeys) ? currentKeys : []).filter(function (entry) { return !kept[entry.key]; })
+      .map(function (entry) { return entry.label; });
+  }
+
+  /** The field picker (GET /mappings/fields): [{ value, label, description }]. */
+  function fieldOptions(fields) {
+    return (Array.isArray(fields) ? fields : []).map(function (entry) {
+      var from = [];
+      (entry.sources || []).forEach(function (source) {
+        var name = source.connector_label || source.connector;
+        if (from.indexOf(name) === -1) from.push(name);
+      });
+      var label = (entry.labels && entry.labels[0]) || entry.field;
+      return { value: entry.field, label: label, description: from.length ? 'From ' + from.join(', ') : '' };
+    });
+  }
+
+  /** The words after a list is saved. */
+  function listSavedMessage(result) {
+    var n = Number(result && result.mappings_removed) || 0;
+    if (!n) return 'List saved.';
+    return 'List saved. ' + (n === 1 ? '1 value' : count(n) + ' values') + ' went back to Not mapped because ' + (n === 1 ? 'its key was' : 'their keys were') + ' removed.';
+  }
+
   return {
+    listTabs: listTabs,
+    keysFromText: keysFromText,
+    keysToText: keysToText,
+    removedKeys: removedKeys,
+    fieldOptions: fieldOptions,
+    listSavedMessage: listSavedMessage,
     featureOff: featureOff,
     pickerOptions: pickerOptions,
     visibleRows: visibleRows,

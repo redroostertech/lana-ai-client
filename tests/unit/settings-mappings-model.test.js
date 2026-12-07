@@ -99,3 +99,40 @@ describe('featureOff: is the mappings feature switched off on this server?', () 
     expect(M.featureOff(null)).toBe(false);
   });
 });
+
+describe('sorting lists', () => {
+  const lists = [
+    { name: 'matter_service', label: 'Matter type', firm: false },
+    { name: 'firm_referral', label: 'Referral partner', firm: true },
+    { name: 'firm_payment_method', label: 'Payment method', firm: true },
+  ];
+
+  test('tabs: the two standard tabs always, then the firm lists by label; nothing else from the server', () => {
+    expect(M.listTabs(lists).map((t) => [t.id, t.label, t.firm])).toEqual([
+      ['matter_service', 'Matter types', false], ['meeting_type', 'Meeting types', false],
+      ['firm_payment_method', 'Payment method', true], ['firm_referral', 'Referral partner', true],
+    ]);
+    expect(M.listTabs(null).map((t) => t.id)).toEqual(['matter_service', 'meeting_type']);
+  });
+
+  test('keys typed one per line: blanks and repeats dropped, a label the list has keeps its key (case and spaces ignored)', () => {
+    const current = [{ key: 'card', label: 'Credit card' }, { key: 'wire', label: 'Wire' }];
+    expect(M.keysFromText('credit CARD \r\n\n Check\ncheck\n', current)).toEqual([{ key: 'card', label: 'credit CARD' }, { label: 'Check' }]);
+    expect(M.removedKeys(current, M.keysFromText('Credit card\nCheck', current))).toEqual(['Wire']);
+    expect(M.removedKeys(current, M.keysFromText(M.keysToText(current), current))).toEqual([]);
+  });
+
+  test('field options name the apps that send each field; the saved message says how many values went back to Not mapped', () => {
+    expect(M.fieldOptions([{ field: 'payment_method', labels: ['Payment method'], sources: [
+      { connector: 'books', connector_label: 'Books', entity: 'payment' }, { connector: 'books', connector_label: 'Books', entity: 'invoice' }] },
+    { field: 'vendor_name', labels: [], sources: [] }])).toEqual([
+      { value: 'payment_method', label: 'Payment method', description: 'From Books' },
+      { value: 'vendor_name', label: 'vendor_name', description: '' },
+    ]);
+    expect([M.listSavedMessage({}), M.listSavedMessage({ mappings_removed: 1 }), M.listSavedMessage({ mappings_removed: 3 })]).toEqual([
+      'List saved.',
+      'List saved. 1 value went back to Not mapped because its key was removed.',
+      'List saved. 3 values went back to Not mapped because their keys were removed.',
+    ]);
+  });
+});

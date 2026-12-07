@@ -17,7 +17,7 @@ const SRC = path.join(__dirname, '..', '..', 'src');
 const read = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8');
 const tick = () => new Promise((r) => setImmediate(r));
 
-async function boot({ admin = true, summary = Promise.resolve({ data: fixture.summary }), hash = '' } = {}) {
+async function boot({ admin = true, summary = Promise.resolve({ data: fixture.summary }), hash = '', extraApi = {}, confirm = true } = {}) {
   const html = read('settings-v2.html');
   const adminOnly = html.slice(html.indexOf('<p id="sv2-mappings-admin-only"'), html.indexOf('</p>', html.indexOf('<p id="sv2-mappings-admin-only"')) + 4);
   const nav = html.slice(html.indexOf('<!-- Mappings: shown by'), html.indexOf('<button type="button" class="sv2-nav-item" role="tab" id="sv2-tab-usage"'));
@@ -30,9 +30,11 @@ async function boot({ admin = true, summary = Promise.resolve({ data: fixture.su
     getMappings: jest.fn((v) => Promise.resolve({ data: fixture.mappings[v] })),
     saveMappings: jest.fn(() => Promise.resolve({ data: { saved: 1, records_to_update: 212 } })),
     deleteMapping: jest.fn(() => Promise.resolve({})),
+    ...extraApi,
   };
   w.api = api;
-  w.Lex = { Auth: { isAdmin: () => admin }, Utils: { timeAgo: () => '4 days ago' }, Nav: { go: jest.fn() } };
+  w.Lex = { Auth: { isAdmin: () => admin }, Utils: { timeAgo: () => '4 days ago' }, Nav: { go: jest.fn() },
+    Modal: { confirmAsync: jest.fn(() => Promise.resolve(confirm)) } };
   w.eval(read('js/settings-mappings.model.js'));
   w.eval(read('js/shared/setup-banner.js'));
   w.eval(read('js/pages/settings-mappings.js'));
@@ -131,5 +133,88 @@ describe('the mappings API is deployed with its flag off', () => {
     expect(api.getMappingSummary).toHaveBeenCalledTimes(1);
     expect(warn).toHaveBeenCalledTimes(code === 'NOT_CONFIGURED' || status === 404 ? 0 : 1);
     warn.mockRestore();
+  });
+});
+
+describe('firm sorting lists', () => {
+  const OWN = { name: 'firm_payment_method', label: 'Payment method', description: null, source_field: 'payment_method', firm: true,
+    keys: [{ key: 'card', label: 'Card', parent: null }, { key: 'wire', label: 'Wire', parent: null }] };
+  const listsApi = (over = {}) => ({
+    getSortingLists: jest.fn(() => Promise.resolve({ data: [{ name: 'matter_service', label: 'Matter type', firm: false }, OWN] })),
+    getSortableFields: jest.fn(() => Promise.resolve({ data: [{ field: 'payment_method', labels: ['Payment method'], sources: [{ connector: 'books', connector_label: 'Books', entity: 'payment' }] }] })),
+    createSortingList: jest.fn(() => Promise.resolve({ data: { ...OWN, name: 'firm_vendor' } })),
+    updateSortingList: jest.fn(() => Promise.resolve({ data: { ...OWN, mappings_removed: 2 } })),
+    deleteSortingList: jest.fn(() => Promise.resolve({ data: { deleted: true } })),
+    ...over,
+  });
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await tick(); };
+  const click = (w, node) => node.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  const tabIds = (doc) => JSON.parse(doc.getElementById('sv2-mappings-tabs').getAttribute('tabs')).map((t) => t.id);
+
+  test('a firm list is a tab after the standard ones; Edit list shows only on it; its rows say records', async () => {
+    const { w, doc, api } = await boot({ extraApi: listsApi() });
+    expect(tabIds(doc)).toEqual(['matter_service', 'meeting_type', 'firm_payment_method']);
+    expect([doc.getElementById('sv2-mappings-new-list').hidden, doc.getElementById('sv2-mappings-edit-list').hidden]).toEqual([false, true]);
+    doc.getElementById('sv2-mappings-tabs').dispatchEvent(new w.CustomEvent('tab-change', { detail: { tab: 'firm_payment_method' } }));
+    await settle();
+    expect(api.getMappings).toHaveBeenLastCalledWith('firm_payment_method', 'all');
+    expect(doc.getElementById('sv2-mappings-edit-list').hidden).toBe(false);
+  });
+
+  test('New list: name, field and keys one per line become one POST; then its tab opens', async () => {
+    const { w, doc, api } = await boot({ extraApi: listsApi() });
+    click(w, doc.getElementById('sv2-mappings-new-list'));
+    await settle();
+    expect(doc.getElementById('sv2-list-drawer').open).toBe(true);
+    expect(doc.getElementById('sv2-list-field').options).toEqual([{ value: 'payment_method', label: 'Payment method', description: 'From Books' }]);
+    doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
+    await settle();
+    expect(doc.getElementById('sv2-list-error').textContent).toBe('Give the list a name.');
+    doc.getElementById('sv2-list-label').value = 'Vendor';
+    doc.getElementById('sv2-list-field').value = 'payment_method';
+    doc.getElementById('sv2-list-keys').value = 'Card\n\nCheck\ncard';
+    doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
+    await settle();
+    expect(api.createSortingList).toHaveBeenCalledWith({ source_field: 'payment_method', label: 'Vendor', keys: [{ label: 'Card' }, { label: 'Check' }] });
+    expect(doc.getElementById('sv2-list-drawer').open).toBe(false);
+  });
+
+  test('Edit list: removing a key asks first; a no keeps everything; a yes sends the kept keys with their keys', async () => {
+    for (const answer of [false, true]) {
+      const { w, doc, api, } = await boot({ extraApi: listsApi(), confirm: answer });
+      doc.getElementById('sv2-mappings-tabs').dispatchEvent(new w.CustomEvent('tab-change', { detail: { tab: 'firm_payment_method' } }));
+      await settle();
+      click(w, doc.getElementById('sv2-mappings-edit-list'));
+      await settle();
+      expect(doc.getElementById('sv2-list-keys').value).toBe('Card\nWire');
+      expect(doc.getElementById('sv2-list-field').disabled).toBe(true);
+      doc.getElementById('sv2-list-keys').value = 'Card\nCheck';
+      doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
+      await settle();
+      expect(w.Lex.Modal.confirmAsync).toHaveBeenCalledWith('Remove 1 key?', 'Values sorted into Wire go back to Not mapped.', expect.objectContaining({ variant: 'danger' }));
+      if (!answer) { expect(api.updateSortingList).not.toHaveBeenCalled(); continue; }
+      expect(api.updateSortingList).toHaveBeenCalledWith('firm_payment_method', { label: 'Payment method', keys: [{ key: 'card', label: 'Card' }, { label: 'Check' }] });
+      expect(doc.getElementById('sv2-mappings-message').textContent).toBe('List saved. 2 values went back to Not mapped because their keys were removed.');
+    }
+  });
+
+  test('Delete list asks first, then deletes and goes back to the first tab', async () => {
+    const { w, doc, api } = await boot({ extraApi: listsApi() });
+    doc.getElementById('sv2-mappings-tabs').dispatchEvent(new w.CustomEvent('tab-change', { detail: { tab: 'firm_payment_method' } }));
+    await settle();
+    click(w, doc.getElementById('sv2-mappings-edit-list'));
+    await settle();
+    click(w, doc.getElementById('sv2-list-delete'));
+    await settle();
+    expect(api.deleteSortingList).toHaveBeenCalledWith('firm_payment_method');
+    expect(doc.getElementById('sv2-mappings-tabs').getAttribute('active')).toBe('matter_service');
+  });
+
+  test('a server without the list routes: the standard tabs and no New list; lists that fail to load: the standard tabs', async () => {
+    const { doc } = await boot();
+    expect(tabIds(doc)).toEqual(['matter_service', 'meeting_type']);
+    expect(doc.getElementById('sv2-mappings-new-list').hidden).toBe(true);
+    const failing = await boot({ extraApi: listsApi({ getSortingLists: jest.fn(() => Promise.reject(new Error('down'))) }) });
+    expect(tabIds(failing.doc)).toEqual(['matter_service', 'meeting_type']);
   });
 });

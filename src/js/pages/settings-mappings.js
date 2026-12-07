@@ -5,17 +5,19 @@
    section, keeps the person's picks until they press Save (one batch PUT),
    and clears a mapping with its own action. Admins edit; others read.
    The section and the "Finish your setup" banner stay hidden while the
-   mappings API is not available (the summary endpoint answers 404). */
+   mappings API is not available (the summary endpoint answers 404).
+   Tabs: LANA's two standard lists, then the firm's own lists (GET
+   /mappings/lists). An admin makes, changes and deletes a firm list in a
+   drawer; LANA's standard lists cannot be changed. */
 
 (function () {
   'use strict';
 
-  var VOCABULARIES = {
-    matter_service: { tab: 'Matter types', noun: ['matter', 'matters'] },
-    meeting_type: { tab: 'Meeting types', noun: ['appointment', 'appointments'] },
-  };
-
   var state = {
+    tabs: [],
+    lists: [],
+    fields: null,
+    editing: null,
     vocabulary: 'matter_service',
     status: 'all',
     rows: {},
@@ -48,8 +50,17 @@
     return Math.round(Number(n) || 0).toLocaleString('en-US');
   }
 
+  function tabFor(id) {
+    return state.tabs.filter(function (tab) { return tab.id === id; })[0] || null;
+  }
+
+  function listFor(name) {
+    return state.lists.filter(function (list) { return list.name === name; })[0] || null;
+  }
+
   function recordsText(row) {
-    var noun = VOCABULARIES[state.vocabulary].noun;
+    var tab = tabFor(state.vocabulary);
+    var noun = tab ? tab.noun : ['record', 'records'];
     var n = Number(row.record_count) || 0;
     return count(n) + ' ' + (n === 1 ? noun[0] : noun[1]);
   }
@@ -73,7 +84,7 @@
       + '</div>'
       + '<span class="sv2-map-count">' + escapeHtml(recordsText(row)) + '</span>'
       + '<div class="sv2-map-pick">'
-      + '<lex-select class="sv2-map-select" data-mapping-key="' + escapeHtml(key) + '" placeholder="Choose a type" searchable'
+      + '<lex-select class="sv2-map-select" data-mapping-key="' + escapeHtml(key) + '" placeholder="' + (tabFor(state.vocabulary) && tabFor(state.vocabulary).firm ? 'Choose a key' : 'Choose a type') + '" searchable'
       + (state.canEdit ? '' : ' disabled') + ' aria-label="' + escapeHtml('Type for ' + row.source_value) + '"></lex-select>'
       + (suggested ? '<span class="sv2-map-suggested">Suggested</span>' : '')
       + '</div>'
@@ -116,6 +127,138 @@
     if (accept) accept.hidden = !state.canEdit;
     var readonly = el('sv2-mappings-readonly');
     if (readonly) readonly.hidden = state.canEdit;
+    var tab = tabFor(state.vocabulary);
+    var create = el('sv2-mappings-new-list');
+    if (create) create.hidden = !state.canEdit || typeof api.createSortingList !== 'function';
+    var edit = el('sv2-mappings-edit-list');
+    if (edit) edit.hidden = !state.canEdit || !(tab && tab.firm);
+  }
+
+  // ── Tabs: the standard lists, then the firm's own ──────────────────
+  function renderTabs() {
+    var tabs = el('sv2-mappings-tabs');
+    if (!tabs) return;
+    tabs.setAttribute('tabs', JSON.stringify(state.tabs.map(function (tab) { return { id: tab.id, label: tab.label }; })));
+    tabs.setAttribute('active', state.vocabulary);
+  }
+
+  async function loadLists() {
+    if (typeof api.getSortingLists !== 'function') { state.tabs = model().listTabs([]); return; }
+    try {
+      var lists = unwrap(await api.getSortingLists());
+      state.lists = Array.isArray(lists) ? lists : [];
+    } catch (err) {
+      // The standard tabs still work without the list of lists.
+      state.lists = [];
+    }
+    state.tabs = model().listTabs(state.lists);
+  }
+
+  function selectTab(id) {
+    state.vocabulary = id;
+    state.edits = {};
+    renderTabs();
+    if (!state.loaded[id]) loadVocabulary(id); else render();
+  }
+
+  // ── A firm's own list: the drawer ──────────────────────────────────
+  function setListError(text) {
+    var node = el('sv2-list-error');
+    if (node) node.textContent = text || '';
+  }
+
+  async function fieldOptions() {
+    if (!state.fields) state.fields = model().fieldOptions(unwrap(await api.getSortableFields()) || []);
+    return state.fields;
+  }
+
+  async function openListDrawer(list) {
+    var drawer = el('sv2-list-drawer');
+    if (!drawer || !state.canEdit) return;
+    state.editing = list || null;
+    setListError('');
+    drawer.setAttribute('heading', list ? 'Edit ' + list.label : 'New sorting list');
+    el('sv2-list-label').value = list ? list.label : '';
+    el('sv2-list-description').value = list ? (list.description || '') : '';
+    el('sv2-list-keys').value = list ? model().keysToText(list.keys) : '';
+    var field = el('sv2-list-field');
+    // The field is fixed once the list exists: its values are what was sorted.
+    field.disabled = !!list;
+    el('sv2-list-danger').hidden = !list;
+    drawer.open = true;
+    try {
+      field.options = list
+        ? [{ value: list.source_field, label: list.source_field }].concat((await fieldOptions()).filter(function (option) { return option.value !== list.source_field; }))
+        : await fieldOptions();
+      field.value = list ? list.source_field : '';
+      if (!list && !state.fields.length) setListError('None of your connected apps sends a field that can be sorted yet.');
+    } catch (err) {
+      setListError('Could not load the fields your apps send. Try again in a moment.');
+    }
+  }
+
+  async function saveList() {
+    var list = state.editing;
+    var label = String(el('sv2-list-label').value || '').trim();
+    var keys = model().keysFromText(el('sv2-list-keys').value, list ? list.keys : []);
+    var description = String(el('sv2-list-description').value || '').trim();
+    var field = el('sv2-list-field').value;
+    if (!label) { setListError('Give the list a name.'); return; }
+    if (!list && !field) { setListError('Choose the values to sort.'); return; }
+    if (!keys.length) { setListError('Type at least one key.'); return; }
+    if (list) {
+      var removed = model().removedKeys(list.keys, keys);
+      if (removed.length && window.Lex && Lex.Modal && typeof Lex.Modal.confirmAsync === 'function') {
+        var ok = await Lex.Modal.confirmAsync('Remove ' + (removed.length === 1 ? '1 key' : removed.length + ' keys') + '?',
+          'Values sorted into ' + removed.join(', ') + ' go back to Not mapped.', { variant: 'danger', confirmText: 'Remove' });
+        if (!ok) return;
+      }
+    }
+    setListError('');
+    var body = { label: label, keys: keys };
+    if (description) body.description = description;
+    try {
+      var saved = unwrap(list
+        ? await api.updateSortingList(list.name, body)
+        : await api.createSortingList(Object.assign({ source_field: field }, body)));
+      el('sv2-list-drawer').open = false;
+      await afterListChange(saved && saved.name ? saved.name : (list ? list.name : state.vocabulary));
+      setMessage(model().listSavedMessage(saved));
+    } catch (err) {
+      setListError(listErrorText(err));
+    }
+  }
+
+  async function deleteList() {
+    var list = state.editing;
+    if (!list || !window.Lex || !Lex.Modal || typeof Lex.Modal.confirmAsync !== 'function') return;
+    var ok = await Lex.Modal.confirmAsync('Delete ' + list.label + '?',
+      'The list and every value sorted into it are removed. Reports grouped by it stop working. This cannot be undone.',
+      { variant: 'danger', confirmText: 'Delete' });
+    if (!ok) return;
+    try {
+      await api.deleteSortingList(list.name);
+      el('sv2-list-drawer').open = false;
+      delete state.loaded[list.name];
+      await afterListChange('matter_service');
+      setMessage(list.label + ' deleted.');
+    } catch (err) {
+      setListError(listErrorText(err));
+    }
+  }
+
+  function listErrorText(err) {
+    var data = (err && err.data) || {};
+    var text = err && (err.message || data.message || (data.error && data.error.message));
+    return text && (err.status === 400 || (err.response && err.response.status === 400)) ? text : 'Could not save the list. Try again in a moment.';
+  }
+
+  async function afterListChange(nextTab) {
+    await loadLists();
+    state.loaded = {};
+    state.edits = {};
+    selectTab(tabFor(nextTab) ? nextTab : 'matter_service');
+    refreshBanner();
   }
 
   function setMessage(text) {
@@ -181,15 +324,19 @@
     if (!panel) return;
     var tabs = el('sv2-mappings-tabs');
     if (tabs) {
-      tabs.setAttribute('tabs', JSON.stringify(Object.keys(VOCABULARIES).map(function (id) { return { id: id, label: VOCABULARIES[id].tab }; })));
+      renderTabs();
       tabs.addEventListener('tab-change', function (event) {
         var next = event.detail && event.detail.tab;
-        if (!next || !VOCABULARIES[next] || next === state.vocabulary) return;
-        state.vocabulary = next;
-        state.edits = {};
+        if (!next || !tabFor(next) || next === state.vocabulary) return;
         setMessage('');
-        if (!state.loaded[next]) loadVocabulary(next); else render();
+        selectTab(next);
       });
+    }
+    var drawer = el('sv2-list-drawer');
+    if (drawer) {
+      drawer.addEventListener('lex-confirm', function () { saveList(); });
+      var remove = el('sv2-list-delete');
+      if (remove) remove.addEventListener('click', function () { deleteList(); });
     }
     var status = el('sv2-mappings-status');
     if (status) {
@@ -216,6 +363,8 @@
         return;
       }
       if (event.target.closest('#sv2-mappings-save')) { save(); return; }
+      if (event.target.closest('#sv2-mappings-new-list')) { openListDrawer(null); return; }
+      if (event.target.closest('#sv2-mappings-edit-list')) { openListDrawer(listFor(state.vocabulary)); return; }
       var clear = event.target.closest('[data-mapping-clear]');
       if (clear) clearMapping(clear.getAttribute('data-mapping-clear'));
     });
@@ -251,6 +400,7 @@
       var node = el(id);
       if (node && node.classList) node.classList.remove('sv2-hidden');
     });
+    await loadLists();
     bind();
     loadVocabulary(state.vocabulary);
   }

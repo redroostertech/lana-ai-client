@@ -4242,6 +4242,31 @@ class ApiClient {
     return this.request('DELETE', '/api/v1/mappings/' + encodeURIComponent(vocabulary) + '/' + encodeURIComponent(id));
   }
 
+  // GET /api/v1/mappings/lists -> [{ name, label, description, source_field, firm, keys }]
+  async getSortingLists() {
+    return this.get('/api/v1/mappings/lists');
+  }
+
+  // GET /api/v1/mappings/fields -> [{ field, labels, role, sources: [{ connector, connector_label, entity }], lists }]
+  async getSortableFields() {
+    return this.get('/api/v1/mappings/fields');
+  }
+
+  // POST /api/v1/mappings/lists { label, description?, source_field, keys: [{ key?, label }] } -> the list
+  async createSortingList(body) {
+    return this.request('POST', '/api/v1/mappings/lists', body);
+  }
+
+  // PUT /api/v1/mappings/lists/:name { label, description?, keys } -> the list plus mappings_removed
+  async updateSortingList(name, body) {
+    return this.request('PUT', '/api/v1/mappings/lists/' + encodeURIComponent(name), body);
+  }
+
+  // DELETE /api/v1/mappings/lists/:name -> { deleted, name, mappings_removed }
+  async deleteSortingList(name) {
+    return this.request('DELETE', '/api/v1/mappings/lists/' + encodeURIComponent(name));
+  }
+
   async getMetricDetail(metricKey, params = {}, options = {}) {
     let url = '/api/v1/modules/metric-detail/' + encodeURIComponent(metricKey);
     const queryParts = [];

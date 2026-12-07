@@ -141,3 +141,29 @@
     justify-content: flex-start;
   }
 }
+
+/* A firm's own sorting list: the drawer form (settings-mappings.js). */
+.sv2-list-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sv2-list-error {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--lex-color-danger);
+}
+
+.sv2-list-error:empty {
+  display: none;
+}
+
+.sv2-list-danger {
+  padding-top: 1rem;
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.sv2-list-danger[hidden] {
+  display: none;
+}
