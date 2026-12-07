@@ -218,3 +218,13 @@ describe('firm sorting lists', () => {
     expect(tabIds(failing.doc)).toEqual(['matter_service', 'meeting_type']);
   });
 });
+
+test('Settings loads every Lex component the Mappings section uses (the list drawer was once never defined)', () => {
+  const html = read('settings-v2.html');
+  const panel = html.slice(html.indexOf('<div class="sv2-panel sv2-hidden" id="sv2-panel-mappings"'), html.indexOf('<!-- /sv2-panel-mappings -->'));
+  const used = [...new Set(panel.match(/<lex-[a-z-]+/g).map((tag) => tag.slice(1)))];
+  const missing = used.filter((tag) => !fs.readdirSync(path.join(SRC, 'js/lex/components'), { recursive: true })
+    .some((file) => path.basename(String(file)) === `${tag}.js` && html.includes(`js/lex/components/${String(file).split(path.sep).join('/')}`)));
+  expect(used).toEqual(expect.arrayContaining(['lex-drawer', 'lex-textarea', 'lex-select']));
+  expect(missing).toEqual([]);
+});

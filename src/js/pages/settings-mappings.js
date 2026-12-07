@@ -187,9 +187,11 @@
     el('sv2-list-danger').hidden = !list;
     drawer.open = true;
     try {
-      field.options = list
-        ? [{ value: list.source_field, label: list.source_field }].concat((await fieldOptions()).filter(function (option) { return option.value !== list.source_field; }))
-        : await fieldOptions();
+      var options = await fieldOptions();
+      // A list's field no app sends any more still shows, by its name.
+      field.options = list && !options.some(function (option) { return option.value === list.source_field; })
+        ? [{ value: list.source_field, label: list.source_field }].concat(options)
+        : options;
       field.value = list ? list.source_field : '';
       if (!list && !state.fields.length) setListError('None of your connected apps sends a field that can be sorted yet.');
     } catch (err) {
