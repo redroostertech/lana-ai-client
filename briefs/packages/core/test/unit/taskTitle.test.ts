@@ -17,6 +17,7 @@ describe("taskTitle (2026-12-07 demo: narration filed as the task)", () => {
     // Notes are written before the speakers are named: a name the model heard.
     ["Jordan agreed to send the beneficiary forms by Friday", "Send the beneficiary forms by Friday"],
     ["Taylor Ellis said she will bring the current deed", "Bring the current deed"],
+    ["The clients confirmed ownership of the Maple Ridge Drive home and agreed to move it into the trust via a new deed", "Move it into the trust via a new deed"],
   ])("%s", (narration, task) => {
     expect(taskTitle(narration, speakers)).toBe(task);
   });
