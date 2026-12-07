@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { namesForLabels, ownerHint, taskTitle } from "../../src/summarizer/labelNames.js";
+import { copiesTranscript, namesForLabels, ownerHint, taskTitle } from "../../src/summarizer/labelNames.js";
 
 const speakers = [{ id: "S1", name: "Avery Whitfield" }, { id: "S2" }];
 
@@ -45,5 +45,18 @@ describe("ownerHint", () => {
     expect(ownerHint("Jordan Ellis")).toBe("Jordan Ellis");
     expect(ownerHint("Send the current 401k beneficiary forms by Friday")).toBeUndefined();
     expect(ownerHint(undefined)).toBeUndefined();
+  });
+});
+
+describe("copiesTranscript (2026-12-07 demo finding #15)", () => {
+  const line = "We have my sister Casey Ellis in Fisher's. If she can't do it, Taylor's brother Chris Avery.";
+  it("finds a key point that repeats its line", () => {
+    expect(copiesTranscript("We have my sister Casey Ellis in Fisher's. If she can't do it, Taylor's brother Chris Avery.", [line])).toBe(true);
+    expect(copiesTranscript("You own the home on Maple Ridge Drive in Carmel, is that correct? Yes, we bought it in 2018.", ["You own the home on Maple Ridge Drive in Carmel, is that correct?", "Yes, we bought it in 2018."])).toBe(true);
+  });
+  it("keeps a summary of the line", () => {
+    expect(copiesTranscript("The guardians are Casey Ellis, then Chris Avery as the backup.", [line])).toBe(false);
+    expect(copiesTranscript("Anything", [])).toBe(false);
+    expect(copiesTranscript("The retainer is 2,500 dollars.", ["The retainer is 2,500 dollars."])).toBe(false);
   });
 });
