@@ -966,12 +966,15 @@
   }
 
   // One detail line: a label (a link to that metric's records when it is
-  // a metric) and its value. valueHtml is already escaped.
+  // a metric) and its value. valueHtml is already escaped. A value that is a
+  // sentence rather than a number sits under its label and wraps.
+  var DETAIL_LINE_TEXT_LENGTH = 40;
   function detailLine(label, valueHtml, key) {
     var labelHtml = key
       ? '<button type="button" class="dash-lines__label" data-metric-detail-link="' + escapeHtml(recordsHref(key)) + '" title="See the records">' + escapeHtml(label) + '</button>'
       : '<span class="dash-lines__label">' + escapeHtml(label) + '</span>';
-    return '<li class="dash-lines__item">' + labelHtml + '<span class="dash-lines__value">' + valueHtml + '</span></li>';
+    var isText = String(valueHtml || '').replace(/<[^>]*>/g, '').length > DETAIL_LINE_TEXT_LENGTH;
+    return '<li class="dash-lines__item' + (isText ? ' dash-lines__item--text' : '') + '">' + labelHtml + '<span class="dash-lines__value">' + valueHtml + '</span></li>';
   }
 
   // metadata.second_line (for example a cohort rate): a muted line under the value.

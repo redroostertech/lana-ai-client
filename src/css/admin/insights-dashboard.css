@@ -2562,10 +2562,28 @@ button.dash-lines__label:hover,
 }
 
 .dash-lines__value {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--lex-text-primary);
+}
+
+/* A value that is a sentence: it goes under its label and wraps. */
+.dash-lines__item--text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.125rem;
+}
+
+.dash-lines__item--text .dash-lines__value {
+  overflow-wrap: normal;
+  text-align: left;
+  font-weight: 400;
+  font-variant-numeric: normal;
+  line-height: 1.45;
 }
 
 /* A metric that is waiting, inside a card that still shows the others. */
