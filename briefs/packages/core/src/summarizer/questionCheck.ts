@@ -139,6 +139,15 @@ export function planQuestionCheck(drafts: readonly DraftPoint[], transcript: rea
 }
 
 /**
+ * The answer as a key point: a leading reply word ("Yes, the clients ...") is dropped and the
+ * sentence starts with a capital (2026-12-07 demo finding #16). "No" stays: it carries meaning.
+ */
+export function statedAnswer(answer: string): string {
+  const stated = answer.trim().replace(/^(?:yes|yeah|yep|correct|right)\b[,.!:;]?\s+/iu, "");
+  return stated.charAt(0).toUpperCase() + stated.slice(1);
+}
+
+/**
  * Swift `OpenQuestionCheck.apply`: each answered question becomes a key point stating the
  * answer, cited to the lines that gave it (only lines that exist and come after the question).
  */
@@ -148,7 +157,7 @@ export function applyQuestionCheck(resolutions: readonly QuestionResolution[], p
   for (const resolution of resolutions) {
     const group = plan.drafts[resolution.question];
     if (group === undefined) continue;
-    const answer = resolution.answer.trim();
+    const answer = statedAnswer(resolution.answer);
     if (answer === "" || replaced.has(group[0]!)) continue;
     const segments = plan.request.lines.segments;
     const lines = verifiedLines(answer, resolution.lines, segments);
