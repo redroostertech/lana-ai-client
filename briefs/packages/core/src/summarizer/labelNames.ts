@@ -50,7 +50,9 @@ export function taskTitle(title: string, speakers: readonly Speaker[] = []): str
     `^\\p{Lu}[\\p{L}'.-]*(?:\\s+\\p{Lu}[\\p{L}'.-]*){0,2}\\s+(?:${REPORTING})(?:\\s+that)?\\s+(?:(?:they|he|she|I|we)\\s+)?(?:${WILL})\\s+(\\p{Ll}.*)$`,
     "u",
   );
-  const match = narration.exec(title.trim()) ?? heard.exec(title.trim());
+  // "The clients confirmed they own the home and agreed to move it into the trust": the promise after "and".
+  const joined = new RegExp(`^(?:${subject})\\s+(?:${REPORTING})\\b.*?\\s+and\\s+(?:agreed|promised|committed|offered)\\s+to\\s+(\\p{Ll}.*)$`, "u");
+  const match = narration.exec(title.trim()) ?? heard.exec(title.trim()) ?? joined.exec(title.trim());
   if (match === null) return title;
   const task = match[1]!.replace(/[.\s]+$/u, "");
   if (task.split(/\s+/u).length < 2) return title;
