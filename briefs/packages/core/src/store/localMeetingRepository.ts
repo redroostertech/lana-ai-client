@@ -50,6 +50,31 @@ export class LocalMeetingRepository {
     });
   }
 
+  /**
+   * Deletes a meeting recorded on this computer for good: the record, its audio, actions, Ask
+   * threads, hand-made actions and every per-meeting setting. Only a meeting never sent to a
+   * phone ("sent" otherwise, nothing changes), so no other device holds a copy. The audit log
+   * keeps one line that it was deleted. `alsoForget` runs in the same transaction (the store
+   * passes Find more and clip drafts).
+   */
+  delete(id: LanaId, alsoForget: (id: LanaId) => void = () => undefined): "deleted" | "sent" {
+    const { db, files } = this.ctx;
+    if (!this.isLocal(id)) throw StoreError.notFound(id);
+    if (this.shared.wasSent(id)) return "sent";
+    const parts = db.all("SELECT idx FROM meeting_audio WHERE meeting_id = ?", id).map((row) => Number(row["idx"]));
+    db.write(() => {
+      db.run("DELETE FROM manual_action WHERE meeting_id = ?", id);
+      this.shared.forgetMeeting(id);
+      alsoForget(id);
+      // meeting_audio, intent (and its events) and ask_thread go with it (ON DELETE CASCADE).
+      db.run("DELETE FROM meeting WHERE id = ?", id);
+      appendAuditRecord(db, AUDIT_EVENTS.meetingDeleted, id, { audio_parts: String(parts.length) }, this.ctx.now());
+    });
+    // Files after the commit: a leftover file is sealed and unreachable, never a dangling row.
+    for (const index of parts) files.remove(files.audioPath(id, index));
+    return "deleted";
+  }
+
   /** Whether `id` was recorded on this computer. */
   isLocal(id: string): boolean {
     const row = this.ctx.db.get("SELECT origin FROM meeting WHERE id = ?", id);

@@ -106,6 +106,19 @@ export class RecordsService implements RecordsApi {
     return this.edit(meetingID, (record) => ({ ...record, title: trimmed }));
   }
 
+  async deleteMeeting(meetingID: string): Promise<Result<null>> {
+    const outcome = await this.run(meetingID, (id) => {
+      if (!this.gateway.store.local.isLocal(id)) throw StoreError.notFound(id);
+      return { id, result: this.gateway.store.deleteLocalMeeting(id) };
+    });
+    if (!outcome.ok) return outcome;
+    if (outcome.value.result === "sent") {
+      return { ok: false, error: { code: "sent", message: "This meeting went to a phone, so it can't be deleted here." } };
+    }
+    this.changed(outcome.value.id, "records.deleted");
+    return { ok: true, value: null };
+  }
+
   async renameSpeaker(meetingID: string, speakerID: string, name: string): Promise<Result<null>> {
     const trimmed = String(name).trim().slice(0, MAX_TITLE);
     return this.edit(meetingID, (record) => ({

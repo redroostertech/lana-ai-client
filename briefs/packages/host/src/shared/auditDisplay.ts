@@ -198,6 +198,8 @@ function sentence(facts: AuditFacts, names: AuditNames): string {
       return `Recorded ${meeting(subject)} on this computer`;
     case "meeting.notes_written":
       return `Wrote the notes for ${meeting(subject)}`;
+    case "meeting.deleted":
+      return "Deleted a meeting recorded on this computer";
     case "meeting.queued":
       return `${meeting(subject, true)} queued to send to ${device(phone)}`;
     case "record.update_sent":

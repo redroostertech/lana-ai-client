@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stampRecord } from "@lana/core/intent";
 import { issueReceipt, type OpenedBundle, type RecordDecline, type RecordUpdate } from "@lana/core/handoff";
 import { makeLanaId } from "@lana/core/ids";
+import { localMeetingRecord } from "@lana/core/recording";
 import type { LanaEvent } from "../src/shared/api.js";
 import { RecordsService } from "../src/main/gateway/recordsService.js";
 import { MeetingsBridge } from "../src/main/gateway/meetingsBridge.js";
@@ -127,5 +128,33 @@ describe("clips and notes through the shared record", () => {
     const record = rig.store.shared.current(id);
     expect(record.userNotes[0]?.anchor).toBe(clip.value.start);
     expect(record.sync?.clock["note/note-1"]).toEqual({ phone: 0, desktop: 1 });
+  });
+});
+
+describe("deleting a meeting (2026-12-07 demo finding #10)", () => {
+  const local = () => {
+    const record = localMeetingRecord({
+      id: makeLanaId("meeting", new Date()), title: "Test import", startedAt: new Date(), durationSeconds: 10,
+      consent: { method: "verbal_announced", confirmedBy: [], confirmedAt: new Date() }, userNotes: [], appVersion: "0.1.0",
+      speakers: [{ id: "S1" }], transcript: [{ speaker: "S1", start: 0, end: 2, text: "Testing." }],
+    });
+    rig.store.local.insert(record, [{ name: "audio/seg-0000.m4a", data: new Uint8Array([1, 2, 3]) }]);
+    return record.id;
+  };
+
+  it("deletes a meeting recorded here and says the meeting changed", async () => {
+    const id = local();
+    expect(await service.deleteMeeting(id)).toEqual({ ok: true, value: null });
+    expect(rig.store.local.isLocal(id)).toBe(false);
+    expect(events).toEqual([{ type: "meetingChanged", meetingID: id }]);
+  });
+
+  it("refuses a meeting from a phone, and one sent to a phone", async () => {
+    expect((await service.deleteMeeting(opened.meeting.id)).ok).toBe(false);
+    const id = local();
+    rig.store.shared.queueForPhone(id, phone.publicKeys.deviceID);
+    const refused = await service.deleteMeeting(id);
+    expect(refused.ok === false && refused.error.code).toBe("sent");
+    expect(rig.store.local.isLocal(id)).toBe(true);
   });
 });
