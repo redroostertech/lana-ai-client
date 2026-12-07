@@ -9,7 +9,7 @@ import { INTENT_LIMITS } from "../intent/validator.js";
 import { graphemes } from "../text/graphemes.js";
 import { resolveDueText } from "./dueDates.js";
 import { checkDueYear, checkYears } from "./yearCheck.js";
-import { namesForLabels, taskTitle } from "./labelNames.js";
+import { namesForLabels, ownerHint, taskTitle } from "./labelNames.js";
 import { groundQuotes } from "./evidenceGrounder.js";
 import { verifiedLines } from "./lineMatcher.js";
 import { quoteOf, type ChunkExtraction, type ChunkPhrasing, type ChunkRequest, type ExtractedPoint, type QuotedCandidate } from "./notesFormat.js";
@@ -167,7 +167,7 @@ export class MeetingSummarizer {
         // Speaker labels become names in what LANA writes, owner included (Amendment 9).
         const named = (value: string | undefined) => (value === undefined ? undefined : namesForLabels(value, options.speakers));
         const candidate = {
-          ...finished, title: namesForLabels(taskTitle(title, options.speakers), options.speakers), body: named(finished.body) ?? finished.body, assigneeHint: named(finished.assigneeHint),
+          ...finished, title: namesForLabels(taskTitle(title, options.speakers), options.speakers), body: named(finished.body) ?? finished.body, assigneeHint: named(ownerHint(finished.assigneeHint)),
           ...(finished.dueDate === undefined ? {} : { dueDate: checkDueYear(finished.dueDate, quotes, start) }),
         };
         const grounding = groundQuotes(candidate.evidence, chunk.segments, options.speakers);
