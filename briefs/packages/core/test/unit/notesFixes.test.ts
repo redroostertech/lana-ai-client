@@ -712,3 +712,12 @@ describe("an answer that is the reply pasted in (2026-12-07 demo finding #15)", 
     expect(applyQuestionCheck([{ question: 0, answer: reply, lines: [1] }], plan, [question])).toEqual([]);
   });
 });
+
+describe("an answer that opens with a reply word (2026-12-07 demo finding #16)", () => {
+  it("drops Yes and keeps No", async () => {
+    const { statedAnswer } = await import("../../src/summarizer/questionCheck.js");
+    expect(statedAnswer(" Yes, the clients discussed naming Casey Ellis as guardian.")).toBe("The clients discussed naming Casey Ellis as guardian.");
+    expect(statedAnswer("No, the clients have not picked a trustee.")).toBe("No, the clients have not picked a trustee.");
+    expect(statedAnswer("Yesterday the clients signed.")).toBe("Yesterday the clients signed.");
+  });
+});
