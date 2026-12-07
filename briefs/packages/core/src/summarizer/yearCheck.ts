@@ -49,3 +49,24 @@ export function checkDueYear(dueDate: string, cited: string, meetingStart: Date)
   const year = nearestYear(Number(match[2]) - 1, Number(match[3]), meetingStart);
   return `${year}-${match[2]}-${match[3]}`;
 }
+
+const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/gu;
+
+/**
+ * A task's detail checked like its title (2026-12-07 demo finding #19): an ISO date's unsaid year
+ * becomes the nearest one, a detail that is only a date moves to an empty due date, and a detail
+ * holding some other year nobody said is cleared. Swift `YearCheck.checkBody`.
+ */
+export function checkBody(body: string, dueDate: string | undefined, cited: string, meetingStart: Date): { body: string; dueDate?: string } {
+  const years: string[] = [];
+  const dated = body.replace(ISO_DATE, (whole) => {
+    const fixed = checkDueYear(whole, cited, meetingStart);
+    years.push(fixed.slice(0, 4));
+    return fixed;
+  });
+  const due = dueDate === undefined ? undefined : checkDueYear(dueDate, cited, meetingStart);
+  const only = dated.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/u.test(only)) return { body: "", dueDate: due ?? only };
+  const checked = checkYears(dated, [cited, ...years].join(" "), meetingStart) ?? "";
+  return due === undefined ? { body: checked } : { body: checked, dueDate: due };
+}

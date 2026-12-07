@@ -8,7 +8,7 @@ import type { SourceSpan } from "../intent/keyPoint.js";
 import { INTENT_LIMITS } from "../intent/validator.js";
 import { graphemes } from "../text/graphemes.js";
 import { resolveDueText } from "./dueDates.js";
-import { checkDueYear, checkYears } from "./yearCheck.js";
+import { checkBody, checkYears } from "./yearCheck.js";
 import { copiesTranscript, namesForLabels, ownerHint, taskTitle } from "./labelNames.js";
 import { groundQuotes } from "./evidenceGrounder.js";
 import { verifiedLines } from "./lineMatcher.js";
@@ -170,9 +170,11 @@ export class MeetingSummarizer {
         }
         // Speaker labels become names in what LANA writes, owner included (Amendment 9).
         const named = (value: string | undefined) => (value === undefined ? undefined : namesForLabels(value, options.speakers));
+        const checked = checkBody(finished.body, finished.dueDate, quotes, start);
+        const { dueDate: _unchecked, ...rest } = finished;
         const candidate = {
-          ...finished, title: namesForLabels(taskTitle(title, options.speakers), options.speakers), body: named(finished.body) ?? finished.body, assigneeHint: named(ownerHint(finished.assigneeHint)),
-          ...(finished.dueDate === undefined ? {} : { dueDate: checkDueYear(finished.dueDate, quotes, start) }),
+          ...rest, title: namesForLabels(taskTitle(title, options.speakers), options.speakers), body: named(checked.body) ?? checked.body, assigneeHint: named(ownerHint(finished.assigneeHint)),
+          ...(checked.dueDate === undefined ? {} : { dueDate: checked.dueDate }),
         };
         const grounding = groundQuotes(candidate.evidence, chunk.segments, options.speakers);
         const result = assembleIntent(candidate, grounding, options.meetingID, options.now, options.intentID?.() ?? makeLanaId("intent", options.now));

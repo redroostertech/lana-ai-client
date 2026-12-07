@@ -721,3 +721,20 @@ describe("an answer that opens with a reply word (2026-12-07 demo finding #16)",
     expect(statedAnswer("Yesterday the clients signed.")).toBe("Yesterday the clients signed.");
   });
 });
+
+describe("a task detail checked like its title (2026-12-07 demo finding #19)", () => {
+  const start = new Date("2026-12-07T15:00:00Z");
+  const said = "And let's book the signing for Monday, December 14th, at 10 in the morning.";
+  it("moves a date-only detail to the due date in the right year", async () => {
+    const { checkBody } = await import("../../src/summarizer/yearCheck.js");
+    expect(checkBody("2024-12-14", undefined, said, start)).toEqual({ body: "", dueDate: "2026-12-14" });
+    expect(checkBody(" 2024-12-14 ", "2024-12-14", said, start)).toEqual({ body: "", dueDate: "2026-12-14" });
+  });
+  it("fixes years inside a detail and clears one with a year nobody said", async () => {
+    const { checkBody } = await import("../../src/summarizer/yearCheck.js");
+    expect(checkBody("Book it for 2024-12-14 at 10 AM.", undefined, said, start)).toEqual({ body: "Book it for 2026-12-14 at 10 AM." });
+    expect(checkBody("Signing on December 14, 2024.", undefined, said, start)).toEqual({ body: "Signing on December 14, 2026." });
+    expect(checkBody("Follow the 2019 rule.", undefined, said, start)).toEqual({ body: "" });
+    expect(checkBody("Send the forms by Friday", "2026-12-11", said, start)).toEqual({ body: "Send the forms by Friday", dueDate: "2026-12-11" });
+  });
+});
