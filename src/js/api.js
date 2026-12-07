@@ -4243,8 +4243,9 @@ class ApiClient {
   }
 
   // GET /api/v1/mappings/lists -> [{ name, label, description, source_field, firm, keys }]
+  // A server without the list routes answers 404: the screen keeps its standard tabs.
   async getSortingLists() {
-    return this.get('/api/v1/mappings/lists');
+    return this.get('/api/v1/mappings/lists', { quietStatuses: [404] });
   }
 
   // GET /api/v1/mappings/fields -> [{ field, labels, role, sources: [{ connector, connector_label, entity }], lists }]

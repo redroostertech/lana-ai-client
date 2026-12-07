@@ -164,7 +164,9 @@ describe('firm sorting lists', () => {
   });
 
   test('New list: name, field and keys one per line become one POST; then its tab opens', async () => {
-    const { w, doc, api } = await boot({ extraApi: listsApi() });
+    const after = [{ name: 'matter_service', label: 'Matter type', firm: false }, OWN, { ...OWN, name: 'firm_vendor', label: 'Vendor' }];
+    const lists = jest.fn().mockResolvedValueOnce({ data: [OWN] }).mockResolvedValue({ data: after });
+    const { w, doc, api } = await boot({ extraApi: listsApi({ getSortingLists: lists }) });
     click(w, doc.getElementById('sv2-mappings-new-list'));
     await settle();
     expect(doc.getElementById('sv2-list-drawer').open).toBe(true);
@@ -179,6 +181,7 @@ describe('firm sorting lists', () => {
     await settle();
     expect(api.createSortingList).toHaveBeenCalledWith({ source_field: 'payment_method', label: 'Vendor', keys: [{ label: 'Card' }, { label: 'Check' }] });
     expect(doc.getElementById('sv2-list-drawer').open).toBe(false);
+    expect(doc.getElementById('sv2-mappings-tabs').getAttribute('active')).toBe('firm_vendor');
   });
 
   test('Edit list: removing a key asks first; a no keeps everything; a yes sends the kept keys with their keys', async () => {
@@ -200,16 +203,62 @@ describe('firm sorting lists', () => {
     }
   });
 
-  test('Delete list asks first, then deletes and goes back to the first tab', async () => {
-    const { w, doc, api } = await boot({ extraApi: listsApi() });
+  const openEdit = async (w, doc) => {
     doc.getElementById('sv2-mappings-tabs').dispatchEvent(new w.CustomEvent('tab-change', { detail: { tab: 'firm_payment_method' } }));
     await settle();
     click(w, doc.getElementById('sv2-mappings-edit-list'));
     await settle();
-    click(w, doc.getElementById('sv2-list-delete'));
+  };
+
+  test('Delete list asks first: a no deletes nothing; a yes deletes and goes back to the first tab', async () => {
+    for (const answer of [false, true]) {
+      const { w, doc, api } = await boot({ extraApi: listsApi(), confirm: answer });
+      await openEdit(w, doc);
+      click(w, doc.getElementById('sv2-list-delete'));
+      await settle();
+      expect(w.Lex.Modal.confirmAsync).toHaveBeenCalledWith('Delete Payment method?', expect.any(String), expect.objectContaining({ variant: 'danger' }));
+      if (!answer) { expect(api.deleteSortingList).not.toHaveBeenCalled(); continue; }
+      expect(api.deleteSortingList).toHaveBeenCalledWith('firm_payment_method');
+      expect(doc.getElementById('sv2-mappings-tabs').getAttribute('active')).toBe('matter_service');
+    }
+  });
+
+  test('Save pressed twice sends one request', async () => {
+    let finish;
+    const create = jest.fn(() => new Promise((resolve) => { finish = resolve; }));
+    const { w, doc } = await boot({ extraApi: listsApi({ createSortingList: create }) });
+    click(w, doc.getElementById('sv2-mappings-new-list'));
     await settle();
-    expect(api.deleteSortingList).toHaveBeenCalledWith('firm_payment_method');
-    expect(doc.getElementById('sv2-mappings-tabs').getAttribute('active')).toBe('matter_service');
+    doc.getElementById('sv2-list-label').value = 'Vendor';
+    doc.getElementById('sv2-list-field').value = 'payment_method';
+    doc.getElementById('sv2-list-keys').value = 'Card';
+    doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
+    doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+    finish({ data: { ...OWN, name: 'firm_vendor' } });
+    await settle();
+  });
+
+  test('errors: the server\'s words for a refused request, try again for anything else, and a list deleted elsewhere closes', async () => {
+    const fail = (status, message) => jest.fn(() => Promise.reject(Object.assign(new Error(message), { status })));
+    for (const [status, message, shown] of [
+      [400, 'A list with this name already exists. Pick a different name.', 'A list with this name already exists. Pick a different name.'],
+      [403, 'You do not have permission to change sorting lists.', 'You do not have permission to change sorting lists.'],
+      [500, 'boom', 'Could not save the list. Try again in a moment.'],
+    ]) {
+      const { w, doc } = await boot({ extraApi: listsApi({ updateSortingList: fail(status, message) }) });
+      await openEdit(w, doc);
+      doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
+      await settle();
+      expect([status, doc.getElementById('sv2-list-error').textContent]).toEqual([status, shown]);
+    }
+    const gone = await boot({ extraApi: listsApi({ deleteSortingList: fail(404, 'Sorting list firm_payment_method') }) });
+    await openEdit(gone.w, gone.doc);
+    click(gone.w, gone.doc.getElementById('sv2-list-delete'));
+    await settle();
+    expect([gone.doc.getElementById('sv2-list-drawer').open, gone.doc.getElementById('sv2-mappings-message').textContent])
+      .toEqual([false, 'That list was already deleted.']);
   });
 
   test('a server without the list routes: the standard tabs and no New list; lists that fail to load: the standard tabs', async () => {

@@ -18,6 +18,8 @@
     lists: [],
     fields: null,
     editing: null,
+    listBusy: false,
+    fieldsPending: null,
     vocabulary: 'matter_service',
     status: 'all',
     rows: {},
@@ -168,9 +170,15 @@
     if (node) node.textContent = text || '';
   }
 
-  async function fieldOptions() {
-    if (!state.fields) state.fields = model().fieldOptions(unwrap(await api.getSortableFields()) || []);
-    return state.fields;
+  // One request, shared by every open of the drawer.
+  function fieldOptions() {
+    if (!state.fieldsPending) {
+      state.fieldsPending = api.getSortableFields().then(function (response) {
+        state.fields = model().fieldOptions(unwrap(response) || []);
+        return state.fields;
+      }, function (err) { state.fieldsPending = null; throw err; });
+    }
+    return state.fieldsPending;
   }
 
   async function openListDrawer(list) {
@@ -186,8 +194,11 @@
     field.disabled = !!list;
     el('sv2-list-danger').hidden = !list;
     drawer.open = true;
+    var mine = state.editing;
     try {
       var options = await fieldOptions();
+      // Closed, or opened for another list, while the fields loaded.
+      if (state.editing !== mine || !drawer.open) return;
       // A list's field no app sends any more still shows, by its name.
       field.options = list && !options.some(function (option) { return option.value === list.source_field; })
         ? [{ value: list.source_field, label: list.source_field }].concat(options)
@@ -200,18 +211,27 @@
   }
 
   async function saveList() {
+    if (state.listBusy) return;
     var list = state.editing;
     var label = String(el('sv2-list-label').value || '').trim();
     var keys = model().keysFromText(el('sv2-list-keys').value, list ? list.keys : []);
     var field = el('sv2-list-field').value;
-    if (!label) { setListError('Give the list a name.'); return; }
-    if (!list && !field) { setListError('Choose what to sort.'); return; }
-    if (!keys.length) { setListError('Type at least one group.'); return; }
+    var problem = model().listFormProblem({ label: label, keys: keys, field: field, isNew: !list });
+    if (problem) { setListError(problem); return; }
+    state.listBusy = true;
+    try {
+      await sendList(list, label, keys, field);
+    } finally {
+      state.listBusy = false;
+    }
+  }
+
+  async function sendList(list, label, keys, field) {
     if (list) {
       var removed = model().removedKeys(list.keys, keys);
       if (removed.length && window.Lex && Lex.Modal && typeof Lex.Modal.confirmAsync === 'function') {
         var ok = await Lex.Modal.confirmAsync('Remove ' + (removed.length === 1 ? '1 group' : removed.length + ' groups') + '?',
-          'Values sorted into ' + removed.join(', ') + ' go back to Not mapped.', { variant: 'danger', confirmText: 'Remove' });
+          'Values sorted into ' + model().namesText(removed) + ' go back to Not mapped.', { variant: 'danger', confirmText: 'Remove' });
         if (!ok) return;
       }
     }
@@ -227,13 +247,22 @@
       await afterListChange(saved && saved.name ? saved.name : (list ? list.name : state.vocabulary));
       setMessage(model().listSavedMessage(saved));
     } catch (err) {
-      setListError(listErrorText(err));
+      await listFailed(err, 'save');
     }
   }
 
   async function deleteList() {
     var list = state.editing;
-    if (!list || !window.Lex || !Lex.Modal || typeof Lex.Modal.confirmAsync !== 'function') return;
+    if (state.listBusy || !list || !window.Lex || !Lex.Modal || typeof Lex.Modal.confirmAsync !== 'function') return;
+    state.listBusy = true;
+    try {
+      await removeList(list);
+    } finally {
+      state.listBusy = false;
+    }
+  }
+
+  async function removeList(list) {
     var ok = await Lex.Modal.confirmAsync('Delete ' + list.label + '?',
       'The list and every value sorted into it are removed. Reports grouped by it stop working. This cannot be undone.',
       { variant: 'danger', confirmText: 'Delete' });
@@ -245,14 +274,22 @@
       await afterListChange('matter_service');
       setMessage(list.label + ' deleted.');
     } catch (err) {
-      setListError(listErrorText(err));
+      await listFailed(err, 'delete');
     }
   }
 
-  function listErrorText(err) {
-    var data = (err && err.data) || {};
-    var text = err && (err.message || data.message || (data.error && data.error.message));
-    return text && (err.status === 400 || (err.response && err.response.status === 400)) ? text : 'Could not save the list. Try again in a moment.';
+  // A list deleted elsewhere: close and show the lists as they are. A request
+  // the server refused (400, 403): its own words. Anything else: try again.
+  async function listFailed(err, verb) {
+    var status = err && (err.status || (err.response && err.response.status));
+    if (status === 404) {
+      el('sv2-list-drawer').open = false;
+      await afterListChange('matter_service');
+      setMessage('That list was already deleted.');
+      return;
+    }
+    var text = err && err.message;
+    setListError((status === 400 || status === 403) && text ? text : 'Could not ' + verb + ' the list. Try again in a moment.');
   }
 
   async function afterListChange(nextTab) {

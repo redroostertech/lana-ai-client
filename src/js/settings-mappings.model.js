@@ -172,17 +172,47 @@
    */
   function keysFromText(text, currentKeys) {
     var byLabel = {};
-    (Array.isArray(currentKeys) ? currentKeys : []).forEach(function (entry) { byLabel[labelKey(entry.label)] = entry.key; });
+    (Array.isArray(currentKeys) ? currentKeys : []).forEach(function (entry) { byLabel[labelKey(entry.label)] = entry; });
     var seen = {};
     var out = [];
     String(text || '').split('\n').forEach(function (line) {
       var label = line.trim();
       if (!label || seen[labelKey(label)]) return;
       seen[labelKey(label)] = true;
-      var key = byLabel[labelKey(label)];
-      out.push(key ? { key: key, label: label } : { label: label });
+      var current = byLabel[labelKey(label)];
+      if (!current) { out.push({ label: label }); return; }
+      // Kept as it was: its key, and its parent and description if it has them.
+      var entry = { key: current.key, label: label };
+      if (current.parent) entry.parent = current.parent;
+      if (current.description) entry.description = current.description;
+      out.push(entry);
     });
     return out;
+  }
+
+  // The server's limits, said in plain words before anything is sent.
+  var MAX_LABEL = 120;
+  var MAX_GROUPS = 200;
+
+  /** What is wrong with the list form, in words for the person, or null. */
+  function listFormProblem(form) {
+    var label = String((form && form.label) || '').trim();
+    var keys = (form && form.keys) || [];
+    if (!label) return 'Give the list a name.';
+    if (label.length > MAX_LABEL) return 'Keep the name under ' + MAX_LABEL + ' characters.';
+    if (form.isNew && !form.field) return 'Choose what to sort.';
+    if (!keys.length) return 'Type at least one group.';
+    if (keys.length > MAX_GROUPS) return 'A list can have up to ' + MAX_GROUPS + ' groups.';
+    var long = keys.filter(function (entry) { return entry.label.length > MAX_LABEL; })[0];
+    if (long) return 'Keep each group under ' + MAX_LABEL + ' characters.';
+    return null;
+  }
+
+  /** "Card, Check and 3 more": a few names, then how many others. */
+  function namesText(labels) {
+    var list = Array.isArray(labels) ? labels : [];
+    if (list.length <= 3) return list.length === 3 ? list[0] + ', ' + list[1] + ' and ' + list[2] : list.join(' and ');
+    return list.slice(0, 2).join(', ') + ' and ' + (list.length - 2) + ' more';
   }
 
   function keysToText(keys) {
@@ -219,6 +249,8 @@
 
   return {
     listTabs: listTabs,
+    listFormProblem: listFormProblem,
+    namesText: namesText,
     keysFromText: keysFromText,
     keysToText: keysToText,
     removedKeys: removedKeys,

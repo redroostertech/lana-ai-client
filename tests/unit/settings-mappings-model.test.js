@@ -135,4 +135,21 @@ describe('sorting lists', () => {
       'List saved. 3 values went back to Not mapped because their groups were removed.',
     ]);
   });
+
+  test('the form is checked in plain words against the server\'s limits; a group keeps its parent and description', () => {
+    const keys = (n, label = 'G') => Array.from({ length: n }, (_, i) => ({ label: `${label}${i}` }));
+    expect([
+      M.listFormProblem({ label: ' ', keys: keys(1), field: 'f', isNew: true }),
+      M.listFormProblem({ label: 'L', keys: keys(1), field: '', isNew: true }),
+      M.listFormProblem({ label: 'L', keys: [], field: 'f', isNew: true }),
+      M.listFormProblem({ label: 'L', keys: keys(201), field: 'f', isNew: true }),
+      M.listFormProblem({ label: 'L', keys: [{ label: 'x'.repeat(121) }], field: 'f', isNew: true }),
+      M.listFormProblem({ label: 'L', keys: keys(200), field: '', isNew: false }),
+    ]).toEqual(['Give the list a name.', 'Choose what to sort.', 'Type at least one group.', 'A list can have up to 200 groups.',
+      'Keep each group under 120 characters.', null]);
+    expect(M.keysFromText('Card', [{ key: 'card', label: 'Card', parent: 'money', description: 'Any card' }]))
+      .toEqual([{ key: 'card', label: 'Card', parent: 'money', description: 'Any card' }]);
+    expect([M.namesText(['A']), M.namesText(['A', 'B']), M.namesText(['A', 'B', 'C']), M.namesText(['A', 'B', 'C', 'D', 'E'])])
+      .toEqual(['A', 'A and B', 'A, B and C', 'A, B and 3 more']);
+  });
 });
