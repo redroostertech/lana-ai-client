@@ -15,7 +15,7 @@ import type { MeetingState } from "../state/meetingState.js";
 import { INTENT_LIMITS } from "../intent/validator.js";
 import { groundQuotes } from "./evidenceGrounder.js";
 import { stems, verifiedLines } from "./lineMatcher.js";
-import { checkDueYear, checkYears } from "./yearCheck.js";
+import { checkBody, checkYears } from "./yearCheck.js";
 import { namesForLabels } from "./labelNames.js";
 import { finishCandidate, isLogistics, promiseAction, PROMISE_MODALS, PROMISE_VERBS, SPOKEN_WHEN } from "./meetingSummarizer.js";
 import { notesInstructions, parseNotes, quoteOf, validateNotes, type ChunkExtraction, type ChunkPhrasing, type QuotedCandidate } from "./notesFormat.js";
@@ -216,10 +216,11 @@ export class NoteFinder {
         const titleChecked = shaped === undefined ? undefined : checkYears(shaped.title, quotes, start);
         // Speaker labels become names in the title, detail and owner (Amendment 9).
         const named = (value: string | undefined) => (value === undefined ? undefined : namesForLabels(value, state.speakers));
-        const candidate = shaped === undefined || titleChecked === undefined ? undefined
+        const checked = shaped === undefined ? undefined : checkBody(shaped.body, shaped.dueDate, quotes, start);
+        const candidate = shaped === undefined || titleChecked === undefined || checked === undefined ? undefined
           : {
-            ...shaped, title: namesForLabels(titleChecked, state.speakers), body: named(shaped.body) ?? shaped.body, assigneeHint: named(shaped.assigneeHint),
-            ...(shaped.dueDate === undefined ? {} : { dueDate: checkDueYear(shaped.dueDate, quotes, start) }),
+            ...(({ dueDate: _unchecked, ...rest }) => rest)(shaped), title: namesForLabels(titleChecked, state.speakers), body: named(checked.body) ?? checked.body, assigneeHint: named(shaped.assigneeHint),
+            ...(checked.dueDate === undefined ? {} : { dueDate: checked.dueDate }),
           };
         if (candidate === undefined) continue;
         const grounding = groundQuotes(candidate.evidence, chunk.segments, state.speakers);
