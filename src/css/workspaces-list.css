@@ -34,7 +34,7 @@
 
 #mattersListView th:nth-child(1) { width: 40px; }  /* row select */
 #mattersListView th:nth-child(3) { width: 12%; }   /* Client */
-#mattersListView th:nth-child(4) { width: 92px; }  /* Matter ID */
+#mattersListView th:nth-child(4) { width: 112px; } /* Matter ID: MATT-00057 in full */
 #mattersListView th:nth-child(5) { width: 88px; }  /* Status */
 #mattersListView th:nth-child(6) { width: 104px; } /* Type */
 #mattersListView th:nth-child(7) { width: 100px; } /* Created */
@@ -43,7 +43,7 @@
 
 /* LANA One hides the Client column (see workspaces.html), so the later
    columns move one place left. */
-#mattersListView.matters-list-table--no-client th:nth-child(3) { width: 92px; }  /* Matter ID */
+#mattersListView.matters-list-table--no-client th:nth-child(3) { width: 112px; } /* Matter ID: MATT-00057 in full */
 #mattersListView.matters-list-table--no-client th:nth-child(4) { width: 88px; }  /* Status */
 #mattersListView.matters-list-table--no-client th:nth-child(5) { width: 128px; } /* Type: LANA One words it "Client workspace" */
 #mattersListView.matters-list-table--no-client th:nth-child(6) { width: 100px; } /* Created */
