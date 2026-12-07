@@ -214,7 +214,7 @@
   function listSavedMessage(result) {
     var n = Number(result && result.mappings_removed) || 0;
     if (!n) return 'List saved.';
-    return 'List saved. ' + (n === 1 ? '1 value' : count(n) + ' values') + ' went back to Not mapped because ' + (n === 1 ? 'its key was' : 'their keys were') + ' removed.';
+    return 'List saved. ' + (n === 1 ? '1 value' : count(n) + ' values') + ' went back to Not mapped because ' + (n === 1 ? 'its group was' : 'their groups were') + ' removed.';
   }
 
   return {

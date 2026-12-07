@@ -159,6 +159,8 @@ describe('firm sorting lists', () => {
     await settle();
     expect(api.getMappings).toHaveBeenLastCalledWith('firm_payment_method', 'all');
     expect(doc.getElementById('sv2-mappings-edit-list').hidden).toBe(false);
+    // No suggestions on this list (the fixture has none for it): no Accept all button.
+    expect(doc.getElementById('sv2-mappings-accept').hidden).toBe(true);
   });
 
   test('New list: name, field and keys one per line become one POST; then its tab opens', async () => {
@@ -191,10 +193,10 @@ describe('firm sorting lists', () => {
       doc.getElementById('sv2-list-keys').value = 'Card\nCheck';
       doc.getElementById('sv2-list-drawer').dispatchEvent(new w.CustomEvent('lex-confirm'));
       await settle();
-      expect(w.Lex.Modal.confirmAsync).toHaveBeenCalledWith('Remove 1 key?', 'Values sorted into Wire go back to Not mapped.', expect.objectContaining({ variant: 'danger' }));
+      expect(w.Lex.Modal.confirmAsync).toHaveBeenCalledWith('Remove 1 group?', 'Values sorted into Wire go back to Not mapped.', expect.objectContaining({ variant: 'danger' }));
       if (!answer) { expect(api.updateSortingList).not.toHaveBeenCalled(); continue; }
       expect(api.updateSortingList).toHaveBeenCalledWith('firm_payment_method', { label: 'Payment method', keys: [{ key: 'card', label: 'Card' }, { label: 'Check' }] });
-      expect(doc.getElementById('sv2-mappings-message').textContent).toBe('List saved. 2 values went back to Not mapped because their keys were removed.');
+      expect(doc.getElementById('sv2-mappings-message').textContent).toBe('List saved. 2 values went back to Not mapped because their groups were removed.');
     }
   });
 

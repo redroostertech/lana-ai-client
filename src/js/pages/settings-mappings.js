@@ -84,7 +84,7 @@
       + '</div>'
       + '<span class="sv2-map-count">' + escapeHtml(recordsText(row)) + '</span>'
       + '<div class="sv2-map-pick">'
-      + '<lex-select class="sv2-map-select" data-mapping-key="' + escapeHtml(key) + '" placeholder="' + (tabFor(state.vocabulary) && tabFor(state.vocabulary).firm ? 'Choose a key' : 'Choose a type') + '" searchable'
+      + '<lex-select class="sv2-map-select" data-mapping-key="' + escapeHtml(key) + '" placeholder="' + (tabFor(state.vocabulary) && tabFor(state.vocabulary).firm ? 'Choose a group' : 'Choose a type') + '" searchable'
       + (state.canEdit ? '' : ' disabled') + ' aria-label="' + escapeHtml('Type for ' + row.source_value) + '"></lex-select>'
       + (suggested ? '<span class="sv2-map-suggested">Suggested</span>' : '')
       + '</div>'
@@ -123,8 +123,9 @@
       save.disabled = !state.canEdit || !pending.length || state.busy;
       save.setAttribute('label', pending.length ? 'Save ' + pending.length + (pending.length === 1 ? ' change' : ' changes') : 'Save');
     }
+    // Only when there is a suggestion to accept: otherwise it is one more button to read.
     var accept = el('sv2-mappings-accept');
-    if (accept) accept.hidden = !state.canEdit;
+    if (accept) accept.hidden = !state.canEdit || !(state.rows[state.vocabulary] || []).some(function (row) { return !row.mapped_key && row.suggested_key; });
     var readonly = el('sv2-mappings-readonly');
     if (readonly) readonly.hidden = state.canEdit;
     var tab = tabFor(state.vocabulary);
@@ -179,7 +180,6 @@
     setListError('');
     drawer.setAttribute('heading', list ? 'Edit ' + list.label : 'New sorting list');
     el('sv2-list-label').value = list ? list.label : '';
-    el('sv2-list-description').value = list ? (list.description || '') : '';
     el('sv2-list-keys').value = list ? model().keysToText(list.keys) : '';
     var field = el('sv2-list-field');
     // The field is fixed once the list exists: its values are what was sorted.
@@ -203,22 +203,22 @@
     var list = state.editing;
     var label = String(el('sv2-list-label').value || '').trim();
     var keys = model().keysFromText(el('sv2-list-keys').value, list ? list.keys : []);
-    var description = String(el('sv2-list-description').value || '').trim();
     var field = el('sv2-list-field').value;
     if (!label) { setListError('Give the list a name.'); return; }
-    if (!list && !field) { setListError('Choose the values to sort.'); return; }
-    if (!keys.length) { setListError('Type at least one key.'); return; }
+    if (!list && !field) { setListError('Choose what to sort.'); return; }
+    if (!keys.length) { setListError('Type at least one group.'); return; }
     if (list) {
       var removed = model().removedKeys(list.keys, keys);
       if (removed.length && window.Lex && Lex.Modal && typeof Lex.Modal.confirmAsync === 'function') {
-        var ok = await Lex.Modal.confirmAsync('Remove ' + (removed.length === 1 ? '1 key' : removed.length + ' keys') + '?',
+        var ok = await Lex.Modal.confirmAsync('Remove ' + (removed.length === 1 ? '1 group' : removed.length + ' groups') + '?',
           'Values sorted into ' + removed.join(', ') + ' go back to Not mapped.', { variant: 'danger', confirmText: 'Remove' });
         if (!ok) return;
       }
     }
     setListError('');
+    // Keep a description set before; the form does not ask for one.
     var body = { label: label, keys: keys };
-    if (description) body.description = description;
+    if (list && list.description) body.description = list.description;
     try {
       var saved = unwrap(list
         ? await api.updateSortingList(list.name, body)

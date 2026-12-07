@@ -14,6 +14,11 @@
   gap: 0.5rem;
 }
 
+/* Lex buttons set their own display, so hidden needs saying here. */
+.sv2-map-actions [hidden] {
+  display: none;
+}
+
 .sv2-map-note {
   margin: 0.25rem 0;
   font-size: 0.8125rem;

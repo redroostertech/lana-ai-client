@@ -500,7 +500,7 @@
       <div class="sv2-panel sv2-hidden" id="sv2-panel-mappings" role="tabpanel"
         aria-labelledby="sv2-tab-mappings" data-section="mappings">
         <section id="sv2-section-mappings" class="sv2-mappings">
-          <lex-card heading="Mappings" subtitle="Tell LANA what each of your values means, so every report counts them the same way. Make your own list to sort any value your apps send in.">
+          <lex-card heading="Mappings" subtitle="Sort the values your apps send in, so every report counts them the same way.">
             <lex-tabs id="sv2-mappings-tabs" active="matter_service"></lex-tabs>
             <div class="sv2-map-toolbar">
               <lex-segmented id="sv2-mappings-status" name="mappings_status" size="sm" aria-label="Show"></lex-segmented>
@@ -520,11 +520,9 @@
         <lex-drawer id="sv2-list-drawer" data-hoist heading="New sorting list" width="md" show-footer confirm-text="Save" cancel-text="Cancel">
           <div class="sv2-list-form">
             <lex-input id="sv2-list-label" label="Name" placeholder="Payment method" maxlength="120" required></lex-input>
-            <lex-select id="sv2-list-field" label="Values to sort" placeholder="Choose a field your apps send in" searchable
-              help="LANA sorts each value of this field into one of your keys."></lex-select>
-            <lex-input id="sv2-list-description" label="Description" placeholder="How clients pay their bills" maxlength="1000"></lex-input>
-            <lex-textarea id="sv2-list-keys" label="Keys" rows="6" placeholder="Card&#10;Check&#10;Bank transfer"
-              help="One per line. These are the groups your reports show."></lex-textarea>
+            <lex-select id="sv2-list-field" label="What to sort" placeholder="Choose one" searchable></lex-select>
+            <lex-textarea id="sv2-list-keys" label="Groups" rows="6" placeholder="Card&#10;Check&#10;Bank transfer"
+              help="One per line."></lex-textarea>
             <p id="sv2-list-error" class="sv2-list-error" role="alert"></p>
             <div id="sv2-list-danger" class="sv2-list-danger" hidden>
               <lex-btn id="sv2-list-delete" variant="danger" size="sm" leading-icon="trash-2" label="Delete list"></lex-btn>

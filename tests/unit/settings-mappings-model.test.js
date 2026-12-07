@@ -131,8 +131,8 @@ describe('sorting lists', () => {
     ]);
     expect([M.listSavedMessage({}), M.listSavedMessage({ mappings_removed: 1 }), M.listSavedMessage({ mappings_removed: 3 })]).toEqual([
       'List saved.',
-      'List saved. 1 value went back to Not mapped because its key was removed.',
-      'List saved. 3 values went back to Not mapped because their keys were removed.',
+      'List saved. 1 value went back to Not mapped because its group was removed.',
+      'List saved. 3 values went back to Not mapped because their groups were removed.',
     ]);
   });
 });
