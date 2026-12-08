@@ -145,3 +145,63 @@ describe('ScrollFollow decisions', () => {
     expect(r.scroll).toBe(false);
   });
 });
+
+// A live answer taller than the view is read from its first line
+// (2026-12-08, demo S01: the chat jumped to the sources and hid the answer's
+// first points).
+describe('ScrollFollow holds a long live answer at its top', () => {
+  test('follows while the answer top stays in view', () => {
+    const r = run([{ type: 'content', metrics: at(0, 600), anchorTop: 400 }]);
+    expect(r.scroll).toBe(true);
+    expect(r.scrollTo).toBe(null);
+    expect(r.state.following).toBe(true);
+  });
+
+  test('holds at the answer top once following would scroll it away', () => {
+    const r = run([{ type: 'content', metrics: at(0, 1627), anchorTop: 900 }]);
+    expect(r.scroll).toBe(false);
+    expect(r.scrollTo).toBe(900);
+    expect(r.state.following).toBe(false);
+    expect(r.showJump).toBe(true);
+  });
+
+  test('after the hold, more content does not move the view', () => {
+    const r = run([
+      { type: 'content', metrics: at(0, 1627), anchorTop: 900 },
+      { type: 'content', metrics: at(900, 1800), anchorTop: null }
+    ]);
+    expect(r.scroll).toBe(false);
+    expect(r.scrollTo).toBe(null);
+    expect(r.showJump).toBe(true);
+  });
+
+  test('without an anchor (a loaded conversation) content follows the bottom', () => {
+    const r = run([{ type: 'content', metrics: at(0, 1627), anchorTop: null }]);
+    expect(r.scroll).toBe(true);
+    expect(r.scrollTo).toBe(null);
+  });
+
+  test('jump to latest resumes following the bottom', () => {
+    const r = run([
+      { type: 'content', metrics: at(0, 1627), anchorTop: 900 },
+      { type: 'jump', metrics: at(900, 1627) }
+    ]);
+    expect(r.scroll).toBe(true);
+    expect(r.state.following).toBe(true);
+  });
+});
+
+describe('ScrollFollow after a hold', () => {
+  const hold = { type: 'content', metrics: at(0, 1127), anchorTop: 683 };
+  test('the hold\'s own scroll near the bottom does not resume following', () => {
+    const r = run([hold, { type: 'scroll', metrics: at(683, 1127) }]);
+    expect(r.state.following).toBe(false);
+    expect(r.showJump).toBe(true);
+  });
+
+  test('the person scrolling to the bottom resumes following', () => {
+    const r = run([hold, { type: 'scroll', metrics: at(683, 1127) }, { type: 'scroll', metrics: bottomOf(1127), userInitiated: true }]);
+    expect(r.state.following).toBe(true);
+    expect(r.state.held).toBe(false);
+  });
+});

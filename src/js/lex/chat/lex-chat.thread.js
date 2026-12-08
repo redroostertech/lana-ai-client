@@ -13,6 +13,9 @@
    Only a scroll that follows the person's own input (wheel, touch, keys,
    scrollbar drag) can stop following: reflow while the dock resizes,
    scroll anchoring and smooth-scroll animations also move scrollTop up.
+   A live answer taller than the view is read from its first line: once
+   following would push the answer's top out of view, the thread holds
+   there and offers "Jump to latest" (event.anchorTop, 2026-12-08).
    -------------------------------------------------------------------------- */
 (function (global) {
   'use strict';
@@ -31,26 +34,30 @@
   }
 
   function initialState() {
-    return { following: true, unseen: false, lastScrollTop: 0 };
+    return { following: true, unseen: false, lastScrollTop: 0, held: false };
   }
 
   /**
    * @param {{following:boolean, unseen:boolean, lastScrollTop:number}} state
    * @param {{type:'scroll'|'content'|'send'|'jump'|'reset', metrics?:Object,
-   *          userInitiated?:boolean}} event  userInitiated: the scroll came
-   *          right after the person's own wheel, touch, key or drag input
+   *          userInitiated?:boolean, anchorTop?:number}} event  userInitiated:
+   *          the scroll came right after the person's own wheel, touch, key or
+   *          drag input. anchorTop: on 'content' during a live answer, the
+   *          scrollTop that puts that answer's top at the top of the view
    * @param {number} threshold near-bottom distance in px
-   * @returns {{state:Object, scroll:boolean, showJump:boolean}}
+   * @returns {{state:Object, scroll:boolean, scrollTo:(number|null), showJump:boolean}}
    */
   function nextFollowState(state, event, threshold) {
     var s = Object.assign(initialState(), state || {});
     var m = event && event.metrics;
     var type = event && event.type;
     var scroll = false;
+    var scrollTo = null;
 
     if (type === 'send' || type === 'jump' || type === 'reset') {
       s.following = true;
       s.unseen = false;
+      s.held = false;
       scroll = type !== 'reset';
     } else if (type === 'scroll' && m) {
       var top = m.scrollTop || 0;
@@ -58,18 +65,29 @@
       var dist = distanceFromBottom(m);
       if (movedUp && dist > USER_SCROLL_GAP && event.userInitiated) {
         s.following = false;
-      } else if (!movedUp && dist < threshold) {
+      } else if (!movedUp && dist < threshold && (!s.held || event.userInitiated)) {
+        // After a hold, only the person's own scroll resumes following.
         s.following = true;
         s.unseen = false;
+        s.held = false;
       }
       s.lastScrollTop = top;
     } else if (type === 'content') {
-      if (s.following) scroll = true;
+      var anchor = event.anchorTop;
+      var bottomTop = m ? Math.max(0, (m.scrollHeight || 0) - (m.clientHeight || 0)) : 0;
+      if (s.following && m && typeof anchor === 'number' && bottomTop > anchor) {
+        // Following would scroll the answer's first line away: hold it.
+        s.following = false;
+        s.unseen = true;
+        s.held = true;
+        scrollTo = Math.max(0, anchor);
+        s.lastScrollTop = scrollTo;
+      } else if (s.following) scroll = true;
       else s.unseen = true;
     }
 
     var showJump = !s.following && (s.unseen || (m ? distanceFromBottom(m) >= threshold : false));
-    return { state: s, scroll: scroll, showJump: showJump };
+    return { state: s, scroll: scroll, scrollTo: scrollTo, showJump: showJump };
   }
 
   var api = {
@@ -94,6 +112,8 @@
   const ScrollFollow = global.Lex.Chat.ScrollFollow;
   // Scroll events this soon after wheel/touch/key input are the person's.
   const USER_SCROLL_WINDOW_MS = 600;
+  // Room above a held answer, so the end of the question still shows.
+  const ANSWER_TOP_ROOM = 24;
   const USER_SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
   const Chat = global.Lex.Chat || {};
   if (!LexElement) { console.error('[lex-chat-thread] LexElement not loaded'); return; }
@@ -321,6 +341,8 @@
         this._scroller.addEventListener('scroll', () => {
           const userInitiated = this._userDragging || (Date.now() - this._userScrollAt) < USER_SCROLL_WINDOW_MS;
           if (userInitiated && !this._userDragging) this._userScrollAt = Date.now();
+          // A person who scrolls during an answer has taken over: no hold.
+          if (userInitiated) this._anchorMsg = null;
           this._applyFollow({ type: 'scroll', userInitiated });
           // Scroll-to-top detection for pagination
           if (this._scroller.scrollTop < 20 && this.hasMore && !this.loading) {
@@ -346,14 +368,31 @@
     }
 
     _applyFollow(event) {
+      if (event.type === 'send' || event.type === 'jump' || event.type === 'reset') this._anchorMsg = null;
+      const anchorTop = event.type === 'content' ? this._anchorTop() : null;
       const result = ScrollFollow.nextFollowState(
         this._follow,
-        Object.assign({ metrics: this._metrics() }, event),
+        Object.assign({ metrics: this._metrics(), anchorTop }, event),
         this.scrollThreshold
       );
       this._follow = result.state;
       if (this._jumpBtn) this._jumpBtn.hidden = !result.showJump;
-      if (result.scroll) this._scheduleScrollToBottom(event.type === 'jump' ? 'smooth' : 'instant');
+      if (result.scrollTo != null) {
+        // Held once per answer; the person takes it from here.
+        this._anchorMsg = null;
+        const el = this._scroller;
+        if (typeof el.scrollTo === 'function') el.scrollTo({ top: result.scrollTo, behavior: 'instant' });
+        else el.scrollTop = result.scrollTo;
+      } else if (result.scroll) this._scheduleScrollToBottom(event.type === 'jump' ? 'smooth' : 'instant');
+    }
+
+    // The scrollTop that shows the live answer's first line at the top of
+    // the view, with a little room above it; null when no answer is live.
+    _anchorTop() {
+      const msg = this._anchorMsg;
+      if (!msg || !msg.isConnected || !this._scroller) return null;
+      const offset = msg.getBoundingClientRect().top - this._scroller.getBoundingClientRect().top;
+      return Math.round(this._scroller.scrollTop + offset - ANSWER_TOP_ROOM);
     }
 
     _scrollToEnd(behavior) {
@@ -459,6 +498,7 @@
       this._messages.push(msg);
       this._lastAssistantMsg = msg;
       this._applyFollow({ type: 'content' });
+      this._anchorMsg = msg;
 
       return msg;
     }
