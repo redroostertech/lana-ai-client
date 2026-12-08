@@ -391,17 +391,14 @@ function renderRunDetailsPanel(context) {
 // Rows keep raw values; the renderers format them.
 export function mapRunRow(run) {
   const scope = runScope(run);
-  // The matter a run happened on, whatever the automation's scope: an
-  // organization-wide recipe that ran on Jordan's upload ran on Jordan's matter.
-  const matterId = run.client_matter_id || run.matter_id
-    || (scope.type === 'matter' ? run.automation_config?.scope?.matter_id || '' : '');
+  const runMatter = Queries().runRowMatter(run, scope.type);
   const duration = Number(run.execution_duration_ms ?? run.duration_ms);
   return {
     execution_id: run.execution_id || run.id || '',
     automation_name: run.automation_name || run.automation_id || 'Automation',
     scope: scope.type,
-    matter: matterId,
-    matter_name: run.matter_name || '',
+    matter: runMatter.matter,
+    matter_name: runMatter.matter_name,
     trigger_event_type: run.trigger_event_type || 'manual',
     started_at: run.started_at || '',
     created_at: run.created_at || '',

@@ -329,6 +329,22 @@
     approvalsParams: approvalsParams
   };
 
+  // The matter a run happened on, whatever the automation's scope: an
+  // organization-wide recipe that ran on a matter's upload ran on that matter
+  // (2026-12-08 demo 08: Run History showed a dash). A matter-scoped
+  // automation may name its matter only in its config.
+  function runRowMatter(run, scopeType) {
+    var r = run || {};
+    var configMatter = scopeType === 'matter' && r.automation_config && r.automation_config.scope
+      ? r.automation_config.scope.matter_id || ''
+      : '';
+    return {
+      matter: r.client_matter_id || r.matter_id || configMatter || '',
+      matter_name: r.matter_name || ''
+    };
+  }
+  moduleApi.runRowMatter = runRowMatter;
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = moduleApi;
   }
