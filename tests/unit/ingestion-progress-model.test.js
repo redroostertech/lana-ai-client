@@ -73,11 +73,13 @@ describe('the rows', () => {
     expect(Model.awaitsDetails(waiting)).toBe(true);
     const row = (progress) => Model.traceSteps(progress).find((r) => r.id === 'details');
     expect(row(waiting)).toEqual(expect.objectContaining({ status: 'running', message: 'Reading names, places and dates' }));
+    expect(Model.headline(waiting)).toBe('Your file is ready. Still finding key details.');
     expect(row(job('processing', base)).message).toBe('Reading names, places and dates');
 
     const read = job('completed', base.concat([{ stage: 'details_read', at: at(9), people_count: 3, organization_count: 1, place_count: 5, date_count: 0 }]));
     expect(Model.awaitsDetails(read)).toBe(false);
     expect(row(read)).toEqual(expect.objectContaining({ status: 'completed', message: 'Found 3 people, 1 organization, 5 places, 1 citation' }));
+    expect(Model.headline(read)).toBe('Your file is ready');
 
     const unread = job('completed', base.concat([{ stage: 'details_read', at: at(9), unread: true }]));
     expect(row(unread)).toEqual(expect.objectContaining({ status: 'completed', message: 'Found 1 citation' }));
