@@ -232,7 +232,9 @@
   /** One line for the panel heading. */
   function headline(progress) {
     if (!progress) return '';
-    if (progress.status === 'completed') return 'Your file is ready';
+    // Ready to use while the full read of names and dates runs on: say both,
+    // so the heading never reads "ready" next to a step still working (2026-12-08).
+    if (progress.status === 'completed') return awaitsDetails(progress) ? 'Your file is ready. Still finding key details.' : 'Your file is ready';
     if (progress.status === 'failed') return 'LANA could not finish this file';
     if (progress.status === 'cancelled') return 'Processing was stopped';
     var steps = stepsByStage(progress);
