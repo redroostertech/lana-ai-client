@@ -101,8 +101,8 @@ button.atd-banner-action {
   background: var(--lex-bg-secondary);
   padding: 10px;
 }
-.atd-summary-block span,
-.atd-deliverable-target span {
+.atd-summary-block > span,
+.atd-deliverable-target > span {
   display: block;
   margin-bottom: 4px;
   color: var(--lex-text-tertiary);
@@ -1795,3 +1795,10 @@ button.atd-banner-action {
   }
 }
 
+
+.atd-approval-receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}

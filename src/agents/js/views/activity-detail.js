@@ -467,12 +467,24 @@
     return renderDetailsBlock(title || 'Raw details', value);
   }
 
+  // Where approved work went, in words; record ids stay in the raw details.
+  var TARGET_LABELS = {
+    'document.generated': 'Saved as a document',
+    'email.draft': 'Saved as an email draft',
+    'automation.rule': 'Saved as an automation',
+    'contact.record': 'Saved to contacts',
+    'dashboard.widget': 'Added to a dashboard',
+    'matter.plan': 'Added to the matter plan',
+    'matter.task': 'Added as matter tasks',
+    'matter.work_proposal': 'Added as matter tasks and notes',
+    'matter': 'The matter',
+    'workspace': 'The matter'
+  };
+
   function renderTargetLink(target) {
     if (!target || !target.id) return '';
-    var labelParts = [];
-    if (target.type) labelParts.push(humanizeValue(target.type));
-    labelParts.push(String(target.id));
-    var label = labelParts.join(' ');
+    var type = String(target.type || '').toLowerCase();
+    var label = TARGET_LABELS[type] || (type ? humanizeValue(type) : 'Saved');
     // http(s), mailto or a plain app path only, as the parsed href (js/shared/safe-url.js).
     var href = target.url && window.LanaSafeUrl ? window.LanaSafeUrl.safeAppOrLinkHref(String(target.url)) : '';
     if (href) {
@@ -1268,6 +1280,10 @@
 
     if (status === 'awaiting_approval') show('atdApprovalPanel');
     else hide('atdApprovalPanel');
+    // Nothing left to decide, but approved work still to save (or a save to try again).
+    if (status !== 'cancelled' && state.task && !(state.task.artifacts || []).some(isPendingArtifact) && approvedToApply(state.task).length) {
+      renderApprovalDecision(true, '', state);
+    }
 
     if (!isTerminal(status)) show('atdCancelArea');
     else hide('atdCancelArea');
@@ -1500,19 +1516,61 @@
     show('atdApprovalPanel');
   }
 
-  function renderApprovalDecision(approved, reason) {
+  // Approved work that still has somewhere to go (a document, tasks) and has not gone there yet.
+  function approvedToApply(task) {
+    return ((task && task.artifacts) || []).filter(function (artifact) {
+      var status = String((artifact && artifact.status) || '').toLowerCase();
+      return (status === 'approved' || status === 'failed_to_apply') && artifact.apply_target_type && !artifact.applied_at;
+    });
+  }
+
+  function applyLabel(artifact) {
+    if (String(artifact.status).toLowerCase() === 'failed_to_apply') return 'Try saving again';
+    if (artifact.apply_target_type === 'document.generated') return artifact.matter_id ? 'Save it to the matter' : 'Save it as a document';
+    return 'Apply';
+  }
+
+  function renderApprovalDecision(approved, reason, state) {
     var panel = el('atdApprovalPanel');
     if (!panel) return;
-    var title = approved ? 'Approved — the agent may continue' : 'Rejected — the agent will stop';
-    var detail = approved
-      ? 'Your decision was recorded in the run trail. The agent can now continue to the next safe step.'
-      : (reason ? 'Your feedback was recorded: ' + reason : 'Your decision was recorded in the run trail.');
+    var toApply = approved ? approvedToApply(state && state.task) : [];
+    var title = !approved ? 'Rejected. The agent will stop.'
+      : (toApply.length ? 'Approved. One step left.' : 'Approved. The agent may continue.');
+    var detail = !approved
+      ? (reason ? 'Your feedback was recorded: ' + reason : 'Your decision was recorded.')
+      : (toApply.length ? 'Save the approved work to finish this run.' : 'Your decision was recorded. The agent can now continue to the next safe step.');
+    var actions = '';
+    for (var i = 0; i < toApply.length; i++) {
+      actions += '<lex-btn variant="primary" size="sm" data-atd-artifact-apply="' + escHtml(toApply[i].id) + '" data-atd-artifact-run="' + escHtml(toApply[i].run_id || '') + '">' + escHtml(applyLabel(toApply[i])) + '</lex-btn>';
+    }
     panel.innerHTML = ''
       + '<div class="atd-approval-receipt atd-approval-receipt--' + (approved ? 'approved' : 'rejected') + '">'
       +   '<span class="atd-approval-receipt-icon">' + (approved ? '✓' : '×') + '</span>'
-      +   '<div><span class="atd-approval-kicker">Decision recorded</span><h2>' + escHtml(title) + '</h2><p>' + escHtml(detail) + '</p></div>'
+      +   '<div><span class="atd-approval-kicker">Decision recorded</span><h2>' + escHtml(title) + '</h2><p>' + escHtml(detail) + '</p>'
+      +   (actions ? '<div class="atd-approval-receipt-actions">' + actions + '</div>' : '') + '</div>'
       + '</div>';
     panel.classList.remove('hidden');
+  }
+
+  // Save approved work where it goes; the run is read again so the page shows where it is.
+  function applyApprovedArtifact(state, button) {
+    if (state.applyingArtifact) return Promise.resolve();
+    var id = button.getAttribute('data-atd-artifact-apply');
+    var runId = button.getAttribute('data-atd-artifact-run') || state.taskId;
+    state.applyingArtifact = true;
+    button.setAttribute('disabled', '');
+    var toast = window.Lex && window.Lex.Toast;
+    return window.api.post('/api/v1/agent-runs/' + encodeURIComponent(runId) + '/artifacts/' + encodeURIComponent(id) + '/apply', {})
+      .then(function () {
+        if (toast) toast.success('Saved.');
+      }, function (err) {
+        button.removeAttribute('disabled');
+        if (toast) toast.show('Saving it did not finish. ' + ((err && err.message) || 'Try again.'), 'error');
+      })
+      .then(function () {
+        state.applyingArtifact = false;
+        if (!state.destroyed) loadTask(state);
+      });
   }
 
   function normalizeRejectionFeedback(value) {
@@ -2148,7 +2206,7 @@
         }
         appendEvent(state, approvalEvent);
         updateUIForStatus(state, 'approved');
-        renderApprovalDecision(true, '');
+        renderApprovalDecision(true, '', state);
         if (approveBtn) approveBtn.removeAttribute('disabled');
       })
       .catch(function (err) {
@@ -2193,7 +2251,7 @@
         }
         appendEvent(state, rejectionEvent);
         updateUIForStatus(state, 'rejected');
-        renderApprovalDecision(false, reason);
+        renderApprovalDecision(false, reason, state);
         if (rejectBtn) rejectBtn.removeAttribute('disabled');
       })
       .catch(function (err) {
@@ -2405,6 +2463,11 @@
       var apply = event.target.closest('[data-atd-proposal-apply]');
       if (apply) {
         applyProposal(state, apply);
+        return;
+      }
+      var save = event.target.closest('[data-atd-artifact-apply]');
+      if (save) {
+        applyApprovedArtifact(state, save);
         return;
       }
       var filter = event.target.closest('[data-atd-outcome-filter]');
