@@ -1136,6 +1136,14 @@
         panel.setAttribute('aria-pressed', String(selected));
       });
 
+      // Creating: the title and save button name what is being made.
+      if (!document.getElementById('matterId').value) {
+        const isMatter = matterType === 'matter';
+        document.getElementById('matterModal').heading = isMatter ? 'New matter' : 'New workspace';
+        const saveBtn = document.getElementById('saveMatterBtn');
+        if (saveBtn) saveBtn.label = isMatter ? 'Save matter' : 'Save workspace';
+      }
+
       if (matterType === 'matter') {
         // Show workspace selector for Client Matters
         workspaceSelectorSection.classList.remove('hidden');
@@ -1301,7 +1309,6 @@
 
     var _createMatterBtn = document.getElementById('createMatterBtn');
     if (_createMatterBtn) _createMatterBtn.addEventListener('click', () => {
-      document.getElementById('matterModal').heading = 'Create Workspace';
       document.getElementById('matterId').value = '';
       document.getElementById('matterIdDisplay').classList.add('hidden');
       document.getElementById('shareWithSection').classList.remove('hidden');
@@ -1361,6 +1368,8 @@
         const permissions = permResult.permissions || [];
 
         document.getElementById('matterModal').heading = 'Edit Matter';
+        const editSaveBtn = document.getElementById('saveMatterBtn');
+        if (editSaveBtn) editSaveBtn.label = 'Save changes';
         document.getElementById('matterId').value = matter.matter_id;
         document.getElementById('matterIdDisplay').classList.remove('hidden');
         const matterIdValueEl = document.getElementById('matterIdValue');

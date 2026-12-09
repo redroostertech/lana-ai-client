@@ -11,6 +11,7 @@ import { connectorCompact, connectorDisplayName, countReadyConnectors } from '..
 // is available for the "Build with Lana" panel below. The mapper module owns the
 // design-response -> builder-state transform; this view only consumes it.
 import '../shared/design-to-builder.mapper.js';
+import { describeStep, humanizeActionType, humanizeTrigger } from '../shared/step-humanizer.js';
 
 const SCHEDULED_TRIGGER_OPTIONS = TRIGGER_OPTIONS.filter((eventType) => eventType.startsWith('schedule.'));
 const SYSTEM_TRIGGER_OPTIONS = TRIGGER_OPTIONS.filter((eventType) => !eventType.startsWith('schedule.'));
@@ -471,7 +472,8 @@ export function createBuilderState(template, matters = []) {
     overdueReminder,
     designPrompt: '',
     designLoading: false,
-    designPreview: '',
+    designSummary: null,
+    designedByLana: false,
     designValidationErrors: [],
     scopeType: selectedTemplate.defaults.scopeType || (selectedTemplate.id === 'connector-sync-watch' ? 'organization' : 'matter'),
     matterId: matters.length ? matterRef(matters[0]) : '',
@@ -1101,16 +1103,19 @@ function renderBuildWithLanaPanel(context) {
   const builder = context.state.builder;
   const loading = Boolean(builder.designLoading);
   const prompt = builder.designPrompt || '';
-  const preview = String(builder.designPreview || '');
+  const summary = builder.designSummary || null;
   const validationErrors = Array.isArray(builder.designValidationErrors)
     ? builder.designValidationErrors
     : [];
 
-  const previewNote = preview
+  const previewNote = summary
     ? `
       <div class="build-with-lana-preview" aria-live="polite">
-        <strong>Lana's draft summary</strong>
-        <p>${escapeHtml(preview)}</p>
+        <strong>${escapeHtml(summary.name || "Lana's draft")}</strong>
+        <p>${escapeHtml(summary.trigger)}</p>
+        <ol class="build-with-lana-steps">
+          ${summary.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}
+        </ol>
       </div>
     `
     : '';
@@ -1171,6 +1176,23 @@ function renderBuildWithLanaPanel(context) {
  * POST /api/v1/automations/design { description } -> { data: { valid,
  *   automationName, description, automationConfig, validationErrors, preview } }
  */
+// The drafted automation in plain words: its name, when it runs, and each
+// step in order. Built from the structured draft, never from the server's
+// markdown preview, so the person reads sentences instead of step ids.
+export function summarizeDesign(data) {
+  const config = data?.automationConfig || {};
+  const actions = Array.isArray(config.actions) ? config.actions : [];
+  if (!actions.length) return null;
+  const sentences = window.AutomationTriggerSentences;
+  const eventType = config.trigger?.event_type || '';
+  const when = (sentences && eventType ? sentences.triggerSentence(eventType) : humanizeTrigger(config.trigger || {}).summary) || '';
+  return {
+    name: data?.automationName || '',
+    trigger: when ? `${when.replace(/\.$/, '')}, LANA will:` : 'LANA will:',
+    steps: actions.map((action) => stepTitle(action))
+  };
+}
+
 export async function generateAutomationDesign(context) {
   const builder = context.state.builder;
   const description = String(builder.designPrompt || '').trim();
@@ -1216,8 +1238,14 @@ export async function generateAutomationDesign(context) {
       // Preserve the user's typed prompt and clear the loading flag.
       designPrompt: builder.designPrompt,
       designLoading: false,
-      designPreview: data.preview ? String(data.preview) : '',
-      designValidationErrors: validationErrors
+      designSummary: summarizeDesign(data),
+      designValidationErrors: validationErrors,
+      designedByLana: true,
+      // A described rule is the firm's rule: it runs on every matter. Scoping
+      // it to one existing matter (the template default) would also make a
+      // "new matter" trigger impossible to meet.
+      scopeType: 'organization',
+      matterId: ''
     };
 
     // Keep the raw JSON editor / trigger fields consistent with the merged draft.
@@ -1326,12 +1354,12 @@ export function renderBuilder(context) {
     ? `Edit Automation: ${editAutomationName}`
     : overdueReminderMode
       ? 'Configure overdue invoice reminder rules'
-      : 'Create a multi-step automated automation';
+      : 'New automation';
   const bannerSubtitle = isEdit
     ? 'Edit the automation config below, then save your changes.'
     : overdueReminderMode
       ? 'Use explicit buckets and follow-up templates to keep billing reminders deterministic.'
-      : 'Start with your trigger, then add and tune steps.';
+      : 'Describe it in a sentence, or pick a trigger and add steps.';
   const bannerStatus = isEdit ? (editIsEnabled ? 'connected' : 'offline') : 'none';
 
   mount.innerHTML = `
@@ -1348,7 +1376,7 @@ export function renderBuilder(context) {
         icon="A">
         <div class="badge-row automations-builder-banner-badges" data-banner-meta>
           ${badge(`${actionSteps.length} step${actionSteps.length === 1 ? '' : 's'}`)}
-          ${badge(triggerMode === 'scheduled' ? 'Scheduled (pg-boss)' : 'System Event')}
+          ${badge(triggerMode === 'scheduled' ? 'On a schedule' : 'Runs on an event')}
           ${overdueReminderMode ? badge('Deterministic rules', 'success') : ''}
           ${isEdit ? badge(editIsEnabled ? 'Active' : 'Inactive', editIsEnabled ? 'success' : '') : ''}
           ${dirty ? '<span class="builder-dirty-pill" aria-live="polite">Unsaved changes</span>' : ''}
@@ -1403,7 +1431,7 @@ export function renderBuilder(context) {
               <div class="form-grid">
                 <div class="automation-field">
                   <span>Trigger Type</span>
-                  ${builderSelect('data-builder-field="triggerMode"', [{ value: 'event', label: 'System Event (captured in app)' }, { value: 'scheduled', label: 'Scheduled (pg-boss worker)' }], triggerMode)}
+                  ${builderSelect('data-builder-field="triggerMode"', [{ value: 'event', label: 'When something happens in LANA' }, { value: 'scheduled', label: 'On a schedule' }], triggerMode)}
                 </div>
                 <div class="automation-field">
                   <span>Trigger</span>
@@ -1441,13 +1469,13 @@ export function renderBuilder(context) {
               </div>
               <div class="surface-note">
                 ${triggerMode === 'scheduled'
-                  ? 'Scheduled workflows run from pg-boss workers using the selected cadence.'
-                  : 'System-event workflows run when matching events are captured in the application.'}
+                  ? 'Scheduled automations run on the cadence you pick.'
+                  : 'Event automations run each time the event happens in LANA.'}
               </div>
               <div class="badge-row">
-                ${selectedTemplate.connectorHints.map((hint) => badge(hint)).join('')}
+                ${context.state.builder.designedByLana ? '' : selectedTemplate.connectorHints.map((hint) => badge(hint)).join('')}
               </div>
-              ${recommendedConnectors.length
+              ${recommendedConnectors.length && !context.state.builder.designedByLana
                 ? `<div class="stack-md">${recommendedConnectors.map((connector) => connectorCompact(context, connector)).join('')}</div>`
                 : ''}
             `
@@ -1468,8 +1496,7 @@ export function renderBuilder(context) {
                     <article class="automation-step-card ${selectedActionIndex === index ? 'active' : ''}" data-configure-action-index="${index}">
                       <span class="automation-step-badge">${escapeHtml(String(index + 1))}</span>
                       <span class="automation-step-copy">
-                        <strong>${escapeHtml(step.label)}</strong>
-                        <small><code>${escapeHtml(step.type)}</code></small>
+                        <strong>${escapeHtml(step.title)}</strong>
                         <small class="automation-step-summary">${escapeHtml(step.summary)}</small>
                       </span>
                       <lex-btn
@@ -1695,10 +1722,7 @@ export function renderBuilder(context) {
           <section class="automations-vars-panel">
             <h3>Shared Data You Can Use</h3>
             <p class="automations-vars-panel__copy">When a step needs data, start with trigger, matter, user, or a previous step output. The step drawer now shows the safest references for the step you are editing.</p>
-            <code>{{trigger.document_id}}</code>
-            <code>{{matter.name}}</code>
-            <code>{{user.id}}</code>
-            <code>{{actions.step_id.output_field}}</code>
+            ${referenceVariablesFor(context.state.builder.triggerEvent).map((name) => `<code>${escapeHtml(name)}</code>`).join('')}
           </section>
 
           <div class="automations-sidebar-section-title">Advanced</div>
@@ -1753,8 +1777,10 @@ export function renderBuilder(context) {
             ` : ''}
           </div>
           ${metaGrid([
-            { label: 'Quick Start', value: selectedTemplate.name },
-            { label: 'Trigger', value: context.state.builder.triggerEvent },
+            context.state.builder.designedByLana
+              ? { label: 'Name', value: context.state.builder.name }
+              : { label: 'Quick Start', value: selectedTemplate.name },
+            { label: 'Trigger', value: triggerLabel(context.state.builder.triggerEvent) },
             { label: 'Scope', value: context.state.builder.scopeType === 'matter' ? `Matter: ${selectedMatterName(context)}` : 'Organization-wide' },
             { label: 'Publish', value: context.state.builder.publishMode === 'enabled' ? 'Live' : 'Disabled' }
           ])}
@@ -1797,7 +1823,7 @@ function computeBuilderDiagnostics(context, preflight) {
     actionCount,
     triggerCount,
     conditionCount,
-    stepSummary: `${Math.max(1, actionCount + triggerCount + conditionCount)} steps`
+    stepSummary: `${actionCount} step${actionCount === 1 ? '' : 's'}`
   };
 }
 
@@ -1810,6 +1836,23 @@ function countConfiguredActions(configJson) {
   }
 }
 
+// A trigger in plain words for summaries ("When a new matter is created."),
+// falling back to the event name when no sentence is loaded.
+function triggerLabel(eventType) {
+  const sentences = window.AutomationTriggerSentences;
+  return sentences && eventType ? sentences.triggerSentence(eventType) : String(eventType || '');
+}
+
+// The template values worth suggesting for a trigger: document fields only
+// when a document starts the run; matter fields whenever a matter is in play.
+function referenceVariablesFor(triggerEvent) {
+  const event = String(triggerEvent || '');
+  const vars = [];
+  if (event.startsWith('document.')) vars.push('{{trigger.document_id}}');
+  vars.push('{{matter.name}}', '{{matter.client_name}}', '{{user.id}}', '{{actions.step_id.text}}');
+  return vars;
+}
+
 function getActionSteps(configJson) {
   const parsed = parseBuilderConfig(configJson);
   const actions = Array.isArray(parsed?.actions) ? parsed.actions : [];
@@ -1817,13 +1860,67 @@ function getActionSteps(configJson) {
     index,
     type: action.action_type || 'custom.action',
     label: action.action_id || `step_${index + 1}`,
+    title: stepTitle(action),
     config: action.config || {},
     connectorId: action.config?.connector_id || '',
     dependsOn: Array.isArray(action.dependsOn) ? action.dependsOn : [],
     // Carry the when-clause so the config drawer can display and edit it.
     when: action.when || null,
-    summary: summarizeActionStep(action)
+    summary: describeStep({ ...action, config: placeholderConfig(action.config) }).summary || summarizeActionStep(action)
   }));
+}
+
+// Template values read as words in a title: {{matter.name}} is "the matter",
+// {{matter.client_name}} "the client"; anything else drops out.
+function plainTemplateText(value) {
+  return String(value || '')
+    .replace(/\{\{\s*matter\.(name|matter_name)\s*\}\}/g, 'the matter')
+    .replace(/\{\{\s*matter\.client_name\s*\}\}/g, 'the client')
+    .replace(/\{\{[^}]*\}\}/g, '')
+    .replace(/\s+([,.:;])/g, '$1')
+    .replace(/(for|to|of|in|on)\s*$/i, '')
+    .replace(/[\s:,-]+$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+// A step's name in plain words: its own title when it has one (an approval
+// or task names what it is for), otherwise what kind of step it is.
+function stepTitle(action) {
+  const type = String(action?.action_type || '');
+  const ownTitle = plainTemplateText(action?.config?.title);
+  if ((type === 'approval' || type === 'require_approval') && ownTitle) return `Wait for approval: ${ownTitle}`;
+  if (type === 'notification.createTask' && ownTitle) return `Create a task: ${ownTitle}`;
+  if (type === 'ai.generateText') {
+    // generate_welcome_letter -> "welcome letter"
+    const subject = String(action?.action_id || '')
+      .split(/[_\s-]+/)
+      .filter((word) => word && !/^(generate|write|draft|create|make|compose|step|\d+)$/i.test(word))
+      .join(' ')
+      .toLowerCase();
+    if (subject) return `${humanizeActionType(type)}: ${subject}`;
+  }
+  return humanizeActionType(type);
+}
+
+// A step's config with its template values as placeholders, so a summary
+// cut short never ends inside "{{...".
+function placeholderConfig(config) {
+  try {
+    return JSON.parse(placeholderText(JSON.stringify(config || {})));
+  } catch (error) {
+    return config || {};
+  }
+}
+
+// Template values in a step summary read as placeholders: {{matter.name}}
+// shows as [matter name], {{actions.letter.text}} as [text].
+function placeholderText(value) {
+  return String(value || '').replace(/\{\{\s*([^}]*?)\s*\}\}/g, (match, path) => {
+    const parts = path.split('.').filter(Boolean);
+    if (parts[0] === 'matter' && parts[1]) return `[${parts[0]} ${parts[1].replace(/^matter_/, '').replace(/_/g, ' ')}]`;
+    return `[${(parts[parts.length - 1] || 'value').replace(/_/g, ' ')}]`;
+  });
 }
 
 function summarizeActionStep(action) {
