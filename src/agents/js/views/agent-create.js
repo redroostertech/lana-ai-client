@@ -182,7 +182,7 @@
     +             '<div class="agent-builder-section-heading"><div><h3>Who can use this agent?</h3><p>Start private, or give a workspace or your organization access.</p></div><span>You can change this later</span></div>'
     +             '<input id="agentCreateVisibility" type="hidden" value="private">'
     +             '<div class="agent-builder-access-choices" role="radiogroup" aria-label="Agent access">'
-    +               '<button type="button" class="agent-builder-access-choice active" data-exposure-choice="private" role="radio" aria-checked="true"><span class="agent-builder-access-icon">1</span><span><strong>Only me</strong><small>Only you can find, run, and review this agent.</small></span><span class="agent-builder-access-check">✓</span></button>'
+    +               '<button type="button" class="agent-builder-access-choice active" data-exposure-choice="private" role="radio" aria-checked="true"><span class="agent-builder-access-icon">Me</span><span><strong>Only me</strong><small>Only you can find, run, and review this agent.</small></span><span class="agent-builder-access-check">✓</span></button>'
     +               '<button type="button" class="agent-builder-access-choice" data-exposure-choice="workspace" role="radio" aria-checked="false"><span class="agent-builder-access-icon">W</span><span><strong>Workspace</strong><small>People with access to one workspace can use it.</small></span><span class="agent-builder-access-check">✓</span></button>'
     +               '<button type="button" class="agent-builder-access-choice" data-exposure-choice="shared" role="radio" aria-checked="false"><span class="agent-builder-access-icon">O</span><span><strong>Organization</strong><small>Everyone in your organization can use it.</small></span><span class="agent-builder-access-check">✓</span></button>'
     +             '</div>'
@@ -222,7 +222,7 @@
     +   '</div>'
 
     +   '<div id="agentCreateStickyBar" class="agent-create-sticky-bar">'
-    +     '<div id="agentBuilderAutosave" class="agent-builder-autosave">Setup stays here while you browse tools.</div>'
+    +     '<div id="agentBuilderAutosave" class="agent-builder-autosave">Your setup is kept while you browse tools.</div>'
     +     '<div class="agent-builder-footer-actions">'
     +       '<lex-btn id="agentCreateCancelBtn" variant="ghost">Cancel</lex-btn>'
     +       '<lex-btn id="agentBuilderBackBtn" class="hidden" variant="secondary" icon="arrow-left">Back</lex-btn>'
@@ -319,8 +319,9 @@
     var html = '';
     for (var i = 0; i < names.length; i++) {
       var safe = escHtml(names[i]);
-      html += '<span class="agent-create-chip"><span class="agent-create-chip-name">' + escHtml(humanize(names[i])) + '</span>'
-        + '<button type="button" class="agent-create-chip-remove" data-tool="' + safe + '" aria-label="Remove ' + safe + '">×</button></span>';
+      var label = escHtml(toolLabel(state, names[i]));
+      html += '<span class="agent-create-chip"><span class="agent-create-chip-name">' + label + '</span>'
+        + '<button type="button" class="agent-create-chip-remove" data-tool="' + safe + '" aria-label="Remove ' + label + '">×</button></span>';
     }
     holder.innerHTML = html;
   }
@@ -331,7 +332,7 @@
     var options = [];
     for (var i = 0; i < state.recentTools.length; i++) {
       var name = state.recentTools[i];
-      if (name && !state.selectedTools[name]) options.push({ value: name, label: humanize(name) });
+      if (name && !state.selectedTools[name]) options.push({ value: name, label: toolLabel(state, name) });
     }
     select.options = options;
     select.value = '';
@@ -351,6 +352,30 @@
     renderChips(state);
     refreshRecentDropdown(state);
     renderReview(state);
+  }
+
+  // The backend names each tool in plain words (GET /api/v1/tools/registry).
+  function toolLabel(state, name) {
+    return (state.toolLabels && state.toolLabels[name]) || humanize(name);
+  }
+
+  function loadToolLabels(state) {
+    if (!window.api || typeof window.api.get !== 'function') return;
+    window.api.get('/api/v1/tools/registry').then(function (response) {
+      if (state.destroyed) return;
+      var body = (response && response.data && response.data.categories) ? response.data : response;
+      var categories = (body && Array.isArray(body.categories)) ? body.categories : [];
+      var labels = {};
+      for (var c = 0; c < categories.length; c++) {
+        var tools = Array.isArray(categories[c].tools) ? categories[c].tools : [];
+        for (var t = 0; t < tools.length; t++) {
+          if (tools[t] && tools[t].name && tools[t].label) labels[tools[t].name] = tools[t].label;
+        }
+      }
+      state.toolLabels = labels;
+      renderChips(state);
+      refreshRecentDropdown(state);
+    }).catch(function () { /* names in words are still shown */ });
   }
 
   function humanize(value) {
@@ -606,6 +631,9 @@
     }
     renderStepList(state);
     if (step > 1) show(el('agentBuilderBackBtn')); else hide(el('agentBuilderBackBtn'));
+    // The note is about Browse all tools, which only the Access step offers.
+    var autosave = el('agentBuilderAutosave');
+    if (autosave) autosave.classList.toggle('agent-builder-autosave--off', step !== 3);
     if (step === 4) {
       hide(el('agentBuilderNextBtn'));
       show(el('agentCreateSaveBtn'));
@@ -1225,11 +1253,13 @@
       if (state.destroyed) return;
       var agents = Array.isArray(response) ? response : ((response && (response.data || response.agents)) || []);
       state.allAgents = Array.isArray(agents) ? agents : [];
-      state.templates = state.allAgents.filter(function (agent) { return getKind(agent) === 'system'; });
+      // The backend marks which system agents are starting points (not steps another agent runs).
+      state.templates = state.allAgents.filter(function (agent) { return getKind(agent) === 'system' && agent.starting_point !== false; });
       state.recentTools = computeFallbackRecentTools(state);
       renderTemplateGrid(state);
       refreshRecentDropdown(state);
       loadWorkspaces(state);
+      loadToolLabels(state);
 
       if (state.pendingSnapshot) {
         restoreFromSnapshot(state, state.pendingSnapshot);

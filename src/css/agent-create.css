@@ -145,7 +145,7 @@
 }
 
 .agent-builder-assurance strong,
-.agent-builder-assurance span {
+.agent-builder-assurance div > span {
   display: block;
 }
 
@@ -154,7 +154,7 @@
   font-size: 0.73rem;
 }
 
-.agent-builder-assurance span {
+.agent-builder-assurance div > span {
   margin-top: 3px;
   color: var(--lex-text-tertiary, #747a75);
   font-size: 0.67rem;
@@ -367,14 +367,14 @@
   color: #256b52;
 }
 
-.agent-builder-goal-result span,
+.agent-builder-goal-result div > span,
 .agent-builder-goal-result strong,
 .agent-builder-goal-result p {
   display: block;
   margin: 0;
 }
 
-.agent-builder-goal-result span {
+.agent-builder-goal-result div > span {
   color: var(--lex-color-success-700, #205f49);
   font-size: 0.61rem;
   font-weight: 700;
@@ -789,7 +789,7 @@
   font-weight: 700;
 }
 
-.agent-builder-identity-preview span,
+.agent-builder-identity-preview div > span,
 .agent-builder-identity-preview strong,
 .agent-builder-identity-preview p,
 .agent-builder-identity-preview small {
@@ -1507,6 +1507,10 @@
 .agent-builder-autosave {
   color: var(--lex-text-tertiary, #777e78);
   font-size: 0.68rem;
+}
+
+.agent-builder-autosave--off {
+  visibility: hidden;
 }
 
 .agent-builder-footer-actions {
