@@ -61,7 +61,7 @@ describe('matter documents view wiring', () => {
     expect(component).toContain("rows.push(fileRow(nested.shown[i], { nested: true }))");
     expect(component).toContain("mdv-file-row--derived");
     expect(component).toContain('function derivedRoleBadgeHtml(file)');
-    expect(component).toContain('var documentCount = state.files.length - templateCount - derivedCount;');
+    expect(component).toContain("var documentCount = applyFilters('document').filter(isFile).length;");
     expect(css).toContain('.mdv-file-row--derived');
     expect(css).toContain('.mdv-role-badge');
   });

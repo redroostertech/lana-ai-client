@@ -228,7 +228,7 @@
       return [
         '<div class="flex-shrink-0 w-56 rounded-lg border p-4 cursor-pointer hover:shadow-md transition-shadow relative group" style="background: var(--lex-bg-primary); border-color: var(--lex-border-default)"' + act('click', 'viewMatter', [matter.matter_id]) + '>',
         '  <button' + act('click', 'togglePin', [matter.matter_id, matter.source || 'lana', true], { stop: true }),
-        '          class="pin-button absolute top-2 right-2 text-yellow-500 hover:text-yellow-600 transition-colors" data-matter-id="' + escapedMatterId + '" title="Unpin">',
+        '          class="pin-button absolute top-2 right-2 text-yellow-500 hover:text-yellow-600 transition-colors" data-matter-id="' + escapedMatterId + '" title="Unpin matter" aria-label="Unpin matter">',
         '    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M16 12V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v8l-2 2v2h5v6l1 1 1-1v-6h5v-2l-2-2z"/></svg>',
         '  </button>',
         '  <div class="flex items-start justify-between gap-1">',
@@ -429,7 +429,7 @@
             pinnedSection.style.opacity = '1';
             pinnedSection.style.maxHeight = '';
             pinnedCardsEl.innerHTML = allPinnedMatters.map(function (m) { return renderPinnedCard(m); }).join('');
-            if (pinnedCountEl) pinnedCountEl.textContent = formatNumber(totalPinnedCount) + ' items';
+            if (pinnedCountEl) pinnedCountEl.textContent = formatNumber(totalPinnedCount) + (totalPinnedCount === 1 ? ' item' : ' items');
           } else {
             pinnedSection.classList.add('hidden');
             pinnedSection.style.opacity = '0';

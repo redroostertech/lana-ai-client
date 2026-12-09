@@ -450,15 +450,16 @@
 
     // -- Filtering / pagination computation ---------------------------------
 
-    function applyFilters() {
+    function applyFilters(filterOverride) {
       var items = [];
       var files = state.files.slice();
+      var filter = filterOverride || state.filter;
 
-      if (enableTemplates && state.filter === 'template') {
+      if (enableTemplates && filter === 'template') {
         files = files.filter(function (f) { return !!f.is_template; });
-      } else if (enableTemplates && state.filter === 'document') {
+      } else if (enableTemplates && filter === 'document') {
         files = files.filter(function (f) { return !f.is_template; });
-      } else if (enableArtifacts && state.filter === 'artifact') {
+      } else if (enableArtifacts && filter === 'artifact') {
         files = [];
       }
 
@@ -472,7 +473,7 @@
         items.push({ kind: 'file', file: grouped[i].file, children: grouped[i].children });
       }
 
-      if (enableArtifacts && state.filter !== 'template' && state.filter !== 'document') {
+      if (enableArtifacts && filter !== 'template' && filter !== 'document') {
         for (var a = 0; a < state.artifacts.length; a++) {
           items.push({ kind: 'artifact', artifact: state.artifacts[a] });
         }
@@ -904,16 +905,16 @@
       var startIdx = (state.page - 1) * pageSize;
       var pageItems = filtered.slice(startIdx, startIdx + pageSize);
 
-      var templateCount = 0;
-      if (enableTemplates) {
-        for (var i = 0; i < state.files.length; i++) {
-          if (state.files[i].is_template) templateCount++;
-        }
-      }
-      var artifactCount = enableArtifacts ? state.artifacts.length : 0;
-      var derivedCount = documentGrouping() ? documentGrouping().groupDerivedDocuments(state.files).derivedCount : 0;
-      var documentCount = state.files.length - templateCount - derivedCount;
-      var allCount = state.files.length - derivedCount + artifactCount;
+      // Each chip counts the rows it would show for the current search, so
+      // "All 12" never sits over four matches (2026-12-09).
+      var isFile = function (item) { return item.kind === 'file'; };
+      var templateCount = enableTemplates ? applyFilters('template').length : 0;
+      var documentCount = applyFilters('document').filter(isFile).length;
+      var allCount = applyFilters('all').length;
+      var artifactCount = enableArtifacts ? applyFilters('artifact').filter(function (item) { return item.kind === 'artifact'; }).length : 0;
+      // A chip with no matches stays while it is the active one, so the
+      // search never hides the filter the user is in.
+      var showChip = function (value, n) { return n > 0 || state.filter === value; };
 
       var headerHtml = '';
       if (onCreateDocStudio && enableDocStudio) {
@@ -938,10 +939,10 @@
         filtersHtml =
           filterChip('all', 'All ' + allCount) +
           // Templates chip ships in 3.1.0 (LanaConfig.TEMPLATES_AND_STUDIO_ENABLED)
-          (templateCount > 0 && window.LanaConfig && window.LanaConfig.TEMPLATES_AND_STUDIO_ENABLED === true
+          (showChip('template', templateCount) && window.LanaConfig && window.LanaConfig.TEMPLATES_AND_STUDIO_ENABLED === true
             ? filterChip('template', 'Templates ' + templateCount) : '') +
-          (documentCount > 0 ? filterChip('document', 'Documents ' + documentCount) : '') +
-          (artifactCount > 0 ? filterChip('artifact', 'Artifacts ' + artifactCount) : '');
+          (showChip('document', documentCount) ? filterChip('document', 'Documents ' + documentCount) : '') +
+          (showChip('artifact', artifactCount) ? filterChip('artifact', 'Artifacts ' + artifactCount) : '');
       }
       var batchHtml = '';
       if (enableBatch) {
