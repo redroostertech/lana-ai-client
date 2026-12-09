@@ -1865,7 +1865,8 @@
       body: released ? '' : (service.reviewItemText(change) || ''),
       isDeletion: service.isDeletionChange(change),
       isInsertion: service.isInsertionChange(change),
-      meta: (change && change.metadata && change.metadata.author) || '',
+      meta: (change && change.metadata && change.metadata.author) ||
+        (change && change.edit_script && change.edit_script.author) || '',
       items: [],
       revisionIds: Array.isArray(revisionIds) ? revisionIds.map(String).filter(Boolean) : [],
       serverChange: change,
@@ -2090,7 +2091,7 @@
           batch: review.currentDraftBatch,
           payload: payload
         });
-        review.dirty = false;
+        markReviewClean(review, reviewState);
         review.saveFailed = false;
         review.restored = true;
         return review.currentDraftBatch;
@@ -2133,6 +2134,7 @@
     var batch = review.currentDraftBatch;
     if (!batch || !Array.isArray(batch.changes) || !batch.changes.length) {
       review.restored = true;
+      try { markReviewClean(review, editor.reviewState()); } catch (_) {}
       return true;
     }
     if (typeof editor.applyEdits !== 'function' && typeof editor.applyEditScripts !== 'function') {
@@ -2164,6 +2166,7 @@
     }
     if (!ops.length) {
       review.restored = true;
+      try { markReviewClean(review, editor.reviewState()); } catch (_) {}
       return true;
     }
     review.restoring = true;
@@ -2188,7 +2191,7 @@
       // edits made after restore still enter the normal editor history.
       if (typeof editor.clearHistory === 'function') editor.clearHistory();
       review.liveReviewState = editor.reviewState();
-      review.dirty = false;
+      markReviewClean(review, review.liveReviewState);
       review.restored = true;
       return true;
     } catch (error) {
@@ -2332,6 +2335,17 @@
     return false;
   }
 
+  // The tracked-change set the saved draft holds. Editor events that leave it
+  // unchanged (mode switches and setup on open) are not edits.
+  function reviewChangesKey(review, reviewState) {
+    try { return JSON.stringify(review.session.persistableChanges(reviewState || {})); } catch (_) { return null; }
+  }
+
+  function markReviewClean(review, reviewState) {
+    review.dirty = false;
+    review.cleanChangesKey = reviewChangesKey(review, reviewState);
+  }
+
   function handleServerEmbedEvent(file, reviewState) {
     var review = serverReview(file);
     if (!review) return;
@@ -2343,6 +2357,11 @@
     if (file.canWrite === false) return;
     if (review.restoring || review.loadFailed ||
         review.draftDetailFailed || review.restoreFailed) return;
+    // Opening emits review-state events before the saved draft is replayed
+    // (the editor is still in view mode then): none of them is an edit.
+    if (!review.restored) return;
+    if (!review.dirty && review.cleanChangesKey != null &&
+        reviewChangesKey(review, review.liveReviewState) === review.cleanChangesKey) return;
     review.dirty = true;
     applyServerReviewToFile(file);
     syncOfficeShowChangesControl(file);
@@ -2580,7 +2599,7 @@
           review.session.captureBaseline(review.liveReviewState);
           review.restored = true;
           review.restoreFailed = false;
-          review.dirty = false;
+          markReviewClean(review, review.liveReviewState);
           if (typeof editor.setMode === 'function') editor.setMode(officeEditorModeForFile(file));
           toast('Release approval requested. You can keep editing in a new draft.');
         } else {
@@ -4343,6 +4362,7 @@
       return '<div class="' + rowClass + '"' + rowRevisionAttr + '>' +
         '<div class="office-review-history-row-heading"><span class="office-review-history-row-title">' + esc(change.title || 'Replacement') + '</span>' +
         '<span class="office-review-status office-review-status--' + (change.tone || 'draft') + '">' + esc(status) + '</span>' + actions + '</div>' +
+        (change.meta ? '<div class="office-review-history-row-author">' + esc(change.meta) + '</div>' : '') +
         '<div class="office-review-diff">' + diffHtml + '</div>' +
         officeReviewChangeLanaButton(file, change) + '</div>';
     };

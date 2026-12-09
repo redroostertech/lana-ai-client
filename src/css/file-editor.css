@@ -1783,6 +1783,13 @@
   margin-left: auto;
 }
 
+/* Who made the tracked change. */
+.office-review-history-row-author {
+  margin-top: var(--lex-space-xs);
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-label-sm-size);
+}
+
 .office-review-history-row-actions button {
   background: var(--office-panel-bg);
   border: 1px solid var(--office-line);

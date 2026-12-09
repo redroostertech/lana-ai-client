@@ -756,6 +756,19 @@
     var replayScripts = batch && batch.review_metadata && Array.isArray(batch.review_metadata.replay_scripts)
       ? batch.review_metadata.replay_scripts
       : [];
+    // Who made each saved change, by edit group: replay scripts saved before
+    // they carried an author take it from the matching change.
+    var provenanceByGroup = {};
+    (batch && Array.isArray(batch.changes) ? batch.changes : []).forEach(function (change) {
+      var saved = change && (change.edit_script || change.editScript);
+      var savedGroup = saved && (saved.group_id || saved.groupId);
+      var savedAuthor = (saved && saved.author) || (change.metadata && change.metadata.author);
+      if (!savedGroup || !savedAuthor || provenanceByGroup[savedGroup]) return;
+      provenanceByGroup[savedGroup] = {
+        author: String(savedAuthor),
+        date: (saved && saved.date) || (change.metadata && change.metadata.date) || null
+      };
+    });
     var normalizedReplayScripts = [];
     for (var replayIndex = 0; replayIndex < replayScripts.length; replayIndex++) {
       var replayScript = replayScripts[replayIndex];
@@ -763,14 +776,18 @@
         ? replayScript.ops.filter(Boolean)
         : [];
       if (!replayOps.length) continue;
-      var normalizedReplay = {
-        version: '0',
-        author: replayScript.author ? String(replayScript.author) : 'Reviewer',
-        date: replayScript.date
-          ? String(replayScript.date)
-          : new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        ops: replayOps
-      };
+      var groupIdsInScript = [replayScript.group_id || replayScript.groupId]
+        .concat(Array.isArray(replayScript.op_group_ids) ? replayScript.op_group_ids : []);
+      var provenance = null;
+      for (var g = 0; g < groupIdsInScript.length && !provenance; g++) {
+        provenance = groupIdsInScript[g] ? provenanceByGroup[groupIdsInScript[g]] || null : null;
+      }
+      var normalizedReplay = { version: '0', ops: replayOps };
+      // No known author: leave it out and the editor attributes it as before.
+      var replayAuthor = replayScript.author || (provenance && provenance.author);
+      if (replayAuthor) normalizedReplay.author = String(replayAuthor);
+      var replayDate = replayScript.date || (provenance && provenance.date);
+      if (replayDate) normalizedReplay.date = String(replayDate);
       var replayGroupId = replayScript.group_id || replayScript.groupId;
       if (replayGroupId) normalizedReplay.group_id = String(replayGroupId);
       if (Array.isArray(replayScript.op_group_ids) && replayScript.op_group_ids.length === replayOps.length) {
