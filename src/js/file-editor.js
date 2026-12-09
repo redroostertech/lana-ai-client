@@ -701,6 +701,30 @@
     return comment && (comment.updated_at || comment.updatedAt || comment.date || comment.created_at || comment.createdAt) || null;
   }
 
+  // People @mentioned in a comment or reply: ids (the server notifies them) and the names shown.
+  function commentMentionList(value) {
+    return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
+  }
+
+  function mentionPeople(file) {
+    if (!window.api || typeof window.api.searchMentions !== 'function') return Promise.resolve([]);
+    var me = String((currentUserRecord() || {}).id || '');
+    return window.api.searchMentions({ q: '', matter_id: (file && file.matterId) || undefined, limit: 40 }).then(function (payload) {
+      return collectMentionUsers(payload).filter(function (person) { return String(person.id) !== me; });
+    });
+  }
+
+  function attachCommentMentions(modal, selector, file) {
+    var input = modal && modal.querySelector ? modal.querySelector(selector) : document.querySelector(selector);
+    if (!input || !window.LanaCommentMentions) return null;
+    return window.LanaCommentMentions.attach(input, { people: function () { return mentionPeople(file); } });
+  }
+
+  function commentTextHtml(item) {
+    var names = item && Array.isArray(item.mention_names) ? item.mention_names : [];
+    return window.LanaCommentMentions ? window.LanaCommentMentions.mentionHtml(item.text || '', names) : esc(item.text || '');
+  }
+
   function normalizeServerReviewReply(reply, threadId) {
     if (!reply || !String(reply.text || '').trim()) return null;
     var createdAt = commentTimestamp(reply) || nowIso();
@@ -713,7 +737,9 @@
       date: createdAt,
       created_at: reply.created_at || reply.createdAt || createdAt,
       updated_at: reply.updated_at || reply.updatedAt || createdAt,
-      text: String(reply.text || '').trim()
+      text: String(reply.text || '').trim(),
+      mentions: commentMentionList(reply.mentions),
+      mention_names: commentMentionList(reply.mention_names)
     };
   }
 
@@ -749,6 +775,8 @@
       created_at: comment.created_at || comment.createdAt || createdAt,
       updated_at: comment.updated_at || comment.updatedAt || createdAt,
       text: text,
+      mentions: commentMentionList(comment.mentions),
+      mention_names: commentMentionList(comment.mention_names),
       kind: kind,
       color: reviewService && typeof reviewService.annotationColor === 'function' ? reviewService.annotationColor(comment, kind) : '',
       anchor: reviewService && typeof reviewService.normalizeAnnotationAnchor === 'function' ? reviewService.normalizeAnnotationAnchor(comment.anchor) : null,
@@ -1331,6 +1359,7 @@
         syncOfficeShowChangesControl(file);
         renderChrome();
         renderReviewDock(file);
+        startRemoteDraftWatch();
       }
     } catch (error) {
       if (mountGeneration !== editorMountGeneration) return;
@@ -1933,12 +1962,13 @@
       });
     }
     review.releases.forEach(function (release) {
+      // Named by number: every release of a document shares its filename.
       versions.push({
-        title: release.released_document_filename || ('Version ' + (release.release_number || '')),
-        status: release.status || 'Released',
+        title: release.release_number ? 'Version ' + release.release_number : (release.released_document_filename || 'Release'),
+        status: 'Released',
         tone: 'release',
-        meta: 'Version ' + (release.release_number || '') +
-          (release.released_at ? ' - Released ' + formatTimestamp(release.released_at) : '')
+        meta: (release.released_at ? 'Released ' + formatTimestamp(release.released_at) : 'Released') +
+          (release.released_document_filename ? ' - ' + release.released_document_filename : '')
       });
     });
     versions.push({
@@ -1980,6 +2010,9 @@
     if (!review || !service || !editor) throw new Error('The active editor does not match this document.');
     if (!review.loaded || review.loadFailed || review.draftDetailFailed || review.restoreFailed) {
       throw new Error('The saved draft is unavailable. Editing and saving are disabled to protect it.');
+    }
+    if (review.remoteChanged) {
+      throw new Error('Someone else saved this draft. Load their changes before saving.');
     }
     if (review.saving) {
       review.saveQueued = true;
@@ -2063,6 +2096,13 @@
         return review.currentDraftBatch;
       } catch (error) {
         review.saveFailed = true;
+        if (service.isDraftChangedError && service.isDraftChangedError(error)) {
+          // A teammate saved between our read and this save. Saving pauses
+          // (nothing of theirs is replaced); the banner offers to load theirs.
+          review.remoteChanged = true;
+          renderRemoteDraftBanner(file);
+          throw error;
+        }
         console.warn('[file-editor] Draft save failed:', error && error.message ? error.message : error);
         if (!opts.silent) toast('Draft save failed. Your edits remain in this editor session.');
         throw error;
@@ -2193,6 +2233,91 @@
       type: file.contentType || service.DOCX_CONTENT_TYPE
     }));
     return true;
+  }
+
+  // ---------------------------------------------------------------------
+  // A teammate's saves. The editor checks the draft every few seconds while
+  // the document is open. When someone else saved it and nothing here is
+  // unsaved, their changes and comments load in place; with unsaved edits
+  // here, saving pauses and a banner offers to load theirs (the server would
+  // refuse the save anyway: 409 draft_changed).
+  // ---------------------------------------------------------------------
+  var REMOTE_DRAFT_POLL_MS = 6000;
+  var remoteDraftTimer = null;
+  var remoteDraftChecking = false;
+  var remotePeopleNames = null;
+
+  function personName(userId) {
+    var id = String(userId || '');
+    if (!remotePeopleNames) {
+      remotePeopleNames = mentionPeople(activeFile()).then(function (people) {
+        var names = {};
+        people.forEach(function (p) { names[String(p.id)] = p.label; });
+        return names;
+      }).catch(function () { return {}; });
+    }
+    return remotePeopleNames.then(function (names) { return names[id] || 'A teammate'; });
+  }
+
+  async function loadRemoteDraft(file) {
+    var review = serverReview(file);
+    if (!review) return;
+    delete officeServerReview[file.id];
+    officeEditorFileId = null;
+    await mountLanaEditorForFile(file);
+    renderRemoteDraftBanner(file);
+  }
+
+  function renderRemoteDraftBanner(file) {
+    var host = el('officeRemoteDraftBanner');
+    var review = serverReview(file);
+    if (!host) return;
+    var show = Boolean(review && review.remoteChanged);
+    host.hidden = !show;
+    if (!show) return;
+    personName(review.remoteChangedBy).then(function (name) {
+      host.innerHTML = '<span><strong>' + esc(name) + '</strong> saved changes to this draft while you were editing. Saving is paused so nothing of theirs is overwritten. Loading their changes discards your unsaved edits.</span>' +
+        '<lex-btn variant="secondary" size="sm" data-action="load-remote-draft">Load their changes</lex-btn>';
+    });
+  }
+
+  async function checkRemoteDraft() {
+    var file = activeFile();
+    var review = file && serverReview(file);
+    var service = documentReviewService();
+    if (!review || !service || typeof service.draftSavedByOthers !== 'function') return;
+    if (remoteDraftChecking || document.hidden || !review.loaded || review.loadFailed || review.saving || review.restoring) return;
+    if (file.editorComparisonMode === 'release' || review.pendingReleaseBatch) return;
+    remoteDraftChecking = true;
+    try {
+      var result = await service.draftSavedByOthers({
+        api: window.api,
+        matterId: review.matterId,
+        documentId: review.sourceDocumentId,
+        known: review.currentDraftBatch,
+        viewerId: (currentUserRecord() || {}).id
+      });
+      if (!result.changed || activeFile() !== file || serverReview(file) !== review) return;
+      review.remoteChangedBy = result.batch && result.batch.updated_by;
+      if (review.dirty || review.saving || serverDraftSaveTimers[file.id]) {
+        review.remoteChanged = true;
+        renderRemoteDraftBanner(file);
+        return;
+      }
+      var name = await personName(review.remoteChangedBy);
+      await loadRemoteDraft(file);
+      toast(name + ' updated this draft.');
+    } catch (error) {
+      console.warn('[file-editor] Draft check failed:', error && error.message ? error.message : error);
+    } finally {
+      remoteDraftChecking = false;
+    }
+  }
+
+  function startRemoteDraftWatch() {
+    if (remoteDraftTimer) return;
+    remoteDraftTimer = setInterval(checkRemoteDraft, REMOTE_DRAFT_POLL_MS);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checkRemoteDraft(); });
   }
 
   async function restoreServerDraftWithRetry(file) {
@@ -4280,7 +4405,7 @@
         var repliesHtml = replies.map(function (reply) {
           return '<div class="office-review-comment-reply" data-comment-reply-id="' + esc(reply.id || '') + '">' +
             '<div class="office-review-comment-meta"><strong>' + esc(reply.author || 'Reviewer') + '</strong><span>' + esc(formatTimestamp(commentTimestamp(reply))) + '</span></div>' +
-            '<div class="office-review-comment-text">' + esc(reply.text || '') + '</div></div>';
+            '<div class="office-review-comment-text">' + commentTextHtml(reply) + '</div></div>';
         }).join('');
         var locateAction = (comment.scope === 'selection' && comment.anchor_text) || comment.anchor
           ? '<button type="button" data-action="locate-review-comment" data-comment-id="' + esc(comment.id || '') + '">Locate</button>'
@@ -4303,7 +4428,7 @@
           '<span class="office-review-status office-review-status--' + statusInfo.tone + '">' + esc(status) + '</span></div>' +
           '<div class="office-review-comment-meta"><strong>' + esc(documentReviewService().annotationAuthorLabel(comment)) + '</strong><span>' + esc(formatTimestamp(commentTimestamp(comment))) + '</span></div>' +
           '<div class="office-review-comment-scope">' + esc(scope) + '</div>' +
-          (comment.text ? '<div class="office-review-comment-text">' + esc(comment.text) + '</div>' : '') +
+          (comment.text ? '<div class="office-review-comment-text">' + commentTextHtml(comment) + '</div>' : '') +
           proposedHtml +
           (repliesHtml ? '<div class="office-review-comment-replies">' + repliesHtml + '</div>' : '') +
           serverActions + '</article>';
@@ -6594,9 +6719,11 @@
     // textarea collapses the browser selection inside the embedded editor.
     var anchor = selectedServerReviewAnchor();
     var anchorText = anchor ? anchor.text : '';
+    var mentions = null;
     var add = function (text) {
       var value = String(text || '').trim();
       if (!value) return;
+      var named = mentions ? mentions.picked().filter(function (p) { return mentions.mentions().indexOf(String(p.id)) >= 0; }) : [];
       var id = 'comment-' + Date.now().toString(36);
       review.comments.push(normalizeServerReviewThread({
         id: id,
@@ -6606,6 +6733,8 @@
         author_id: currentReviewerIdentity(),
         date: nowIso(),
         text: value,
+        mentions: named.map(function (p) { return String(p.id); }),
+        mention_names: named.map(function (p) { return p.label; }),
         scope: anchorText ? 'selection' : 'document',
         anchor_text: anchorText,
         anchor_id: anchorText ? 'anchor-' + id : '',
@@ -6628,7 +6757,7 @@
       size: 'sm',
       content: '<div class="office-edit-change-modal">' +
         '<label for="officeReviewCommentText">Comment</label>' +
-        '<textarea id="officeReviewCommentText" rows="4" placeholder="Add a review comment"></textarea>' +
+        '<textarea id="officeReviewCommentText" rows="4" placeholder="Add a review comment. Type @ to mention someone."></textarea>' +
       '</div>',
       confirmText: 'Add Comment',
       cancelText: 'Cancel',
@@ -6637,6 +6766,7 @@
         add(input && typeof input.value === 'string' ? input.value : '');
       }
     });
+    mentions = attachCommentMentions(modal, '#officeReviewCommentText', file);
     setTimeout(function () {
       var input = modal && modal.querySelector ? modal.querySelector('#officeReviewCommentText') : document.getElementById('officeReviewCommentText');
       if (input && typeof input.focus === 'function') input.focus();
@@ -6825,9 +6955,11 @@
       toast('The comment thread is no longer available.');
       return;
     }
+    var replyMentions = null;
     var addReply = function (text) {
       var value = String(text || '').trim();
       if (!value) return;
+      var named = replyMentions ? replyMentions.picked().filter(function (p) { return replyMentions.mentions().indexOf(String(p.id)) >= 0; }) : [];
       var timestamp = nowIso();
       thread.replies.push(normalizeServerReviewReply({
         id: 'reply-' + Date.now().toString(36),
@@ -6836,7 +6968,9 @@
         author: currentReviewerName(),
         author_id: currentReviewerIdentity(),
         date: timestamp,
-        text: value
+        text: value,
+        mentions: named.map(function (p) { return String(p.id); }),
+        mention_names: named.map(function (p) { return p.label; })
       }, thread.id));
       thread.updated_at = timestamp;
       commitServerReviewCommentUpdate(file, 'Reply added.');
@@ -6849,7 +6983,7 @@
       content: '<div class="office-edit-change-modal">' +
         '<p class="office-review-comment-quote">' + esc(thread.text) + '</p>' +
         '<label for="officeReviewCommentReplyText">Reply</label>' +
-        '<textarea id="officeReviewCommentReplyText" rows="4" placeholder="Add a reply"></textarea>' +
+        '<textarea id="officeReviewCommentReplyText" rows="4" placeholder="Add a reply. Type @ to mention someone."></textarea>' +
       '</div>',
       confirmText: 'Add Reply',
       cancelText: 'Cancel',
@@ -6858,6 +6992,7 @@
         addReply(input && typeof input.value === 'string' ? input.value : '');
       }
     });
+    replyMentions = attachCommentMentions(modal, '#officeReviewCommentReplyText', file);
     setTimeout(function () {
       var input = modal && modal.querySelector ? modal.querySelector('#officeReviewCommentReplyText') : document.getElementById('officeReviewCommentReplyText');
       if (input && typeof input.focus === 'function') input.focus();
@@ -7867,6 +8002,13 @@
           toast(error && error.status === 409
             ? 'Metadata changed on the server. Review your values and save again.'
             : ((error && error.message) || 'File metadata could not be saved.'));
+        });
+        return;
+      }
+      if (action === 'load-remote-draft' && file && isServerReviewFile(file)) {
+        // Their save replaces this session's unsaved edits; the banner said so.
+        loadRemoteDraft(file).catch(function (error) {
+          toast((error && error.message) || 'Their changes could not be loaded.');
         });
         return;
       }

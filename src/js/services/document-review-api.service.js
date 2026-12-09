@@ -232,6 +232,20 @@
     return proposed;
   }
 
+  // Edit-script operation names (replaceText, insertText...) in words a person reads.
+  var OPERATION_LABELS = {
+    replace: 'Replacement', replacetext: 'Replacement',
+    insert: 'Insertion', inserttext: 'Insertion', insertparagraph: 'New paragraph',
+    delete: 'Deletion', deletetext: 'Deletion', deleteparagraph: 'Paragraph removed'
+  };
+
+  function operationLabel(operation) {
+    var key = String(operation || '').replace(/[\s_-]/g, '').toLowerCase();
+    if (OPERATION_LABELS[key]) return OPERATION_LABELS[key];
+    var words = String(operation || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Change';
+  }
+
   function changeLabel(item) {
     if (item && item.operation === 'replace') return 'Replacement';
     var structureLabel = structureChangeLabel(item);
@@ -244,9 +258,7 @@
         ? FORMAT_PROPERTY_LABELS[details.properties[0]]
         : 'Formatting';
     }
-    if (item && item.operation) {
-      return String(item.operation).charAt(0).toUpperCase() + String(item.operation).slice(1);
-    }
+    if (item && item.operation) return operationLabel(item.operation);
     if (item && item.type === 'replace') return 'Replacement';
     if (item && item.type === 'del') return 'Deletion';
     if (item && item.type === 'ins') return 'Insertion';
@@ -1581,9 +1593,12 @@
     if (!documentId) throw new Error('saveDraftBatch requires a documentId.');
     var response;
     if (batch && batch.id && isActiveDraftBatch(batch)) {
+      // The server refuses the save (409 draft_changed) when someone else
+      // saved the draft after this copy was read, instead of replacing it.
+      var body = batch.updated_at ? Object.assign({}, payload, { expected_updated_at: new Date(batch.updated_at).toISOString() }) : payload;
       response = await api.patch(
         documentBatchEndpoint(matterId, documentId, '/' + encodeURIComponent(batch.id)),
-        payload
+        body
       );
     } else {
       response = await api.post(
@@ -1592,6 +1607,32 @@
       );
     }
     return responseData(response);
+  }
+
+  /** True when a save was refused because someone else saved the draft first. */
+  function isDraftChangedError(error) {
+    var data = error && error.data;
+    var details = data && ((data.error && data.error.details) || data.details);
+    return Boolean(error && error.status === 409 && details && details.reason === 'draft_changed');
+  }
+
+  /**
+   * Whether the document's active draft was saved by someone other than
+   * `viewerId` since `known` (the batch this editor holds) was read.
+   * Resolves { changed, batch } with the newest active draft.
+   */
+  async function draftSavedByOthers(options) {
+    var response = await options.api.get(
+      documentBatchEndpoint(options.matterId, String(options.documentId || ''), '?limit=5&sort_by=updated_at&sort_dir=desc')
+    );
+    var list = responseData(response);
+    var latest = activeDraftBatchFromList(Array.isArray(list) ? list : (list && list.data) || []);
+    var known = options.known || null;
+    if (!latest) return { changed: false, batch: null };
+    var newer = !known || String(latest.id) !== String(known.id)
+      || new Date(latest.updated_at).getTime() !== new Date(known.updated_at).getTime();
+    var byOther = String(latest.updated_by || '') !== String(options.viewerId || '');
+    return { changed: Boolean(newer && byOther), batch: latest };
   }
 
   /** Request a release of the given batch with the edited document bytes. */
@@ -2036,6 +2077,8 @@
     loadWorkflow: loadWorkflow,
     loadReleaseChangeGroups: loadReleaseChangeGroups,
     saveDraftBatch: saveDraftBatch,
+    isDraftChangedError: isDraftChangedError,
+    draftSavedByOthers: draftSavedByOthers,
     releaseBatch: releaseBatch,
     bytesToBase64: bytesToBase64,
     bytesToUtf8: bytesToUtf8,

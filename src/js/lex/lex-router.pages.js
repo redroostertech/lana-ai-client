@@ -266,6 +266,7 @@
         'js/lex/components/foundation/lex-modal.js',
         'js/file-editor/writer-tools.js',
         'js/file-editor/collaboration-tools.js',
+        'js/file-editor/comment-mentions.js',
         'js/file-editor/sheet-engine.js',
         'js/services/document-review-api.service.js',
         'js/services/file-editor-collaboration-api.service.js',
