@@ -29,3 +29,11 @@ describe('approval drawer', () => {
     expect(src).not.toContain('This queue should remain simple');
   });
 });
+
+describe('run history columns', () => {
+  test('status is the second column, next to the automation name', () => {
+    const runs = fs.readFileSync(path.join(__dirname, '../../src/automation/js/views/runs.js'), 'utf8');
+    expect(runs).toContain("columns: ['automation_name', 'status',");
+    expect(runs).toContain("labels: ['Automation', 'Status',");
+  });
+});

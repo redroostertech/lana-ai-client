@@ -27,6 +27,7 @@ import {
   clampBuilderStep,
   configIsValid,
   createAutomation,
+  clearBuilderToBlank,
   createBuilderState,
   generateAutomationDesign,
   getSelectedTemplate,
@@ -522,6 +523,7 @@ function setView(view, options = {}) {
       state.builder.editMode = { isEdit: false, automationId: null, originalAutomation: null, loading: false };
     }
   }
+  const changedView = state.currentView !== view;
   state.currentView = view;
   syncAutomationHistory(view, options);
   syncSidebarActive();
@@ -541,6 +543,8 @@ function setView(view, options = {}) {
     els.shell.activeNavId = state.currentView;
   }
   renderCurrentView();
+  // A different screen starts at its top, not at the last screen's scroll.
+  if (changedView) document.getElementById('lex-main-content')?.scrollTo?.(0, 0);
 }
 
 // Hash routes (js/shared/automation-routes.js): view names,
@@ -1099,7 +1103,9 @@ async function onAppClick(event) {
   // Library hero buttons name the view they open.
   const automateViewButton = event.target.closest('[data-automate-view]');
   if (automateViewButton) {
-    setView(automateViewButton.dataset.automateView);
+    // "New automation" opens a fresh builder, not whatever was left in it.
+    if (automateViewButton.dataset.automateView === 'builder') gotoBuilder();
+    else setView(automateViewButton.dataset.automateView);
     return;
   }
 
@@ -1649,9 +1655,11 @@ function gotoBuilder(templateId, automationId) {
     const template = getTemplateLibrary().find((entry) => entry.id === templateId);
     applyTemplate(context, template);
   } else {
-    // Fresh create — reset to default-template builder state so prior edit data
-    // (name, description, JSON config, scope, etc.) doesn't carry over.
+    // Fresh create: reset to default-template builder state so prior edit data
+    // (name, description, JSON config, scope, etc.) doesn't carry over, then
+    // clear the sample name and steps so a new automation starts empty.
     applyTemplate(context, getTemplateLibrary()[0]);
+    clearBuilderToBlank(state.builder);
   }
   state.builderStep = 1;
   // Ensure editMode is clean for create flow

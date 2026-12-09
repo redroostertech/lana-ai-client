@@ -5445,7 +5445,7 @@
         '<div class="flex items-center justify-between mb-4">' +
           '<div>' +
             '<h3 class="text-lg font-semibold text-gray-900">Board</h3>' +
-            '<p class="text-sm text-gray-500">' + lanaCount + ' LANA tasks, ' + externalCount + ' external tasks</p>' +
+            '<p class="text-sm text-gray-500">' + lanaCount + ' LANA task' + (lanaCount === 1 ? '' : 's') + ', ' + externalCount + ' external task' + (externalCount === 1 ? '' : 's') + '</p>' +
           '</div>' +
           '<div class="flex flex-wrap gap-2">' +
             '<button' + window.LanaDomActions.on('click', 'openCreateTaskModal', [String(matterId)]) + ' class="px-4 py-2 lex-bg-accent text-white rounded-lg hover:lex-bg-accent transition-colors text-sm font-medium flex items-center gap-2">' +

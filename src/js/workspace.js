@@ -1145,11 +1145,13 @@
       }
 
       if (matterType === 'matter') {
-        // Show workspace selector for Client Matters
+        // Show workspace selector and client for Client Matters
         workspaceSelectorSection.classList.remove('hidden');
+        document.getElementById('clientNameField').classList.remove('hidden');
       } else {
-        // Hide workspace selector for Workspaces
+        // Hide workspace selector and client for Workspaces
         workspaceSelectorSection.classList.add('hidden');
+        document.getElementById('clientNameField').classList.add('hidden');
         // Reset selection
         document.getElementById('workspaceSelector').value = '';
       }
@@ -1313,6 +1315,7 @@
       document.getElementById('matterIdDisplay').classList.add('hidden');
       document.getElementById('shareWithSection').classList.remove('hidden');
       document.getElementById('matterEditOnlyFields').classList.add('hidden');
+      document.getElementById('clientNameField').classList.add('hidden');
       form.reset();
       // Reset Lex components (not affected by native form.reset())
       ['matterName', 'clientName', 'matterDescription'].forEach(id => {
@@ -1384,6 +1387,7 @@
         // Hide matter type section when editing (type is immutable)
         document.getElementById('matterTypeSection').classList.add('hidden');
         document.getElementById('matterEditOnlyFields').classList.remove('hidden');
+        document.getElementById('clientNameField').classList.remove('hidden');
 
         // Show workspace selector for editing if matter is a client matter
         if (matter.matter_type === 'matter') {

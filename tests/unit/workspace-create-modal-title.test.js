@@ -24,4 +24,10 @@ describe('create matter or workspace form', () => {
     expect(js).not.toContain("'Create Workspace'");
     expect(html).not.toContain('Save Matter</lex-btn>');
   });
+
+  test('a new matter asks for its client; a workspace does not', () => {
+    expect(html).toMatch(/<div id="clientNameField" class="hidden">\s*<lex-input id="clientName"/);
+    expect(js).toContain("document.getElementById('clientNameField').classList.remove('hidden');");
+    expect(js).toContain("document.getElementById('clientNameField').classList.add('hidden');");
+  });
 });

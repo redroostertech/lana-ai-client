@@ -107,3 +107,24 @@ describe('step wording', () => {
     expect(fns.placeholderText('{{actions.letter.text}}')).toBe('[text]');
   });
 });
+
+describe('new automation and screen changes', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../../src/automation/app.js'), 'utf8');
+
+  test('a fresh New automation starts blank', () => {
+    expect(app).toContain('clearBuilderToBlank(state.builder);');
+    expect(app).toContain("if (automateViewButton.dataset.automateView === 'builder') gotoBuilder();");
+    const start = builder.indexOf('export function clearBuilderToBlank');
+    const sandbox = { parseBuilderConfig: (j) => JSON.parse(j) };
+    vm.runInNewContext(`${builder.slice(start, builder.indexOf('export function clampBuilderStep')).replace('export ', '')}\nthis.clear = clearBuilderToBlank;`, sandbox);
+    const b = { name: 'Document Intake Audit', description: 'x', customJson: JSON.stringify({ trigger: { event: 'document.uploaded' }, actions: [{ action_type: 'notification.logActivity' }] }) };
+    sandbox.clear(b);
+    expect(b.name).toBe('');
+    expect(JSON.parse(b.customJson)).toEqual({ trigger: { event: 'document.uploaded' }, actions: [] });
+  });
+
+  test('the readiness panel uses plain words and screens open at the top', () => {
+    expect(builder).not.toMatch(/MX Health|Parseability|Intent Clarity/);
+    expect(app).toContain("if (changedView) document.getElementById('lex-main-content')?.scrollTo?.(0, 0);");
+  });
+});

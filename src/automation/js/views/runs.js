@@ -606,8 +606,9 @@ export function renderRuns(context) {
       filter: { label: 'Status', key: 'status', options: statusOptions(store) },
       table: {
         id: TABLE_ID,
-        columns: ['automation_name', 'scope', 'matter', 'trigger_event_type', 'started_at', 'created_at', 'status', 'duration'],
-        labels: ['Automation', 'Scope', 'Matter', 'Trigger', 'Started', 'Created', 'Status', 'Duration'],
+        // Status sits beside the name so it stays on screen at laptop width.
+        columns: ['automation_name', 'status', 'matter', 'trigger_event_type', 'started_at', 'duration', 'scope', 'created_at'],
+        labels: ['Automation', 'Status', 'Matter', 'Trigger', 'Started', 'Duration', 'Scope', 'Created'],
         sortableColumns: Object.keys(Q.RUNS_SORT_BY),
         sortBy: 'started_at',
         sortDir: 'desc',

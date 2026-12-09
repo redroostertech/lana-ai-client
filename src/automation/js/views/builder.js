@@ -490,6 +490,18 @@ export function createBuilderState(template, matters = []) {
   };
 }
 
+// A new automation starts with no name, description or steps; the trigger
+// stays so the form is ready to fill in or to describe in a sentence.
+export function clearBuilderToBlank(builder) {
+  builder.name = '';
+  builder.description = '';
+  const config = parseBuilderConfig(builder.customJson);
+  if (config) {
+    config.actions = [];
+    builder.customJson = JSON.stringify(config, null, 2);
+  }
+}
+
 export function clampBuilderStep(step, max) {
   return Math.max(1, Math.min(Number.isFinite(step) ? step : 1, max));
 }
@@ -1657,37 +1669,37 @@ export function renderBuilder(context) {
             </section>
           ` : ''}
 
-          <div class="automations-sidebar-section-title">Diagnostics</div>
+          <div class="automations-sidebar-section-title">Readiness</div>
           <section class="automations-diag-panel">
             <div class="automations-side-title-row">
-              <h3>MX Health</h3>
-              <span class="automations-ready-pill">Ready</span>
+              <h3>Before you publish</h3>
+              ${diagnostics.parseability === 100 ? '<span class="automations-ready-pill">Ready</span>' : ''}
             </div>
             <div class="automations-metric-block">
               <div class="automations-metric-head">
-                <span>Parseability Index</span>
+                <span>Ready to run</span>
                 <strong id="mx-parseability-score">${escapeHtml(`${diagnostics.parseability}%`)}</strong>
               </div>
               <div class="automations-progress-track">
                 <div id="mx-parseability-bar" class="automations-progress-bar" style="width:${escapeAttribute(String(diagnostics.parseability))}%"></div>
               </div>
-              <p>How clearly this workflow can be interpreted and executed.</p>
+              <p>How much of the setup is filled in.</p>
             </div>
             <div class="automations-metric-block">
               <div class="automations-metric-head">
-                <span>Intent Clarity</span>
+                <span>Purpose</span>
                 <strong id="mx-intent-score">${escapeHtml(diagnostics.intentClarity)}</strong>
               </div>
               <p>${escapeHtml(diagnostics.intentHint)}</p>
             </div>
             <div class="automations-metric-block">
               <div class="automations-metric-head">
-                <span>Step Health</span>
+                <span>Steps</span>
                 <strong id="mx-step-count">${escapeHtml(diagnostics.stepSummary)}</strong>
               </div>
               <div class="automations-step-health">
                 <span>Triggers: <b id="mx-trigger-count">${escapeHtml(String(diagnostics.triggerCount))}</b></span>
-                <span>Logic: <b id="mx-condition-count">${escapeHtml(String(diagnostics.conditionCount))}</b></span>
+                <span>Conditions: <b id="mx-condition-count">${escapeHtml(String(diagnostics.conditionCount))}</b></span>
                 <span>Actions: <b id="mx-action-count">${escapeHtml(String(diagnostics.actionCount))}</b></span>
               </div>
             </div>
@@ -1808,10 +1820,10 @@ function computeBuilderDiagnostics(context, preflight) {
   const doneCount = preflight.filter((item) => item.done).length;
   const parseability = Math.round((doneCount / preflight.length) * 100);
   const intentLength = (context.state.builder.name || '').trim().length + (context.state.builder.description || '').trim().length;
-  const intentClarity = intentLength >= 90 ? 'Strong' : intentLength >= 45 ? 'Medium' : 'Needs detail';
+  const intentClarity = intentLength >= 90 ? 'Clear' : intentLength >= 45 ? 'Good' : 'Needs detail';
   const intentHint = intentLength >= 45
-    ? 'Intent is clear enough to continue refining workflow logic.'
-    : 'Add more context in the intent fields to improve parseability.';
+    ? 'The name and description say what this automation is for.'
+    : 'Add a name and a short description so others know what it does.';
   const actionCount = countConfiguredActions(context.state.builder.customJson);
   const triggerCount = context.state.builder.triggerEvent ? 1 : 0;
   const conditionCount = context.state.builder.scopeType === 'matter' ? 1 : 0;
