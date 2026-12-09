@@ -122,6 +122,8 @@
         'js/user-picker-modal.js',
         'js/shared/matter-payments.js',
         'js/components/matter-payments-section.js',
+        'js/services/calendar-api.service.js',
+        'js/matter-events.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
@@ -137,6 +139,7 @@
         'css/matter-object-types.css',
         'css/matter-runnables.css',
         'css/workspace-summary.css',
+        'css/matter-events.css',
         'css/title-switcher.css',
         'css/lana-ask-btn.css'
       ]
