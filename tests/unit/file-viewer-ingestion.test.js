@@ -164,6 +164,47 @@ test('finishing while open: the panel stays, says Ready and offers Ask LANA; the
   expect(t.calls.get).toHaveLength(1); // ended for good: no reconnect
 });
 
+test('ready but still reading details: a dropped stream reconnects and the details arrive (control: details read, no reconnect)', async () => {
+  const found = [...reading, { stage: 'details_found', at: '2026-11-21T10:00:04Z', people_count: 0, reading_follows: true }];
+  const read = [...found, { stage: 'details_read', at: '2026-11-21T10:04:30Z', people_count: 3 }];
+  const t = setup({ lookups: [job('processing', reading), job('completed', found, 100)] });
+  t.w.FileViewerIngestion.start({ id: 'doc-1', filename: 'Will.pdf' });
+  await flush();
+  t.streams[0].push({ type: 'completed', ...job('completed', found, 100) });
+  await flush();
+  expect(t.$('ingestionHeadline').textContent).toBe('Your file is ready. Still finding key details.');
+  t.streams[0].end();
+  await flush();
+  t.runTimers();
+  await flush();
+  expect(t.calls.get).toHaveLength(2);
+  expect(t.calls.fetch).toHaveLength(2);
+  // Each connection to a finished job: its progress, then "completed" (the server's order).
+  t.streams[1].push({ type: 'progress', ...job('completed', read, 100) });
+  t.streams[1].push({ type: 'completed', ...job('completed', read, 100) });
+  t.streams[1].end();
+  await flush();
+  expect(t.$('ingestionHeadline').textContent).toBe('Your file is ready');
+  t.runTimers();
+  await flush();
+  expect(t.calls.get).toHaveLength(2);
+});
+
+test('ready but still reading details: reconnects stop after the limit when the server keeps closing', async () => {
+  const found = [...reading, { stage: 'details_found', at: '2026-11-21T10:00:04Z', people_count: 0, reading_follows: true }];
+  const t = setup({ lookups: Array.from({ length: 12 }, () => job('completed', found, 100)) });
+  t.w.FileViewerIngestion.start({ id: 'doc-1', filename: 'Will.pdf' }, { fromUpload: true });
+  await flush();
+  for (let i = 0; i < 10; i += 1) {
+    const last = t.streams[t.streams.length - 1];
+    if (last) { last.push({ type: 'completed', ...job('completed', found, 100) }); last.end(); }
+    await flush();
+    t.runTimers();
+    await flush();
+  }
+  expect(t.calls.fetch.length).toBeLessThanOrEqual(6);
+});
+
 test('a failed file offers Try again, which re-runs it and follows the new run', async () => {
   const t = setup({ lookups: [job('failed', reading), job('queued', [])] });
   t.w.FileViewerIngestion.start({ id: 'doc-1' });
