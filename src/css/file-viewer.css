@@ -1526,7 +1526,8 @@ button.file-viewer-review-release:focus-visible {
    deadlines. A document that cannot be reviewed still shows this rail with
    only the Insights tab; the review workflow footer stays out of the way. */
 .file-viewer-review-rail--insights-only .file-viewer-review-workflow,
-.file-viewer-review-rail--redlines-only .file-viewer-review-workflow {
+.file-viewer-review-rail--redlines-only .file-viewer-review-workflow,
+.file-viewer-review-rail--on-redlines .file-viewer-review-workflow {
   display: none;
 }
 

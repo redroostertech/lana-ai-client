@@ -139,6 +139,13 @@ describe('file-viewer review UX foundation', () => {
     expect(pageJs).not.toContain("reviewModeBtn.addEventListener('click'");
   });
 
+  // 2026-12-08 (e-sign demo): "Draft saved. Open File Editor to edit or
+  // release it." showed under a client's pending suggestion on the Redlines tab.
+  test('hides the editor draft footer while the Redlines tab is open', () => {
+    expect(pageJs).toContain("reviewRail.classList.toggle('file-viewer-review-rail--on-redlines', state.reviewTab === 'redlines')");
+    expect(fileViewerCss).toMatch(/\.file-viewer-review-rail--on-redlines \.file-viewer-review-workflow[^{]*\{\s*display: none;/);
+  });
+
   test('repositions the review segmented control after the hidden rail becomes visible', () => {
     expect(pageJs).toContain('tabs.value = state.reviewTab');
     expect(pageJs).toContain('tabs._positionIndicator()');

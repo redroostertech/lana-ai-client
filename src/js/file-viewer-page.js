@@ -1613,6 +1613,10 @@
     if (commentsPanel) commentsPanel.classList.toggle('hidden', state.reviewTab !== 'comments');
     if (insightsPanel) insightsPanel.classList.toggle('hidden', state.reviewTab !== 'insights');
     if (redlinesPanel) redlinesPanel.classList.toggle('hidden', state.reviewTab !== 'redlines');
+    // The Redlines tab releases from its own panel; the editor's draft footer
+    // ("Draft saved. Open File Editor ...") would point the other way.
+    var reviewRail = document.getElementById('reviewRail');
+    if (reviewRail) reviewRail.classList.toggle('file-viewer-review-rail--on-redlines', state.reviewTab === 'redlines');
     if (state.reviewTab === 'comments') renderReviewComments();
 
     if (tabs && tabs.value !== state.reviewTab) {
