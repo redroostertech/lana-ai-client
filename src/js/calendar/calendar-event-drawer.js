@@ -292,6 +292,7 @@
     function openDrawer(heading, isExisting) {
       var drawer = el('calEditDrawer');
       drawer.heading = heading;
+      clearSlots();
       show(el('calDeleteBtn'), isExisting);
       setError('');
       renderLinks();
@@ -303,7 +304,8 @@
     function openNew(slot) {
       var s = slot || {};
       state.detail = null;
-      state.pendingLinks = [];
+      // From a matter's page: the event starts linked to it.
+      state.pendingLinks = Array.isArray(s.links) ? s.links.filter(function (l) { return l && l.target_id; }) : [];
       var draft = Form.draftForNew({ day: s.day, explicitDay: s.explicitDay === true, minutes: s.minutes === null ? undefined : s.minutes, allDay: s.allDay === true, timeZone: viewerZone() });
       setValues(draft);
       state.repeatBefore = null;
@@ -499,6 +501,55 @@
         }).catch(function () { setError('The link could not be removed. Try again.'); });
     }
 
+    // Find a time: half-hour starts on the form's day when the organizer and
+    // everyone invited are free, inside the firm's work hours.
+    function clearSlots(message) {
+      el('calFindTimeSlots').innerHTML = '';
+      var note = el('calFindTimeNote');
+      note.textContent = message || '';
+      show(note, !!message);
+    }
+
+    function findTime() {
+      var values = readValues();
+      var day = values.start_date;
+      if (!day || typeof calendar.freeTime !== 'function') return;
+      var zone = values.time_zone || viewerZone();
+      var start = Form.minutesOf(values.start_time);
+      var end = Form.minutesOf(values.end_time);
+      var duration = values.is_all_day || isNaN(start) || isNaN(end) || end <= start ? Form.DEFAULT_MINUTES : end - start;
+      var T = window.LanaTime;
+      var from = T.instantFromWallClock(day, 0, zone).toISOString();
+      var to = T.instantFromWallClock(T.addPlainDays(day, 1), 0, zone).toISOString();
+      var people = [opts.viewerId].concat(values.attendees).filter(Boolean);
+      clearSlots('Looking at everyone\'s calendar...');
+      var button = el('calFindTimeBtn');
+      button.loading = true;
+      calendar.freeTime({ from: from, to: to, userIds: people, minMinutes: duration }).then(function (result) {
+        var segments = typeof opts.workSegments === 'function' ? opts.workSegments(day, zone) : null;
+        var slots = Form.freeSlots({ free: (result && result.free) || [], segments: segments, day: day, zone: zone, durationMinutes: duration });
+        var who = values.attendees.length ? 'you and everyone invited are' : 'you are';
+        if (!slots.length) { clearSlots('No time on this day when ' + who + ' free. Try another day.'); return; }
+        clearSlots('Times on this day when ' + who + ' free:');
+        el('calFindTimeSlots').innerHTML = slots.map(function (slot) {
+          var label = slot.label;
+          return '<lex-btn variant="secondary" size="sm" data-slot-start="' + esc(slot.start_time) + '" data-slot-end="' + esc(slot.end_time) + '">' + esc(label) + '</lex-btn>';
+        }).join('');
+      }).catch(function () {
+        clearSlots('Free time could not be found. Try again.');
+      }).then(function () { button.loading = false; });
+    }
+
+    function pickSlot(button) {
+      field('calFieldAllDay').checked = false;
+      syncAllDay();
+      field('calFieldStartTime').value = button.getAttribute('data-slot-start');
+      field('calFieldEndTime').value = button.getAttribute('data-slot-end');
+      field('calFieldEndDate').value = field('calFieldStartDate').value;
+      clearSlots('Time set to ' + button.textContent.trim() + '.');
+      schedulePreview();
+    }
+
     /** Save a drag on the grid (move or resize). Reloads either way, so a refused move snaps back. */
     function move(item, start, end) {
       if (!item || item.readOnly || item.busy) return Promise.resolve();
@@ -555,6 +606,15 @@
         });
       }
       el('calDeleteBtn').addEventListener('click', remove);
+      el('calFindTimeBtn').addEventListener('click', findTime);
+      el('calFindTimeSlots').addEventListener('click', function (e) {
+        var button = e.target.closest && e.target.closest('[data-slot-start]');
+        if (button) pickSlot(button);
+      });
+      // Other people or another day: earlier suggestions no longer hold.
+      ['calFieldAttendees', 'calFieldStartDate'].forEach(function (id) {
+        field(id).addEventListener('lex-change', function () { clearSlots(); });
+      });
       el('calLinkList').addEventListener('click', function (e) {
         var button = e.target.closest && e.target.closest('[data-link-index]');
         if (button) removeLink(Number(button.getAttribute('data-link-index')));

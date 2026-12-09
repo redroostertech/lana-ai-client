@@ -2216,6 +2216,7 @@
           '<div id="dockPanelDetails"></div>' +
         '</div>' +
         '<div class="wsum-col">' +
+          '<div id="wsumEventsSlot"></div>' +
           buildInformationCardHtml(matter) +
           '<div id="wsumEngagementSlot"></div>' +
           activityCardHtml +
@@ -2238,6 +2239,13 @@
       } });
     }
     placeEngagementSection(matter);
+    // Scheduled: the calendar events linked to this matter (js/matter-events.js).
+    if (window.LanaMatterEvents) {
+      window.LanaMatterEvents.mount(document.getElementById('wsumEventsSlot'), matter, {
+        zone: window.Lex && window.Lex.Utils && typeof window.Lex.Utils.getOrganizationTimezone === 'function'
+          ? window.Lex.Utils.getOrganizationTimezone() : undefined
+      });
+    }
 
     // Fill the Details/Context placeholders so their cards (Shared With,
     // Custom Fields, Linked Matters, Connected Data) flow into the columns.

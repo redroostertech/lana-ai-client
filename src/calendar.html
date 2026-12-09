@@ -93,7 +93,13 @@
             <div id="calDetailOrganizerRow" class="cal-detail-row"><dt>Organizer</dt><dd id="calDetailOrganizer"></dd></div>
             <div id="calDetailLocationRow" class="cal-detail-row hidden"><dt>Location</dt><dd id="calDetailLocation"></dd></div>
             <div id="calDetailLinksRow" class="cal-detail-row hidden"><dt>Linked to</dt><dd><ul id="calDetailLinks" class="cal-detail-links"></ul></dd></div>
+            <div id="calDetailPeopleRow" class="cal-detail-row hidden"><dt>People</dt><dd><ul id="calDetailPeople" class="cal-detail-people"></ul></dd></div>
           </dl>
+          <div id="calRsvp" class="cal-rsvp hidden">
+            <span class="cal-form-label" id="calRsvpLabel">Your answer</span>
+            <lex-segmented id="calRsvpChoice" aria-labelledby="calRsvpLabel"
+              options='[{"value":"accepted","label":"Going"},{"value":"tentative","label":"Maybe"},{"value":"declined","label":"Not going"}]'></lex-segmented>
+          </div>
           <p id="calDetailReadOnly" class="cal-help hidden"></p>
           <div class="cal-detail-actions">
             <lex-btn id="calEditBtn" class="hidden" variant="primary" leading-icon="pencil">Edit</lex-btn>
@@ -117,6 +123,11 @@
           <lex-select id="calFieldZone" name="time_zone" label="Time zone" searchable></lex-select>
           <lex-input id="calFieldLocation" name="location" label="Location" maxlength="500" placeholder="Add a room, address or meeting link"></lex-input>
           <lex-select id="calFieldAttendees" name="attendees" label="Invite people" multiple searchable clearable placeholder="Add people from your firm"></lex-select>
+          <div class="cal-find-time">
+            <lex-btn id="calFindTimeBtn" variant="secondary" size="sm" leading-icon="search">Find a time</lex-btn>
+            <p id="calFindTimeNote" class="cal-help hidden" role="status"></p>
+            <div id="calFindTimeSlots" class="cal-find-time-slots" role="group" aria-label="Times when everyone is free"></div>
+          </div>
           <div class="cal-form-field">
             <span class="cal-form-label" id="calFieldVisibilityLabel">Who can see the details</span>
             <lex-segmented id="calFieldVisibility" name="visibility" value="public" aria-labelledby="calFieldVisibilityLabel"

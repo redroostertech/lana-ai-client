@@ -164,6 +164,63 @@
   list-style: none;
 }
 
+.cal-detail-links a {
+  color: var(--lex-text-link, var(--lex-text-primary));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* People on an event and their answers. */
+.cal-detail-people {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-person {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lex-space-sm);
+}
+
+.cal-person-answer {
+  font-size: 12px;
+  color: var(--lex-text-tertiary);
+}
+
+.cal-person-answer--accepted { color: var(--lex-status-success); }
+.cal-person-answer--declined { color: var(--lex-status-danger); }
+.cal-person-answer--tentative { color: var(--lex-status-warning); }
+
+.cal-rsvp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-xs);
+  padding-top: var(--lex-space-md);
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+/* Find a time (event drawer). */
+.cal-find-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--lex-space-xs);
+  margin-top: calc(-1 * var(--lex-space-xs));
+}
+
+.cal-find-time-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lex-space-xs);
+}
+
+.cal-find-time-slots:empty { display: none; }
+
 .cal-noscript {
   padding: var(--lex-space-lg);
   text-align: center;
