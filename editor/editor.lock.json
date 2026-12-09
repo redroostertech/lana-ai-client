@@ -1,5 +1,5 @@
 {
   "_doc": "The lana-editor commit the client packages and runs on the person's computer (electron-editor-service.js). scripts/fetch-lana-editor.js builds exactly this commit into build/lana-editor, and the package step refuses any other (scripts/editor-before-pack.js). Same shape as the backend's release/editor.lock.json; change the commit only together with a rebuild and a check that /v1/health still answers.",
   "repo": "https://github.com/redroostertech/lana-editor.git",
-  "commit": "73fa4016af2c4a91dc4fba4880d80557d05c431d"
+  "commit": "bee60a1c1be0f94891d02e27f5a696d12ce8feb6"
 }
