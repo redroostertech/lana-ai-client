@@ -1121,7 +1121,7 @@
       });
       toast('LANA suggestion staged. Review it, then click Apply to add the tracked change.');
     } catch (error) {
-      toast((error && error.message) || 'The LANA suggestion could not be staged.');
+      toastError((error && error.message) || 'The LANA suggestion could not be staged.');
     }
   }
 
@@ -2611,7 +2611,7 @@
         await loadServerReview(file);
       } catch (error) {
         console.warn('[file-editor] Release failed:', error && error.message ? error.message : error);
-        toast((error && error.message) || 'Failed to release version.');
+        toastError((error && error.message) || 'Failed to release version.');
       } finally {
         review.releasing = false;
         renderReviewDock(file);
@@ -2648,7 +2648,7 @@
       toast('Release approval restarted.');
     } catch (error) {
       console.warn('[file-editor] Release approval restart failed:', error && error.message ? error.message : error);
-      toast((error && error.message) || 'Failed to restart release approval.');
+      toastError((error && error.message) || 'Failed to restart release approval.');
     } finally {
       review.releasing = false;
       renderReviewDock(file);
@@ -2692,7 +2692,7 @@
       await loadServerReview(file);
     } catch (error) {
       console.warn('[file-editor] Approved release completion failed:', error && error.message ? error.message : error);
-      toast((error && error.message) || 'Failed to complete the approved release.');
+      toastError((error && error.message) || 'Failed to complete the approved release.');
     } finally {
       review.releasing = false;
       renderReviewDock(file);
@@ -5277,9 +5277,11 @@
       var permissions = collaborator.permission ||
         (collaborator.permissions && collaborator.permissions.indexOf('write') !== -1 ? 'write' : 'read');
       var targetLabel = collaborator.target_type === 'workspace' ? 'Workspace' : 'Person';
+      // The same words the Share dialog offers.
+      var accessLabel = permissions === 'write' || permissions === 'admin' ? 'Can edit' : 'Can view';
       return '<li><span><strong>' + esc(collaborator.name) + '</strong>' +
         (collaborator.email ? '<br><span>' + esc(collaborator.email) + '</span>' : '') + '</span>' +
-        '<span class="office-pill">' + esc(targetLabel + ' · ' + permissions) + '</span>' +
+        '<span class="office-pill">' + esc(targetLabel + ' · ' + accessLabel) + '</span>' +
         '<button class="office-icon-btn" type="button" data-action="remove-collaborator" data-collaborator-id="' + esc(collaborator.id) + '" aria-label="Remove ' + esc(collaborator.name) + '" title="Remove collaborator"' + (remote.canShare ? '' : ' disabled aria-disabled="true"') + '>' + toolbarIcon('x', 'Remove') + '</button></li>';
     }).join('') + '</ul>';
   }
@@ -5292,7 +5294,7 @@
     remote.collaborators.forEach(function (collaborator) {
       var permission = collaborator.permission ||
         (collaborator.permissions && collaborator.permissions.indexOf('write') !== -1 ? 'write' : 'read');
-      activity.push({ text: collaborator.name + (collaborator.target_type === 'workspace' ? ' workspace' : '') + ' was granted ' + permission + ' access.', at: collaborator.shared_at });
+      activity.push({ text: collaborator.name + (collaborator.target_type === 'workspace' ? ' workspace' : '') + (permission === 'write' || permission === 'admin' ? ' can now edit.' : ' can now view.'), at: collaborator.shared_at });
     });
     remote.signaturePackets.forEach(function (packet) {
       activity.push({ text: 'Signature packet "' + (packet.title || file.title) + '" is ' + packet.status + '.', at: packet.updated_at || packet.created_at });
@@ -5466,6 +5468,14 @@
       return;
     }
     console.log('[file-editor] ' + message);
+  }
+
+  function toastError(message) {
+    if (window.Lex && Lex.Toast && Lex.Toast.error) {
+      Lex.Toast.error(message);
+      return;
+    }
+    console.warn('[file-editor] ' + message);
   }
 
   function notice(message) {
@@ -6172,7 +6182,7 @@
     hideTemplateVariableMenu();
     if (!embed || !token) return;
     Promise.resolve(embed.insertWorkspaceField(token, caret)).catch(function (error) {
-      toast((error && error.message) || 'The field could not be inserted.');
+      toastError((error && error.message) || 'The field could not be inserted.');
     });
   }
 
@@ -7046,7 +7056,7 @@
     var currentText = String(row.after || '');
     var run = function (nextText) {
       editServerReviewChange(file, row, nextText).catch(function (error) {
-        toast((error && error.message) || 'Failed to edit review change.');
+        toastError((error && error.message) || 'Failed to edit review change.');
       });
     };
     // lex-modal.js is loaded unconditionally before this page's own script,
@@ -7187,7 +7197,7 @@
       try { reviewState = officeEditorInstance.reviewState(); } catch (_) {}
       handleServerEmbedEvent(file, reviewState);
     } catch (error) {
-      toast((error && error.message) || 'The action could not be completed.');
+      toastError((error && error.message) || 'The action could not be completed.');
     } finally {
       syncOfficeHistoryControls(file, officeEditorInstance);
     }
@@ -7207,7 +7217,7 @@
       }
       await officeEditorInstance.toggleSelectionMark(mark, ranges || undefined);
     } catch (error) {
-      toast((error && error.message) || 'The formatting change could not be applied.');
+      toastError((error && error.message) || 'The formatting change could not be applied.');
     }
   }
 
@@ -7219,7 +7229,7 @@
     try {
       await officeEditorInstance.formatSelection(marks, ranges || undefined);
     } catch (error) {
-      toast((error && error.message) || 'The formatting change could not be applied.');
+      toastError((error && error.message) || 'The formatting change could not be applied.');
     }
   }
 
@@ -7231,7 +7241,7 @@
     try {
       await officeEditorInstance.formatParagraphs(set, ranges || undefined);
     } catch (error) {
-      toast((error && error.message) || 'The paragraph formatting could not be applied.');
+      toastError((error && error.message) || 'The paragraph formatting could not be applied.');
     }
   }
 
@@ -7267,7 +7277,7 @@
       });
       await officeEditorInstance.applyEdits(ops);
     } catch (error) {
-      toast((error && error.message) || 'The link change could not be applied.');
+      toastError((error && error.message) || 'The link change could not be applied.');
     }
   }
 
@@ -7330,7 +7340,7 @@
         }
       }
     } catch (error) {
-      toast((error && error.message) || 'Formatting could not be cleared.');
+      toastError((error && error.message) || 'Formatting could not be cleared.');
     }
   }
 
@@ -7370,11 +7380,14 @@
 
   async function addCollaboratorFromQuery(file, query, permissions) {
     var search = String(query || '').trim();
-    if (!search) throw new Error('Enter a collaborator name or email.');
+    if (!search) throw new Error('Choose a person.');
     if (!window.api || typeof window.api.searchMentions !== 'function') {
       throw new Error('The user directory is unavailable.');
     }
-    var payload = await window.api.searchMentions({ q: search, matter_id: file.matterId || undefined, limit: 40 });
+    // A person chosen from the Share list arrives as their id: look them up
+    // in the same directory listing the list was built from.
+    var chosenFromList = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(search);
+    var payload = await window.api.searchMentions({ q: chosenFromList ? '' : search, matter_id: file.matterId || undefined, limit: 40 });
     var candidates = collectMentionUsers(payload);
     var lower = search.toLowerCase();
     var user = candidates.find(function (candidate) {
@@ -7403,6 +7416,24 @@
     });
     await loadRemoteWorkflows(file, { force: true });
     toast('Document access granted to ' + (collaborator.name || 'the workspace') + '.');
+  }
+
+  // The firm's people (the same directory @mentions use), name with email.
+  async function loadSharePeopleOptions(file) {
+    var select = el('officeSharePerson');
+    if (!select) return;
+    try {
+      var people = await mentionPeople(file);
+      select.options = people.map(function (person) {
+        return { value: String(person.id), label: person.label, description: person.email || '' };
+      });
+      select.placeholder = people.length ? 'Choose a person' : 'No one else to share with';
+      select.disabled = people.length === 0;
+    } catch (error) {
+      select.options = [];
+      select.placeholder = 'People unavailable';
+      select.disabled = true;
+    }
   }
 
   async function loadShareWorkspaceOptions(file) {
@@ -7452,26 +7483,26 @@
       return;
     }
     var submit = function () {
-      var input = el('officeShareUserQuery');
+      var person = el('officeSharePerson');
       var targetType = el('officeShareTargetType');
       var workspace = el('officeShareWorkspace');
       var permission = el('officeSharePermission');
       var operation = targetType && targetType.value === 'workspace'
         ? addWorkspaceCollaborator(file, workspace ? workspace.value : '', permission ? [permission.value] : ['read'])
-        : addCollaboratorFromQuery(file, input ? input.value : '', permission ? [permission.value] : ['read']);
+        : addCollaboratorFromQuery(file, person ? person.value : '', permission ? [permission.value] : ['read']);
       operation.catch(function (error) {
-        toast((error && error.message) || 'The collaborator could not be added.');
+        toastError((error && error.message) || 'The collaborator could not be added.');
       });
     };
     if (window.Lex && Lex.Modal && typeof Lex.Modal.open === 'function') {
-      Lex.Modal.open({
+      var shareModal = Lex.Modal.open({
         heading: 'Share Document',
         size: 'sm',
         content: '<div class="office-signer-form">' +
           lexSelectHtml('id="officeShareTargetType" label="Share with"', [
             { value: 'user', label: 'Person' }, { value: 'workspace', label: 'Workspace' }
           ], 'user') +
-          '<div id="officeShareUserFields"><label for="officeShareUserQuery">User name or email</label><input id="officeShareUserQuery" type="search" autocomplete="off" placeholder="person@example.com"></div>' +
+          '<div id="officeShareUserFields"><lex-select id="officeSharePerson" label="Person" searchable disabled placeholder="Loading people..." options="[]" value=""></lex-select></div>' +
           '<div id="officeShareWorkspaceFields" hidden><lex-select id="officeShareWorkspace" label="Workspace" searchable disabled placeholder="Loading workspaces..." options="[]" value=""></lex-select></div>' +
           lexSelectHtml('id="officeSharePermission" label="Permission"', [
             { value: 'read', label: 'Can view' }, { value: 'write', label: 'Can edit' }
@@ -7480,11 +7511,12 @@
         cancelText: 'Cancel',
         onConfirm: submit
       });
+      // The people and workspace lists open past the short dialog's edge.
+      if (shareModal && shareModal.classList) shareModal.classList.add('office-share-modal');
       setTimeout(function () {
-        var input = el('officeShareUserQuery');
-        if (input) input.focus();
         var type = el('officeShareTargetType');
         if (type) type.addEventListener('lex-change', syncShareTargetFields);
+        loadSharePeopleOptions(file);
         loadShareWorkspaceOptions(file);
       }, 0);
       return;
@@ -7493,7 +7525,7 @@
       label: 'Collaborator name or email',
       confirmText: 'Share'
     }).then(function (query) {
-      if (query) addCollaboratorFromQuery(file, query, ['read']).catch(function (error) { toast(error.message); });
+      if (query) addCollaboratorFromQuery(file, query, ['read']).catch(function (error) { toastError(error.message); });
     });
   }
 
@@ -7517,7 +7549,7 @@
     }
     var remove = function () {
       removeCollaborator(file, id).catch(function (error) {
-        toast((error && error.message) || 'Collaborator access could not be removed.');
+        toastError((error && error.message) || 'Collaborator access could not be removed.');
       });
     };
     Lex.Modal.open({
@@ -7800,7 +7832,7 @@
       }
       if (action === 'export-csv' && file && file.kind === 'sheet') {
         exportActiveFile('csv').catch(function (error) {
-          toast((error && error.message) || 'The spreadsheet could not be exported.');
+          toastError((error && error.message) || 'The spreadsheet could not be exported.');
         });
         return;
       }
@@ -7888,7 +7920,7 @@
       }
       if (action === 'send-signature-packet' && file) {
         sendSignaturePacket(file).catch(function (error) {
-          toast((error && error.message) || 'The signature packet could not be sent.');
+          toastError((error && error.message) || 'The signature packet could not be sent.');
         });
         return;
       }
@@ -7906,7 +7938,7 @@
       }
       if ((action === 'cancel-signature-packet' || action === 'resend-signature-packet') && file) {
         runSignaturePacketAction(file, actionTarget.dataset.packetId, action === 'cancel-signature-packet' ? 'cancel' : 'resend').catch(function (error) {
-          toast((error && error.message) || 'The signature packet could not be updated.');
+          toastError((error && error.message) || 'The signature packet could not be updated.');
         });
         return;
       }
@@ -7917,7 +7949,7 @@
           actionTarget.dataset.signerId,
           action === 'sign-packet-signer' ? 'signed' : 'declined'
         ).catch(function (error) {
-          toast((error && error.message) || 'The signature response could not be recorded.');
+          toastError((error && error.message) || 'The signature response could not be recorded.');
         });
         return;
       }
@@ -7930,7 +7962,7 @@
           saveOfficeEditModel(file).then(function () {
             toast('Office file saved.');
           }).catch(function (error) {
-            toast((error && error.message) || 'Office file save failed.');
+            toastError((error && error.message) || 'Office file save failed.');
           });
           return;
         }
@@ -7938,7 +7970,7 @@
           saveServerDraft(file).then(function (batch) {
             toast(batch ? 'Draft saved to the review workflow.' : 'No tracked changes to save yet.');
           }).catch(function (error) {
-            toast((error && error.message) || 'Draft save failed.');
+            toastError((error && error.message) || 'Draft save failed.');
           });
           return;
         }
@@ -7951,7 +7983,7 @@
       }
       if (action === 'export') {
         exportActiveFile().catch(function (error) {
-          toast((error && error.message) || 'The document could not be downloaded.');
+          toastError((error && error.message) || 'The document could not be downloaded.');
         });
         return;
       }
@@ -8028,7 +8060,7 @@
       if (action === 'load-remote-draft' && file && isServerReviewFile(file)) {
         // Their save replaces this session's unsaved edits; the banner said so.
         loadRemoteDraft(file).catch(function (error) {
-          toast((error && error.message) || 'Their changes could not be loaded.');
+          toastError((error && error.message) || 'Their changes could not be loaded.');
         });
         return;
       }
@@ -8048,7 +8080,7 @@
           actionTarget.disabled = false;
           actionTarget.setAttribute('aria-disabled', 'false');
           actionTarget.textContent = originalRefreshLabel;
-          toast((error && error.message) || 'Review status could not be refreshed.');
+          toastError((error && error.message) || 'Review status could not be refreshed.');
         });
         return;
       }
@@ -8092,7 +8124,7 @@
             return;
           }
           revertServerReviewChange(file, revertRow).catch(function (error) {
-            toast((error && error.message) || 'Unable to revert this change automatically.');
+            toastError((error && error.message) || 'Unable to revert this change automatically.');
           });
           return;
         }
@@ -8126,7 +8158,7 @@
       }
       if (action === 'accept-source-suggestion' && file && isServerReviewFile(file)) {
         acceptSourceSuggestion(file, actionTarget.dataset.suggestionId).catch(function (error) {
-          toast((error && error.message) || 'The suggestion could not be applied.');
+          toastError((error && error.message) || 'The suggestion could not be applied.');
         });
         return;
       }
@@ -8187,7 +8219,7 @@
             document.querySelectorAll('.office-ruler-actions [data-action="set-doc-margin"]').forEach(function (button) {
               button.classList.toggle('is-active', button.dataset.margin === file.marginPreset);
             });
-            toast((error && error.message) || 'The margin setting could not be saved.');
+            toastError((error && error.message) || 'The margin setting could not be saved.');
           });
         } else {
           setUpdated(file);
@@ -8311,7 +8343,7 @@
         var csvFile = activeFile();
         var selectedFile = event.target.files && event.target.files[0];
         importCsvFile(csvFile, selectedFile).catch(function (error) {
-          toast((error && error.message) || 'The CSV file could not be imported.');
+          toastError((error && error.message) || 'The CSV file could not be imported.');
         });
         return;
       }
@@ -8323,7 +8355,7 @@
         }
         renameServerDocument(titleFile, event.target.value).catch(function (error) {
           if (titleFile) event.target.value = titleFile.filename || titleFile.title || '';
-          toast((error && error.message) || 'The file could not be renamed.');
+          toastError((error && error.message) || 'The file could not be renamed.');
         });
         return;
       }
@@ -8561,7 +8593,7 @@
     try {
       await flushActiveServerDraft();
     } catch (error) {
-      toast((error && error.message) || 'The latest draft could not be saved.');
+      toastError((error && error.message) || 'The latest draft could not be saved.');
       return;
     }
     leavingEditor = true;

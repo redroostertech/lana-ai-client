@@ -3561,3 +3561,18 @@
 .office-remote-draft-banner[hidden] {
   display: none;
 }
+
+/* Share Document: its people and workspace lists open past the dialog's
+   edge instead of being cut off by it. */
+.office-share-modal .lex-modal-panel,
+.office-share-modal .lex-modal-body {
+  overflow: visible;
+}
+
+.office-share-modal .lex-modal-header {
+  border-radius: var(--lex-radius-xl) var(--lex-radius-xl) 0 0;
+}
+
+.office-share-modal .lex-modal-footer {
+  border-radius: 0 0 var(--lex-radius-xl) var(--lex-radius-xl);
+}
