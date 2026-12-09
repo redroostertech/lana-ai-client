@@ -395,6 +395,17 @@ describe('agent-detail view: editing and teaching helpers', () => {
     testApi = ctx.window.LanaAgentsApp.Views.agentDetail.__test;
   });
 
+  test('a start refused because the agent is already working on the workspace opens that run (control: other failures keep their message)', () => {
+    const active = testApi.runStartFailure(Object.assign(new Error('x'), {
+      status: 409, data: { error: { code: 'ACTIVE_RUN_EXISTS', message: 'This agent is already running on this matter.', active_run_id: 'run-7' }, active_run_id: 'run-7' }
+    }));
+    expect(active.activeRunId).toBe('run-7');
+    expect(active.message).toMatch(/already working on this workspace/);
+    expect(testApi.runStartFailure({ status: 409, data: {} })).toEqual({ activeRunId: null, message: 'Unable to start run' });
+    expect(testApi.runStartFailure({ status: 403 }).message).toBe('You do not have permission to run this agent.');
+    expect(testApi.runStartFailure(new Error('network')).message).toBe('Unable to start run');
+  });
+
   test('humanizes technical tool ids for non-technical users', () => {
     expect(testApi.humanizeToolName('search_documents')).toBe('Search documents');
     expect(testApi.humanizeToolName('lana-clone-matter')).toBe('Clone matter');
