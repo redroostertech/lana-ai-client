@@ -460,7 +460,9 @@
       if (!value) continue;
       var name = workspace.name || workspace.matter_name || workspace.title || String(value);
       var client = workspace.client_name || (workspace.client && workspace.client.name) || '';
-      options.push({ value: String(value), label: client ? name + ' · ' + client : name });
+      // Matter names often already carry the client ("Estate planning intake: Jordan Ellis").
+      var named = client && name.toLowerCase().indexOf(String(client).toLowerCase()) !== -1;
+      options.push({ value: String(value), label: client && !named ? name + ' · ' + client : name });
     }
     return options;
   }
@@ -1416,7 +1418,8 @@
       contextProvidersFor: contextProvidersFor,
       templateNeedsWorkspace: templateNeedsWorkspace,
       buildFirstRunBody: buildFirstRunBody,
-      runModeToSchedule: runModeToSchedule
+      runModeToSchedule: runModeToSchedule,
+      workspaceOptions: workspaceOptions
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

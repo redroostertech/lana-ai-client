@@ -533,6 +533,7 @@
   function approvalStatusForTask(task) {
     var artifacts = (task && task.artifacts) || [];
     var sawApproval = false;
+    var artifactApproved = false;
     for (var i = 0; i < artifacts.length; i++) {
       var artifact = artifacts[i] || {};
       var status = firstValue([
@@ -543,7 +544,7 @@
       ]);
       if (!status) continue;
       var normalized = String(status).toLowerCase();
-      if (normalized === 'approved' || normalized === 'applied') sawApproval = true;
+      if (normalized === 'approved' || normalized === 'applied') { sawApproval = true; artifactApproved = true; }
       if (normalized === 'rejected' || normalized === 'denied') return 'Rejected';
       if (normalized === 'awaiting_approval' || normalized === 'pending_approval' || normalized === 'pending') return 'Pending approval';
     }
@@ -558,6 +559,9 @@
       if (evt.event_type === 'approval_request') sawApproval = true;
     }
 
+    // An approved artifact is a decision already made, even while the run
+    // stays open for the save step.
+    if (artifactApproved) return 'Approved';
     if (task && task.execution_status === 'awaiting_approval') return 'Pending approval';
     if (sawApproval) return 'Approved';
     return 'No approval required';
@@ -813,7 +817,14 @@
 
     var overall = 'In progress';
     var tone = 'pending';
-    if (status === 'awaiting_approval') {
+    // Approved but not yet saved: the run is still open (awaiting_approval, or
+    // 'approved' for a moment while it resumes); it is not "In progress" and
+    // no longer waits for the reviewer.
+    var approvedOpen = !terminal && approvalState === 'pass' && (status === 'awaiting_approval' || status === 'approved');
+    if (approvedOpen) {
+      overall = 'Approved, one step left';
+      tone = 'review';
+    } else if (status === 'awaiting_approval') {
       overall = 'Ready for your review';
       tone = 'review';
     } else if (status === 'completed') {

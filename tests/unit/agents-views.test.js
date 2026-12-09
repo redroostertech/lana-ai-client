@@ -60,6 +60,14 @@ describe('agent-create view: pure helpers', () => {
     testApi = ctx.window.LanaAgentsApp.Views.create.__test;
   });
 
+  test('workspace labels name the client once', () => {
+    const labels = testApi.workspaceOptions([
+      { id: 'm1', name: 'Estate planning intake: Jordan Ellis', client_name: 'Jordan Ellis' },
+      { id: 'm2', name: 'Reyes Estate Plan', client_name: 'Morgan Reyes' }
+    ]).map((o) => o.label);
+    expect(labels).toEqual(['Estate planning intake: Jordan Ellis', 'Reyes Estate Plan · Morgan Reyes']);
+  });
+
   test('exposes the test surface', () => {
     expect(testApi).toBeTruthy();
     expect(typeof testApi.buildCreateBody).toBe('function');
@@ -569,6 +577,17 @@ describe('activity-detail view: verification and deliverable helpers', () => {
     expect(verification.deliverable_count).toBe(1);
     expect(verification.checks).toHaveLength(4);
     expect(verification.checks.map((check) => check.state)).toEqual(['pass', 'pass', 'pass', 'pending']);
+  });
+
+  test('after approval, before saving, the run says one step is left (never "In progress")', () => {
+    for (const status of ['awaiting_approval', 'approved']) {
+      const verification = testApi.buildVerificationState({
+        execution_status: status,
+        artifacts: [{ id: 'a1', status: 'approved', apply_target_type: 'document.generated' }],
+        events: []
+      });
+      expect(verification.overall).toBe('Approved, one step left');
+    }
   });
 
   test('does not claim automatic validation passed when the runtime omitted evidence', () => {
