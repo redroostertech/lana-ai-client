@@ -739,3 +739,26 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+/* Plain-text deliverable fields (what_changed from the server). */
+.agent-run-artifact-fields {
+  display: grid;
+  gap: 4px 0;
+  margin: 0;
+}
+
+.agent-run-artifact-fields dt {
+  margin-top: 10px;
+  color: var(--lex-text-tertiary, #747a75);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agent-run-artifact-fields dd {
+  margin: 0;
+  color: var(--lex-text-primary, #171b18);
+  line-height: 1.5;
+  white-space: pre-line;
+}

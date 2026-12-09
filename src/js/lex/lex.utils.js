@@ -305,6 +305,17 @@
     return text.substring(0, maxLen) + suffix;
   }
 
+  // At most maxLen characters, cut at the last whole word, with "..." when cut.
+  function truncateAtWord(text, maxLen) {
+    var value = String(text || '').trim();
+    if (maxLen === undefined) maxLen = 100;
+    if (value.length <= maxLen) return value;
+    var cut = value.slice(0, Math.max(0, maxLen - 3));
+    var space = cut.lastIndexOf(' ');
+    if (space > maxLen / 2) cut = cut.slice(0, space);
+    return cut.replace(/[\s,;:.]+$/, '') + '...';
+  }
+
   // ── Percentage formatter ──────────────────────────────────────────────
 
   function formatPercentage(value, decimals) {
@@ -555,6 +566,7 @@
     timeAgo:            timeAgo,
     debounce:           debounce,
     truncateText:       truncateText,
+    truncateAtWord:     truncateAtWord,
     formatPercentage:   formatPercentage,
     statusBadge:        statusBadge,
     getFileType:        getFileType,

@@ -8,6 +8,13 @@
 
 'use strict';
 
+  // The run's title: the task, cut at a whole word (Lex.Utils.truncateAtWord).
+  function runTitle(text) {
+    var utils = (window.Lex && window.Lex.Utils) || {};
+    return typeof utils.truncateAtWord === 'function' ? utils.truncateAtWord(text, 100) : String(text || '').slice(0, 100);
+  }
+
+
 (function (global) {
   global.LanaAgentsApp = global.LanaAgentsApp || {};
   global.LanaAgentsApp.Views = global.LanaAgentsApp.Views || {};
@@ -177,7 +184,7 @@
   function buildRunPayload(input, matterId, scope, definitionId) {
     var value = String(input || '').trim();
     var resolvedScope = scope || (matterId ? 'workspace' : 'system');
-    var payload = { input: { goal: value }, title: value.slice(0, 100), scope: resolvedScope };
+    var payload = { input: { goal: value }, title: runTitle(value), scope: resolvedScope };
     if (resolvedScope === 'workspace' && matterId) payload.matter_id = matterId;
     if (definitionId) payload.definition_id = definitionId;
     return payload;

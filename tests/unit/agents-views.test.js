@@ -578,7 +578,7 @@ describe('activity-detail view: verification and deliverable helpers', () => {
       events: []
     });
     expect(verification.checks[2].state).toBe('unreported');
-    expect(verification.checks[2].detail).toContain('not been reported');
+    expect(verification.checks[2].detail).toBe('No checks were reported.');
   });
 
   test('surfaces invalid artifact evidence as an outcome needing attention', () => {

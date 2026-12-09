@@ -13,6 +13,13 @@
 
 'use strict';
 
+  // The run's title: the task, cut at a whole word (Lex.Utils.truncateAtWord).
+  function runTitle(text) {
+    var utils = (window.Lex && window.Lex.Utils) || {};
+    return typeof utils.truncateAtWord === 'function' ? utils.truncateAtWord(text, 100) : String(text || '').slice(0, 100);
+  }
+
+
 (function (global) {
   global.LanaAgentsApp = global.LanaAgentsApp || {};
   global.LanaAgentsApp.Views = global.LanaAgentsApp.Views || {};
@@ -1107,8 +1114,10 @@
       + '<p class="agent-builder-review-purpose">' + escHtml(purpose) + '</p>'
       + '<div class="agent-builder-review-grid">'
       + '<div><span>Foundation</span><strong>' + escHtml(state.selectedTpl.name || humanize(state.selectedTpl.slug)) + '</strong><small>' + escHtml(source) + '</small></div>'
-      + '<div><span>Access</span><strong>' + snapshot.selectedTools.length + ' capabilit' + (snapshot.selectedTools.length === 1 ? 'y' : 'ies') + '</strong><small>' + contextCount + ' context source' + (contextCount === 1 ? '' : 's') + ' · approvals stay active</small></div>'
-      + '<div><span>Runs</span><strong>' + escHtml(snapshot.firstTask && snapshot.firstTask.trim() ? 'First task starts on deploy' : scheduleLabel(snapshot.runMode)) + '</strong><small>' + escHtml(snapshot.firstTask && snapshot.firstTask.trim() ? scheduleLabel(snapshot.runMode) : (snapshot.scheduleTimezone || 'UTC')) + '</small></div>'
+      + '<div><span>Access</span><strong>' + snapshot.selectedTools.length + ' capabilit' + (snapshot.selectedTools.length === 1 ? 'y' : 'ies') + '</strong><small>' + (contextCount ? contextCount + ' kind' + (contextCount === 1 ? '' : 's') + ' of matter information · ' : '') + 'asks before changes</small></div>'
+      + '<div><span>Runs</span><strong>' + escHtml(snapshot.firstTask && snapshot.firstTask.trim() ? 'First task starts on deploy' : scheduleLabel(snapshot.runMode)) + '</strong><small>' + escHtml(snapshot.runMode === 'on_demand'
+        ? (snapshot.firstTask && snapshot.firstTask.trim() ? 'Then whenever you start it' : 'Start it from Agent Studio')
+        : (snapshot.firstTask && snapshot.firstTask.trim() ? 'Then ' + scheduleLabel(snapshot.runMode).toLowerCase() : (snapshot.scheduleTimezone || ''))) + '</small></div>'
       + '<div><span>Who can use it</span><strong>' + escHtml(visibility) + '</strong><small>' + escHtml(snapshot.discoverable ? 'Findable in chat for people with access' : 'Available from Agent Studio') + '</small></div>'
       + '</div>';
   }
@@ -1184,7 +1193,7 @@
     var input = String(task || '').trim();
     var body = {
       input: { goal: input },
-      title: input.slice(0, 100),
+      title: runTitle(input),
       scope: matterId ? 'workspace' : 'system'
     };
     if (matterId) body.matter_id = matterId;

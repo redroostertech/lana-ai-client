@@ -156,7 +156,6 @@
 
     var taskStatus = status || (task && task.execution_status) || 'pending';
     var subtitleParts = [statusLabel(taskStatus), runScopeLabel(task)];
-    if (task && task.priority) subtitleParts.push(String(task.priority).toUpperCase());
     if (task && task.created_at) subtitleParts.push(timeAgo(task.created_at));
 
     banner.setAttribute('heading', (task && task.name) || 'Run detail');
@@ -180,15 +179,16 @@
   }
 
   function runScopeLabel(task) {
-    return runScopeValue(task) === 'workspace' ? 'Workspace run' : 'System run';
+    if (runScopeValue(task) !== 'workspace') return 'Firm-wide';
+    return task && task.matter_name ? 'On ' + task.matter_name : 'On a matter';
   }
 
   function statusLabel(status) {
     if (!status) return 'Pending';
-    if (status === 'compiling_context') return 'Compiling Context...';
-    if (status === 'running')           return 'Running';
-    if (status === 'awaiting_input')    return 'Needs Your Input';
-    if (status === 'awaiting_approval') return 'Pending Approval';
+    if (status === 'compiling_context') return 'Getting ready';
+    if (status === 'running')           return 'Working';
+    if (status === 'awaiting_input')    return 'Needs your answer';
+    if (status === 'awaiting_approval') return 'Needs your review';
     if (status === 'approved')          return 'Approved';
     if (status === 'completed')         return 'Completed';
     if (status === 'failed')            return 'Failed';
@@ -606,12 +606,12 @@
     var target = findAppliedTarget(task);
     var approval = approvalStatusForTask(task);
     var status = task.execution_status || 'pending';
-    var targetHtml = target ? renderTargetLink(target) : '<span class="atd-muted">No applied target recorded</span>';
+    var targetHtml = target ? renderTargetLink(target) : '<span class="atd-muted">Nothing applied yet</span>';
     var scopeHtml = runScopeValue(task) === 'workspace'
       ? (task.matter_id
-        ? '<a class="atd-target-link" href="../workspace-details.html?id=' + encodeURIComponent(task.matter_id) + '">Workspace ' + escHtml(task.matter_id) + '</a>'
-        : 'Workspace run')
-      : 'System · organization-wide data';
+        ? '<a class="atd-target-link" href="../workspace-details.html?id=' + encodeURIComponent(task.matter_id) + '">' + escHtml(task.matter_name || 'Open the matter') + '</a>'
+        : 'On a matter')
+      : 'Firm-wide';
 
     container.innerHTML = '<lex-card padding="none">' +
       '<div class="atd-summary-head">' +
@@ -623,11 +623,11 @@
       '</div>' +
       '<div class="atd-summary-grid">' +
         '<div class="atd-summary-block atd-summary-block--wide">' +
-          '<span>Final deliverable</span>' +
-          '<strong>' + escHtml(deliverable || 'No final deliverable recorded yet.') + '</strong>' +
+          '<span>What it made</span>' +
+          '<strong>' + escHtml(deliverable || 'Nothing yet.') + '</strong>' +
         '</div>' +
         '<div class="atd-summary-block">' +
-          '<span>Applied target</span>' +
+          '<span>Where it went</span>' +
           '<strong>' + targetHtml + '</strong>' +
         '</div>' +
         '<div class="atd-summary-block">' +
@@ -635,7 +635,7 @@
           '<strong>' + escHtml(approval) + '</strong>' +
         '</div>' +
         '<div class="atd-summary-block">' +
-          '<span>Run scope</span>' +
+          '<span>Matter</span>' +
           '<strong>' + scopeHtml + '</strong>' +
         '</div>' +
       '</div>' +
@@ -753,7 +753,7 @@
       runDetail = 'Work is prepared and paused safely for review.';
     } else if (status === 'completed' || status === 'approved') {
       runState = 'pass';
-      runDetail = 'The runtime completed without a reported execution error.';
+      runDetail = 'The agent finished its work.';
     } else if (status === 'failed' || status === 'rejected' || status === 'cancelled') {
       runState = 'attention';
       runDetail = status === 'rejected' ? 'This work was rejected during review.' : 'The run did not complete successfully.';
@@ -762,8 +762,8 @@
 
     var deliverableState = deliverables.length > 0 ? 'pass' : (terminal ? 'attention' : 'pending');
     var deliverableDetail = deliverables.length > 0
-      ? String(deliverables.length) + ' artifact' + (deliverables.length === 1 ? '' : 's') + ' ready to inspect.'
-      : (terminal ? 'No artifact was recorded for this run.' : 'Waiting for the first artifact.');
+      ? String(deliverables.length) + (deliverables.length === 1 ? ' piece of work' : ' pieces of work') + ' ready to read.'
+      : (terminal ? 'The agent did not produce any work.' : 'Nothing yet.');
     checks.push({ label: 'Deliverables', detail: deliverableDetail, state: deliverableState });
 
     var sawValid = false;
@@ -773,12 +773,12 @@
       if (validationState === 'pass') sawValid = true;
       if (validationState === 'attention') sawInvalid = true;
     }
-    var validationCheck = { label: 'Automatic checks', detail: 'Validation evidence has not been reported by the runtime.', state: 'unreported' };
+    var validationCheck = { label: 'Automatic checks', detail: terminal ? 'No checks were reported.' : 'Checked as the work arrives.', state: 'unreported' };
     if (sawInvalid) {
-      validationCheck.detail = 'At least one artifact reported a validation issue.';
+      validationCheck.detail = 'Some of the work did not pass its checks.';
       validationCheck.state = 'attention';
     } else if (sawValid) {
-      validationCheck.detail = 'Reported schema and artifact checks passed.';
+      validationCheck.detail = 'The work passed its checks.';
       validationCheck.state = 'pass';
     }
     checks.push(validationCheck);
@@ -792,10 +792,10 @@
       approvalState = 'attention';
       approvalDetail = 'A teammate rejected the proposed work.';
     } else if (approval === 'No approval required') {
-      approvalState = 'unreported';
-      approvalDetail = 'This run did not require a human checkpoint.';
+      approvalState = terminal ? 'unreported' : 'pending';
+      approvalDetail = terminal ? 'This run did not need your approval.' : 'You decide once the work is ready.';
     } else {
-      approvalDetail = 'The required human checkpoint was approved.';
+      approvalDetail = 'You approved the work.';
     }
     checks.push({ label: 'Human approval', detail: approvalDetail, state: approvalState });
 
@@ -828,7 +828,7 @@
     var verification = buildVerificationState(task);
     var html = ''
       + '<div class="atd-verification-head">'
-      +   '<div><span class="atd-verification-kicker">Outcome verification</span><h2 id="atdVerificationTitle">' + escHtml(verification.overall) + '</h2></div>'
+      +   '<div><span class="atd-verification-kicker">Where it stands</span><h2 id="atdVerificationTitle">' + escHtml(verification.overall) + '</h2></div>'
       +   '<span class="atd-verification-state atd-verification-state--' + escHtml(verification.tone) + '">' + escHtml(verification.overall) + '</span>'
       + '</div>'
       + '<div class="atd-verification-checks">';
@@ -843,8 +843,8 @@
     html += ''
       + '</div>'
       + '<div class="atd-verification-foot">'
-      +   '<p>Automatic checks reflect evidence reported by the runtime. Human decisions are recorded separately in the approval trail.</p>'
-      +   '<button type="button" data-atd-open-deliverables>Inspect ' + escHtml(String(verification.deliverable_count)) + ' deliverable' + (verification.deliverable_count === 1 ? '' : 's') + ' →</button>'
+      +   '<p>Checks run on their own; your decisions are kept in the approval history.</p>'
+      +   '<button type="button" data-atd-open-deliverables>Read the work →</button>'
       + '</div>';
     container.innerHTML = html;
     container.classList.remove('hidden');
@@ -1459,8 +1459,11 @@
       if (proposed.length > 0) {
         for (var i = 0; i < proposed.length; i++) {
           var change = proposed[i] || {};
+          var entity = decodeText(change.entity || 'Proposed change');
+          var prevEntity = i > 0 ? decodeText((proposed[i - 1] || {}).entity || 'Proposed change') : null;
           descriptionHtml += '<div class="atd-approval-item">';
-          descriptionHtml += '<div class="atd-approval-item-title">' + escHtml(humanizeKey(decodeText(change.entity || 'Proposed change'))) + '</div>';
+          // The title once per item it describes, not on every field.
+          if (entity !== prevEntity) descriptionHtml += '<div class="atd-approval-item-title">' + escHtml(humanizeKey(entity)) + '</div>';
           if (change.field) {
             descriptionHtml += '<div class="atd-approval-item-kind">' + escHtml(humanizeKey(decodeText(change.field))) + '</div>';
           }
@@ -1848,7 +1851,7 @@
       }
       html += '</div></div>';
       if (target) {
-        html += '<div class="atd-deliverable-target"><span>Applied target</span>' + renderTargetLink(target) + '</div>';
+        html += '<div class="atd-deliverable-target"><span>Where it went</span>' + renderTargetLink(target) + '</div>';
       }
       if (artifact.approval_status || artifact.approval_state || artifact.decision) {
         html += '<div class="atd-deliverable-target"><span>Approval</span><strong>' + escHtml(humanizeValue(artifact.approval_status || artifact.approval_state || artifact.decision)) + '</strong></div>';

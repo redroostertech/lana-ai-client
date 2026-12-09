@@ -1291,7 +1291,7 @@
   font-size: 1rem;
 }
 
-.agent-builder-review-head span,
+.agent-builder-review-head div > span,
 .agent-builder-review-head strong,
 .agent-builder-review-grid span,
 .agent-builder-review-grid strong,
@@ -1299,7 +1299,7 @@
   display: block;
 }
 
-.agent-builder-review-head span,
+.agent-builder-review-head div > span,
 .agent-builder-review-grid span {
   color: #94a49b;
   font-size: 0.64rem;
