@@ -1967,3 +1967,9 @@ html[data-lex-chrome="embedded"] lex-body {
   font-style: italic;
   color: var(--lex-text-tertiary);
 }
+
+.file-viewer-review-history-row__author {
+  margin-top: var(--lex-space-xs);
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-label-sm-size);
+}

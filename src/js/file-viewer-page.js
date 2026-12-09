@@ -2068,6 +2068,7 @@
                 '<span class="file-viewer-review-history-row__heading-main"><span class="file-viewer-review-history-row__title">' + escapeHtml(reviewItemLabel('changes', change)) + '</span>' + badge + '</span>' +
                 '<span class="file-viewer-review-history-row__actions"></span>' +
               '</span>' +
+              renderHistoryChangeAuthor(change) +
               renderReviewChangeDiff(change) +
               renderReviewChangeLanaButton(change, index, options) +
             '</div>';
@@ -2100,6 +2101,14 @@
       });
     }).join('');
     target.innerHTML = controls + unreleasedHtml + groupHtml;
+  }
+
+  // Who made the change, under its heading: the same name the User filter
+  // lists, so a release shows Avery's and Morgan's changes apart.
+  function renderHistoryChangeAuthor(change) {
+    var author = historyChangeUser(change);
+    if (!author || author === 'Unknown') return '';
+    return '<div class="file-viewer-review-history-row__author">' + escapeHtml(author) + '</div>';
   }
 
   function historyChangeUser(change) {
@@ -2609,12 +2618,17 @@
   }
 
   function selectInitialReviewDisplay(file) {
-    if (shouldHonorExplicitVersionView(file) || state.reviewDisplayTarget) return false;
+    if (state.reviewDisplayTarget) return false;
     var openedRelease = releaseForCurrentFile(file);
+    // A released version opened on purpose (Release Version in the editor
+    // lands here) is still that release: the version list already showed it,
+    // but the page stayed on Current, so Show changes was off and "no
+    // unreleased changes" with no way to compare the release to its parent.
     if (openedRelease) {
       selectReviewDisplayScope('release', openedRelease);
       return false;
     }
+    if (shouldHonorExplicitVersionView(file)) return false;
     if (hasUnreleasedWorkingCopy()) {
       selectReviewDisplayScope('current');
       return false;
@@ -4229,6 +4243,9 @@
       state.releaseChangeHistory = state.selectedReviewReleaseId
         ? (state.releaseChangeGroups.find(function (group) { return group.release_id === state.selectedReviewReleaseId; }) || {}).changes || []
         : [];
+      // The display scope may have just been chosen (a release opened from
+      // the editor); the Show changes control must follow it.
+      applyTrackedChangesDisplay();
       renderReviewWorkflow();
       updateReviewRailCounts(state.reviewState || {});
       renderReviewComments();
