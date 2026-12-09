@@ -1805,7 +1805,9 @@
     // Reset analytics cache so refreshed data is fetched on next visit
     _analyticsLoaded = false;
 
-    redactPage(true);
+    // A refresh after a save keeps the page as it is until the fresh data
+    // renders; blanking every tab to skeletons made the board flash after
+    // each new task (2026-12-09).
     await loadMatterDetails(matterId, { bustCache: true });
 
     if (currentMatterData) {
@@ -1814,7 +1816,6 @@
       applyMatterTabs();
       switchMatterTab(activeTab);
     }
-    redactPage(false);
   }
 
   // =========================================================================
