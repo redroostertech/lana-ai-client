@@ -96,6 +96,11 @@
   flex-direction: column;
 }
 
+/* Panel cards line up with the header card's edges: no side inset. */
+.file-editor-shell .office-panel {
+  padding-inline: 0;
+}
+
 .file-editor-shell #officeEditorPanel {
   background: transparent;
   padding: 0;
@@ -681,6 +686,8 @@
   min-width: 0;
   outline: none;
   padding: 2px 4px;
+  /* The padding is room for the focus ring; the text lines up with the meta line and tabs. */
+  margin-inline: -4px;
   transition: box-shadow var(--lex-transition-fast);
 }
 
