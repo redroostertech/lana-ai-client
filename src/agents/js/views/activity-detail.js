@@ -1880,6 +1880,14 @@
     return html;
   }
 
+  // When the work was made, for a person; the artifact id stays in the raw details.
+  function deliverableFootLabel(artifact, index) {
+    var made = artifact && artifact.created_at;
+    var fmt = global.Lex && global.Lex.Utils && global.Lex.Utils.formatDateTime;
+    if (made && typeof fmt === 'function') return 'Made ' + fmt(made);
+    return 'Deliverable ' + String(index + 1);
+  }
+
   function renderDeliverables(state, task) {
     var panel = el('atdDeliverables');
     if (!panel) return;
@@ -1925,7 +1933,7 @@
       }
       html += renderTypedArtifactPayload(artifact, task && task.document_names);
       html += renderRawDetails('Raw artifact JSON', artifact.content_jsonb || artifact.payload || artifact.content || artifact);
-      html += '<div class="atd-deliverable-foot"><span>Artifact ' + escHtml(artifact.id || String(i + 1)) + '</span><span>Evidence and raw data remain available above</span></div>';
+      html += '<div class="atd-deliverable-foot"><span>' + escHtml(deliverableFootLabel(artifact, i)) + '</span><span>Evidence and raw data remain available above</span></div>';
       html += '</div>';
     }
     html += '</div></lex-card>';
@@ -2542,6 +2550,7 @@
       approveTask: approveTask,
       rejectTask: rejectTask,
       renderTypedArtifactPayload: renderTypedArtifactPayload,
+      renderDeliverables: renderDeliverables,
       applyProposal: applyProposal
     }
   };

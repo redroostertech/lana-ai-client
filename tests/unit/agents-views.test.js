@@ -497,6 +497,24 @@ describe('activity-detail view: a Document Reviewer redline', () => {
     expect(html).not.toContain('Flag for the attorney');
   });
 
+  test('a run deliverable shows no artifact id outside the collapsed raw JSON; its footer says when it was made', () => {
+    const ART_ID = 'aa0d03f9-8e7a-4435-9150-74f7c268aeb3';
+    const panel = { innerHTML: '' };
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: () => 'Yesterday', formatDateTime: () => 'Tue, Dec 8, 2026 7:06 AM EST' } };
+    ctx.document.getElementById = (id) => (id === 'atdDeliverables' ? panel : null);
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    const api = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    const art = Object.assign({ id: ART_ID, title: 'Redline', created_at: '2026-12-08T12:06:47Z' }, redline('flag'));
+    api.renderDeliverables({}, { artifacts: [art], document_names: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+    const outsideRaw = panel.innerHTML.split('<details').map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</details>')))).join('');
+    expect(panel.innerHTML).toContain(DEED); // the raw JSON keeps the ids
+    expect(outsideRaw).not.toContain(ART_ID);
+    expect(outsideRaw).not.toContain(DEED);
+    expect(outsideRaw).toContain('Made Tue, Dec 8, 2026 7:06 AM EST');
+    expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
+  });
+
   test('cited documents are named from the run document_names, and the id is never shown', () => {
     const named = testApi.renderTypedArtifactPayload(redline('flag'), { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
     expect(named).toContain('Ellis-Warranty-Deed-2018.pdf');
