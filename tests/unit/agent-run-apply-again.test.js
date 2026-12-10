@@ -81,3 +81,12 @@ test('a redline on the run page names its cited documents from the run document_
   expect(unnamed.textContent).toContain('A document in this workspace');
   expect(unnamed.textContent).not.toContain(DEED);
 });
+
+test('the run stream snapshot carries document_names; the page keeps them for the artifacts it hydrates', () => {
+  const window = boot();
+  const { dispatchEvent } = window.LanaAgentsApp.Views.agentRun.__test;
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
+  const s = Object.assign(state(artifact('pending')), { artifacts: [], documentNames: { other: 'Kept.pdf' } });
+  dispatchEvent(s, 'snapshot', { run: null, steps: [], artifacts: [], document_names: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+  expect(s.documentNames).toEqual({ other: 'Kept.pdf', [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+});

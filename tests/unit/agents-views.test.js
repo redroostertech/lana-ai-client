@@ -515,6 +515,22 @@ describe('activity-detail view: a Document Reviewer redline', () => {
     expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
   });
 
+  test('a deliverable that arrives on the live stream cites its file by the name the stream sent', () => {
+    const panel = { innerHTML: '' };
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: () => 'Yesterday', formatDateTime: () => 'Tue, Dec 8, 2026 7:06 AM EST' } };
+    ctx.document.getElementById = (id) => (id === 'atdDeliverables' ? panel : null);
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    const api = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    const state = { task: { artifacts: [], document_names: {} } };
+    api.mergeDocumentNames(state, { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+    api.syncArtifactFromEvent(state, { id: 'evt-1', event_type: 'artifact', created_at: '2026-12-08T12:06:47Z',
+      content: { artifact_id: 'art-live', artifact_type: 'redline', title: 'Redline', content_raw_json: redline('flag').payload } });
+    const outsideRaw = panel.innerHTML.split('<details').map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</details>')))).join('');
+    expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
+    expect(outsideRaw).not.toContain(DEED);
+  });
+
   test('cited documents are named from the run document_names, and the id is never shown', () => {
     const named = testApi.renderTypedArtifactPayload(redline('flag'), { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
     expect(named).toContain('Ellis-Warranty-Deed-2018.pdf');

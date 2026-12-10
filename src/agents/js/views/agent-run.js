@@ -1049,6 +1049,9 @@
       if (snapRun) {
         renderHeader(state, snapRun);
       }
+      if (data && data.document_names) {
+        state.documentNames = Object.assign({}, state.documentNames || {}, data.document_names);
+      }
       hydrateSteps(state, (data && data.steps) || (snapRun && snapRun.steps) || []);
       hydrateArtifacts(state, (data && data.artifacts) || (snapRun && snapRun.artifacts) || []);
       return;
@@ -1652,5 +1655,5 @@
     rootEl._agentRunState = null;
   }
 
-  global.LanaAgentsApp.Views.agentRun = { render: render, destroy: destroy, __test: { buildArtifactCard: buildArtifactCard, applyArtifact: applyArtifact } };
+  global.LanaAgentsApp.Views.agentRun = { render: render, destroy: destroy, __test: { buildArtifactCard: buildArtifactCard, applyArtifact: applyArtifact, dispatchEvent: dispatchEvent } };
 })(typeof window !== 'undefined' ? window : globalThis);

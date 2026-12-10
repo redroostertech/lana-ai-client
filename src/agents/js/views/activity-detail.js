@@ -1233,6 +1233,13 @@
     }
   }
 
+  // The stream sends the file names its deliverables cite before the catchup
+  // events, so a deliverable that arrives live reads like one from the page load.
+  function mergeDocumentNames(state, names) {
+    if (!state.task || !names || typeof names !== 'object') return;
+    state.task.document_names = Object.assign({}, state.task.document_names || {}, names);
+  }
+
   function syncArtifactFromEvent(state, evt) {
     if (!state.task || !evt) return;
     var content = evt.content || {};
@@ -2110,6 +2117,13 @@
       } catch (err) { /* ignore */ }
     });
 
+    state.eventSource.addEventListener('document_names', function (e) {
+      if (state.destroyed) return;
+      try {
+        mergeDocumentNames(state, JSON.parse(e.data).document_names);
+      } catch (err) { /* ignore */ }
+    });
+
     state.eventSource.addEventListener('catchup', function (e) {
       if (state.destroyed) return;
       try {
@@ -2534,6 +2548,8 @@
     destroy: destroy,
     __test: {
       artifactValidationState: artifactValidationState,
+      mergeDocumentNames: mergeDocumentNames,
+      syncArtifactFromEvent: syncArtifactFromEvent,
       approvalStatusForTask: approvalStatusForTask,
       artifactPresentation: artifactPresentation,
       buildVerificationState: buildVerificationState,
