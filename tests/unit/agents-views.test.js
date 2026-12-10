@@ -475,11 +475,13 @@ describe('activity-detail view: a Document Reviewer redline', () => {
   beforeAll(() => {
     const ctx = createContext();
     ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: String } };
-    ['src/js/shared/redline-flag.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
     testApi = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
   });
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
   const redline = (action) => ({ kind: 'redline', status: 'proposed',
-    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record' } });
+    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record',
+      citations: [{ section: 'Grantors', document_id: DEED }] } });
 
   test('a flag reads "Flag for the attorney" with its suggested wording, never as proposed language', () => {
     const html = testApi.renderTypedArtifactPayload(redline('flag'));
@@ -489,10 +491,18 @@ describe('activity-detail view: a Document Reviewer redline', () => {
     expect(html).not.toContain('Proposed language');
   });
 
-  test('an edit still reads as proposed language (control arm)', () => {
+  test('an edit reads as the change to make (control arm)', () => {
     const html = testApi.renderTypedArtifactPayload(redline('edit'));
-    expect(html).toContain('Proposed language');
+    expect(html).toContain('What to change it to');
     expect(html).not.toContain('Flag for the attorney');
+  });
+
+  test('cited documents are named from the run document_names, and the id is never shown', () => {
+    const named = testApi.renderTypedArtifactPayload(redline('flag'), { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+    expect(named).toContain('Ellis-Warranty-Deed-2018.pdf');
+    const unnamed = testApi.renderTypedArtifactPayload(redline('flag'));
+    expect(unnamed).toContain('A document in this workspace');
+    expect(unnamed).not.toContain(DEED);
   });
 });
 

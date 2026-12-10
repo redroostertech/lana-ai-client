@@ -68,3 +68,16 @@ test('a Document Reviewer flag reads "Flag for the attorney" with its suggested 
   expect(edit.querySelector('[data-art-action="apply"]')).not.toBeNull();
   expect(edit.textContent).not.toContain('Flag for the attorney');
 });
+
+test('a redline on the run page names its cited documents from the run document_names; control: without names it never shows the id', () => {
+  const window = boot();
+  const { buildArtifactCard } = window.LanaAgentsApp.Views.agentRun.__test;
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
+  const art = { id: 'art-n', kind: 'redline', status: 'pending', title: 'County',
+    payload: { action: 'flag', current_text: 'Marion County', proposed_text: 'Hamilton County', citations: [{ section: 'Grantors', document_id: DEED }] } };
+  const named = Object.assign(state(art), { documentNames: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+  expect(buildArtifactCard(named, art).textContent).toContain('Ellis-Warranty-Deed-2018.pdf');
+  const unnamed = buildArtifactCard(state(art), art);
+  expect(unnamed.textContent).toContain('A document in this workspace');
+  expect(unnamed.textContent).not.toContain(DEED);
+});

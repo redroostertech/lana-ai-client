@@ -1799,7 +1799,12 @@
       });
   }
 
-  function renderTypedArtifactPayload(artifact) {
+  // Kinds read by js/shared/artifact-reading.js, the same reading the
+  // Approvals detail page shows; cited documents are named from the run's
+  // document_names.
+  var SHARED_READING_KINDS = { redline: true, matter_review_summary: true, missing_document_report: true };
+
+  function renderTypedArtifactPayload(artifact, documentNames) {
     var payload = parseStructuredValue(artifact && (artifact.content_jsonb || artifact.payload || artifact.content));
     if (payload == null || payload === '') return '';
     var presentation = artifactPresentation(artifact);
@@ -1807,22 +1812,15 @@
     // Any artifact that proposes tasks and notes lists them with their rule and record chips.
     var proposal = global.LanaProposalOutline ? global.LanaProposalOutline.outline(payload) : null;
     if (proposal) return renderProposalState(artifact) + global.LanaProposalOutline.html(proposal, escHtml);
+    var reading = global.LanaArtifactReading;
+    if (reading && SHARED_READING_KINDS[presentation.kind]) {
+      var readHtml = reading.html(reading.read(payload, presentation.kind, { documentNames: documentNames || {} }), escHtml);
+      if (readHtml) return '<div class="atd-outcome-reading">' + readHtml + '</div>';
+    }
     var lead = artifactLeadText(artifact, payload);
     var html = '';
     if (lead) {
       html += '<div class="atd-outcome-lead"><span>' + escHtml(outcomeGroupLabel(presentation.group)) + '</span><p>' + escHtml(lead) + '</p></div>';
-    }
-    var redlineFlag = global.LanaRedlineFlag;
-    if (presentation.kind === 'redline' && redlineFlag && redlineFlag.isFlag(payload)) {
-      // A flag is for the attorney to decide: suggested wording, never a change.
-      var flagReason = redlineFlag.reasonText(payload);
-      html += '<div class="atd-outcome-flag"><lex-badge size="sm" color="yellow" label="' + escHtml(redlineFlag.FLAG_LABEL) + '"></lex-badge>'
-        + (flagReason ? '<p>' + escHtml(flagReason) + '</p>' : '') + '</div>';
-      if (payload.current_text || payload.proposed_text) {
-        html += '<div class="atd-outcome-compare atd-outcome-compare--flag"><div><span>' + escHtml(redlineFlag.CURRENT_LABEL) + '</span><p>' + escHtml(payload.current_text || 'Not provided') + '</p></div><div><span>' + escHtml(redlineFlag.WORDING_LABEL) + '</span><p>' + escHtml(payload.proposed_text || 'Not provided') + '</p></div></div>';
-      }
-    } else if (presentation.kind === 'redline' && (payload.current_text || payload.proposed_text)) {
-      html += '<div class="atd-outcome-compare"><div><span>Current language</span><p>' + escHtml(payload.current_text || 'Not provided') + '</p></div><div><span>Proposed language</span><p>' + escHtml(payload.proposed_text || 'Not provided') + '</p></div></div>';
     }
     var automationTrigger = payload.trigger || (payload.config && payload.config.trigger);
     var automationActions = payload.actions || (payload.config && payload.config.actions) || [];
@@ -1925,7 +1923,7 @@
       if (artifact.approval_status || artifact.approval_state || artifact.decision) {
         html += '<div class="atd-deliverable-target"><span>Approval</span><strong>' + escHtml(humanizeValue(artifact.approval_status || artifact.approval_state || artifact.decision)) + '</strong></div>';
       }
-      html += renderTypedArtifactPayload(artifact);
+      html += renderTypedArtifactPayload(artifact, task && task.document_names);
       html += renderRawDetails('Raw artifact JSON', artifact.content_jsonb || artifact.payload || artifact.content || artifact);
       html += '<div class="atd-deliverable-foot"><span>Artifact ' + escHtml(artifact.id || String(i + 1)) + '</span><span>Evidence and raw data remain available above</span></div>';
       html += '</div>';

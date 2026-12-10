@@ -584,11 +584,13 @@
   }
 
   // The work in plain words (js/shared/artifact-reading.js), the same reading
-  // the Approvals detail page shows. False when there is nothing to read.
-  function renderReading(container, artifact, kind) {
+  // the Approvals detail page shows; documents are named from the run's
+  // document_names. False when there is nothing to read.
+  function renderReading(state, container, artifact, kind) {
     var reading = global.LanaArtifactReading;
     if (!reading) return false;
-    var html = reading.html(reading.read(artifact.payload || artifact.content_jsonb, kind, {}), escHtml);
+    var options = { documentNames: (state && state.documentNames) || {} };
+    var html = reading.html(reading.read(artifact.payload || artifact.content_jsonb, kind, options), escHtml);
     if (!html) return false;
     container.innerHTML = html;
     return true;
@@ -598,7 +600,7 @@
     if (!container) return;
     var BlockRenderer = window.Lex && window.Lex.BlockRenderer;
 
-    if (isFlaggedRedline(artifact, kind) && renderReading(container, artifact, kind)) {
+    if (isFlaggedRedline(artifact, kind) && renderReading(state, container, artifact, kind)) {
       return;
     }
 
@@ -618,7 +620,7 @@
           redlineBlock = Object.assign({ type: 'redline' }, artifact.payload);
         } else if (artifact.payload && Array.isArray(artifact.payload.segments)) {
           redlineBlock = Object.assign({ type: 'redline' }, artifact.payload);
-        } else if (kind === 'redline' && renderReading(container, artifact, kind)) {
+        } else if (kind === 'redline' && renderReading(state, container, artifact, kind)) {
           return;
         } else {
           redlineBlock = {
@@ -656,7 +658,7 @@
     }
 
     // A review summary or a missing document report reads by its kind.
-    if ((kind === 'matter_review_summary' || kind === 'missing_document_report') && renderReading(container, artifact, kind)) {
+    if ((kind === 'matter_review_summary' || kind === 'missing_document_report') && renderReading(state, container, artifact, kind)) {
       return;
     }
 
@@ -902,6 +904,7 @@
           || state.legalHarnessManifest
           || null;
         state.artifactStates = {};
+        state.documentNames = (resp && resp.document_names) || state.documentNames || {};
         renderHeader(state, run);
         hydrateSteps(state, steps);
         hydrateArtifacts(state, artifacts);
@@ -1224,6 +1227,7 @@
         state.legalHarnessManifest = (resp && resp.legal_harness_manifest)
           || (run && run.legal_harness_manifest)
           || null;
+        state.documentNames = (resp && resp.document_names) || state.documentNames || {};
         renderHeader(state, run);
         hydrateSteps(state, steps);
         hydrateArtifacts(state, artifacts);

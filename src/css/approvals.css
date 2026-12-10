@@ -513,7 +513,8 @@
    Approval, Source, Priority, Status, Requested by, Assigned to,
    Workspace, Expires, Created */
 
-#aprTable table { min-width: 1240px; table-layout: fixed; }
+#aprTable table { min-width: 1480px; table-layout: fixed; }
+#aprTable th:nth-child(1) { width: 240px; }
 #aprTable th { white-space: nowrap; }
 #aprTable td { overflow: hidden; }
 #aprTable th:nth-child(2) { width: 150px; }
@@ -668,3 +669,26 @@
 }
 
 .apd-timeline-dot.updated { background: var(--lex-border-strong); }
+
+/* ─── Inbox toolbar and heading (light and dark) ─────────────── */
+
+.apr-toolbar {
+  background: var(--lex-bg-primary);
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-radius-lg, 8px);
+  box-shadow: var(--lex-shadow-sm);
+  margin-bottom: 1rem;
+  padding: 1rem;
+}
+
+.apr-toolbar-label {
+  color: var(--lex-text-secondary);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.apr-heading {
+  color: var(--lex-text-primary);
+  font-size: 1.125rem;
+  font-weight: var(--lex-weight-semibold, 600);
+}

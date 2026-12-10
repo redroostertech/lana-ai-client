@@ -1651,59 +1651,9 @@ button.atd-banner-action {
   font-size: 0.6rem;
 }
 
-.atd-outcome-compare {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+/* An agent's work read in plain words (css/artifact-reading.css). */
+.atd-outcome-reading {
   margin: 15px 16px 0;
-}
-
-.atd-outcome-compare > div {
-  padding: 13px;
-  border: 1px solid var(--lex-border-subtle);
-  border-radius: 10px;
-  background: #fbf5f5;
-}
-
-.atd-outcome-compare > div:last-child {
-  background: #f2f8f4;
-}
-
-.atd-outcome-compare span {
-  color: var(--lex-text-tertiary);
-  font-size: 0.59rem;
-  font-weight: 750;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.atd-outcome-compare p {
-  margin: 7px 0 0;
-  white-space: pre-line;
-  color: var(--lex-text-primary);
-  font-size: 0.72rem;
-  line-height: 1.55;
-}
-
-/* A Document Reviewer flag: suggested wording for the attorney, not an edit. */
-.atd-outcome-flag {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 15px 16px 0;
-}
-
-.atd-outcome-flag p {
-  margin: 0;
-  color: var(--lex-text-secondary);
-  font-size: 0.72rem;
-  line-height: 1.55;
-}
-
-.atd-outcome-compare--flag > div,
-.atd-outcome-compare--flag > div:last-child {
-  background: var(--lex-bg-secondary);
 }
 
 .atd-outcome-automation {
