@@ -583,29 +583,22 @@
     return kind === 'redline' && Boolean(flag) && flag.isFlag(artifact.payload || artifact.content_jsonb);
   }
 
-  function renderRedlineFlag(container, payload) {
-    var flag = global.LanaRedlineFlag;
-    var reason = flag.reasonText(payload);
-    var html = '<div class="agent-run-redline-flag"><lex-badge size="sm" color="yellow" label="' + escHtml(flag.FLAG_LABEL) + '"></lex-badge>' +
-      (reason ? '<p>' + escHtml(reason) + '</p>' : '') + '</div>';
-    if (payload.current_text) {
-      html += '<div class="agent-run-redline-flag-text"><span>' + escHtml(flag.CURRENT_LABEL) + '</span><p>' + escHtml(payload.current_text) + '</p></div>';
-    }
-    if (payload.proposed_text) {
-      html += '<div class="agent-run-redline-flag-text"><span>' + escHtml(flag.WORDING_LABEL) + '</span><p>' + escHtml(payload.proposed_text) + '</p></div>';
-    }
-    if (payload.rationale) {
-      html += '<p class="agent-run-redline-flag-rationale">' + escHtml(payload.rationale) + '</p>';
-    }
+  // The work in plain words (js/shared/artifact-reading.js), the same reading
+  // the Approvals detail page shows. False when there is nothing to read.
+  function renderReading(container, artifact, kind) {
+    var reading = global.LanaArtifactReading;
+    if (!reading) return false;
+    var html = reading.html(reading.read(artifact.payload || artifact.content_jsonb, kind, {}), escHtml);
+    if (!html) return false;
     container.innerHTML = html;
+    return true;
   }
 
   function renderArtifactBody(state, container, artifact, kind) {
     if (!container) return;
     var BlockRenderer = window.Lex && window.Lex.BlockRenderer;
 
-    if (isFlaggedRedline(artifact, kind)) {
-      renderRedlineFlag(container, artifact.payload || artifact.content_jsonb);
+    if (isFlaggedRedline(artifact, kind) && renderReading(container, artifact, kind)) {
       return;
     }
 
@@ -625,6 +618,8 @@
           redlineBlock = Object.assign({ type: 'redline' }, artifact.payload);
         } else if (artifact.payload && Array.isArray(artifact.payload.segments)) {
           redlineBlock = Object.assign({ type: 'redline' }, artifact.payload);
+        } else if (kind === 'redline' && renderReading(container, artifact, kind)) {
+          return;
         } else {
           redlineBlock = {
             type: 'redline',
@@ -657,6 +652,11 @@
         stateHtml = '<p class="proposal-outline__state">' + escHtml(line.text) + '</p>';
       }
       container.innerHTML = stateHtml + global.LanaProposalOutline.html(proposal, escHtml);
+      return;
+    }
+
+    // A review summary or a missing document report reads by its kind.
+    if ((kind === 'matter_review_summary' || kind === 'missing_document_report') && renderReading(container, artifact, kind)) {
       return;
     }
 

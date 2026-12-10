@@ -18,7 +18,7 @@ function boot(post) {
   window.console.error = () => {};
   window.Lex = { Toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() }, Utils: { escapeHtml: (v) => String(v == null ? '' : v) } };
   window.api = { post: jest.fn(post) };
-  ['src/js/shared/note-labels.js', 'src/js/shared/entity-links.js', 'src/js/shared/proposal-outline.js', 'src/js/shared/redline-flag.js', 'src/agents/js/views/agent-run.js']
+  ['src/js/shared/note-labels.js', 'src/js/shared/entity-links.js', 'src/js/shared/proposal-outline.js', 'src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/agent-run.js']
     .forEach((rel) => window.eval(read(rel)));
   return window;
 }

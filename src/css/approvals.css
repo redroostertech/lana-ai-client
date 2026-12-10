@@ -596,3 +596,75 @@
   gap: 1rem;
   padding: 1rem;
 }
+
+/* ─── Detail page: cards, notes, readable payload ────────────── */
+
+.apd-card {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.apd-loading {
+  padding: 48px 0;
+  text-align: center;
+}
+
+.apd-empty-note {
+  color: var(--lex-text-tertiary);
+  font-size: 0.8125rem;
+  padding: 16px;
+}
+
+.apd-info-link {
+  color: var(--lex-text-link, var(--lex-accent));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.apd-info-link:focus-visible {
+  border-radius: var(--lex-radius-sm, 4px);
+  box-shadow: var(--lex-focus-ring);
+  outline: none;
+}
+
+.apd-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.apd-reading .apd-empty-note {
+  padding: 0;
+}
+
+.apd-technical {
+  border-top: 1px solid var(--lex-border-subtle);
+  padding-top: 0.75rem;
+}
+
+.apd-technical summary {
+  color: var(--lex-text-tertiary);
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: var(--lex-weight-medium, 500);
+}
+
+.apd-technical .apd-payload {
+  margin-top: 0.5rem;
+}
+
+.apd-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.apd-modal-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.apd-timeline-dot.updated { background: var(--lex-border-strong); }

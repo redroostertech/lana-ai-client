@@ -4,11 +4,12 @@
    Rules:
      - NO regex anywhere — string methods only (includes, indexOf, split, etc.)
      - All HTML escaping via Lex.Utils.escapeHtml()
-     - All time/date formatting via Lex.Utils.timeAgo() / Lex.Utils.formatDate()
+     - All time/date formatting via Lex.Utils.formatDateTime()
      - IIFE wrapper to keep scope clean
 
    @requires api.js          — window.api (api.get / api.post)
-   @requires lex.utils.js    — Lex.Utils.escapeHtml, Lex.Utils.timeAgo, Lex.Utils.formatDateTime
+   @requires lex.utils.js    — Lex.Utils.escapeHtml, Lex.Utils.formatDateTime
+   @requires shared/artifact-reading.js, shared/approval-detail-view.js (detail page)
    @requires lex-toast.js    — Lex.Toast.success / .error / .warning
    @requires lex-table.js    — server-paged inbox table
    @requires admin-table-kit.js — AdminTableKit toolbar + query helpers
@@ -23,7 +24,6 @@
   // ===========================================================================
 
   var escHtml     = Lex.Utils.escapeHtml;
-  var timeAgo     = Lex.Utils.timeAgo;
   var fmtDateTime = Lex.Utils.formatDateTime;
 
   // ===========================================================================
@@ -86,16 +86,10 @@
   }
 
   /**
-   * Render a source type badge HTML string.
-   * @param {string} sourceType — workflow | chat | skill | manual
-   * @returns {string}
-   */
-  /**
    * The display name for every approval source type, in one place.
    *
-   * This used to be two copies: one inside sourceBadge() for the inbox list
-   * and one inside _formatSourceType() for the detail header. Adding a source
-   * type to one of them fixed half the screen and looked finished. That is how
+   * This used to be two copies: one for the inbox list and one for the
+   * detail header. Adding a source type to one of them fixed half the screen and looked finished. That is how
    * `privilege_review` nearly shipped rendering as a raw string to a reviewer
    * deciding whether privileged material may be disclosed.
    *
@@ -114,17 +108,12 @@
     workflow_execution:          'Workflow execution',
     automation_execution:        'Automation execution',
     document_edit_batch_release: 'Document release',
-    standalone:                  'Standalone'
+    standalone:                  'Standalone',
+    agent_artifact:              'Agent work'
   };
 
   function sourceTypeLabel(sourceType) {
     return SOURCE_TYPE_LABELS[String(sourceType || '').toLowerCase()] || null;
-  }
-
-  function sourceBadge(sourceType) {
-    var s = String(sourceType || '').toLowerCase();
-    var label = sourceTypeLabel(s) || escHtml(s);
-    return '<span class="apr-source">' + escHtml(label) + '</span>';
   }
 
   /**
@@ -173,28 +162,6 @@
     }
 
     return { text: text, urgencyClass: urgencyClass };
-  }
-
-  /**
-   * Format a date for display (e.g. "Apr 2, 2026 at 3:45 PM").
-   * Falls back to timeAgo if the date is recent.
-   * @param {string} dateStr
-   * @returns {string}
-   */
-  function formatDate(dateStr) {
-    if (!dateStr) return '—';
-    try {
-      var d = new Date(dateStr);
-      if (isNaN(d.getTime())) return dateStr;
-      // Use timeAgo for dates within the last 7 days
-      var daysDiff = Lex.Utils.millisecondsSince(d.getTime()) / Lex.Utils.MS_PER_DAY;
-      if (daysDiff < 7) {
-        return timeAgo(dateStr);
-      }
-      return fmtDateTime(dateStr);
-    } catch (e) {
-      return dateStr;
-    }
   }
 
   // ===========================================================================
@@ -742,12 +709,15 @@
     if (titleEl)   titleEl.textContent = approval.title || 'Untitled Approval';
     if (descEl && approval.description) {
       descEl.textContent = approval.description;
-      descEl.style.display = '';
+      show(descEl);
     }
 
     if (statusEl)  statusEl.innerHTML  = statusBadge(approval.status);
     if (priorityEl) priorityEl.innerHTML = priorityBadge(approval.priority);
-    if (sourceEl)  sourceEl.innerHTML  = sourceBadge(approval.source_type || approval.sourceType);
+    if (sourceEl) {
+      var tag = _detailView().headerTag(approval, sourceTypeLabel);
+      sourceEl.innerHTML = tag ? '<span class="apr-source">' + escHtml(tag) + '</span>' : '';
+    }
 
     if (timerEl) {
       var timer = formatTimeRemaining(approval.expires_at || approval.expiresAt, approval.status);
@@ -775,43 +745,40 @@
     }, 60000);
   }
 
+  function _detailView() {
+    return window.LanaApprovalDetailView;
+  }
+
+  function _fullDate(dateStr) {
+    return dateStr ? fmtDateTime(dateStr) : 'Not set';
+  }
+
   function _renderInfoGrid(approval) {
     var grid = el('apdInfoGrid');
     if (!grid) return;
 
-    var fields = [
-      { label: 'Requester',    value: approval.requester_name  || approval.requesterName  || '—' },
-      { label: 'Assigned To',  value: approval.assigned_to_name || approval.assignedToName || 'Unassigned' },
-      { label: 'Source',       value: _formatSourceType(approval.source_type || approval.sourceType) },
-      { label: 'Priority',     value: _capitalize(approval.priority || 'normal') },
-      { label: 'Status',       value: _capitalize(approval.status || 'pending') },
-      { label: 'Created',      value: formatDate(approval.created_at || approval.createdAt) },
-      { label: 'Expires',      value: formatDate(approval.expires_at || approval.expiresAt) },
-      { label: 'Source ID',    value: approval.source_id || approval.sourceId || '—' }
-    ];
+    var rows = _detailView().detailRows(approval, {
+      date: _fullDate,
+      sourceLabel: sourceTypeLabel,
+      runHref: function (runId) { return 'agents/index.html#run/' + encodeURIComponent(runId); },
+      workspaceHref: function (matterId) { return 'workspace-details.html?id=' + encodeURIComponent(matterId); }
+    });
 
     var html = '';
-    for (var i = 0; i < fields.length; i++) {
-      var f = fields[i];
+    for (var i = 0; i < rows.length; i++) {
+      var f = rows[i];
+      var value = f.href
+        ? '<a class="apd-info-link" href="' + escHtml(f.href) + '">' + escHtml(String(f.value)) + '</a>'
+        : escHtml(String(f.value));
       html += [
         '<div class="apd-info-item">',
           '<div class="apd-info-label">' + escHtml(f.label) + '</div>',
-          '<div class="apd-info-value">' + escHtml(String(f.value)) + '</div>',
+          '<div class="apd-info-value">' + value + '</div>',
         '</div>'
       ].join('');
     }
 
     grid.innerHTML = html;
-  }
-
-  function _capitalize(str) {
-    if (!str) return '';
-    return String(str).charAt(0).toUpperCase() + String(str).slice(1);
-  }
-
-  function _formatSourceType(sourceType) {
-    if (!sourceType) return '—';
-    return sourceTypeLabel(sourceType) || _capitalize(sourceType);
   }
 
   function _formatByteCount(bytes) {
@@ -830,12 +797,13 @@
     if (request.contentText !== undefined) {
       return 'Stored document text (' + String(request.contentText || '').length + ' characters)';
     }
-    if (request.documentId) return 'Matter document ' + request.documentId;
-    if (request.artifactId) return 'Generated artifact ' + request.artifactId;
+    if (request.documentId) return 'A document in this workspace';
+    if (request.artifactId) return 'A document LANA generated';
     return 'Stored release source';
   }
 
-  function _renderDocumentReleasePayload(payload) {
+  function _renderDocumentReleasePayload(payload, approval) {
+    var names = (approval && approval.document_names) || {};
     var request = payload.release_request && typeof payload.release_request === 'object'
       ? payload.release_request
       : {};
@@ -844,12 +812,11 @@
       : {};
     var rows = [
       { key: 'File', value: request.filename || 'Document release' },
-      { key: 'Content type', value: request.contentType || '—' },
-      { key: 'Release notes', value: request.releaseNotes || '—' },
+      { key: 'Content type', value: request.contentType || 'Not recorded' },
+      { key: 'Release notes', value: request.releaseNotes || 'None' },
       { key: 'Release content', value: _releaseSourceSummary(request) },
-      { key: 'Matter', value: payload.matterId || '—' },
-      { key: 'Source document', value: payload.sourceDocumentId || '—' },
-      { key: 'Edit batch', value: payload.batchId || '—' },
+      { key: 'Workspace', value: (approval && approval.matter_name) || 'Not recorded' },
+      { key: 'Source document', value: names[payload.sourceDocumentId] || 'Not recorded' },
       { key: 'Approval target', value: target.display_name || target.email || 'Unassigned' }
     ];
     var html = '<div class="apd-payload-kv">';
@@ -918,12 +885,10 @@
     if (!view) return;
     var heading = el('apdPayloadCard') && el('apdPayloadCard').querySelector('.apd-section-heading');
     if (heading) heading.textContent = 'Proposal';
-    var raw = '';
-    try { raw = JSON.stringify(payload, null, 2); } catch (e) { raw = ''; }
     var draw = function (artifact) {
       container.innerHTML = '<div class="apd-proposal">' + _proposalStateHtml(approval, payload, artifact) +
         outline.html(view, escHtml) +
-        (raw ? '<details class="proposal-outline__raw"><summary>Raw payload</summary><pre class="apd-payload">' + escHtml(raw) + '</pre></details>' : '') +
+        _technicalDetailsHtml(payload) +
         '</div>';
       var again = container.querySelector('[data-proposal-apply]');
       if (again) {
@@ -938,6 +903,11 @@
     };
     draw(null);
     _loadProposalArtifact(payload).then(function (artifact) { if (artifact) draw(artifact); });
+  }
+
+  function _setPayloadHeading(text) {
+    var heading = el('apdPayloadCard') && el('apdPayloadCard').querySelector('.apd-section-heading');
+    if (heading) heading.textContent = text;
   }
 
   function _renderPayload(approval) {
@@ -955,56 +925,44 @@
 
     if ((approval.source_type || approval.sourceType) === 'document_edit_batch_release' &&
         typeof payload === 'object' && !Array.isArray(payload)) {
-      container.innerHTML = _renderDocumentReleasePayload(payload);
+      _setPayloadHeading('Document release');
+      container.innerHTML = _renderDocumentReleasePayload(payload, approval);
       return;
     }
 
-    _renderGenericPayload(container, payload);
+    _renderReadablePayload(approval, container, payload);
     // An agent artifact that proposes tasks and notes (any kind) lists them instead.
     if (typeof payload === 'object' && !Array.isArray(payload) && payload.artifact_id && window.LanaProposalOutline) {
       _renderProposal(approval, container, payload);
     }
   }
 
-  function _renderGenericPayload(container, payload) {
-    // Try to render as key-value pairs if it's a flat object
-    if (typeof payload === 'object' && !Array.isArray(payload)) {
-      var keys = Object.keys(payload);
-      var isFlat = true;
-      for (var i = 0; i < keys.length; i++) {
-        var v = payload[keys[i]];
-        if (typeof v === 'object' && v !== null) {
-          isFlat = false;
-          break;
-        }
-      }
+  // The raw record, only for someone who asks for it: collapsed, at the end.
+  function _technicalDetailsHtml(payload) {
+    var raw = '';
+    try { raw = JSON.stringify(payload, null, 2); } catch (e) { raw = ''; }
+    if (!raw) return '';
+    return '<details class="apd-technical"><summary>Technical details</summary><pre class="apd-payload">' + escHtml(raw) + '</pre></details>';
+  }
 
-      if (isFlat) {
-        var html = '<div class="apd-payload-kv">';
-        for (var j = 0; j < keys.length; j++) {
-          var key = keys[j];
-          var val = payload[key] === null || payload[key] === undefined ? '—' : String(payload[key]);
-          html += [
-            '<div class="apd-kv-row">',
-              '<div class="apd-kv-key">' + escHtml(key) + '</div>',
-              '<div class="apd-kv-val">' + escHtml(val) + '</div>',
-            '</div>'
-          ].join('');
-        }
-        html += '</div>';
-        container.innerHTML = html;
-        return;
-      }
+  // Agent work reads by its kind (shared/artifact-reading.js, the same
+  // reading the agents app run page uses); any other payload gets the
+  // generic reading. Never raw JSON outside Technical details.
+  function _renderReadablePayload(approval, container, payload) {
+    var reader = window.LanaArtifactReading;
+    var work = _detailView().work(approval);
+    var options = { documentNames: approval.document_names || {} };
+    var view = null;
+    if (work) {
+      _setPayloadHeading(work.kind ? reader.kindLabel(work.kind) : 'The work');
+      view = reader.read(work.content, work.kind, options);
+    } else {
+      _setPayloadHeading('What is being approved');
+      view = reader.read(payload, '', options);
     }
-
-    // Fall back to pretty-printed JSON
-    var jsonStr = '';
-    try {
-      jsonStr = JSON.stringify(payload, null, 2);
-    } catch (e) {
-      jsonStr = String(payload);
-    }
-    container.innerHTML = '<pre class="apd-payload">' + escHtml(jsonStr) + '</pre>';
+    var body = reader.html(view, escHtml) ||
+      '<p class="apd-empty-note">There is nothing more to read for this approval.</p>';
+    container.innerHTML = '<div class="apd-reading">' + body + _technicalDetailsHtml(payload) + '</div>';
   }
 
   function _fetchHistory(id) {
@@ -1012,11 +970,10 @@
     if (!timeline) return;
 
     loadHistory(id).then(function (res) {
-      var entries = (res && res.data) || [];
-      _renderTimeline(entries);
+      _renderTimeline(_detailView().historyEntries(res));
     }).catch(function () {
       if (timeline) {
-        timeline.innerHTML = '<div style="padding:16px;color:var(--lex-text-tertiary);font-size:0.8125rem;">Unable to load history.</div>';
+        timeline.innerHTML = '<div class="apd-empty-note">Unable to load history.</div>';
       }
     });
   }
@@ -1026,28 +983,22 @@
     if (!timeline) return;
 
     if (!entries || entries.length === 0) {
-      timeline.innerHTML = '<div style="padding:16px;color:var(--lex-text-tertiary);font-size:0.8125rem;">No history entries.</div>';
+      timeline.innerHTML = '<div class="apd-empty-note">No history yet.</div>';
       return;
     }
 
     var html = '';
     for (var i = 0; i < entries.length; i++) {
-      var entry  = entries[i];
-      var action = String(entry.action || entry.status || 'created').toLowerCase();
-      var actor  = escHtml(String(entry.actor_name  || entry.actorName  || entry.actor || 'System'));
-      var ts     = escHtml(formatDate(entry.created_at || entry.createdAt || entry.timestamp));
-      var comment = entry.comments || entry.comment || '';
-
-      var dotClass = 'apd-timeline-dot ' + action;
-
+      var entry = entries[i];
+      var ts = entry.at ? fmtDateTime(entry.at) : '';
       html += [
         '<div class="apd-timeline-item">',
-          '<div class="' + escHtml(dotClass) + '"></div>',
+          '<div class="apd-timeline-dot ' + escHtml(entry.tone) + '"></div>',
           '<div class="apd-timeline-line"></div>',
           '<div class="apd-timeline-body">',
-            '<div class="apd-timeline-action">' + escHtml(_capitalize(action)) + '</div>',
-            '<div class="apd-timeline-actor">' + actor + ' &middot; ' + ts + '</div>',
-            comment ? '<div class="apd-timeline-comment">' + escHtml(String(comment)) + '</div>' : '',
+            '<div class="apd-timeline-action">' + escHtml(entry.action) + '</div>',
+            '<div class="apd-timeline-actor">' + escHtml(entry.actor) + (ts ? ' &middot; ' + escHtml(ts) : '') + '</div>',
+            entry.comment ? '<div class="apd-timeline-comment">' + escHtml(entry.comment) + '</div>' : '',
           '</div>',
         '</div>'
       ].join('');
