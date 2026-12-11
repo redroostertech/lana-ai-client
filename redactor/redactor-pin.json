@@ -1,7 +1,7 @@
 {
   "_comment": "The lana-redactor build the client packages (electron-redactor.js, scripts/build-redactor.sh). Change the commit only together with a rebuild and a check that /healthz and a signed /redact still answer.",
   "repo": "redroostertech/lana-redactor",
-  "commit": "db5d65025fe801905c0ec1ceef2f107931bdb06b",
+  "commit": "a024a48acf7dd2f47cffdb892d9d6ecae0ba06d1",
   "version": "0.3.0",
   "layers": [
     "pattern rules (SSN, EIN, card, IBAN, case numbers)",
