@@ -108,7 +108,9 @@
         loadDockScript('lex-spinner', 'lex/components/foundation/lex-spinner.js'),
         loadDockScript('lex-progress-bar', 'lex/components/foundation/lex-progress-bar.js'),
         loadDockScript(function () { return !!(window.Lex && window.Lex.Chat && window.Lex.Chat.SidePanelData); },
-          'lex/components/chat/lex-lana-side-panel.data.js')
+          'lex/components/chat/lex-lana-side-panel.data.js'),
+        // Approval outcome wording, shared with the Approvals page.
+        loadDockScript(function () { return !!window.LanaApprovalDetailView; }, 'shared/approval-detail-view.js')
       ]).then(function () {
         return loadDockScript('lex-lana-side-panel', 'lex/components/chat/lex-lana-side-panel.js');
       }).catch(function (err) {

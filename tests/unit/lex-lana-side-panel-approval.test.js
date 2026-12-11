@@ -18,7 +18,7 @@ function boot() {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/src/dashboard.html', runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   for (const rel of ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/lex/chat/lex-chat.format.js', 'js/lex/chat/lex-chat.message.js',
-    'js/lex/chat/lex-chat.conversations-api.js', 'js/lex/components/chat/lex-lana-side-panel.data.js',
+    'js/lex/chat/lex-chat.conversations-api.js', 'js/shared/approval-detail-view.js', 'js/lex/components/chat/lex-lana-side-panel.data.js',
     'js/lex/components/chat/lex-lana-side-panel.js']) {
     window.eval(read(rel));
   }

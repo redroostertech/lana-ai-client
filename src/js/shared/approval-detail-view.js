@@ -14,6 +14,9 @@
  *   - detailRows(approval, fmt)             -> [{ label, value, href? }]
  *       fmt: { date(iso) -> words, sourceLabel(type) -> words|null, runHref(runId), workspaceHref(matterId) }
  *   - historyEntries(response)              -> [{ action, tone, actor, at, comment }]
+ *   - outcome(approval)                     -> { status, done, ok, text, label, viewUrl, entityType }
+ *       what the decision did, for the detail page and the Ask LANA panel.
+ *       Text and labels are server data: render them with textContent.
  */
 
 (function (global) {
@@ -155,8 +158,84 @@
     });
   }
 
+  // A runtime write's capability names the kind of record it made (a
+  // workspace is stored as a matter row, so its ref says "matter").
+  var CREATED_KINDS = { create_workspace: 'workspace', create_matter: 'matter' };
+
+  function refViewUrl(ref) {
+    var id = text(ref.id);
+    if (!id) return null;
+    if (ref.entity === 'matter') return '/matters/' + encodeURIComponent(id);
+    if (ref.entity === 'task') return '/tasks/' + encodeURIComponent(id);
+    return null;
+  }
+
+  // The engine-tool record on the approval (payload.execution).
+  function fromPayloadExecution(view, execution) {
+    if (execution.status === 'running') { view.text = 'Approved. LANA is making the change.'; return view; }
+    view.done = true;
+    var change = isObject(execution.entity_change) ? execution.entity_change : null;
+    if (execution.status === 'completed' || execution.status === 'ran_elsewhere') {
+      view.ok = true;
+      view.label = change ? (text(change.label) || null) : null;
+      view.entityType = change ? (text(change.entity_type) || null) : null;
+      view.viewUrl = change ? (text(change.view_url) || null) : null;
+      view.text = change && view.label
+        ? 'Approved. LANA ' + (text(change.operation) || 'made') + ' the ' + humanize(view.entityType).toLowerCase() + ' "' + view.label + '".'
+        : 'Approved. LANA made the change.';
+      // A task assignment that shared the matter with its assignee says so.
+      if (change && text(change.shared_with)) { view.text += ' It also shared this matter with ' + text(change.shared_with) + '.'; }
+      return view;
+    }
+    view.ok = false;
+    var reason = isObject(execution.error) ? text(execution.error.message) : '';
+    view.text = 'Approved, but the change did not go through.' + (reason ? ' ' + reason : '');
+    return view;
+  }
+
+  // What the approvals service recorded the approved work did
+  // (execution_result: { status, result_refs: [{ entity, id, label }], error }).
+  function fromExecutionResult(view, result, approval) {
+    if (result.status === 'pending') { view.text = 'Approved. LANA is making the change.'; return view; }
+    view.done = true;
+    if (result.status === 'failed') {
+      view.ok = false;
+      var reason = isObject(result.error) ? text(result.error.message) : '';
+      view.text = reason ? 'Approved, but it did not run: ' + reason : 'Approved, but it did not run.';
+      return view;
+    }
+    view.ok = true;
+    var refs = Array.isArray(result.result_refs) ? result.result_refs.filter(isObject) : [];
+    var ref = refs[0] || null;
+    var payload = isObject(approval.payload) ? approval.payload : {};
+    var args = isObject(payload.arguments) ? payload.arguments : {};
+    if (!ref) { view.text = 'Approved. LANA made the change.'; return view; }
+    view.entityType = CREATED_KINDS[text(payload.capability)] || text(ref.entity) || null;
+    view.label = text(ref.label) || text(args.name) || null;
+    view.viewUrl = refViewUrl(ref);
+    view.text = view.label
+      ? 'Approved. LANA made the ' + humanize(view.entityType).toLowerCase() + ' "' + view.label + '".'
+      : 'Approved. LANA made the change.';
+    return view;
+  }
+
+  function outcome(approval) {
+    var a = isObject(approval) ? approval : {};
+    var status = text(a.status) || 'pending';
+    var view = { status: status, done: false, ok: null, text: '', label: null, viewUrl: null, entityType: null };
+    if (status === 'rejected') { view.done = true; view.text = 'Declined. Nothing was changed.'; return view; }
+    if (status === 'expired' || status === 'cancelled') { view.done = true; view.text = 'This approval ' + status + '. Nothing was changed.'; return view; }
+    if (status !== 'approved') { view.text = 'Waiting for a decision.'; return view; }
+    var execution = isObject(a.payload) && isObject(a.payload.execution) ? a.payload.execution : null;
+    if (execution) return fromPayloadExecution(view, execution);
+    if (isObject(a.execution_result)) return fromExecutionResult(view, a.execution_result, a);
+    view.text = 'Approved. LANA is making the change.';
+    return view;
+  }
+
   var api = {
     AGENT_WORK: AGENT_WORK,
+    outcome: outcome,
     isAgentWork: isAgentWork,
     work: work,
     sourceWords: sourceWords,

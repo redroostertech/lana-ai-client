@@ -293,6 +293,30 @@
   margin-bottom: 12px;
 }
 
+/* What the decision did (shared/approval-detail-view.js outcome). */
+.apd-outcome {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: var(--lex-body-sm, 0.875rem);
+  color: var(--lex-text-secondary);
+  background: var(--lex-surface-secondary, transparent);
+}
+
+.apd-outcome--ok {
+  color: var(--lex-color-success-700);
+  background: var(--lex-color-success-50);
+}
+
+.apd-outcome--failed {
+  color: var(--lex-color-danger-600);
+  background: var(--lex-color-danger-50);
+}
+
 .apd-meta-row {
   display: flex;
   align-items: center;

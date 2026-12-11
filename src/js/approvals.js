@@ -678,6 +678,7 @@
 
       _detail.approval = approval;
       _renderDetailHeader(approval);
+      _renderOutcome(approval);
       _renderInfoGrid(approval);
       _renderPayload(approval);
       _showActionPanel(approval);
@@ -724,6 +725,40 @@
       timerEl.textContent = timer.text;
       timerEl.className   = timer.urgencyClass ? 'apr-item-timer ' + timer.urgencyClass : '';
     }
+  }
+
+  // Where an outcome's record opens on this page's side of the app.
+  function _outcomeHref(viewUrl) {
+    var parts = String(viewUrl || '').split('/').filter(Boolean);
+    if (parts.length !== 2) return null;
+    if (parts[0] === 'matters') return 'workspace-details.html?id=' + encodeURIComponent(decodeURIComponent(parts[1]));
+    if (parts[0] === 'tasks') return 'my-tasks.html?task=' + encodeURIComponent(decodeURIComponent(parts[1]));
+    return null;
+  }
+
+  /** What the decision did, once it is decided. Server text: textContent only. */
+  function _renderOutcome(approval) {
+    var box = el('apdOutcome');
+    if (!box) return;
+    box.textContent = '';
+    box.classList.remove('apd-outcome--ok', 'apd-outcome--failed');
+    if (approval.status !== 'approved') { hide(box); return; }
+    var outcome = _detailView().outcome(approval);
+    var line = document.createElement('span');
+    line.textContent = outcome.text;
+    box.appendChild(line);
+    if (outcome.ok === true) box.classList.add('apd-outcome--ok');
+    if (outcome.ok === false) box.classList.add('apd-outcome--failed');
+    var href = outcome.ok ? _outcomeHref(outcome.viewUrl) : null;
+    if (href) {
+      var open = document.createElement('lex-btn');
+      open.setAttribute('variant', 'ghost');
+      open.setAttribute('size', 'sm');
+      open.textContent = 'Open ' + (outcome.entityType ? outcome.entityType.split('_').join(' ') : 'record');
+      open.addEventListener('click', function () { window.location.href = href; });
+      box.appendChild(open);
+    }
+    show(box);
   }
 
   function _startDetailTimer(expiresAt) {
@@ -1083,10 +1118,18 @@
       return;
     }
 
-    promise.then(function () {
+    promise.then(function (res) {
       _detail.actioning = false;
       var label = actionType === 'approve' ? 'Approved' : (actionType === 'reject' ? 'Rejected' : 'Cancelled');
-      Lex.Toast.success('Approval ' + label.toLowerCase() + ' successfully');
+      // The decision is recorded either way; when the work it gated did not
+      // run, the server says so (execution.failed) and so does the toast.
+      var execution = res && (res.execution || (res.data && res.data.execution));
+      if (execution && execution.status === 'failed') {
+        var reason = execution.error && typeof execution.error.message === 'string' ? execution.error.message : '';
+        Lex.Toast.warning(label + ', but it did not run' + (reason ? ': ' + reason : '.'));
+      } else {
+        Lex.Toast.success('Approval ' + label.toLowerCase() + ' successfully');
+      }
 
       // Hide action panel and refresh data
       hide('apdActionCard');

@@ -570,37 +570,15 @@
   /**
    * What a decided approval did, for the Outputs card and the thread, read
    * from the approval the server returns. The server runs an approved
-   * change and records it as payload.execution; the client only words it.
+   * change and records it (payload.execution for an engine tool,
+   * execution_result for a runtime task); the client only words it.
    * @returns {{ status: string, done: boolean, ok: boolean|null, text: string, label: string|null, viewUrl: string|null, entityType: string|null }}
    */
   function approvalOutcome(approval) {
-    var a = approval && typeof approval === 'object' ? approval : {};
-    var status = str(a.status) || 'pending';
-    var execution = a.payload && typeof a.payload === 'object' && a.payload.execution && typeof a.payload.execution === 'object'
-      ? a.payload.execution : null;
-    var change = execution && execution.entity_change && typeof execution.entity_change === 'object' ? execution.entity_change : null;
-    var view = { status: status, done: false, ok: null, text: '', label: null, viewUrl: null, entityType: null };
-    if (status === 'rejected') { view.done = true; view.text = 'Declined. Nothing was changed.'; return view; }
-    if (status === 'expired' || status === 'cancelled') { view.done = true; view.text = 'This approval ' + status + '. Nothing was changed.'; return view; }
-    if (status !== 'approved') { view.text = 'Waiting for a decision.'; return view; }
-    if (!execution || execution.status === 'running') { view.text = 'Approved. LANA is making the change.'; return view; }
-    view.done = true;
-    if (execution.status === 'completed' || execution.status === 'ran_elsewhere') {
-      view.ok = true;
-      view.label = change ? (str(change.label) || null) : null;
-      view.entityType = change ? (str(change.entity_type) || null) : null;
-      view.viewUrl = change ? (str(change.view_url) || null) : null;
-      view.text = change && view.label
-        ? 'Approved. LANA ' + (str(change.operation) || 'made') + ' the ' + humanize(view.entityType).toLowerCase() + ' "' + view.label + '".'
-        : 'Approved. LANA made the change.';
-      // A task assignment that shared the matter with its assignee says so.
-      if (change && str(change.shared_with)) { view.text += ' It also shared this matter with ' + str(change.shared_with) + '.'; }
-      return view;
-    }
-    view.ok = false;
-    var reason = execution.error && str(execution.error.message);
-    view.text = 'Approved, but the change did not go through.' + (reason ? ' ' + reason : '');
-    return view;
+    // One wording for the panel and the Approvals page
+    // (shared/approval-detail-view.js outcome).
+    var view = global.LanaApprovalDetailView;
+    return view.outcome(approval);
   }
 
   function unwrapApproval(res) {
