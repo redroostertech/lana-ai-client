@@ -168,6 +168,23 @@ test('history shows a failed turn\'s server note as a status line, not an answer
   expect(messages.map(m => m.role)).toEqual(['user', 'assistant']);
 });
 
+test('a failed turn\'s trailing note keeps the reload Retry: recovery is offered for the user turn under it', async () => {
+  const { chat } = setup();
+  const asked = { id: 'user-2', role: 'user', content: 'Next question.', metadata: { generation_id: 'gen-2' } };
+  const note = { id: 'note-2', role: 'assistant', content: 'This answer didn\'t finish because LANA restarted. Try again.',
+    metadata: { host_notice: true, delivery: { status: 'failed', reason: 'PROCESS_RESTARTED' } } };
+  chat._source.loadHistory.mockResolvedValue({ messages: [asked, note] });
+  await chat.loadConversation('conversation-1');
+  expect(chat._showPendingGenerationRecovery).toHaveBeenLastCalledWith(asked, { activeGeneration: false });
+  // Controls: a real answer, or a row without the server's delivery mark, is
+  // what recovery sees, as before.
+  for (const last of [{ id: 'answer-2', role: 'assistant', content: 'Done.' }, { ...note, metadata: { host_notice: true } }]) {
+    chat._source.loadHistory.mockResolvedValue({ messages: [asked, last] });
+    await chat.loadConversation('conversation-1');
+    expect(chat._showPendingGenerationRecovery).toHaveBeenLastCalledWith(last, { activeGeneration: false });
+  }
+});
+
 test('a done offer stays disabled until its stream ends, then becomes usable', async () => {
   const { chat } = setup(); let observed, release;
   const sawDone = new Promise(resolve => { observed = resolve; });

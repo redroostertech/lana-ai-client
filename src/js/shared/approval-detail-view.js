@@ -229,7 +229,10 @@
     var execution = isObject(a.payload) && isObject(a.payload.execution) ? a.payload.execution : null;
     if (execution) return fromPayloadExecution(view, execution);
     if (isObject(a.execution_result)) return fromExecutionResult(view, a.execution_result, a);
-    view.text = 'Approved. LANA is making the change.';
+    // No outcome recorded (approvals decided before outcomes were recorded,
+    // workflow and automation approvals): the decision only. Only a recorded
+    // pending or running outcome says the change is under way.
+    view.text = 'Approved.';
     return view;
   }
 

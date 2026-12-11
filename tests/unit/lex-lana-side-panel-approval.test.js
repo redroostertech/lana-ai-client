@@ -133,7 +133,8 @@ test('decided elsewhere first: the stored outcome is shown, not an error', async
 
 test('approvalOutcome words what the server recorded', () => {
   const D = boot().Lex.Chat.SidePanelData;
-  expect(D.approvalOutcome(decided('approved').approval).text).toBe('Approved. LANA is making the change.');
+  expect(D.approvalOutcome(decided('approved').approval).text).toBe('Approved.');
+  expect(D.approvalOutcome(decided('approved', { status: 'running' }).approval).text).toBe('Approved. LANA is making the change.');
   expect(D.approvalOutcome(decided('approved', { status: 'failed', error: { message: 'The matter is closed.' } }).approval))
     .toMatchObject({ ok: false, text: 'Approved, but the change did not go through. The matter is closed.' });
   expect(D.approvalOutcome(decided('expired').approval).text).toBe('This approval expired. Nothing was changed.');

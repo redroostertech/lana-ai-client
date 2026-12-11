@@ -25,7 +25,9 @@ describe('outcome wording', () => {
     ['executed with no label: the approved name', executed(null), { ok: true, text: 'Approved. LANA made the workspace "Estate of A. Sample".' }],
     ['failed: says it did not run, with the reason', FAILED, { ok: false, done: true, viewUrl: null, text: 'Approved, but it did not run: An error stopped the approved work. Ask LANA to do it again.' }],
     ['pending', { status: 'pending', result_refs: [], error: null }, { ok: null, done: false, text: 'Approved. LANA is making the change.' }],
-    ['nothing recorded yet', undefined, { ok: null, text: 'Approved. LANA is making the change.' }]
+    // No outcome recorded (approvals from before outcomes were recorded, and
+    // workflow or automation approvals): the decision only, no in-progress claim.
+    ['nothing recorded', undefined, { ok: null, text: 'Approved.' }]
   ])('%s', (_name, executionResult, expected) => {
     expect(view.outcome(runtimeApproval('approved', executionResult))).toMatchObject(expected);
   });

@@ -1476,10 +1476,16 @@
         const result = await this._source.loadHistory(1, this.maxHistory);
         if (!isCurrentLoad() || this._activeTurnId) return;
         let lastPersistedMessage = null;
+        let recoveryMessage = null;
         if (result && result.messages) {
           if (this._threadEl) {
             this._threadEl.clear();
             for (const m of result.messages) {
+              // A failed turn's server note (metadata.delivery set by the
+              // server) stands in for no answer: recovery still looks at the
+              // user turn above it, so Retry is offered after a reload.
+              const failedTurnNote = Boolean(m.metadata && m.metadata.host_notice === true && m.metadata.delivery);
+              recoveryMessage = failedTurnNote && lastPersistedMessage && lastPersistedMessage.role === 'user' ? lastPersistedMessage : m;
               lastPersistedMessage = m;
               // A turn that ended without an answer keeps a short note written
               // by the server (metadata.host_notice). It is a status line, not
@@ -1574,7 +1580,7 @@
           const status = await this._source.checkActiveGeneration(id);
           if (!isCurrentLoad() || this._activeTurnId) return;
           if (status && status.active) {
-            this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: true });
+            this._showPendingGenerationRecovery(recoveryMessage, { activeGeneration: true });
             this._watchActiveRetryReceipt({ generationId: status.generationId });
             this.dispatchEvent(new CustomEvent('lex-chat-generation-active', {
               bubbles: true,
@@ -1585,7 +1591,7 @@
             this.dispatchEvent(new CustomEvent('lex-chat-generation-active', {
               bubbles: true, composed: true, detail: { conversationId: id, active: false }
             }));
-            this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: false });
+            this._showPendingGenerationRecovery(recoveryMessage, { activeGeneration: false });
             if (status.active === false && lastPersistedMessage?.role === 'assistant') {
               this._offerContinuation(lastPersistedMessage.metadata?.continuation, lastPersistedMessage.id || lastPersistedMessage.message_id);
             }
