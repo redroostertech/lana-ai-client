@@ -95,8 +95,16 @@
 
   function findConnectorById(connectorId) {
     var target = String(connectorId || '');
+    // A firm account of a personal connector is kept off the merged list
+    // (buildCombinedConnectorList); its own id still finds it.
+    return matchConnector(allConnectors, target) ||
+      (isUuid(target) ? currentInstalledConnectors.find(function (c) { return c && String(c.id) === target; }) : null) ||
+      null;
+  }
+
+  function matchConnector(list, target) {
     var normalizedTarget = target.toLowerCase().replace(/[\s_]+/g, '-').trim();
-    return allConnectors.find(function (c) {
+    return list.find(function (c) {
       var fields = [
         c.id,
         c.connector_id,
@@ -317,6 +325,23 @@
     return 'not_connected';
   }
 
+  /**
+   * The scope the connector package declares, read from its catalog entry:
+   * 'user' when each person connects their own account, else 'org'.
+   */
+  function packageScope(catalogEntry) {
+    var c = catalogEntry || {};
+    var raw = c.connector_scope || c.scope || (c.manifest && c.manifest.scope) || (c.metadata && c.metadata.scope);
+    return raw ? normalizeConnectorScope(raw) : 'org';
+  }
+
+  /** A firm row of a connector whose package is personal: a shared account. */
+  function isFirmAccountOfPersonalPackage(row, catalogEntry) {
+    return Boolean(row && isUuid(row.id)) &&
+      normalizeConnectorScope(row.connector_scope) === 'org' &&
+      packageScope(catalogEntry) === 'user';
+  }
+
   function buildCombinedConnectorList(installedConnectors, catalogConnectors) {
     var combined = [];
     var seen = new Set();
@@ -327,6 +352,21 @@
       if (key) {
         catalogByKey.set(key, connector);
       }
+    });
+
+    // A connector whose package is personal is listed as the viewer's own
+    // connection. A firm row of it (a shared mailbox) is kept apart as
+    // firm_account and opened only from its "Firm account (shared)" action:
+    // opening Gmail used to open the firm row and sign it in (2026-12-11).
+    var firmAccounts = new Map();
+    var listed = (installedConnectors || []).filter(function (connector) {
+      var key = connectorIdentity(connector);
+      if (!key || !isFirmAccountOfPersonalPackage(connector, catalogByKey.get(key))) return true;
+      firmAccounts.set(key, connector.firm_account ? connector.firm_account : connector);
+      return false;
+    });
+    (installedConnectors || []).forEach(function (connector) {
+      if (connector && connector.firm_account) firmAccounts.set(connectorIdentity(connector), connector.firm_account);
     });
 
     function isMissingDisplayValue(value) {
@@ -382,8 +422,12 @@
       combined.push(enrichInstalledConnector(connector));
     }
 
-    installedConnectors.forEach(addConnector);
+    listed.forEach(addConnector);
     (catalogConnectors || []).forEach(addConnector);
+    combined.forEach(function (connector) {
+      var firm = firmAccounts.get(connectorIdentity(connector));
+      if (firm) connector.firm_account = firm;
+    });
     return combined.filter(isVisibleConnector);
   }
 
@@ -557,6 +601,7 @@
     coming_soon:   { label: 'Coming soon',   color: 'yellow' }
   };
 
+  var FIRM_ACCOUNT_LABEL = 'Firm account (shared)';
   var INFO_ICON = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>';
   var PLUS_ICON = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 5v14M5 12h14"></path></svg>';
   var UPDATE_ICON = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-3-6.7L21 8"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 3v5h-5"></path></svg>';
@@ -615,6 +660,9 @@
       html = '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + '>View details</lex-btn>';
     } else {
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorManage', [String(row.id)]) + '>Open</lex-btn>' + details;
+    }
+    if (row._raw && row._raw.firm_account) {
+      html += '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'openFirmAccount', [String(row.id)]) + ' title="The firm\'s shared account">' + FIRM_ACCOUNT_LABEL + '</lex-btn>';
     }
     if (row.update_slug) {
       html += '<lex-btn variant="ghost" size="sm" icon="true"' + window.LanaDomActions.on('click', 'openConnectorUpdateModal', [String(row.id), window.LanaDomActions.EVENT]) + ' aria-label="Update ' + safeName + '" title="Update connector">' + UPDATE_ICON + '</lex-btn>';
@@ -785,8 +833,11 @@
 
   // ── Navigation ──────────────────────────────────────────────────────
 
+  // A connection id (8-4-4-4-12). The pattern lacked its fourth group, so no
+  // real id ever matched: every open went through configure instead of the
+  // row it was opened on (found 2026-12-11).
   function isUuid(value) {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(String(value || ''));
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value || ''));
   }
 
   function getCatalogConnectorSlug(connector, fallbackId) {
@@ -800,11 +851,14 @@
       '';
   }
 
-  function findInstalledSourceForSlug(slug) {
+  function findInstalledSourceForSlug(slug, options, installed) {
     if (!slug) return null;
     var normalizedSlug = String(slug).toLowerCase();
-    return currentInstalledConnectors.find(function (connector) {
+    // A personal connector reuses only the viewer's own row, never the firm's.
+    var personalOnly = Boolean(options && options.personalOnly);
+    return (installed || currentInstalledConnectors).find(function (connector) {
       if (!connector || !isUuid(connector.id)) return false;
+      if (personalOnly && normalizeConnectorScope(connector.connector_scope) !== 'user') return false;
       return [
         connector.connector_id,
         connector.connector_type,
@@ -824,7 +878,7 @@
 
     var sourceId = isUuid(connector.id) ? connector.id : '';
     var catalogConnectorId = getCatalogConnectorSlug(connector, connectorId);
-    var existingSource = findInstalledSourceForSlug(catalogConnectorId);
+    var existingSource = findInstalledSourceForSlug(catalogConnectorId, { personalOnly: isPersonalEntry(connector) });
 
     if (!sourceId && existingSource) {
       sourceId = existingSource.id;
@@ -904,7 +958,8 @@
       contextConnector ? (contextConnector.name || contextConnector.connector_name || contextConnector.source_name || 'Connector') : 'Connector',
       sourceId,
       catalogConnectorId,
-      connectorScope
+      connectorScope,
+      Boolean(context && context.firmAccount)
     );
   }
 
@@ -935,6 +990,31 @@
     openConnectorManage(connectorId);
   }
 
+  /** A list entry for a personal connector (the viewer's own row, or its catalog entry). */
+  function isPersonalEntry(connector) {
+    var c = connector || {};
+    return normalizeConnectorScope(c.connector_scope || c.scope || (c.manifest && c.manifest.scope)) === 'user';
+  }
+
+  /**
+   * The firm's shared account of a personal connector, from its explicit
+   * action only: the viewer opens on the firm row, labelled as such.
+   */
+  function openFirmAccount(connectorId) {
+    var connector = findConnectorById(connectorId);
+    var firm = connector && connector.firm_account;
+    if (!firm || !isUuid(firm.id)) return;
+    var context = {
+      connector: firm,
+      sourceId: firm.id,
+      connectorType: getCatalogConnectorSlug(connector, connectorId),
+      connectorScope: 'org',
+      firmAccount: true
+    };
+    var name = (connector.manifest && connector.manifest.name) || connector.name || firm.connector_name || 'Connector Dashboard';
+    openConnectorDashboardModal(buildConnectorManageUrl(connectorId, context), name);
+  }
+
   // Open the viewer for a source the wizard created or already knows about.
   function openConnectorViewerForSource(connectorId, sourceId) {
     var connector = findConnectorById(connectorId);
@@ -961,7 +1041,7 @@
     if (!connector) return;
     var normalized = normalizeConnector(connector);
     var connectorType = getCatalogConnectorSlug(connector, connectorId);
-    var source = isUuid(connector.id) ? connector : findInstalledSourceForSlug(connectorType);
+    var source = isUuid(connector.id) ? connector : findInstalledSourceForSlug(connectorType, { personalOnly: isPersonalEntry(connector) });
     var openViewer = function (detail) {
       var sourceId = (detail && detail.sourceId) || (source && source.id) || '';
       if (sourceId) openConnectorViewerForSource(connectorId, sourceId);
@@ -983,7 +1063,7 @@
     }
   }
 
-  function buildCustomConnectorUIUrl(uiEntryPoint, connectorName, sourceId, connectorType, connectorScope) {
+  function buildCustomConnectorUIUrl(uiEntryPoint, connectorName, sourceId, connectorType, connectorScope, firmAccount) {
     var params = new URLSearchParams({
       ui: uiEntryPoint,
       name: connectorName,
@@ -993,6 +1073,7 @@
       connectorScope: connectorScope || '',
       chrome: 'embedded'
     });
+    if (firmAccount) params.set('account', 'firm_shared');
 
     return 'integrations/connector-viewer.html?' + params.toString();
   }
@@ -1375,6 +1456,19 @@
     loadConnectors();
   }
 
+  // One reload at a time: a focus and a sign-in message arriving together
+  // load the list once.
+  var connectionsReload = null;
+  function reloadConnectionsOnce() {
+    if (connectionsReload) return connectionsReload;
+    connectionsReload = Promise.resolve(loadConnectors({ quiet: true })).catch(function (error) {
+      console.warn('Connectors could not be reloaded:', error && error.message);
+    }).then(function () {
+      connectionsReload = null;
+    });
+    return connectionsReload;
+  }
+
   // Topbar refresh button
   document.addEventListener('lex-refresh', function (e) {
     e.preventDefault();
@@ -1383,15 +1477,17 @@
 
   // ── Main data loader ────────────────────────────────────────────────
 
-  function loadConnectors() {
+  function loadConnectors(options) {
     var connectorsLoading = document.getElementById('connectorsLoading');
     var connectorsContent = document.getElementById('connectorsContent');
 
     if (!connectorsLoading || !connectorsContent) return null;
 
-    // Show loading, hide content
-    connectorsLoading.classList.remove('hidden');
-    connectorsContent.classList.add('hidden');
+    // Show loading, hide content (a background reload keeps the list on screen)
+    if (!(options && options.quiet === true)) {
+      connectorsLoading.classList.remove('hidden');
+      connectorsContent.classList.add('hidden');
+    }
 
     syncMcpAction();
     var mcpVisible = isMcpVisible();
@@ -2040,6 +2136,24 @@
     window.addEventListener('message', embeddedBackHandler);
     _documentListeners.push({ event: 'message', handler: embeddedBackHandler, target: window });
 
+    // A sign-in finished in the connector frame, or the window is back in
+    // front (the browser sign-in, another app): reload the list, statuses
+    // and health. Events only, no polling (2026-12-11: the list kept the old
+    // status until a manual refresh).
+    var connectionsChangedHandler = function (event) {
+      var data = event && event.data;
+      if (!data || data.type !== 'lex-connections-changed') return;
+      var frame = document.getElementById('connectorDashboardFrame');
+      if (!frame || event.source !== frame.contentWindow) return;
+      reloadConnectionsOnce();
+    };
+    window.addEventListener('message', connectionsChangedHandler);
+    _documentListeners.push({ event: 'message', handler: connectionsChangedHandler, target: window });
+
+    var focusHandler = function () { reloadConnectionsOnce(); };
+    window.addEventListener('focus', focusHandler);
+    _documentListeners.push({ event: 'focus', handler: focusHandler, target: window });
+
     // Header close button or Escape closes the lex-modal; unload the frame too.
     var dashboardModal = document.getElementById('connectorDashboardModal');
     if (dashboardModal) {
@@ -2103,6 +2217,7 @@
     exposeGlobal('installConnector', installConnector);
     exposeGlobal('openConnector', openConnector);
     exposeGlobal('openConnectorManage', openConnectorManage);
+    exposeGlobal('openFirmAccount', openFirmAccount);
     exposeGlobal('openCustomConnectorUI', openCustomConnectorUI);
     exposeGlobal('refreshConnectorsPage', refreshConnectorsPage);
     exposeGlobal('openMcpServerPanel', openMcpServerPanel);
@@ -2171,7 +2286,12 @@
     mcpServerRows: mcpServerRows,
     isMcpVisible: isMcpVisible,
     getConnectorStatusKey: getConnectorStatusKey,
+    packageScope: packageScope,
+    isUuid: isUuid,
+    findInstalledSourceForSlug: findInstalledSourceForSlug,
+    isFirmAccountOfPersonalPackage: isFirmAccountOfPersonalPackage,
     loadConnectorHealth: loadConnectorHealth,
+    reloadConnectionsOnce: reloadConnectionsOnce,
     canAddInstance: canAddInstance
   };
 

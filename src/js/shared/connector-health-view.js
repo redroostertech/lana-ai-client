@@ -142,6 +142,13 @@
       attention[item.id] = true;
       byId[item.id] = item;
     });
+    // Signed in and never synced: not a warning, just "not synced yet".
+    var firstSyncPending = {};
+    connections.forEach(function (c) {
+      if (c && c.id && c.status !== 'needs_attention' && c.first_sync_pending === true) {
+        firstSyncPending[String(c.id)] = c.name || c.connector_id || 'Connection';
+      }
+    });
     var needsAttention = typeof summary.needs_attention === 'number' ? summary.needs_attention : items.length;
     return {
       total: typeof summary.total === 'number' ? summary.total : connections.length,
@@ -150,6 +157,7 @@
       items: items,
       attention: attention,
       byId: byId,
+      firstSyncPending: firstSyncPending,
       checkedAt: data.checked_at || null
     };
   }
@@ -171,12 +179,24 @@
     return null;
   }
 
-  /** What the connector viewer shows for its source: { name, reason, nextStep } or null when healthy. */
+  var FIRST_SYNC_COPY = {
+    reason: 'The first sync has not run yet.',
+    nextStep: 'Run a sync from the Run tab to bring in the data now.'
+  };
+
+  /**
+   * What the connector viewer shows for its source: { kind, name, reason,
+   * nextStep }, or null when there is nothing to say. kind 'attention' is a
+   * health warning; kind 'first_sync' is a new connection that has not synced
+   * yet (2026-12-11: it used to read "No successful sync in the last day").
+   */
   function viewerNotice(view, sourceId) {
     if (!sourceId) return null;
     var item = rowAttention(view, [sourceId]);
-    if (!item) return null;
-    return { name: item.name, reason: item.reasonText, nextStep: item.nextStep };
+    if (item) return { kind: 'attention', name: item.name, reason: item.reasonText, nextStep: item.nextStep };
+    var pending = view && view.firstSyncPending && view.firstSyncPending[String(sourceId)];
+    if (!pending) return null;
+    return { kind: 'first_sync', name: pending, reason: FIRST_SYNC_COPY.reason, nextStep: FIRST_SYNC_COPY.nextStep };
   }
 
   // ── Google write permission (write_access.needs_reauth) ────────────
@@ -354,8 +374,10 @@
   /** The connector viewer's notice for a flagged source, or ''. */
   function viewerNoticeMarkup(notice) {
     if (!notice) return '';
-    return '<div class="connector-health-notice" role="status">' +
-      '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>' +
+    var badge = notice.kind === 'first_sync'
+      ? '<lex-badge label="Not synced yet" color="gray" size="sm"></lex-badge>'
+      : '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>';
+    return '<div class="connector-health-notice" role="status">' + badge +
       '<div class="connector-health-notice-text">' +
       '<p class="connector-health-notice-reason">' + esc(notice.reason || FALLBACK_REASON) + '</p>' +
       (notice.nextStep ? '<p class="connector-health-notice-step">' + esc(notice.nextStep) + '</p>' : '') +
@@ -378,6 +400,7 @@
 
   var moduleApi = {
     REASON_COPY: REASON_COPY,
+    FIRST_SYNC_COPY: FIRST_SYNC_COPY,
     NEXT_STEP_COPY: NEXT_STEP_COPY,
     CAPABILITY_COPY: CAPABILITY_COPY,
     DISMISS_STORAGE_KEY: DISMISS_STORAGE_KEY,

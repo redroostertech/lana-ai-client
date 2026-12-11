@@ -475,6 +475,9 @@
       connectorType: urlParams.get('connectorType') || '',
       connectorId: urlParams.get('connectorId') || '',
       connectorScope: normalizeConnectorScope(urlParams.get('connectorScope') || ''),
+      // The firm's shared account of a personal connector, opened from its
+      // own "Firm account (shared)" action on Data Connectors.
+      firmAccount: urlParams.get('account') === 'firm_shared',
       connectorName: urlParams.get('name') || 'Connector',
       uiEntryPoint: urlParams.get('ui') || '',
       catalog: null,
@@ -860,6 +863,7 @@
     }
 
     function connectorScopeLabel() {
+      if (state.firmAccount) return 'Firm account (shared)';
       return state.connectorScope === 'user' ? 'Personal' : 'Firm';
     }
 
@@ -6772,6 +6776,8 @@
           state.pendingAuthorizationUrl = null;
           state.pendingAuthorizationUrlError = null;
           await refreshBaseData(false);
+          loadHealthNotice();
+          notifyConnectionsChanged();
           showPageAlert(`${state.connectorName} authorization completed.`, 'success');
         } catch (error) {
           console.error('[Connector Viewer] OAuth callback exchange failed', error);
@@ -7687,7 +7693,18 @@
       }
     });
 
+    // Data Connectors hosts this page in a frame: after a sign-in it reloads
+    // its list and status instead of waiting for a manual refresh.
+    function notifyConnectionsChanged() {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'lex-connections-changed', sourceId: state.sourceId || '' }, '*');
+      }
+    }
+
+    // Back from the browser sign-in or another app: the health notice is
+    // read again (no polling).
     window.addEventListener('focus', async () => {
+      loadHealthNotice();
       if (!state.sourceId || !isOAuthConnector() || isOAuthAuthorized()) return;
       try {
         await refreshBaseData(false, { preserveDraft: true });
