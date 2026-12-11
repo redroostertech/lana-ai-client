@@ -6662,6 +6662,8 @@
           state.oauthRedirectUri = result.redirect_uri;
         }
         state.pendingAuthorizationUrl = result.authorization_url;
+        // Only the callback for this link is this page's to exchange.
+        state.oauthExpectedState = window.ConnectorOAuth.stateFromAuthorizationUrl(result.authorization_url);
         updatePendingAuthorizationUrlDisplay(result.authorization_url);
         return result.authorization_url;
       } catch (error) {
@@ -6735,6 +6737,12 @@
       electronAPI.onOAuthCallback(async (data) => {
         if (!data || (!data.code && !data.error)) return;
         if (!isOAuthConnector()) return;
+        // Every viewer opened this session listens on the parent window, and
+        // a closed one keeps listening: answer only the callback for the
+        // sign in this page started (2026-12-11, one Google callback was
+        // exchanged as Calendar, Docs, Drive and Sheets).
+        if (!window.ConnectorOAuth.callbackMatchesState(data, state.oauthExpectedState)) return;
+        state.oauthExpectedState = null;
 
         if (data.error) {
           showPageAlert(data.error_description || data.error, 'error');
