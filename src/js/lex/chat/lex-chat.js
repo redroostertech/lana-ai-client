@@ -1481,6 +1481,16 @@
             this._threadEl.clear();
             for (const m of result.messages) {
               lastPersistedMessage = m;
+              // A turn that ended without an answer keeps a short note written
+              // by the server (metadata.host_notice). It is a status line, not
+              // an answer: no feedback, copy or continue actions.
+              if (m.metadata && m.metadata.host_notice === true) {
+                this._threadEl.addSystemMessage(m.content, {
+                  messageId: m.id || m.message_id,
+                  timestamp: m.timestamp || m.created_at
+                });
+                continue;
+              }
               const messageAttachments = this._messageAttachmentsFromSendOptions({ attachments: m.attachments || [] });
               this._threadEl.addMessage(m.role, m.content, {
                 messageId: m.id || m.message_id,

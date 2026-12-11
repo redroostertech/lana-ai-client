@@ -42,7 +42,7 @@ function setup() {
     chat.appendChild(message); messages.push(message); return message;
   };
   chat._threadEl = {
-    addMessage: add, getLastTurnMessage: () => messages.slice().reverse().find(m => m.role === 'user' || m.role === 'assistant') || null, getLastAssistantMessage: () => messages.slice().reverse().find(m => m.role === 'assistant') || null,
+    addMessage: add, addSystemMessage: (content, meta) => add('system', content, meta), getLastTurnMessage: () => messages.slice().reverse().find(m => m.role === 'user' || m.role === 'assistant') || null, getLastAssistantMessage: () => messages.slice().reverse().find(m => m.role === 'assistant') || null,
     finalizeLastMessage: meta => { const m = chat._threadEl.getLastAssistantMessage(); if (m && meta?.messageId) m.messageId = meta.messageId; },
     startAssistantMessage: () => add('assistant', ''), updateLastAssistantMessage: jest.fn(),
     clear: () => { messages.splice(0); chat.replaceChildren(); }, scrollToBottom: jest.fn(), showWelcome: jest.fn()
@@ -148,6 +148,24 @@ test('history restores only the latest assistant offer after confirming no activ
   chat._source.checkActiveGeneration.mockResolvedValue({ active: true, generationId: 'running' });
   await chat.loadConversation('conversation-1');
   expect(chat.querySelector('[data-chat-continue]')).toBeNull();
+});
+
+test('history shows a failed turn\'s server note as a status line, not an answer', async () => {
+  const { chat, messages } = setup();
+  const answer = { id: 'answer-1', role: 'assistant', content: 'Partial.', metadata: { continuation: descriptor() } };
+  const asked = { id: 'user-2', role: 'user', content: 'Next question.' };
+  const note = { id: 'note-2', role: 'assistant', content: 'You stopped this answer.',
+    metadata: { host_notice: true, delivery: { status: 'cancelled', reason: 'REQUEST_ABORTED' } } };
+  chat._source.loadHistory.mockResolvedValue({ messages: [answer, asked, note] });
+  await chat.loadConversation('conversation-1');
+  expect(messages.map(m => [m.role, m.content])).toEqual([
+    ['assistant', 'Partial.'], ['user', 'Next question.'], ['system', 'You stopped this answer.']
+  ]);
+  expect(chat.querySelector('[data-chat-continue]')).toBeNull();
+  // Control: the same row without the server's mark is an ordinary answer.
+  chat._source.loadHistory.mockResolvedValue({ messages: [asked, { ...note, metadata: {} }] });
+  await chat.loadConversation('conversation-1');
+  expect(messages.map(m => m.role)).toEqual(['user', 'assistant']);
 });
 
 test('a done offer stays disabled until its stream ends, then becomes usable', async () => {
