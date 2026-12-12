@@ -575,6 +575,17 @@
       + (isFlaggedRedline(artifact, kind) ? '' : '<lex-btn variant="primary" size="sm" data-art-action="apply" data-artifact-id="' + escHtml(artifact.id || '') + '">' + applyLabel + '</lex-btn>');
     card.appendChild(actions);
 
+    // Open, attach, reuse, save and share this output (js/shared/work-output-card.js, E6 f).
+    var outputCard = global.LanaWorkOutputCard;
+    var outputHtml = outputCard && artifact.id && artifact.matter_id
+      ? outputCard.markup({ kind: 'agent_artifact', id: artifact.id, matter_id: artifact.matter_id }, { artifactKind: kind })
+      : '';
+    if (outputHtml) {
+      var outputWrap = document.createElement('div');
+      outputWrap.innerHTML = outputHtml;
+      card.appendChild(outputWrap.firstChild);
+    }
+
     return card;
   }
 

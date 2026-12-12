@@ -4117,6 +4117,45 @@ class ApiClient {
     return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/send', body || {}, this.clientShareSendOptions(opts));
   }
 
+  // ── Reusable work outputs (E6 f): an agent's or automation's output opened,
+  // attached to a task, saved to Documents, shared in the firm, or reused in
+  // another agent or automation. The server decides approval and access.
+  // Every write needs one Idempotency-Key per user action (reused when that
+  // action is tried again), so a retry returns the first result.
+  workOutputWriteOptions(idempotencyKey) {
+    if (!idempotencyKey) throw new Error('This write needs an Idempotency-Key, one per user action.');
+    return { headers: { 'Idempotency-Key': idempotencyKey } };
+  }
+
+  async resolveWorkOutput(reference) {
+    return this.post('/api/v1/work-outputs/resolve', { reference }, {});
+  }
+
+  async attachWorkOutputToTask(reference, taskId, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post('/api/v1/work-outputs/attach-to-task', { reference, task_id: taskId }, options);
+  }
+
+  async saveWorkOutput(reference, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post('/api/v1/work-outputs/save', { reference }, options);
+  }
+
+  async shareWorkOutput(reference, recipientUserId, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post('/api/v1/work-outputs/share', { reference, recipient_user_id: recipientUserId }, options);
+  }
+
+  async startAgentRunWithOutput(agentSlug, matterId, outputRef, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post(`/api/v1/agents/${encodeURIComponent(agentSlug)}/runs`, { matter_id: matterId, output_ref: outputRef }, options);
+  }
+
+  async executeMatterAutomationWithOutput(matterId, automationId, outputRef, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post(`/api/v1/matters/${encodeURIComponent(matterId)}/automations/${encodeURIComponent(automationId)}/execute`, { output_ref: outputRef }, options);
+  }
+
   // Calls that send to a client wait up to 180 s (Chef converts the document
   // and uploads it before answering) and carry an Idempotency-Key, so a retry
   // of the same action never sends twice. opts.idempotencyKey: one key per
