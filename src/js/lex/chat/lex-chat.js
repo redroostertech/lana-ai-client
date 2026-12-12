@@ -2092,6 +2092,13 @@
             this._ensureAssistantMessageForArtifacts();
           }
           this.emit('lex-chat-artifacts', { artifacts: event.artifacts || [] });
+          // Work left (awaiting approval, blocked or not started): the card
+          // under the answer says so, item by item. A finished turn gets none.
+          if (event.status && event.status !== 'completed' && event.completion
+              && this._threadEl && this._threadEl._container && global.LexDynamicCardRenderer) {
+            global.LexDynamicCardRenderer.renderCard({ card_type: 'goal_completion', completion: JSON.stringify(event.completion) }, this._threadEl._container);
+            if (this._threadEl.scrollToBottom) this._threadEl.scrollToBottom();
+          }
           break;
 
         case 'agentic_error':

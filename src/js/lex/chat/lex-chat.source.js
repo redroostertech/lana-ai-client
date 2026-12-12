@@ -771,7 +771,9 @@
           };
 
         case 'agentic_complete':
-          return { type: 'agentic_complete', artifacts: data.artifacts || [] };
+          // status is 'incomplete' with the completion ledger while requested
+          // work is left (backend agentic-terminal.js, E2).
+          return { type: 'agentic_complete', artifacts: data.artifacts || [], status: data.status || 'completed', completion: data.completion || null };
 
         case 'agentic_error':
           return {
