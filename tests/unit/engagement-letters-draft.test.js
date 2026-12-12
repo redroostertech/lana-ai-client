@@ -87,6 +87,13 @@ test('a repeat (200, created false) says the letter was already drafted', () => 
   expect(L.draftResultText({ letter: { created: false, missing_count: 7 } })).toBe('This letter was already drafted. 7 fields need filling.');
 });
 
+test('a repeat on a signed or sent letter says so (one letter per template on a matter), not that it was drafted', () => {
+  expect(L.draftResultText({ letter: { created: false, status: 'signed', missing_count: 0 } }))
+    .toBe('This matter already has a signed letter from this template. It is shown above; a matter has one letter per template.');
+  expect(L.draftResultText({ letter: { created: false, status: 'sent', missing_count: 0 } }))
+    .toBe('This letter is already out with the client. It is shown above.');
+});
+
 test('409 NO_FIELD_MAP sends the person to template setup in plain words', async () => {
   const create = jest.fn(() => Promise.reject(apiError(409, 'NO_FIELD_MAP')));
   const { host } = await mount({ create });
@@ -149,6 +156,11 @@ test('picker: non-admins get only set-up templates; admins see the rest marked "
   ];
   expect(L.templateOptions(rows, false).map((o) => o.label)).toEqual(['Estate Plan Engagement.docx']);
   expect(L.templateOptions(rows, true).map((o) => o.label)).toEqual(['Estate Plan Engagement.docx', 'Formation Engagement.docx · Needs setup']);
+});
+
+test('picker: a template reads by the name it was uploaded with, not its stored file name', () => {
+  const rows = [{ id: 't-1', filename: 'Rivera_Family_Law_Letter.docx', original_filename: 'Rivera Family Law Letter.docx', is_template: true, has_field_map: true }];
+  expect(L.templateOptions(rows, false).map((o) => o.label)).toEqual(['Rivera Family Law Letter.docx']);
 });
 
 test('the list asks the server for set-up templates only when the person is not an admin', async () => {

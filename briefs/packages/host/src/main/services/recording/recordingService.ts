@@ -227,7 +227,7 @@ export class RecordingService implements RecordingApi {
       return { ok: false, error: { code: "store", message: "LANA could not start an encrypted recording on this computer." } };
     }
     this.active = { id, journal, meta, pcmMic: [], pcmSystem: [], pendingSamples: 0, aac: [], samples: 0, notes: [] };
-    this.publish({ phase, meetingID: id, title, elapsedSeconds: 0, meetingAudio: phase === "importing" ? "off" : "pending", progress: 0, message: null });
+    this.publish({ phase, meetingID: id, title, elapsedSeconds: 0, meetingAudio: phase === "importing" ? "off" : "pending", progress: 0, message: null, stopped: null });
     this.options.log.info("recording.opened", { meeting: id, consent: meta.consent.method, kind: phase });
     return { ok: true, value: this.view };
   }
@@ -378,7 +378,7 @@ export class RecordingService implements RecordingApi {
     }
     if (!this.options.models.isReady()) {
       journal.close();
-      if (show) this.publish({ ...this.view, phase: "done", meetingID: id, progress: 1, message: TRANSCRIBE_FAILED });
+      if (show) this.publish({ ...this.view, phase: "done", meetingID: id, progress: 1, message: TRANSCRIBE_FAILED, stopped: "transcribing" });
       return;
     }
     if (show) this.publish({ ...this.view, phase: "transcribing", meetingID: id, progress: 0 });
@@ -394,11 +394,11 @@ export class RecordingService implements RecordingApi {
       this.options.log.info("recording.transcribed", { meeting: id, lines: result.transcript.length, speakers: result.speakers.length });
       const outcome = await this.notes(id, show);
       const message = outcome === "unavailable" ? NOTES_UNAVAILABLE : outcome === "failed" ? NOTES_FAILED : null;
-      if (show) this.publish({ ...this.view, phase: "done", meetingID: id, progress: 1, message });
+      if (show) this.publish({ ...this.view, phase: "done", meetingID: id, progress: 1, message, stopped: message === null ? null : "writingNotes" });
     } catch (error) {
       journal.close();
       this.options.log.error("recording.transcribe_failed", { meeting: id, kind: error instanceof Error ? error.name : "unknown" });
-      if (show) this.publish({ ...this.view, phase: "done", meetingID: id, progress: 1, message: TRANSCRIBE_FAILED });
+      if (show) this.publish({ ...this.view, phase: "done", meetingID: id, progress: 1, message: TRANSCRIBE_FAILED, stopped: "transcribing" });
     }
   }
 
@@ -532,7 +532,7 @@ export class RecordingService implements RecordingApi {
 }
 
 function idleView(): RecordingView {
-  return { phase: "idle", meetingID: null, title: "", elapsedSeconds: 0, meetingAudio: "pending", progress: 0, message: null };
+  return { phase: "idle", meetingID: null, title: "", elapsedSeconds: 0, meetingAudio: "pending", progress: 0, message: null, stopped: null };
 }
 
 /** "Meeting on Nov 3, 2:30 PM", as the phone names an untitled recording. */

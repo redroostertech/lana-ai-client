@@ -14,6 +14,19 @@
       .join(' ');
   }
 
+  // "matter.created" -> "Runs when a matter is created." Two-part events whose
+  // verb is past tense read as a sentence; anything else names the event.
+  function describeEventSentence(eventType, friendlyName) {
+    const parts = String(eventType || '').split('.').filter(Boolean);
+    if (parts.length === 2 && /ed$/.test(parts[1])) {
+      const noun = parts[0].replace(/[_-]+/g, ' ');
+      const verb = parts[1].replace(/[_-]+/g, ' ');
+      const article = /^[aeiou]/i.test(noun) ? 'an' : 'a';
+      return `Runs when ${article} ${noun} is ${verb}.`;
+    }
+    return `Runs on the ${friendlyName} event.`;
+  }
+
   function withDefaultArrays(value, fallback) {
     return Array.isArray(value) && value.length ? value.slice() : fallback.slice();
   }
@@ -402,6 +415,14 @@
   ];
 
   const EVENT_OVERRIDES = {
+    'matter.created': {
+      friendly_name: 'Matter Created',
+      description: 'Runs when a new matter is opened.',
+      when: 'Right after the matter is saved, whether it came from the app, intake or a won deal.',
+      data: ['matter_id', 'matter_name', 'client_name', 'matter_type'],
+      useCases: ['Draft a welcome letter', 'Create kickoff tasks'],
+      examples: ['New matter kickoff']
+    },
     'document.uploaded': {
       friendly_name: 'Document Uploaded',
       description: 'Fires immediately when a new file is accepted into the platform.',
@@ -512,7 +533,7 @@
       friendly_name: friendlyName,
       category_key: group.key,
       category_label: group.label,
-      description: override.description || `Fires when ${friendlyName.toLowerCase()} occurs.`,
+      description: override.description || describeEventSentence(eventType, friendlyName),
       when: override.when || group.when || 'When this record changes state in the platform.',
       data_available: withDefaultArrays(override.data, defaultData),
       common_use_cases: withDefaultArrays(override.useCases, defaultUseCases),
@@ -539,7 +560,7 @@
         friendly_name: friendly,
         category_key: 'general',
         category_label: 'General Events',
-        description: `Fires when ${friendly.toLowerCase()} occurs.`,
+        description: describeEventSentence(eventType, friendly),
         when: 'When this event is emitted by the platform.',
         data_available: ['record_id', 'matter_id', 'status'],
         common_use_cases: ['Start a workflow', 'Notify the team', 'Log an activity'],

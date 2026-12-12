@@ -96,10 +96,12 @@
       root.innerHTML = '<div class="ts">'
         + '<p class="ts-intro">LANA found ' + r.fields.length + (r.fields.length === 1 ? ' field' : ' fields') + ' in this template'
         + (r.release ? ' (version ' + esc(r.release.number) + ' of the file)' : '') + '. Name each one, say where its value comes from, and save.</p>'
+        + '<div class="ts-fields">' + r.fields.map(function (f) { return fieldHtml(f, targets); }).join('') + '</div>'
+        // The result shows beside Save: the top of a long list is scrolled away.
+        + '<div class="ts-actions"><lex-btn variant="primary" size="sm" data-ts-save>Save as a new version</lex-btn>'
         + (view.error ? '<p class="ts-message ts-message--error" role="alert">' + esc(view.error) + (view.conflict ? ' <lex-btn variant="secondary" size="sm" data-ts-reload>Load the latest version</lex-btn>' : '') + '</p>' : '')
         + (view.message ? '<p class="ts-message" role="status">' + esc(view.message) + '</p>' : '')
-        + '<div class="ts-fields">' + r.fields.map(function (f) { return fieldHtml(f, targets); }).join('') + '</div>'
-        + '<div class="ts-actions"><lex-btn variant="primary" size="sm" data-ts-save>Save as a new version</lex-btn></div>'
+        + '</div>'
         + versionsHtml(view.versions)
         + '</div>';
     }

@@ -3267,7 +3267,10 @@
       missingEntitiesBtn.dataset.bound = 'true';
       missingEntitiesBtn.addEventListener('click', openMissingEntitiesModal);
     }
-    loadReport();
+    // Whether value mappings are on decides the Open Mappings action on
+    // waiting tiles (DataState.canOpenMappings), so know it first.
+    if (window.LanaFeatures) window.LanaFeatures.load(window.api).then(loadReport);
+    else loadReport();
   }
 
   if (typeof LexRouter !== 'undefined') {

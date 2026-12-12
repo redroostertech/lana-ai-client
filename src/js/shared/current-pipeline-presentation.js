@@ -7,72 +7,19 @@ function escapeHtml(value) {
     .split('"').join('&quot;').split("'").join('&#39;');
 }
 const KEY = 'core.funnel-analysis-attribution.current_pipeline_value';
-const DEFINITION = 'current-open-active-opportunity-stock-evidence-v1';
-const POLICY = 'current-open-active-positive-pipeline-v1';
-const coverageKeys = ['admitted_record_count', 'eligible_opportunity_count', 'covered_opportunity_count',
-  'unknown_identity_count', 'duplicate_identity_count', 'unknown_status_count', 'unknown_amount_count', 'unknown_currency_count'];
-const amountKeys = ['positive_amount', 'negative_amount'];
-const countKeys = ['positive_count', 'negative_count', 'zero_count'];
 function isCurrentPipeline(metric) {
   return [metric?.key, metric?.metric_key, metric?.calculation?.ref, metric?.calculation?.spec?.metricKey,
     metric?.calculation?.spec?.ref, metric?.calculation?.spec?.kind, metric?.metadata?.canonical_metric_key].includes(KEY);
 }
-// Secondary display checks only. The authenticated backend owns source and tenant authority.
-function decimalText(value) {
-  if (typeof value !== 'string' || !value) return false;
-  const unsigned = value.startsWith('-') ? value.slice(1) : value;
-  const parts = unsigned.split('.');
-  return parts.length <= 2 && parts.every(part => part.length && Array.from(part).every(c => c >= '0' && c <= '9'))
-    && (parts[0].length === 1 || parts[0][0] !== '0');
-}
-function currencyText(value) {
-  return typeof value === 'string' && value.length === 3 && Array.from(value).every(c => c >= 'A' && c <= 'Z');
-}
-function validReceipt(receipt, metadata) {
-  if (receipt?.version !== 'current-pipeline-observation-v2' || receipt.metric_key !== 'current_pipeline_value'
-    || receipt.definition_version !== DEFINITION || receipt.aggregation !== 'current_snapshot'
-    || receipt.organization_id !== metadata.organization_id || typeof receipt.organization_id !== 'string'
-    || !receipt.organization_id || !['complete', 'partial', 'empty'].includes(receipt.status)
-    || typeof receipt.timezone !== 'string' || !receipt.timezone || receipt.conservation_verified !== true
-    || typeof receipt.as_of !== 'string' || !Number.isFinite(Date.parse(receipt.as_of))
-    || new Date(receipt.as_of).toISOString() !== receipt.as_of || !Array.isArray(receipt.currency_totals)) return false;
-  const c = receipt.coverage;
-  if (!c || !coverageKeys.every(key => Number.isSafeInteger(c[key]) && c[key] >= 0)
-    || c.covered_opportunity_count > c.eligible_opportunity_count
-    || c.eligible_opportunity_count + c.unknown_status_count > c.admitted_record_count) return false;
-  const currencies = new Set();
-  let covered = 0;
-  for (const row of receipt.currency_totals) {
-    if (!row || typeof row !== 'object' || Array.isArray(row) || !currencyText(row.currency) || currencies.has(row.currency)
-      || ![...amountKeys, 'signed_amount'].every(key => decimalText(row[key]))
-      || !countKeys.every(key => Number.isSafeInteger(row[key]) && row[key] >= 0)) return false;
-    currencies.add(row.currency);
-    covered += row.positive_count + row.negative_count + row.zero_count;
-  }
-  if (covered !== c.covered_opportunity_count) return false;
-  const uncertain = c.unknown_status_count + c.unknown_identity_count + c.duplicate_identity_count
-    + c.unknown_amount_count + c.unknown_currency_count;
-  return receipt.status === (uncertain ? 'partial' : c.eligible_opportunity_count ? 'complete' : 'empty');
-}
-function matchesRows(rows, receipt) {
-  return Array.isArray(rows) && rows.length === receipt.currency_totals.length && rows.every((row, index) => {
-    const evidence = receipt.currency_totals[index];
-    return row && row.key === evidence.currency && row.label === evidence.currency && row.currency === evidence.currency
-      && row.value === evidence.positive_amount && [...amountKeys, ...countKeys].every(key => row[key] === evidence[key]);
-  });
-}
 function currentPipelinePresentation(metric) {
   if (!isCurrentPipeline(metric)) return null;
   const unavailable = { status: 'unverified', receipt: null };
-  const metadata = metric.metadata, receipt = metadata?.observation_receipt;
-  if (metric.error || metric.override || metric.manual_override || metadata?.override || metadata?.manual_override
-    || metadata?.canonical_metric_key !== KEY || metadata.provenance !== 'calculated'
-    || metadata.definition_version !== POLICY || !validReceipt(receipt, metadata)
-    || metric.format !== 'distribution' || metric.unit !== 'currency' || metric.aggregation !== 'current_snapshot'
-    || metric.status !== receipt.status) return unavailable;
-  const fields = ['current', 'value'].filter(key => Object.prototype.hasOwnProperty.call(metric, key));
-  if (!fields.length || fields.some(key => !matchesRows(metric[key], receipt))) return unavailable;
-  return { status: receipt.status, receipt, rows: metric[fields[0]] };
+  // Core checked this result against its governed contract and says so in
+  // presentation_status (LANA-AI governed-presentation.model.js); the browser only renders.
+  const receipt = metric.metadata?.observation_receipt;
+  const rows = Object.prototype.hasOwnProperty.call(metric, 'current') ? metric.current : metric.value;
+  if (metric.presentation_status !== 'verified' || !receipt || !Array.isArray(rows)) return unavailable;
+  return { status: receipt.status, receipt, rows };
 }
 // The person's zone, in LANA's moment format (LanaTime); the raw value if LanaTime is not loaded.
 function momentText(value) {

@@ -84,6 +84,16 @@
     return goalKey ? { label: 'Open the Metric Catalog', href: CATALOG_PAGE + '?editGoal=' + encodeURIComponent(goalKey) } : null;
   }
 
+  // A link into Settings > Mappings: admins and org admins only, and only
+  // while value mappings are on for the firm (LanaFeatures, when the page
+  // loaded it; off means the Mappings screens are not there).
+  function canOpenMappings() {
+    var auth = global.Lex && global.Lex.Auth;
+    if (!(auth && typeof auth.isAdmin === 'function' && auth.isAdmin())) return false;
+    var features = global.LanaFeatures;
+    return !(features && typeof features.isOn === 'function' && features.isOn('value_mappings') === false);
+  }
+
   // The one state model: { state, title, reason, waiting, action } or null.
   function view(item, options) {
     if (!isProblem(item)) return null;
@@ -101,9 +111,7 @@
     }
     var calmTitle = calm ? CALM_TITLES[state] : null;
     var notMapped = state === 'not_mapped';
-    // Settings > Mappings is for admins and org admins only.
-    var auth = global.Lex && global.Lex.Auth;
-    var canMap = !!(auth && typeof auth.isAdmin === 'function' && auth.isAdmin());
+    var canMap = canOpenMappings();
     return {
       state: state,
       title: calmTitle || TITLES[state],
@@ -186,5 +194,5 @@
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : EMPTY_VALUE;
   }
 
-  global.DataState = { EMPTY_VALUE: EMPTY_VALUE, comparisonHiddenText: comparisonHiddenText, comparisonNote: comparisonNote, freshnessText: freshnessText, freshnessBadge: freshnessBadge, TITLES: TITLES, isProblem: isProblem, fromApiError: fromApiError, view: view, goalAction: goalAction, render: render, label: label, escapeHtml: escapeHtml };
+  global.DataState = { EMPTY_VALUE: EMPTY_VALUE, comparisonHiddenText: comparisonHiddenText, comparisonNote: comparisonNote, freshnessText: freshnessText, freshnessBadge: freshnessBadge, TITLES: TITLES, isProblem: isProblem, fromApiError: fromApiError, view: view, goalAction: goalAction, canOpenMappings: canOpenMappings, render: render, label: label, escapeHtml: escapeHtml };
 })(window);

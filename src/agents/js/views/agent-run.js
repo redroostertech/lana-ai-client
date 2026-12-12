@@ -512,6 +512,13 @@
     if (sumEl) sumEl.textContent = summary;
   }
 
+  var ARTIFACT_STATE_LABELS = { pending: 'Needs your review', approved: 'Approved', rejected: 'Rejected', applied: 'Applied', failed_to_apply: 'Could not apply' };
+
+  function artifactWords(value) {
+    var text = String(value || '').split('_').join(' ').trim();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+  }
+
   function buildArtifactCard(state, artifact) {
     var card = document.createElement('div');
     card.className = 'agent-run-artifact-card';
@@ -527,10 +534,11 @@
 
     var head = document.createElement('div');
     head.className = 'agent-run-artifact-head';
+    var kindWords = artifactWords(kind);
     head.innerHTML = ''
-      + '<span class="agent-run-artifact-kind">' + escHtml(kind) + '</span>'
+      + (kindWords.toLowerCase() === String(title).toLowerCase() ? '' : '<span class="agent-run-artifact-kind">' + escHtml(kindWords) + '</span>')
       + '<span class="agent-run-artifact-title">' + escHtml(title) + '</span>'
-      + '<span class="agent-run-artifact-state ' + stateClass + '">' + escHtml(artState) + '</span>'
+      + '<span class="agent-run-artifact-state ' + stateClass + '">' + escHtml(ARTIFACT_STATE_LABELS[artState] || artifactWords(artState)) + '</span>'
       + renderValidationChip(artifact.validation)
       + renderLegalApprovalChip(artifact)
       + renderProvenanceChip(artifact);
@@ -649,6 +657,17 @@
         stateHtml = '<p class="proposal-outline__state">' + escHtml(line.text) + '</p>';
       }
       container.innerHTML = stateHtml + global.LanaProposalOutline.html(proposal, escHtml);
+      return;
+    }
+
+    // Anything else: the backend's plain-text reading of the content (what_changed).
+    var changed = artifact.what_changed;
+    if (changed && Array.isArray(changed.items) && changed.items.length) {
+      var html = '<dl class="agent-run-artifact-fields">';
+      for (var f = 0; f < changed.items.length; f++) {
+        html += '<dt>' + escHtml(changed.items[f].label) + '</dt><dd>' + escHtml(changed.items[f].value) + '</dd>';
+      }
+      container.innerHTML = html + '</dl>';
       return;
     }
 

@@ -1783,6 +1783,13 @@
   margin-left: auto;
 }
 
+/* Who made the tracked change. */
+.office-review-history-row-author {
+  margin-top: var(--lex-space-xs);
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-label-sm-size);
+}
+
 .office-review-history-row-actions button {
   background: var(--office-panel-bg);
   border: 1px solid var(--office-line);
@@ -3026,6 +3033,20 @@
   white-space: nowrap;
 }
 
+.office-client-share {
+  align-items: center;
+  border: 1px solid var(--office-line);
+  border-radius: var(--lex-radius-lg);
+  color: var(--lex-text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+}
+
 .office-signature-grid {
   display: grid;
   gap: 14px;
@@ -3478,4 +3499,80 @@
    sets --le-page-fit); it is never shown larger than its real size. */
 .office-lana-editor-host .le-pagestack {
   zoom: var(--le-page-fit, 1);
+}
+
+/* @mentions in review comments (js/file-editor/comment-mentions.js) */
+.office-comment-mention-list {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  padding: 4px;
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-bg-elevated);
+  box-shadow: var(--lex-shadow-md);
+}
+
+.office-comment-mention-option {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--lex-space-md);
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--lex-radius-sm);
+  background: transparent;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-form-font-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.office-comment-mention-option[aria-selected="true"],
+.office-comment-mention-option:hover {
+  background: var(--lex-bg-accent-soft);
+}
+
+.office-comment-mention-email {
+  color: var(--lex-text-tertiary);
+  font-size: var(--lex-caption-size);
+}
+
+.office-comment-mention {
+  color: var(--lex-text-accent);
+  font-weight: 600;
+}
+
+/* A teammate saved the draft while this person had unsaved edits. */
+.office-remote-draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lex-space-md);
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--lex-status-warning-text);
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-status-warning-bg);
+  color: var(--lex-text-primary);
+  font-size: var(--lex-form-help-size);
+}
+
+.office-remote-draft-banner[hidden] {
+  display: none;
+}
+
+/* Share Document: its people and workspace lists open past the dialog's
+   edge instead of being cut off by it. */
+.office-share-modal .lex-modal-panel,
+.office-share-modal .lex-modal-body {
+  overflow: visible;
+}
+
+.office-share-modal .lex-modal-header {
+  border-radius: var(--lex-radius-xl) var(--lex-radius-xl) 0 0;
+}
+
+.office-share-modal .lex-modal-footer {
+  border-radius: 0 0 var(--lex-radius-xl) var(--lex-radius-xl);
 }

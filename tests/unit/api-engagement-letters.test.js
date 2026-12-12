@@ -36,6 +36,18 @@ test.each([
   ['linkSignedEngagementLetter', ['M-1', 'L-1', 'D-9'], 'POST', '/api/v1/matters/M-1/engagement-letters/L-1/signed', { document_id: 'D-9' }],
   ['duplicateAutomation', ['A-1', 'Draft letter (copy)'], 'POST', '/api/v1/automations/A-1/duplicate', { automation_name: 'Draft letter (copy)' }],
   ['duplicateAutomation', ['A-1'], 'POST', '/api/v1/automations/A-1/duplicate', {}],
+  ['sendEngagementLetter', ['M-1', 'L 1', { recipients: [] }], 'POST', '/api/v1/matters/M-1/engagement-letters/L%201/send', { recipients: [] }],
+  // Send to client (client shares).
+  ['createClientShare', ['D 1', { recipients: [], permissions: { sign: true } }], 'POST', '/api/v1/documents/D%201/client-shares', { recipients: [], permissions: { sign: true } }],
+  ['getClientShares', ['D-1'], 'GET', '/api/v1/documents/D-1/client-shares', null],
+  ['getClientShare', ['S-1'], 'GET', '/api/v1/client-shares/S-1', null],
+  ['createClientShareRound', ['S-1', { permissions: { sign: true } }], 'POST', '/api/v1/client-shares/S-1/rounds', { permissions: { sign: true } }],
+  ['postClientShareMessage', ['S-1', { body: 'Yes' }], 'POST', '/api/v1/client-shares/S-1/messages', { body: 'Yes' }],
+  ['cancelClientShare', ['S-1'], 'POST', '/api/v1/client-shares/S-1/cancel', {}],
+  ['replaceClientShareRecipientLink', ['S-1', 'R-1'], 'POST', '/api/v1/client-shares/S-1/recipients/R-1/replace-link', {}],
+  ['sendClientShareSignedCopy', ['S-1'], 'POST', '/api/v1/client-shares/S-1/send-signed-copy', {}],
+  ['dismissClientShareSuggestion', ['S-1', 'E 1'], 'POST', '/api/v1/client-shares/S-1/suggestions/E%201/dismiss', {}],
+  ['resendClientShareRecipient', ['S-1', 'R/1'], 'POST', '/api/v1/client-shares/S-1/recipients/R%2F1/resend', {}],
 ])('%s sends %#', async (method, args, verb, url, body) => {
   const api = loadApi();
   await api[method](...args);
@@ -61,3 +73,43 @@ test.each([
   expect(call[2] === undefined ? null : call[2]).toEqual(body);
 });
 
+
+// Sends wait 180 s (not the 30 s default) and carry an Idempotency-Key, so a
+// retry of the same action never sends twice.
+test.each([
+  ['createClientShare', ['D-1', { recipients: [] }]],
+  ['sendEngagementLetter', ['M-1', 'L-1', { recipients: [] }]],
+  ['createClientShareRound', ['S-1', { permissions: {} }]],
+  ['postClientShareMessage', ['S-1', { body: 'Yes' }]],
+  ['resendClientShareRecipient', ['S-1', 'R-1']],
+  ['replaceClientShareRecipientLink', ['S-1', 'R-1']],
+  ['sendClientShareSignedCopy', ['S-1']],
+])('%s waits 180 s and sends the action key', async (method, args) => {
+  const api = loadApi();
+  await api[method](...args, { idempotencyKey: 'key-1' });
+  expect(api.request.mock.calls[0][3]).toEqual({ timeout: 180000, headers: { 'Idempotency-Key': 'key-1' } });
+  await api[method](...args);
+  const made = api.request.mock.calls[1][3];
+  expect(made.timeout).toBe(180000);
+  expect(made.headers['Idempotency-Key']).toEqual(expect.any(String));
+  expect(made.headers['Idempotency-Key']).not.toBe('key-1');
+});
+
+test('a signing code is never written to the debug log', () => {
+  const api = loadApi();
+  const out = api.constructor.redactForLog({ data: { recipients: [{ name: 'Dana', signing_code: '482913' }] } });
+  expect(JSON.stringify(out)).not.toContain('482913');
+});
+
+test('a relay link key is never written to the debug log', () => {
+  const api = loadApi();
+  const out = api.constructor.redactForLog({ data: { share: { recipients: [
+    { name: 'Dana', link: 'https://lanaai.io/doc/abc#k=SECRETkey_1-2' },
+    { name: 'Sam', note: 'Open "https://lanaai.io/doc/x#k=OTHERkey" today', link: 'https://lanaai.io/doc/plain' },
+  ] } } });
+  const people = out.data.share.recipients;
+  expect(people[0].link).toBe('https://lanaai.io/doc/abc#k=[removed]');
+  expect(people[1].note).toBe('Open "https://lanaai.io/doc/x#k=[removed]" today');
+  expect(people[1].link).toBe('https://lanaai.io/doc/plain');
+  expect(JSON.stringify(out)).not.toMatch(/SECRETkey|OTHERkey/);
+});

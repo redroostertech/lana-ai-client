@@ -386,7 +386,7 @@
           var pageDiv = document.createElement('div');
           pageDiv.className = 'dtm-pdf-page';
           pageDiv.setAttribute('data-page-index', pageNum - 1);
-          pageDiv.style.cssText = 'position:relative;margin:0 auto 16px auto;background:white;box-shadow:0 2px 8px rgba(0,0,0,0.12);width:' + viewport.width + 'px;height:' + viewport.height + 'px;';
+          pageDiv.style.cssText = 'position:relative;margin:0 auto 16px auto;background:var(--lex-paper-bg);box-shadow:0 2px 8px rgba(0,0,0,0.12);width:' + viewport.width + 'px;height:' + viewport.height + 'px;';
 
           // Canvas
           var canvas = document.createElement('canvas');

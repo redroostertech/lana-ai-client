@@ -1,12 +1,12 @@
 {
-  "_comment": "The Pip (lqe, LANA.cpp) build the client packages at <resources>/pip (electron-pip-supervisor.js), built by scripts/build-pip.sh on a matching computer with LANA.cpp's distribution contract. v3.1.0 = 8ee218c47371 (tag 2026-11-21): structured reasoning output (Qwen thinking contract, UTF-8 safe deltas), an integrated GPU used by default (LQE_ALLOW_IGPU=0 opts out), dec_backend in the computation identity, and a /props fix for embedding servers; no new flag or settings key the app passes. CI run 44937653949: windows-shipping, macos-shipping, linux-shipping and release-checklist green; windows-msvc-cpu (a /WX developer gate, not a shipping build) failed on C4456 shadowed names in tests/test_json_grammar.cpp only. The embedding match check passed for this build (LANA-AI embed-pin.json pip.verified_builds, 2026-11-21). scripts/build-pip.sh refuses a checkout whose tag resolves to any other commit (fetch with git fetch --tags --force). Change the commit only together with a rebuild of every platform's sha256.",
+  "_comment": "The Pip (lqe, LANA.cpp) build the client packages at <resources>/pip (electron-pip-supervisor.js), built by scripts/build-pip.sh on a matching computer with LANA.cpp's distribution contract. v3.1.1 = 86feeedc6554 (tag 2026-12-01): 3.1.0 plus server tool-call JSON repair (a call one closing brace short, 4d3c3ba, or one too many, c2cdf01); no new flag or settings key the app passes. CI run 46776751240: windows-shipping, macos-shipping, linux-shipping and release-checklist green; windows-msvc-cpu (a /WX developer gate, not a shipping build) failed on a test warning only, fixed on LANA.cpp development in 12f5300 (test-only, not in the tag). The embedding match check passed for this build (LANA-AI embed-pin.json pip.verified_builds, 2026-12-02). scripts/build-pip.sh refuses a checkout whose tag resolves to any other commit (fetch with git fetch --tags --force). Change the commit only together with a rebuild of every platform's sha256.",
   "repo": "redroostertech/LANA.cpp",
-  "tag": "v3.1.0",
-  "version": "3.1.0",
-  "commit": "8ee218c4737134b95dbae562f89c0d85dd17a580",
-  "build": "8ee218c47371",
+  "tag": "v3.1.1",
+  "version": "3.1.1",
+  "commit": "86feeedc6554d33fffc92b5a5300445bf5f80367",
+  "build": "86feeedc6554",
   "cmakeNotes": {
-    "macos-x64": "Not a LANA.cpp engine-release target at v3.1.0; flags come from its x64 release builds. LQE_DISTRIBUTION=ON and LQE_BUILD_TESTS=ON as in the linux-x64 and windows-x64 jobs of .github/workflows/engine-release.yml (GGML_NATIVE OFF, GGML_LLAMAFILE ON, static libraries are set by CMakeLists.txt). LQE_METAL=OFF: Intel Mac GPUs are not a LANA.cpp target, so this is the CPU backend like the x64 release builds; Accelerate stays on as in every Apple build. GGML_AVX2/FMA/F16C ON and AVX512 OFF: the x86-64-v3 baseline CMakeLists.txt pins for x64 distribution builds but applies only when NOT APPLE, so it is given here (every Mac that runs macOS 13.3 has AVX2). CMAKE_OSX_ARCHITECTURES=x86_64 states what CMakeLists.txt would detect. The macOS floor is 13.3, forced by CMakeLists.txt for any LQE_DISTRIBUTION Apple build and the same as macos-arm64; Electron 44 runs on macOS 12, so an Intel Mac on macOS 12 gets the app without local Pip. Checked by scripts/verify-pip-macos-x64.js in place of LANA.cpp scripts/verify_release_artifact.py, which accepts only darwin-arm64."
+    "macos-x64": "Not a LANA.cpp engine-release target at v3.1.1; flags come from its x64 release builds. LQE_DISTRIBUTION=ON and LQE_BUILD_TESTS=ON as in the linux-x64 and windows-x64 jobs of .github/workflows/engine-release.yml (GGML_NATIVE OFF, GGML_LLAMAFILE ON, static libraries are set by CMakeLists.txt). LQE_METAL=OFF: Intel Mac GPUs are not a LANA.cpp target, so this is the CPU backend like the x64 release builds; Accelerate stays on as in every Apple build. GGML_AVX2/FMA/F16C ON and AVX512 OFF: the x86-64-v3 baseline CMakeLists.txt pins for x64 distribution builds but applies only when NOT APPLE, so it is given here (every Mac that runs macOS 13.3 has AVX2). CMAKE_OSX_ARCHITECTURES=x86_64 states what CMakeLists.txt would detect. The macOS floor is 13.3, forced by CMakeLists.txt for any LQE_DISTRIBUTION Apple build and the same as macos-arm64; Electron 44 runs on macOS 12, so an Intel Mac on macOS 12 gets the app without local Pip. Checked by scripts/verify-pip-macos-x64.js in place of LANA.cpp scripts/verify_release_artifact.py, which accepts only darwin-arm64."
   },
   "cmake": {
     "macos-arm64": [
@@ -38,24 +38,24 @@
   },
   "builds": {
     "macos-arm64": {
-      "sha256": "c0ae256fa3b293e67fc087773b43d8532da0709aed3bb163ff9ca642535daaf6",
-      "bytes": 5882672,
-      "source": "LANA.cpp CI run 44937653949 (head 8ee218c47371), job macos-shipping (-DLQE_DISTRIBUTION=ON -DLQE_BUILD_TESTS=ON -DLQE_METAL=ON, the macos-arm64 cmake contract above), artifact lqe-darwin-arm64 (GitHub digest sha256:132d2ad3...; kept in the private Cloudflare parts bucket lana-build-parts at macos-arm64/lqe-8ee218c47371/lqe-darwin-arm64 (uploaded 2026-11-23; the GitHub artifact expires 2026-12-05)). arm64 only, minos 13.3, links only /usr/lib and /System. CI builds are reproducible; a local build embeds its checkout path and gets a different sha256. Placed as build/pip/lqe; electron-builder signs it (mac.binaries)."
+      "sha256": "37aa3fb32b3a94b11a15310053f7b8368ebed93f4f43ff1fe94328a9c182b556",
+      "bytes": 5884448,
+      "source": "LANA.cpp CI run 46776751240 (head 86feeedc6554), job macos-shipping (-DLQE_DISTRIBUTION=ON -DLQE_BUILD_TESTS=ON -DLQE_METAL=ON, the macos-arm64 cmake contract above), artifact lqe-darwin-arm64 (GitHub digest sha256:8df81dde...); kept in the private Cloudflare parts bucket lana-build-parts at macos-arm64/lqe-86feeedc6554/lqe-darwin-arm64 (the GitHub artifact expires 2026-12-16). arm64 only, minos 13.3, links only /usr/lib and /System. CI builds are reproducible; a local build embeds its checkout path and gets a different sha256. Placed as build/pip/lqe; electron-builder signs it (mac.binaries)."
     },
     "windows-x64": {
-      "sha256": "9a9ac904dff8f8e88ec11a234cbfc67f8a379f98cfb01498159d0558c4ca7495",
-      "bytes": 79095296,
-      "source": "LANA.cpp CI run 44937653949 (head 8ee218c47371), job windows-shipping, artifact lqe-win32-x64 (GitHub digest sha256:5ea574f4...), exe lqe-win32-x64.exe, built reproducible; kept in the private Cloudflare parts bucket lana-build-parts at windows-x64/lqe-8ee218c47371/lqe-win32-x64.exe (uploaded 2026-11-23; the GitHub artifact expires 2026-12-05). Placed as build/pip/lqe.exe."
+      "sha256": "34384d62280507a9414ead4913e6f48d88cc09067071ce297c44136540c6ed3c",
+      "bytes": 79110144,
+      "source": "LANA.cpp CI run 46776751240 (head 86feeedc6554), job windows-shipping, artifact lqe-win32-x64 (GitHub digest sha256:3baea642...), exe lqe-win32-x64.exe, built reproducible; kept in the private Cloudflare parts bucket lana-build-parts at windows-x64/lqe-86feeedc6554/lqe-win32-x64.exe (the GitHub artifact expires 2026-12-16). Placed as build/pip/lqe.exe."
     },
     "linux-x64": {
-      "sha256": "17289dfddebc86a3b5ce2c416c28873e643a01edd66b6e3ff8afbb282991b6e0",
-      "bytes": 79988968,
-      "source": "LANA.cpp CI run 44937653949 (head 8ee218c47371), job linux-shipping, artifact lqe-linux-x64 (GitHub digest sha256:b0256cbb...); kept in the private Cloudflare parts bucket lana-build-parts at linux-x64/lqe-8ee218c47371/lqe-linux-x64 (uploaded 2026-11-23; the GitHub artifact expires 2026-12-05). Placed as build/pip/lqe. Imports libvulkan.so.1 (fallback in pip/vulkan-fallback)."
+      "sha256": "4ffb429b8c647b8a22ef0354079c5007800cad9136fb1240a1178a32f561688c",
+      "bytes": 80002464,
+      "source": "LANA.cpp CI run 46776751240 (head 86feeedc6554), job linux-shipping, artifact lqe-linux-x64 (GitHub digest sha256:3184f0f7...); kept in the private Cloudflare parts bucket lana-build-parts at linux-x64/lqe-86feeedc6554/lqe-linux-x64 (the GitHub artifact expires 2026-12-16). Placed as build/pip/lqe. Imports libvulkan.so.1 (fallback in pip/vulkan-fallback)."
     },
     "macos-x64": {
-      "sha256": "6fb5d799af2cffde4e085e60b5b2bffec4cdd7633f07438340b0c4a2b4fdfc7f",
-      "bytes": 5812648,
-      "source": "Local build on the Apple-chip build Mac under Rosetta 2 (arch -x86_64), scripts/build-pip.sh with the macos-x64 cmake contract above, AppleClang 21.0.0, SDK 26.5; ctest 29/29; verify-pip-macos-x64.js passed (x86_64 only, minos 13.3, links only /usr/lib and /System: libSystem, libc++, Accelerate). Kept in the private Cloudflare parts bucket lana-build-parts at macos-x64/lqe-8ee218c47371/lqe-darwin-x64 (uploaded 2026-11-23). A local build embeds its checkout path, so a rebuild elsewhere gets a different sha256. Placed as build/pip/lqe; electron-builder signs it (mac.binaries)."
+      "sha256": "6654a8b92b16ea041b7bd163c7b6d132f1658f07d79fd9e02a2fba48c7a8a309",
+      "bytes": 5822640,
+      "source": "Local Intel build on the Apple-chip build Mac under Rosetta 2 (arch -x86_64), scripts/build-pip.sh with the macos-x64 cmake contract above, AppleClang 21.0.0, SDK 26.5; ctest 29/29; verify-pip-macos-x64.js passed (x86_64 only, minos 13.3, links only /usr/lib and /System: libSystem, libc++, Accelerate). Kept in the private Cloudflare parts bucket lana-build-parts at macos-x64/lqe-86feeedc6554/lqe-darwin-x64. A local build embeds its checkout path, so a rebuild elsewhere gets a different sha256. Placed as build/pip/lqe; electron-builder signs it (mac.binaries)."
     }
   },
   "vulkanLoader": {

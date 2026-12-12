@@ -98,9 +98,8 @@ describe('workspace-details.js and drive.js use Lex.Modal, not browser dialogs',
     });
   });
 
-  test('legal review and signature requests go through the promise API', () => {
+  test('legal review requests go through the promise API', () => {
     expect(wd).toContain("await Lex.Modal.confirmAsync('Request Legal Review'");
-    expect(wd).toContain("await Lex.Modal.prompt('Request Signatures'");
   });
 
   test('footer submit buttons are looked up by id, not inside the form', () => {

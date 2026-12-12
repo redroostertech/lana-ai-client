@@ -35,16 +35,17 @@ function page(api = {}, user = null, search = '', admin = true) {
   let source = fs.readFileSync(path.join(__dirname, '../../src/js/admin/dashboard-detail.js'), 'utf8');
   const end = source.lastIndexOf('  init();');
   source = source.slice(0, end)
-    + '  window.testExports = { renderMetricCard, formatMetricCardValue, loadMetrics, loadDashboardById, readPeriodControls, setBanner, fetchSparkline, renderMetrics, openMetricModal, worklistHtml, drawRows, paintSparkline, cardPreviewRows, variantPicks, openReportTarget, detailPeriod, allMetrics: function () { return allDashboardMetrics; }, cardLoads: function () { return cardLoads; } };'
+    + '  window.testExports = { renderMetricCard, formatMetricCardValue, loadMetrics, loadDashboardById, readPeriodControls, setBanner, fetchSparkline, renderMetrics, openMetricModal, worklistHtml, drawRows, paintSparkline, cardPreviewRows, variantPicks, openReportTarget, detailPeriod, choosePeriod: function () { periodChosen = true; }, setControl, allMetrics: function () { return allDashboardMetrics; }, cardLoads: function () { return cardLoads; } };'
     + source.slice(end + '  init();'.length);
   const nodes = {};
   const document = { body: node(), addEventListener() {}, getElementById: (id) => (nodes[id] = nodes[id] || node()), querySelector: () => null, querySelectorAll: () => [] };
   const window = withDashboardScripts(withReportSharedScripts({ location: { search: '' }, setInterval() {}, addEventListener() {} }));
   // The real date formats (window.LanaTime, loaded like the page does) with a fixed clock and range label.
   const LanaTime = { formatMonth: window.LanaTime.formatMonth, formatDay: window.LanaTime.formatDay, formatWeekday: window.LanaTime.formatWeekday,
-    formatMoment: window.LanaTime.formatMoment, formatDayRange: window.LanaTime.formatDayRange, isPlainDay: window.LanaTime.isPlainDay,
+    formatMoment: window.LanaTime.formatMoment, formatDayRange: window.LanaTime.formatDayRange, isPlainDay: window.LanaTime.isPlainDay, utcDayStart: window.LanaTime.utcDayStart, utcDayEnd: window.LanaTime.utcDayEnd,
     nowMs: () => 0, formatUtcDayRange: (a, b) => a + ' to ' + b, MS_PER_DAY: 86400000,
-    reportPresetDays: (preset, zone) => (preset === 'today' ? { start: zone === 'America/New_York' ? '2026-11-26' : '2026-11-27', end: '' } : { start: '2026-01-01', end: '2026-01-31' }) };
+    reportPresetDays: jest.fn((preset, zone) => (preset === 'today' ? { start: zone === 'America/New_York' ? '2026-11-26' : '2026-11-27', end: '' }
+      : preset === 'thisYear' ? { start: '2026-01-01', end: '2026-11-26' } : { start: '2026-01-01', end: '2026-01-31' })) };
   const Lex = { Auth: { isAdmin: () => admin }, Utils: { getFirmTimezone: () => 'America/New_York' }, Nav: { getParams: () => new URLSearchParams(search), updateParams: jest.fn() } };
   window.Lex = Lex;
   window.api = { user };
@@ -54,7 +55,7 @@ function page(api = {}, user = null, search = '', admin = true) {
     setTimeout: jest.fn(), clearTimeout: jest.fn(), LanaTime, Lex, api: Object.assign({ listBIDashboards: jest.fn().mockResolvedValue({ data: [] }) }, api),
     DashboardTiles: window.DashboardTiles });
   window.testExports.readPeriodControls();
-  return { exports: window.testExports, nodes, today: '2026-11-26', Lex };
+  return { exports: window.testExports, nodes, today: '2026-11-26', Lex, window, LanaTime };
 }
 
 describe('tiles', () => {
@@ -1040,6 +1041,89 @@ describe('layout.chapters on the dashboard', () => {
   });
 });
 
+describe('the goal setter is only for people who may set goals', () => {
+  const declared = require(path.join(__dirname, '../fixtures/dashboard/declared-layouts.json'));
+  const layout = {
+    chapters: [{ id: 'goals', title: 'Owner goals for the year', intro: 'Enter once a year and save.', visibility: 'owner' },
+      { id: 'team', title: 'Team', intro: 'Who is doing the work.' }],
+    cards: [{ id: 'g', kind: 'number', visual: 'goal_inputs', metric_key: 'finance.gross_revenue_total', chapter: 'goals', title: 'Owner goals',
+      visual_options: { inputs: [{ goal_key: 'legal_firm.finance.annual_revenue_target', label: 'Gross revenue goal ($)' }] } },
+    { id: 'a', kind: 'number', metric_key: 'case_volume.active_cases_total', chapter: 'team' }],
+  };
+  async function render(canEdit) {
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'Firm Financial', layout } }), getDashboardMetricCards: jest.fn().mockResolvedValue({ data: declared.cards_synthetic }) });
+    p.Lex.Auth.canEditMetricGoals = () => canEdit;
+    await p.exports.loadDashboardById('d1');
+    return p.nodes.dashboardMetricGrid.innerHTML;
+  }
+  test('a system admin or org admin gets the goals card with Save', async () => {
+    const html = await render(true);
+    expect(html).toContain('Owner goals for the year');
+    expect(html).toContain('data-goal-key="legal_firm.finance.annual_revenue_target"');
+    expect(html).toContain('data-goal-save');
+  });
+  test('anyone else gets no goals card and no empty goals chapter; the rest still shows', async () => {
+    const html = await render(false);
+    expect(html).not.toContain('data-goal-key');
+    expect(html).not.toContain('data-goal-save');
+    expect(html).not.toContain('Owner goals for the year');
+    expect(html).toContain('>Team<');
+    expect(html).toContain('Total Active Cases');
+  });
+});
+
+// The Firm Financial bonus chapter (the template's bonus cards, trimmed),
+// with synthetic numbers. With no saved goal the server sends goal_input on
+// every answer, so an admin can still save one.
+describe('attorney bonus: what-if and the default target', () => {
+  const KEY = 'legal_firm.firm_financial.attorney_bonus';
+  const GOAL_INPUT = { metric_key: 'legal_firm.bonus_compensation.attorney_target_minimum', name: 'Attorney Target Minimum',
+    message: 'Set the Attorney Target Minimum goal in the Metric Catalog.' };
+  const layout = { chapters: [{ id: 'bonus', title: 'Attorney bonus' }], cards: [
+    { id: 'bonus_controls', kind: 'number', title: 'Attorney', visual: 'controls', metric_key: KEY, chapter: 'bonus', width: 'full',
+      visual_options: { frame: 'none', controls: [{ param: 'target_minimum', kind: 'slider', label: 'What-if target minimum', min: 0, max: 60, step: 1,
+        default_field: 'metadata.starting_target', reset_label: 'Back to the starting target' }] } },
+    { id: 'bonus_target', kind: 'number', title: 'Target minimum', header: 'none', visual: 'stat_grid', metric_key: KEY, chapter: 'bonus', width: 'sixth',
+      visual_options: { columns: 1, stats: [{ field: 'metadata.starting_target', label: 'Target minimum', format: 'number', caption_field: 'metadata.target_caption' }] } },
+    { id: 'bonus_total', kind: 'number', title: 'Total bonus', header: 'none', visual: 'stat_grid', metric_key: KEY, chapter: 'bonus', width: 'sixth',
+      visual_options: { columns: 1, stats: [{ field: 'metadata.bonus', label: 'Total bonus', format: 'currency', tone: 'good' }] } }] };
+  const metric = (state, metadata) => ({ metric_key: KEY, title: 'Attorney bonus', data_state: state, data_state_reason: state === 'no_goal' ? GOAL_INPUT.message : null,
+    goal_input: GOAL_INPUT, value: [], format: 'table', period_scope: 'snapshot',
+    metadata: Object.assign({ attorney: 'Pat Attorney', attorneys: ['Pat Attorney'], held: 7, saved_target: null, goal_input: GOAL_INPUT }, metadata) });
+  const NO_TARGET = metric('no_goal', { starting_target: null, target_minimum: null, above_target: null, bonus: null, target_source: 'missing', target_caption: null });
+
+  async function open(first, ...later) {
+    const getDashboardMetricCards = jest.fn().mockResolvedValueOnce({ data: [first] });
+    later.forEach((answer) => getDashboardMetricCards.mockResolvedValueOnce({ data: [answer] }));
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'Firm Financial', layout } }), getDashboardMetricCards });
+    await p.exports.loadDashboardById('d1');
+    return { p, getDashboardMetricCards, html: () => p.nodes.dashboardMetricGrid.innerHTML };
+  }
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  test('no saved goal and no default: waiting for a goal; the slider value unlocks the cards', async () => {
+    const whatIf = metric('ok', { starting_target: null, target_minimum: 4, above_target: 3, bonus: 15000, target_source: 'what_if', target_caption: null });
+    const { p, getDashboardMetricCards, html } = await open(NO_TARGET, whatIf);
+    expect(text(html())).toContain('Waiting for a goal');
+    expect(html()).toContain('data-control-param="target_minimum"');
+
+    p.exports.setControl('bonus', 'target_minimum', 4);
+    await flush();
+    expect(JSON.parse(getDashboardMetricCards.mock.calls[1][0].parameters)).toEqual({ target_minimum: 4 });
+    expect(text(html())).not.toContain('Waiting for a goal');
+    expect(text(html())).toContain('Total bonus $15,000');
+  });
+
+  test('no saved goal with history: the default target shows with its label', async () => {
+    const { html } = await open(metric('ok', { starting_target: 3, target_minimum: 3, above_target: 4, bonus: 20000, target_source: 'default',
+      target_caption: 'Default target (firm average): 3' }));
+    expect(text(html())).not.toContain('Waiting for a goal');
+    expect(text(html())).toContain('Target minimum 3 Default target (firm average): 3');
+    // The slider starts at the default.
+    expect(html()).toContain('value="3" aria-label="What-if target minimum"');
+  });
+});
+
 test('worklist rows with refs open the record panel by click or keyboard', () => {
   const html = page().exports.worklistHtml([{ client_name: 'Jordan Smith', amount: 4500, refs: [{ object: 'deal', id: 'd-1' }] }, { client_name: 'No ref', amount: 1 }]);
   const rows = html.split('<tr').slice(2);
@@ -1467,6 +1551,29 @@ describe('month bars on an average card', () => {
   });
 });
 
+describe('a dashboard opens on the dates its layout declares', () => {
+  const layout = { default_period: 'thisYear', cards: [{ id: 'a', kind: 'number', metric_key: 'finance.gross_revenue' }] };
+  const open = (chosen) => {
+    const getDashboardMetricCards = jest.fn().mockResolvedValue({ data: [] });
+    const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'Money', layout } }), getDashboardMetricCards,
+      ensureFirmTimezone: jest.fn().mockResolvedValue() });
+    if (chosen) p.exports.choosePeriod();
+    return p.exports.loadDashboardById('d1').then(() => ({ p, params: getDashboardMetricCards.mock.calls[0][0] }));
+  };
+
+  test('layout.default_period is the first card request\'s dates', async () => {
+    const { params, p } = await open(false);
+    expect(p.LanaTime.reportPresetDays).toHaveBeenCalledWith('thisYear', 'America/New_York');
+    expect(params).toMatchObject({ periodStart: '2026-01-01', periodEnd: '2026-11-26' });
+  });
+
+  test('dates someone chose win over the declared default', async () => {
+    const { params, p } = await open(true);
+    expect(p.LanaTime.reportPresetDays).not.toHaveBeenCalledWith('thisYear', expect.anything());
+    expect(params).toMatchObject({ periodStart: '2026-01-01', periodEnd: '2026-01-31' });
+  });
+});
+
 describe('mappings links are for admins and org admins only', () => {
   const declared = require(path.join(__dirname, '../fixtures/dashboard/declared-layouts.json'));
   test('someone else sees the caveat words, but no link into Mappings and no Open Mappings action', async () => {
@@ -1479,6 +1586,28 @@ describe('mappings links are for admins and org admins only', () => {
     expect(text(html)).toContain('42 matters are not mapped to a service yet');
     expect(html).not.toContain('settings-v2.html#mappings');
     expect(text(html)).not.toContain('Map them');
+  });
+
+  test('with value mappings off for the firm, an admin sees the caveat words but no Map them link or Open Mappings action', async () => {
+    const cards = declared.cards_synthetic.map((c) => (c.metric_key.endsWith('closed_cases_by_service_offering')
+      ? Object.assign({}, c, { metadata: Object.assign({}, c.metadata, { mapping_coverage: { mapped: 8, not_mapped: 42, unlinked: 5 } }) }) : c));
+    const waiting = { metric_key: 'legal_firm.case_volume.new_cases_opened_by_service_offering', data_state: 'not_mapped', data_state_reason: '' };
+    const layout = { cards: [{ id: 'b', kind: 'breakdown', metric_key: 'case_volume.closed_cases_by_service_offering' },
+      { id: 'w', kind: 'breakdown', metric_key: 'case_volume.new_cases_opened_by_service_offering' }] };
+    const draw = async (mappingsOn) => {
+      const p = page({ getBIDashboard: jest.fn().mockResolvedValue({ data: { name: 'X', layout } }), getDashboardMetricCards: jest.fn().mockResolvedValue({ data: cards.concat([waiting]) }) });
+      p.window.LanaFeatures = { isOn: (name) => (name === 'value_mappings' ? mappingsOn : null) };
+      await p.exports.loadDashboardById('d1');
+      return p.nodes.dashboardMetricGrid.innerHTML;
+    };
+    const off = await draw(false);
+    expect(text(off)).toContain('42 matters are not mapped to a service yet');
+    expect(off).not.toContain('settings-v2.html#mappings');
+    expect(text(off)).not.toContain('Map them');
+    expect(text(off)).not.toContain('Open Mappings');
+    const on = await draw(true);
+    expect(text(on)).toContain('Map them');
+    expect(on).toContain('data-data-state-action="settings-v2.html#mappings"');
   });
 });
 

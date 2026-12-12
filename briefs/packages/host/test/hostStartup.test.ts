@@ -171,7 +171,7 @@ describe("Briefs host startup", () => {
     const host = await start(electronFakes(), capture, { ipcLimits: { measure: (v: unknown) => JSON.stringify(v ?? null).length, bridgeCall: 1e6, recordingFrame: 1e6, recordingLevels: 1024, talkFrame: 1e6 } });
     const { createRealServices } = await import("../src/main/services/realServices.js");
     const emit = vi.mocked(createRealServices).mock.calls.at(-1)![0].emit;
-    const view = (phase: string) => ({ type: "recording", view: { phase, meetingID: null, title: "", elapsedSeconds: 0, meetingAudio: "pending", progress: 0, message: null } }) as never;
+    const view = (phase: string) => ({ type: "recording", view: { phase, meetingID: null, title: "", elapsedSeconds: 0, meetingAudio: "pending", progress: 0, message: null, stopped: null } }) as never;
     emit(view("starting"));
     emit(view("recording"));
     expect(capture.open).toHaveBeenCalledTimes(2);

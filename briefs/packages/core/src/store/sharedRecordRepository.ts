@@ -148,6 +148,20 @@ export class SharedRecordRepository {
     return optionalText(row, "phone_device_id") === phoneID || this.sharedPhones(id).includes(phoneID);
   }
 
+  /** Whether this meeting was ever sent to a phone, or is waiting to be sent. */
+  wasSent(id: string): boolean {
+    if (this.sharedPhones(id).length > 0) return true;
+    return this.ctx.db.all("SELECT key FROM setting WHERE key LIKE ?", `${QUEUE_KEY}%`)
+      .some((row) => this.list(String(row["key"])).includes(id));
+  }
+
+  /** Drops this meeting's per-meeting sharing state (deleting a meeting recorded here). Call inside a write. */
+  forgetMeeting(id: string): void {
+    for (const prefix of [SHARED_PHONES_KEY, AUDIO_WITHHELD_KEY, DECLINED_KEY, SNOOZED_KEY]) {
+      this.ctx.db.run("DELETE FROM setting WHERE key = ?", `${prefix}${id}`);
+    }
+  }
+
   /** "Send to phone": the meeting goes to `phoneID` in its next session. */
   queueForPhone(id: LanaId, phoneID: LanaId): void {
     this.ctx.db.write(() => {

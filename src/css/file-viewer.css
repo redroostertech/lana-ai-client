@@ -172,6 +172,7 @@ button.file-viewer-mode-badge:hover {
 .file-viewer-display-controls {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
@@ -200,6 +201,7 @@ button.file-viewer-mode-badge:hover {
 
 .file-viewer-change-toggle {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 8px;
   min-height: 30px;
@@ -1524,7 +1526,8 @@ button.file-viewer-review-release:focus-visible {
    deadlines. A document that cannot be reviewed still shows this rail with
    only the Insights tab; the review workflow footer stays out of the way. */
 .file-viewer-review-rail--insights-only .file-viewer-review-workflow,
-.file-viewer-review-rail--redlines-only .file-viewer-review-workflow {
+.file-viewer-review-rail--redlines-only .file-viewer-review-workflow,
+.file-viewer-review-rail--on-redlines .file-viewer-review-workflow {
   display: none;
 }
 
@@ -1770,6 +1773,7 @@ button.file-viewer-review-release:focus-visible {
 /* Annotate controls for PDFs in the Display row */
 .file-viewer-annotate-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin-left: auto;
@@ -1780,6 +1784,7 @@ button.file-viewer-review-release:focus-visible {
 }
 
 .file-viewer-annotate-btn {
+  white-space: nowrap;
   border: 1px solid var(--lex-border-primary, #d1d5db);
   border-radius: var(--lex-radius-sm, 6px);
   background: var(--lex-bg-primary, #fff);
@@ -1961,4 +1966,10 @@ html[data-lex-chrome="embedded"] lex-body {
   font-size: 0.75rem;
   font-style: italic;
   color: var(--lex-text-tertiary);
+}
+
+.file-viewer-review-history-row__author {
+  margin-top: var(--lex-space-xs);
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-label-sm-size);
 }

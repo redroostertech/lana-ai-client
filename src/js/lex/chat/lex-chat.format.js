@@ -572,6 +572,12 @@
           const docId = docIdMatch ? docIdMatch[1] : '';
           return `<button class="lex-chat-citation-link text-indigo-600 hover:text-indigo-800 hover:underline font-medium cursor-pointer" data-document-id="${escapeHtml(docId)}" data-filename="${escapeHtml(fn)}" data-page="${pg}" title="Click to open ${escapeHtml(fn)} at page ${pg}">${escapeHtml(text)}</button>`;
         }
+        // A backend record path (view_url, e.g. a saved draft) has no client
+        // page of its own; the message opens it through Lex.Nav on click.
+        const sidePanelData = global.Lex && global.Lex.Chat && global.Lex.Chat.SidePanelData;
+        if (sidePanelData && sidePanelData.viewUrlTarget(url)) {
+          return `<button type="button" class="lex-chat-view-link text-indigo-600 hover:text-indigo-800 hover:underline font-medium cursor-pointer" data-view-url="${escapeHtml(url)}">${escapeHtml(text)}</button>`;
+        }
         // http(s), mailto, plain app paths and #anchors become links (the
         // same rule as AI text blocks), written as LanaSafeUrl returns them;
         // anything else stays plain text.

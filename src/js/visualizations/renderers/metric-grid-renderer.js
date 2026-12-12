@@ -304,11 +304,8 @@ export class MetricGridRenderer {
     const canvasId = `chart-${metric.key}-${this.config.uniqueId}`;
     const statusColor = metric.status === 'error' ? 'gray' : (metric.status || 'gray');
 
-    // Calculate total count
-    let totalCount = 0;
-    if (Array.isArray(metric.current)) {
-      totalCount = metric.current.reduce((sum, item) => sum + (item.count || 0), 0);
-    }
+    // The total is the server's (metadata.total); row counts are not summed here.
+    const serverTotal = metric.metadata ? Number(metric.metadata.total) : NaN;
 
     card.innerHTML = `
       <!-- Metric Header -->
@@ -323,7 +320,9 @@ export class MetricGridRenderer {
       <!-- Total Count -->
       <div class="mb-4">
         <p class="text-xs text-gray-500 mb-1">Total Leads</p>
-        <p class="text-2xl font-bold text-gray-900">${this.formatNumber(totalCount, 0)}</p>
+        ${Number.isFinite(serverTotal)
+          ? `<p class="text-2xl font-bold text-gray-900">${this.formatNumber(serverTotal, 0)}</p>`
+          : '<lex-empty size="inline" message="Total not available" description="The server does not report a total for this breakdown."></lex-empty>'}
       </div>
 
       <!-- Pie Chart -->

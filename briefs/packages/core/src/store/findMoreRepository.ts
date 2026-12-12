@@ -38,6 +38,11 @@ const KINDS: readonly SuggestionKind[] = [...KEY_POINT_KINDS, "task"];
 export class FindMoreRepository {
   constructor(private readonly ctx: StoreContext, private readonly shared: SharedRecordRepository) {}
 
+  /** Drops this meeting's suggestions (deleting a meeting recorded here). */
+  forget(id: LanaId): void {
+    this.ctx.db.run("DELETE FROM setting WHERE key = ?", `${KEY_PREFIX}${id}`);
+  }
+
   state(id: LanaId): FindMoreState {
     if (this.ctx.db.get("SELECT id FROM meeting WHERE id = ?", id) === undefined) return { suggestions: [], dismissed: [], removed: [], lastRun: null };
     return this.read(id);

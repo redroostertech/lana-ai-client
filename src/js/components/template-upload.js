@@ -9,7 +9,7 @@
  * (access_scope organization) shows to org admins and system admins only;
  * everyone else uploads with the matter's default sharing.
  *
- *   LanaTemplateUpload.open({ api, matterId, isAdmin, onDone(results) })
+ *   LanaTemplateUpload.open({ api, matterId, isAdmin, onDone(results), onSetup(documentId, filename) })
  *   LanaTemplateUpload.resultRows(response) / summaryText(rows) / errorText(error)
  */
 (function (global) {
@@ -116,17 +116,24 @@
 
   var STATE_LABEL = { added: 'Template', duplicate: 'Already here', ordinary: 'Ordinary file', failed: 'Not uploaded' };
 
-  function rowHtml(row, isAdmin) {
-    var next = isAdmin && row.state === 'added'
-      ? '<p class="tu-row__next">Needs setup before it can draft letters: open it and choose Set up as engagement letter.</p>' : '';
+  // canSetup: the page passed onSetup, so the row offers setup right here
+  // instead of sending the person to find the file and its menu.
+  function rowHtml(row, isAdmin, canSetup) {
+    var next = '';
+    if (isAdmin && row.state === 'added') {
+      next = canSetup && row.documentId
+        ? '<div class="tu-row__next"><p>Needs setup before it can draft letters.</p>'
+          + '<lex-btn type="button" variant="secondary" size="sm" data-tu-setup="' + esc(row.documentId) + '" data-tu-setup-name="' + esc(row.filename) + '">Set up as engagement letter</lex-btn></div>'
+        : '<p class="tu-row__next">Needs setup before it can draft letters: open it and choose Set up as engagement letter.</p>';
+    }
     return '<li class="tu-row tu-row--' + esc(row.state) + '">'
       + '<div class="tu-row__head"><span class="tu-badge tu-badge--' + esc(row.state) + '">' + esc(STATE_LABEL[row.state] || '') + '</span>'
       + '<span class="tu-row__name">' + esc(row.filename) + '</span></div>'
       + '<p class="tu-row__title">' + esc(row.title) + '</p>'
       + (row.detail && row.quiet
-        ? '<details class="tu-row__quiet"><summary>Note about contact fill</summary><p class="tu-row__detail">' + esc(row.detail) + '</p>'
-          + (row.tags.length ? '<ul class="tu-row__tags">' + row.tags.slice(0, 12).map(function (t) { return '<li><code>' + esc(t.tag) + '</code>' + (t.why ? ' <span>' + esc(t.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '')
-          + '</details>'
+        // A quiet note does not affect letters; its tag list comes from the contact
+        // fill's own {name} reader, which cuts {{ }} tags into fragments, so it is not shown.
+        ? '<details class="tu-row__quiet"><summary>Note about contact fill</summary><p class="tu-row__detail">' + esc(row.detail) + '</p></details>'
         : '')
       + (row.detail && !row.quiet ? '<p class="tu-row__detail">' + esc(row.detail) + '</p>' : '')
       + (row.tags.length && !row.quiet ? '<ul class="tu-row__tags">' + row.tags.slice(0, 12).map(function (t) { return '<li><code>' + esc(t.tag) + '</code>' + (t.why ? ' <span>' + esc(t.why) + '</span>' : '') + '</li>'; }).join('') + '</ul>' : '')
@@ -211,7 +218,7 @@
         var rows = resultRows(response);
         done = true;
         setMessage(summaryText(rows));
-        resultsHost.innerHTML = '<ul class="tu-results">' + rows.map(function (r) { return rowHtml(r, !!o.isAdmin); }).join('') + '</ul>';
+        resultsHost.innerHTML = '<ul class="tu-results">' + rows.map(function (r) { return rowHtml(r, !!o.isAdmin, typeof o.onSetup === 'function'); }).join('') + '</ul>';
         chosen.innerHTML = '';
         var pick = modal.querySelector('.tu-pick');
         if (pick) pick.hidden = true;
@@ -235,6 +242,12 @@
       if (!t) return;
       if (t.closest('[data-tu-choose]')) { input.click(); return; }
       if (t.closest('[data-tu-upload]')) { upload(); return; }
+      var setup = t.closest('[data-tu-setup]');
+      if (setup && typeof o.onSetup === 'function') {
+        close();
+        o.onSetup(setup.getAttribute('data-tu-setup'), setup.getAttribute('data-tu-setup-name') || '');
+        return;
+      }
       if (t.closest('[data-tu-cancel]')) close();
     });
     input.addEventListener('change', function () { choose(input.files); });

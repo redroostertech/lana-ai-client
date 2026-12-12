@@ -391,16 +391,14 @@ function renderRunDetailsPanel(context) {
 // Rows keep raw values; the renderers format them.
 export function mapRunRow(run) {
   const scope = runScope(run);
-  const matterId = scope.type === 'matter'
-    ? (run.client_matter_id || run.matter_id || run.automation_config?.scope?.matter_id || '')
-    : '';
+  const runMatter = Queries().runRowMatter(run, scope.type);
   const duration = Number(run.execution_duration_ms ?? run.duration_ms);
   return {
     execution_id: run.execution_id || run.id || '',
     automation_name: run.automation_name || run.automation_id || 'Automation',
     scope: scope.type,
-    matter: matterId,
-    matter_name: scope.type === 'matter' ? (run.matter_name || '') : '',
+    matter: runMatter.matter,
+    matter_name: runMatter.matter_name,
     trigger_event_type: run.trigger_event_type || 'manual',
     started_at: run.started_at || '',
     created_at: run.created_at || '',
@@ -608,8 +606,9 @@ export function renderRuns(context) {
       filter: { label: 'Status', key: 'status', options: statusOptions(store) },
       table: {
         id: TABLE_ID,
-        columns: ['automation_name', 'scope', 'matter', 'trigger_event_type', 'started_at', 'created_at', 'status', 'duration'],
-        labels: ['Automation', 'Scope', 'Matter', 'Trigger', 'Started', 'Created', 'Status', 'Duration'],
+        // Status sits beside the name so it stays on screen at laptop width.
+        columns: ['automation_name', 'status', 'matter', 'trigger_event_type', 'started_at', 'duration', 'scope', 'created_at'],
+        labels: ['Automation', 'Status', 'Matter', 'Trigger', 'Started', 'Duration', 'Scope', 'Created'],
         sortableColumns: Object.keys(Q.RUNS_SORT_BY),
         sortBy: 'started_at',
         sortDir: 'desc',

@@ -56,6 +56,13 @@ describe("strict parsing of the notes reply", () => {
     expect(parsed.candidates[0]).toMatchObject({ type: "task.create", title: "Send the draft checklist", assigneeHint: "S2", regardingName: "Harbor" });
   });
 
+  it("reads a field the model copied from the format's example as empty (2026-12-07 demo)", () => {
+    const parsed = parseNotes("ACTION: task | L4 | Send the draft checklist | tonight | who will do it | client, matter or company, or none", chunk);
+    expect(parsed.candidates).toHaveLength(1);
+    expect(parsed.candidates[0]!.assigneeHint).toBeUndefined();
+    expect(parsed.candidates[0]!.regardingName).toBeUndefined();
+  });
+
   it("keeps who decided on a decision, and drops a decision whose third field is not a person", () => {
     const parsed = parseNotes([
       "POINT: decision | L8, L9 | S1 | The pilot starts on the bronze plan at 150 a month.",
@@ -695,3 +702,39 @@ describe("Amendment 9: speaker labels in text LANA writes", () => {
   });
 });
 
+
+describe("an answer that is the reply pasted in (2026-12-07 demo finding #15)", () => {
+  it("closes the question and adds no key point", async () => {
+    const { applyQuestionCheck } = await import("../../src/summarizer/questionCheck.js");
+    const reply = "We have my sister Casey Ellis in Fisher's. If she can't do it, Taylor's brother Chris Avery.";
+    const question = { kind: "open_question" as const, text: "Who will they name as guardian?", sources: [{ start: 21, end: 25 }], precision: "exact" as const, chunk: 0 };
+    const plan = { drafts: [[0]], request: { questions: [question.text], speakers: [], lines: { index: 0, estimatedTokens: 0, segments: [{ speaker: "S2", start: 26, end: 32, text: reply }] } } };
+    expect(applyQuestionCheck([{ question: 0, answer: reply, lines: [1] }], plan, [question])).toEqual([]);
+  });
+});
+
+describe("an answer that opens with a reply word (2026-12-07 demo finding #16)", () => {
+  it("drops Yes and keeps No", async () => {
+    const { statedAnswer } = await import("../../src/summarizer/questionCheck.js");
+    expect(statedAnswer(" Yes, the clients discussed naming Casey Ellis as guardian.")).toBe("The clients discussed naming Casey Ellis as guardian.");
+    expect(statedAnswer("No, the clients have not picked a trustee.")).toBe("No, the clients have not picked a trustee.");
+    expect(statedAnswer("Yesterday the clients signed.")).toBe("Yesterday the clients signed.");
+  });
+});
+
+describe("a task detail checked like its title (2026-12-07 demo finding #19)", () => {
+  const start = new Date("2026-12-07T15:00:00Z");
+  const said = "And let's book the signing for Monday, December 14th, at 10 in the morning.";
+  it("moves a date-only detail to the due date in the right year", async () => {
+    const { checkBody } = await import("../../src/summarizer/yearCheck.js");
+    expect(checkBody("2024-12-14", undefined, said, start)).toEqual({ body: "", dueDate: "2026-12-14" });
+    expect(checkBody(" 2024-12-14 ", "2024-12-14", said, start)).toEqual({ body: "", dueDate: "2026-12-14" });
+  });
+  it("fixes years inside a detail and clears one with a year nobody said", async () => {
+    const { checkBody } = await import("../../src/summarizer/yearCheck.js");
+    expect(checkBody("Book it for 2024-12-14 at 10 AM.", undefined, said, start)).toEqual({ body: "Book it for 2026-12-14 at 10 AM." });
+    expect(checkBody("Signing on December 14, 2024.", undefined, said, start)).toEqual({ body: "Signing on December 14, 2026." });
+    expect(checkBody("Follow the 2019 rule.", undefined, said, start)).toEqual({ body: "" });
+    expect(checkBody("Send the forms by Friday", "2026-12-11", said, start)).toEqual({ body: "Send the forms by Friday", dueDate: "2026-12-11" });
+  });
+});

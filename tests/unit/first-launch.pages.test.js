@@ -32,7 +32,10 @@ test('copy is platform neutral, with no dashes', () => {
 });
 
 test('the setup tour cannot be skipped and uses the app walkthrough look', () => {
-  expect(TOUR).toEqual({ className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false });
+  expect(TOUR).toEqual({
+    className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false,
+    logo: 'img/logo-dark.png', logoDark: 'img/logo-light.png', logoAlt: 'LANA AI'
+  });
 });
 
 test('welcome with files found: says so, with a button to the found step instead of Next', () => {

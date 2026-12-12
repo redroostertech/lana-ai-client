@@ -67,13 +67,13 @@ test('refusals before anything is stored say nothing was uploaded', () => {
   expect(TU.errorText(err(413))).toContain('too large');
 });
 
-async function openModal({ isAdmin, upload }) {
+async function openModal({ isAdmin, upload, onSetup }) {
   const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
   const w = dom.window;
   w.eval(fs.readFileSync(path.join(SRC, 'js/components/template-upload.js'), 'utf8'));
   const api = { uploadDocuments: upload || jest.fn(() => Promise.resolve(response)) };
   const onDone = jest.fn();
-  const handle = w.LanaTemplateUpload.open({ api, matterId: 'M-1', isAdmin, onDone });
+  const handle = w.LanaTemplateUpload.open({ api, matterId: 'M-1', isAdmin, onDone, onSetup });
   return { w, handle, api, onDone, modal: handle.modal };
 }
 
@@ -135,5 +135,36 @@ test('a contact-fill note is quiet (folded) unless the server marks it a warning
     expect(quiet).not.toBeNull();
     expect(quiet.open).toBe(false);
     expect(quiet.textContent).toContain('Note about contact fill');
+  });
+});
+
+test('admins: a new template has a "Set up as engagement letter" button that closes the dialog and opens setup', async () => {
+  const onSetup = jest.fn();
+  const { handle, modal, w } = await openModal({ isAdmin: true, onSetup });
+  handle.choose([file('Estate Plan Engagement.docx')]);
+  await handle.upload();
+  await settle();
+  const buttons = modal.querySelectorAll('[data-tu-setup]');
+  expect(buttons).toHaveLength(1);
+  expect(text(buttons[0])).toBe('Set up as engagement letter');
+  expect(text(modal)).not.toContain('open it and choose');
+  buttons[0].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  expect(onSetup).toHaveBeenCalledWith(response.results[0].document_id, response.results[0].filename);
+  expect(modal.isConnected).toBe(false);
+});
+
+test('a quiet contact-fill note says what it means without listing tag fragments', () => {
+  const dom = new JSDOM('<!doctype html><body></body>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  w.eval(fs.readFileSync(path.join(SRC, 'js/components/template-upload.js'), 'utf8'));
+  const resp = { results: [{ filename: 'A.docx', document_id: 'd-1', status: 'completed', is_template: true,
+    contact_fill: { readable: false, level: 'info', message: 'Letters can use this template. Only the contact fill cannot read its {{ }} tags.', unreadable_tags: [{ tag: '{{toda', explanation: 'duplicate open tags' }] } }] };
+  const h = w.LanaTemplateUpload.open({ api: { uploadDocuments: () => Promise.resolve(resp) }, matterId: 'M', isAdmin: false });
+  h.choose([{ name: 'A.docx' }]);
+  return h.upload().then(() => {
+    const quiet = h.modal.querySelector('.tu-row__quiet');
+    expect(quiet.textContent).toContain('Letters can use this template.');
+    expect(quiet.textContent).not.toContain('{{toda');
+    expect(quiet.querySelector('.tu-row__tags')).toBeNull();
   });
 });

@@ -1805,7 +1805,9 @@
     // Reset analytics cache so refreshed data is fetched on next visit
     _analyticsLoaded = false;
 
-    redactPage(true);
+    // A refresh after a save keeps the page as it is until the fresh data
+    // renders; blanking every tab to skeletons made the board flash after
+    // each new task (2026-12-09).
     await loadMatterDetails(matterId, { bustCache: true });
 
     if (currentMatterData) {
@@ -1814,7 +1816,6 @@
       applyMatterTabs();
       switchMatterTab(activeTab);
     }
-    redactPage(false);
   }
 
   // =========================================================================
@@ -2215,6 +2216,7 @@
           '<div id="dockPanelDetails"></div>' +
         '</div>' +
         '<div class="wsum-col">' +
+          '<div id="wsumEventsSlot"></div>' +
           buildInformationCardHtml(matter) +
           '<div id="wsumEngagementSlot"></div>' +
           activityCardHtml +
@@ -2237,6 +2239,13 @@
       } });
     }
     placeEngagementSection(matter);
+    // Scheduled: the calendar events linked to this matter (js/matter-events.js).
+    if (window.LanaMatterEvents) {
+      window.LanaMatterEvents.mount(document.getElementById('wsumEventsSlot'), matter, {
+        zone: window.Lex && window.Lex.Utils && typeof window.Lex.Utils.getOrganizationTimezone === 'function'
+          ? window.Lex.Utils.getOrganizationTimezone() : undefined
+      });
+    }
 
     // Fill the Details/Context placeholders so their cards (Shared With,
     // Custom Fields, Linked Matters, Connected Data) flow into the columns.
@@ -2846,7 +2855,11 @@
       documents: (documents || []).map(function (doc) {
         return { id: doc.id, filename: doc.filename || doc.original_filename || doc.name || doc.title };
       }),
-      onOpenDocument: function (documentId, how) { _navToFileViewer(documentId, null, how && how.insights ? { review: 'insights' } : null); },
+      contacts: (currentMatterData && currentMatterData.contacts) || matter.contacts || [],
+      onOpenDocument: function (documentId, how) {
+        var review = how && how.insights ? 'insights' : (how && how.review) || '';
+        _navToFileViewer(documentId, null, review ? { review: review } : null);
+      },
       // "To fill the missing values" buttons, generated per letter from its field map.
       onSuggest: function (action, detail) { runLetterSuggestion(action, matter, detail); }
     });
@@ -2865,7 +2878,12 @@
         api: api,
         matterId: matter && matter.matter_id,
         isAdmin: !!(Lex.Auth && Lex.Auth.isAdmin()),
-        onDone: function () { refreshDrawerDocuments(matter.matter_id); }
+        onDone: function () { refreshDrawerDocuments(matter.matter_id); },
+        // A new template's "Set up as engagement letter" opens setup here.
+        onSetup: function (documentId, filename) {
+          if (!window.LanaEngagementTemplateSetup) return;
+          window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: documentId, filename: filename || '' });
+        }
       });
     });
   }
@@ -2929,10 +2947,10 @@
       // Admins (system and org) set up template documents as engagement letters.
       engagementSetup: {
         available: function () { return !!(Lex.Auth && Lex.Auth.isAdmin()); },
-        open: function (fileId, file) {
+        open: function (fileId, file, displayName) {
           if (!window.LanaEngagementTemplateSetup) return;
           window.LanaEngagementTemplateSetup.open({ api: api, matterId: matter.matter_id, documentId: fileId,
-            filename: file ? (file.filename || file.original_filename || file.name || '') : '' });
+            filename: displayName || (file ? (file.original_filename || file.filename || file.name || '') : '') });
         }
       }
     });
@@ -3647,32 +3665,6 @@
     }
   }
 
-  async function requestDocStudioSignatures(documentId, matterId) {
-    try {
-      var signerText = await Lex.Modal.prompt('Request Signatures', {
-        message: 'Enter signer names or emails separated by commas. Leave blank to create a signature request without named signers.',
-        label: 'Signers',
-        placeholder: 'jane@example.com, John Smith',
-        confirmText: 'Request Signatures'
-      });
-      if (signerText === null) return;
-      var signers = signerText.split(',')
-        .map(function (value) { return value.trim(); })
-        .filter(Boolean)
-        .map(function (value) {
-          return value.indexOf('@') !== -1 ? { email: value } : { name: value };
-        });
-      await docStudioApiPost('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/signatures', {
-        signers: signers,
-        notes: 'Signature workflow requested from the matter Documents tab.'
-      });
-      Lex.Toast.success('Signature workflow requested');
-      await refreshDrawerDocuments(matterId);
-    } catch (error) {
-      Lex.Toast.error(error.message || 'Failed to request signatures');
-    }
-  }
-
   async function updateDocStudioLegalReviewStatus(documentId, matterId, status) {
     try {
       await docStudioApiPatch('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/legal-review', {
@@ -3682,18 +3674,6 @@
       await refreshDrawerDocuments(matterId);
     } catch (error) {
       Lex.Toast.error(error.message || 'Failed to update legal review');
-    }
-  }
-
-  async function updateDocStudioSignatureStatus(documentId, matterId, status) {
-    try {
-      await docStudioApiPatch('/api/v1/deck-studio/matter-documents/' + encodeURIComponent(documentId) + '/signatures', {
-        status: status
-      });
-      Lex.Toast.success('Signature workflow updated');
-      await refreshDrawerDocuments(matterId);
-    } catch (error) {
-      Lex.Toast.error(error.message || 'Failed to update signature workflow');
     }
   }
 
@@ -4227,14 +4207,11 @@
   window.openDocxTemplateModal = openDocxTemplateModal;
   window.openCreateDocStudioDocumentModal = openCreateDocStudioDocumentModal;
   window.requestDocStudioLegalReview = requestDocStudioLegalReview;
-  window.requestDocStudioSignatures = requestDocStudioSignatures;
   window.updateDocStudioLegalReviewStatus = updateDocStudioLegalReviewStatus;
-  window.updateDocStudioSignatureStatus = updateDocStudioSignatureStatus;
 
   ['refreshDrawerDocuments', 'openDocxTemplateModal',
    'openCreateDocStudioDocumentModal', 'requestDocStudioLegalReview',
-   'requestDocStudioSignatures', 'updateDocStudioLegalReviewStatus',
-   'updateDocStudioSignatureStatus'].forEach(_trackGlobal);
+   'updateDocStudioLegalReviewStatus'].forEach(_trackGlobal);
 
   // =========================================================================
   // Conversations Tab
@@ -5477,7 +5454,7 @@
         '<div class="flex items-center justify-between mb-4">' +
           '<div>' +
             '<h3 class="text-lg font-semibold text-gray-900">Board</h3>' +
-            '<p class="text-sm text-gray-500">' + lanaCount + ' LANA tasks, ' + externalCount + ' external tasks</p>' +
+            '<p class="text-sm text-gray-500">' + lanaCount + ' LANA task' + (lanaCount === 1 ? '' : 's') + ', ' + externalCount + ' external task' + (externalCount === 1 ? '' : 's') + '</p>' +
           '</div>' +
           '<div class="flex flex-wrap gap-2">' +
             '<button' + window.LanaDomActions.on('click', 'openCreateTaskModal', [String(matterId)]) + ' class="px-4 py-2 lex-bg-accent text-white rounded-lg hover:lex-bg-accent transition-colors text-sm font-medium flex items-center gap-2">' +
@@ -11112,17 +11089,17 @@
 
       overlay = document.createElement('div');
       overlay.id = 'tsDocOverlay';
-      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--lex-modal-overlay);display:flex;align-items:center;justify-content:center;';
 
       var panel = document.createElement('div');
-      panel.style.cssText = 'background:white;border-radius:12px;width:90%;max-width:640px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 25px 50px -12px rgba(0,0,0,0.25);';
+      panel.style.cssText = 'background:var(--lex-bg-elevated);border-radius:12px;width:90%;max-width:640px;max-height:80vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--lex-shadow-xl);';
 
       // Header
       var header = document.createElement('div');
-      header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #e5e7eb;';
-      header.innerHTML = '<div><h3 style="font-size:16px;font-weight:600;color:#111827;">Documents in ' + escapeHtml(setName) + '</h3>' +
-        '<p style="font-size:12px;color:#6b7280;margin-top:2px;">' + docs.length + ' document' + (docs.length !== 1 ? 's' : '') + '</p></div>' +
-        '<button id="tsDocCloseBtn" style="padding:4px;border-radius:6px;border:none;background:none;cursor:pointer;color:#6b7280;" title="Close">' +
+      header.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--lex-border-default);';
+      header.innerHTML = '<div><h3 style="font-size:16px;font-weight:600;color:var(--lex-text-primary);">Documents in ' + escapeHtml(setName) + '</h3>' +
+        '<p style="font-size:12px;color:var(--lex-text-secondary);margin-top:2px;">' + docs.length + ' document' + (docs.length !== 1 ? 's' : '') + '</p></div>' +
+        '<button id="tsDocCloseBtn" style="padding:4px;border-radius:6px;border:none;background:none;cursor:pointer;color:var(--lex-text-secondary);" title="Close">' +
           '<svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>' +
         '</button>';
       panel.appendChild(header);
@@ -11132,7 +11109,7 @@
       listContainer.style.cssText = 'flex:1;overflow-y:auto;padding:12px 20px;';
 
       if (docs.length === 0) {
-        listContainer.innerHTML = '<div style="text-align:center;padding:24px;color:#9ca3af;font-size:14px;">No documents in this set yet</div>';
+        listContainer.innerHTML = '<div style="text-align:center;padding:24px;color:var(--lex-text-tertiary);font-size:14px;">No documents in this set yet</div>';
       } else {
         var listHtml = '';
         for (var i = 0; i < docs.length; i++) {
@@ -11152,8 +11129,8 @@
 
       // Add document section
       var addSection = document.createElement('div');
-      addSection.style.cssText = 'border-top:1px solid #e5e7eb;padding:12px 20px;';
-      addSection.innerHTML = '<p style="font-size:12px;font-weight:600;color:#374151;margin-bottom:8px;">Add Document from Matter</p>' +
+      addSection.style.cssText = 'border-top:1px solid var(--lex-border-default);padding:12px 20px;';
+      addSection.innerHTML = '<p style="font-size:12px;font-weight:600;color:var(--lex-text-primary);margin-bottom:8px;">Add Document from Matter</p>' +
         '<div style="display:flex;gap:8px;">' +
           '<lex-select id="tsDocSelect" size="sm" searchable style="flex:1;" placeholder="Loading documents..." options="[]" value=""></lex-select>' +
           '<button id="tsDocAddBtn"' + window.LanaDomActions.on('click', 'addDocToSet', [String(setId)]) + ' style="padding:6px 14px;border-radius:6px;border:none;background:#7c3aed;color:white;font-size:13px;font-weight:500;cursor:pointer;">Add</button>' +
@@ -11580,9 +11557,9 @@
   function _buildMatterAnalyticsPlaceholders() {
     var html = '';
     for (var i = 0; i < 7; i++) {
-      html += '<div style="background:white;border:1px solid #e5e7eb;border-radius:0.5rem;padding:1rem;">';
-      html += '<div style="height:0.75rem;width:60%;background:#e5e7eb;border-radius:0.25rem;margin-bottom:0.5rem;"></div>';
-      html += '<div style="height:1.5rem;width:40%;background:#e5e7eb;border-radius:0.25rem;"></div>';
+      html += '<div style="background:var(--lex-card-bg);border:1px solid var(--lex-border-default);border-radius:0.5rem;padding:1rem;">';
+      html += '<div style="height:0.75rem;width:60%;background:var(--lex-bg-hover, #e5e7eb);border-radius:0.25rem;margin-bottom:0.5rem;"></div>';
+      html += '<div style="height:1.5rem;width:40%;background:var(--lex-bg-hover, #e5e7eb);border-radius:0.25rem;"></div>';
       html += '</div>';
     }
     return html;
@@ -11604,13 +11581,13 @@
     var html = '';
 
     cards.forEach(function (card) {
-      var borderStyle = card.highlight ? 'border-color:#ef4444;' : '';
-      var valueColor = card.highlight ? 'color:#ef4444;' : 'color:#111827;';
-      html += '<div style="background:white;border:1px solid #e5e7eb;border-radius:0.5rem;padding:1rem;' + borderStyle + '">';
-      html += '<p style="font-size:0.75rem;color:#6b7280;margin:0 0 0.25rem 0;">' + escapeHtml(card.label) + '</p>';
+      var borderStyle = card.highlight ? 'border-color:var(--lex-status-danger);' : '';
+      var valueColor = card.highlight ? 'color:var(--lex-status-danger-text);' : 'color:var(--lex-text-primary);';
+      html += '<div style="background:var(--lex-card-bg);border:1px solid var(--lex-border-default);border-radius:0.5rem;padding:1rem;' + borderStyle + '">';
+      html += '<p style="font-size:0.75rem;color:var(--lex-text-secondary);margin:0 0 0.25rem 0;">' + escapeHtml(card.label) + '</p>';
       html += '<p style="font-size:1.5rem;font-weight:600;margin:0;' + valueColor + '">' + escapeHtml(card.value) + '</p>';
       if (card.sublabel) {
-        html += '<p style="font-size:0.675rem;color:#9ca3af;margin:0.125rem 0 0 0;">' + escapeHtml(card.sublabel) + '</p>';
+        html += '<p style="font-size:0.675rem;color:var(--lex-text-tertiary);margin:0.125rem 0 0 0;">' + escapeHtml(card.sublabel) + '</p>';
       }
       html += '</div>';
     });
@@ -11618,9 +11595,9 @@
     // Last activity card
     if (data.last_activity_at) {
       var lastActivityLabel = Lex.Utils.formatRelativeDate(data.last_activity_at);
-      html += '<div style="background:white;border:1px solid #e5e7eb;border-radius:0.5rem;padding:1rem;">';
-      html += '<p style="font-size:0.75rem;color:#6b7280;margin:0 0 0.25rem 0;">Last Activity</p>';
-      html += '<p style="font-size:1.5rem;font-weight:600;margin:0;color:#111827;">' + escapeHtml(lastActivityLabel) + '</p>';
+      html += '<div style="background:var(--lex-card-bg);border:1px solid var(--lex-border-default);border-radius:0.5rem;padding:1rem;">';
+      html += '<p style="font-size:0.75rem;color:var(--lex-text-secondary);margin:0 0 0.25rem 0;">Last Activity</p>';
+      html += '<p style="font-size:1.5rem;font-weight:600;margin:0;color:var(--lex-text-primary);">' + escapeHtml(lastActivityLabel) + '</p>';
       html += '</div>';
     }
 

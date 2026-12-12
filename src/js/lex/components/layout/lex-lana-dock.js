@@ -293,6 +293,7 @@
       /* The Scope card shows the workspace, so the header chip steps aside. */
       + 'lex-lana-dock[data-fullscreen="true"] .lld-convo-ws { display: none !important; }'
       + 'lex-lana-dock[data-fullscreen="true"] .lex-chat-thread-container,'
+      + 'lex-lana-dock[data-fullscreen="true"] lex-chat-activity,'
       + 'lex-lana-dock[data-fullscreen="true"] lex-chat-composer {'
       + '  padding-left: 24px;'
       + '  padding-right: 24px;'

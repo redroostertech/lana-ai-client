@@ -225,6 +225,9 @@
     // The app walkthroughs' look; setup cannot be skipped (Michael, 2026-11-09).
     tour.className = tourPages.TOUR.className;
     tour.brand = tourPages.TOUR.brand;
+    tour.logo = tourPages.TOUR.logo;
+    tour.logoDark = tourPages.TOUR.logoDark;
+    tour.logoAlt = tourPages.TOUR.logoAlt;
     tour.skippable = tourPages.TOUR.skippable;
     tour.keyboardNav = tourPages.TOUR.keyboardNav;
     tour.pages = buildPages(state, accepted);
