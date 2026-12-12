@@ -579,8 +579,8 @@ describe('call sites that render untrusted content', () => {
     'js/lex/components/chat/lex-lana-panel.js': ['downloadUrl'],
     'js/mcp-connect.js': ['url'],
     'js/pages/settings-billing.js': ['url'],
+    'js/pages/settings-connectors.js': ['url'],
     'js/pages/settings-general.js': ['url'],
-    'js/settings-v2.js': ['url'],
     'js/workspace-details.js': ['safeUrl']
   };
 

@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="css/setup-banner.css">
   <link rel="stylesheet" href="css/settings-general.css">
   <link rel="stylesheet" href="css/settings-sessions.css">
+  <link rel="stylesheet" href="css/settings-connectors.css">
   <link rel="stylesheet" href="css/settings-capabilities.css">
   <script src="js/tailwind-loader.js"></script>
 
@@ -114,10 +115,11 @@
           <span class="sv2-nav-icon" data-icon="smartphone" aria-hidden="true"></span>
           <span class="sv2-nav-label">Connected devices</span>
         </button>
-        <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-plugins"
-          data-section="plugins" aria-controls="sv2-panel-plugins" aria-selected="false" tabindex="-1">
+        <!-- Connectors: the person's own accounts (settings-connectors.js); the firm's are on Data Connectors. -->
+        <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-connectors"
+          data-section="connectors" aria-controls="sv2-panel-connectors" aria-selected="false" tabindex="-1">
           <span class="sv2-nav-icon" data-icon="plug" aria-hidden="true"></span>
-          <span class="sv2-nav-label">Plugins</span>
+          <span class="sv2-nav-label">Connectors</span>
         </button>
         <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-billing"
           data-section="billing" aria-controls="sv2-panel-billing" aria-selected="false" tabindex="-1">
@@ -516,18 +518,18 @@
         </section>
       </div><!-- /sv2-panel-mappings -->
 
-      <!-- ╔══════════════════════ PLUGINS PANEL ══════════════════════╗ -->
-      <div class="sv2-panel sv2-hidden" id="sv2-panel-plugins" role="tabpanel"
-        aria-labelledby="sv2-tab-plugins" data-section="plugins">
-        <section id="sv2-section-user-connections" style="margin-bottom:0.5rem" aria-busy="true">
-          <lex-card heading="Plugins &amp; Connections" subtitle="Connect your personal accounts to available LANA connectors">
-            <div id="sv2-user-connections-content">
-              <!-- Loading / list / empty rendered by JS -->
+      <!-- ╔═════════════════════ CONNECTORS PANEL ═════════════════════╗ -->
+      <div class="sv2-panel sv2-hidden" id="sv2-panel-connectors" role="tabpanel"
+        aria-labelledby="sv2-tab-connectors" data-section="connectors">
+        <section id="sv2-section-connectors" class="sv2-connectors" aria-busy="true">
+          <lex-card heading="Connectors" subtitle="Connect your own accounts. Only you can see what they sync.">
+            <div id="sv2-connectors-content">
+              <!-- List rendered by settings-connectors.js -->
             </div>
-            <p id="sv2-user-connections-status" class="sv2-connections-status" role="status">Checking connector availability...</p>
+            <p id="sv2-connectors-status" class="sv2-connectors-status" role="status">Loading connectors...</p>
           </lex-card>
         </section>
-      </div><!-- /sv2-panel-plugins -->
+      </div><!-- /sv2-panel-connectors -->
 
       <!-- ╔═══════════════════════ GENERAL PANEL ═══════════════════════╗
            About, software update, date & time, language & region, and legal. -->
@@ -989,6 +991,8 @@
   <script src="js/lex/components/foundation/lex-progress-bar.js"></script>
   <script src="js/lex/components/foundation/lex-kv.js"></script>
   <script src="js/lex/components/foundation/lex-modal.js"></script>
+  <script src="js/lex/components/foundation/lex-drawer.js"></script>
+  <script src="js/lex/components/foundation/lex-accordion.js"></script>
   <script src="js/lex/components/form/lex-input.js"></script>
   <script src="js/lex/components/form/lex-form.js"></script>
   <script src="js/lex/components/form/lex-toggle.js"></script>
@@ -1013,6 +1017,8 @@
   <script src="js/pages/settings-personalization.js"></script>
   <script src="js/settings-sessions.model.js"></script>
   <script src="js/pages/settings-sessions.js"></script>
+  <script src="js/settings-connectors.model.js"></script>
+  <script src="js/pages/settings-connectors.js"></script>
   <script src="js/pages/settings-usage.js"></script>
   <script src="js/pages/settings-screen-diction.js"></script>
   <script src="js/settings-general.model.js"></script>
