@@ -447,6 +447,7 @@
       if (meta.messageId) msg.messageId = meta.messageId;
       if (meta.timestamp) msg.timestamp = meta.timestamp;
       if (meta.citations) msg.citations = meta.citations;
+      if (meta.sources) msg.sources = meta.sources;
       if (meta.references) msg.references = meta.references;
       if (meta.coverageSummary) msg.coverageSummary = meta.coverageSummary;
       if (meta.artifacts) msg.artifacts = meta.artifacts;
@@ -586,6 +587,7 @@
         if (m.messageId) msg.messageId = m.messageId;
         if (m.timestamp) msg.timestamp = m.timestamp;
         if (m.citations) msg.citations = m.citations;
+        if (m.sources) msg.sources = m.sources;
         if (m.references) msg.references = m.references;
         if (m.coverageSummary) msg.coverageSummary = m.coverageSummary;
         if (m.artifacts) msg.artifacts = m.artifacts;

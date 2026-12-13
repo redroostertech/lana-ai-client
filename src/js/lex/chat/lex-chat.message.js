@@ -142,12 +142,18 @@
    * Citation items keep their index in `citations` (inline [n] markers and
    * click handling use it); record items keep their index in `references`.
    */
-  function groupEvidence(citations, references) {
+  function groupEvidence(citations, references, sources) {
     const handbook = [];
     const docs = [];
     const authorities = [];
     const others = [];
-    (Array.isArray(citations) ? citations : []).forEach((item, index) => {
+    const list = Array.isArray(citations) ? citations : [];
+    // The server's source list is one row per source; each row opens its first
+    // citation. A turn saved without one lists its citations as they are.
+    const rows = Array.isArray(sources) && sources.length
+      ? sources.map((source) => [list[source && source.citation_index], source && source.citation_index])
+      : list.map((item, index) => [item, index]);
+    rows.forEach(([item, index]) => {
       if (!item || typeof item !== 'object') return;
       const kind = citationKind(item);
       const entry = { type: 'citation', index, item };
@@ -629,6 +635,7 @@
         tokenCount: { type: Number, default: null, attribute: 'token-count' },
         streaming:  { type: Boolean, default: false, reflect: true },
         citations:  { type: Array, default: [] },
+        sources:    { type: Array, default: [] },
         references: { type: Array, default: [] },
         coverageSummary: { type: String, default: null, attribute: 'coverage-summary' },
         artifacts:  { type: Array, default: [] },
@@ -1050,6 +1057,7 @@
       if (metadata.messageId) this._props.messageId = metadata.messageId;
       if (metadata.timestamp) this._props.timestamp = metadata.timestamp;
       if (metadata.citations) this._props.citations = metadata.citations;
+      if (metadata.sources) this._props.sources = metadata.sources;
       if (metadata.references) this._props.references = metadata.references;
       if (metadata.coverageSummary) this._props.coverageSummary = metadata.coverageSummary;
       // Captured before the Sources panel renders so its "What I checked"
@@ -1248,7 +1256,7 @@
 
       citations = Array.isArray(citations) ? citations : [];
       const references = Array.isArray(this.references) ? this.references : [];
-      const evidence = groupEvidence(citations, references);
+      const evidence = groupEvidence(citations, references, this.sources);
       if (evidence.total === 0) return;
 
       const h = (value) => ChatFormat.escapeHtml(String(value == null ? '' : value));

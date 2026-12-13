@@ -235,3 +235,15 @@ test('a UI-only system notice does not replace the latest assistant continuation
   expect(button).not.toBeNull(); click(w, button);
   expect(chat.send).toHaveBeenCalledTimes(1);
 });
+
+// chat-workspace 13.1 (2026-12-13): the live turn hands the server's source
+// list from the citations frame to the finished message.
+test('a live turn hands the citations frame source list to the finished message', () => {
+  const { chat } = setup();
+  const finalize = jest.spyOn(chat._threadEl, 'finalizeLastMessage');
+  const citations = [{ document_id: 'doc-1', chunk_index: 0 }, { document_id: 'doc-1', chunk_index: 1 }];
+  const sources = [{ document_id: 'doc-1', citation_index: 0, citation_indexes: [0, 1] }];
+  chat._handleEvent({ type: 'citations', citations, sources }, true);
+  chat._handleEvent({ type: 'done', messageId: 'answer-1' }, true);
+  expect(finalize).toHaveBeenCalledWith(expect.objectContaining({ citations, sources }));
+});

@@ -497,6 +497,7 @@
       this._source = null;
       this._documents = [];
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._streamingContent = '';
@@ -903,6 +904,7 @@
 
       // Reset per-message state
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._streamingContent = '';
@@ -1502,6 +1504,7 @@
                 messageId: m.id || m.message_id,
                 timestamp: m.timestamp || m.created_at,
                 citations: m.citations && m.citations.length > 0 ? m.citations : undefined,
+                sources: m.sources && m.sources.length > 0 ? m.sources : undefined,
                 references: m.references && m.references.length > 0 ? m.references : undefined,
                 coverageSummary: persistedCoverageSummary(m),
                 artifacts: m.artifacts && m.artifacts.length > 0 ? m.artifacts : undefined,
@@ -1630,6 +1633,7 @@
         this._source.resetConversation();
       }
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._failedAttempt = null;
@@ -2010,6 +2014,7 @@
 
         case 'citations':
           this._citations = event.citations || [];
+          this._sources = event.sources || [];
           break;
 
         case 'references':
@@ -2224,6 +2229,7 @@
               duration,
               tokenCount: event.tokenCount || null,
               citations: this._citations.length > 0 ? this._citations : undefined,
+              sources: this._sources.length > 0 ? this._sources : undefined,
               references: this._references.length > 0 ? this._references : undefined,
               artifacts: this._artifacts.length > 0 ? this._artifacts : undefined,
               grounding: this._groundingContext || undefined,
@@ -2276,6 +2282,7 @@
           if (this._threadEl) {
             this._threadEl.finalizeLastMessage({
               citations: this._citations.length > 0 ? this._citations : undefined,
+              sources: this._sources.length > 0 ? this._sources : undefined,
               references: this._references.length > 0 ? this._references : undefined
             });
           }
@@ -3231,6 +3238,7 @@
               messageId: m.id,
               timestamp: m.timestamp,
               citations: m.citations,
+              sources: m.sources,
               references: m.references,
               coverageSummary: persistedCoverageSummary(m),
               artifacts: m.artifacts,

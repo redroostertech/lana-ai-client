@@ -214,6 +214,7 @@
             content: m.content,
             timestamp: m.created_at || m.timestamp,
             citations: (m.metadata && m.metadata.citations) || m.citations || [],
+            sources: (m.metadata && m.metadata.sources) || [],
             references: (m.metadata && m.metadata.references) || m.references || [],
             artifacts: (m.metadata && (m.metadata.artifacts || m.metadata.agentic_artifacts)) || m.artifacts || [],
             attachments: (m.metadata && m.metadata.attachments) || m.attachments || [],
@@ -677,7 +678,8 @@
           return { type: 'offline_draft', draft: { draft_id: data.draft_id || null, tool_id: data.tool_id || null, summary: data.summary || '', needs_approval: data.needs_approval !== false, outcome: 'waiting' } };
 
         case 'citations':
-          return { type: 'citations', citations: data.citations || data.sources || [] };
+          // sources: the server's one row per source, beside the per-statement citations.
+          return { type: 'citations', citations: data.citations || data.sources || [], sources: data.citations && Array.isArray(data.sources) ? data.sources : [] };
 
         // LANA went as far as she honestly could and stopped to ask.
         //
