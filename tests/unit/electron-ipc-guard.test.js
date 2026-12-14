@@ -255,9 +255,8 @@ describe('the sensitive channels refuse bad arguments and the wrong page', () =>
     expect(refusal('check-updates', ['https://evil.example/updates'])).toBe('bad_arguments');
     expect(refusal('install-update', ['https://evil.example/updates'])).toBe('bad_arguments');
     expect(refusal('settings:install-update', ['x'])).toBe('bad_arguments');
-    expect(refusal('update-dialog-response', ['update'], app('update-dialog.html'))).toBe(null);
-    expect(refusal('update-dialog-response', ['rm -rf'], app('update-dialog.html'))).toBe('bad_arguments');
-    expect(refusal('update-dialog-response', ['update'])).toBe('wrong_page');
+    // The old update window is gone, and so is its answer channel (the updater has no window).
+    expect(IPC_POLICY).not.toHaveProperty('update-dialog-response');
   });
 
   test('token store writes: a string of bounded length, or nothing', () => {

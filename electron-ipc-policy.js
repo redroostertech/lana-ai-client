@@ -115,7 +115,6 @@ const IPC_POLICY = Object.freeze({
   'settings:check-for-updates': none,
   'settings:install-update': invoke([], { gesture: true }),
   // The update window's buttons (electron-updater-custom.js checks it is that window).
-  'update-dialog-response': Object.freeze({ kind: 'send', args: [V.oneOf(['update', 'later', 'skip', 'retry'])], pages: ['update-dialog.html'] }),
 
   // Session tracking (js/session/session-tracker.js). Main supplies the API base and token.
   'session-tracker:initialize': none,
@@ -153,7 +152,7 @@ const IPC_POLICY = Object.freeze({
  * Size limits (payloadBytes, electron-ipc-guard.js) for the channels registered outside the
  * guard: the screen voice overlay (src/screen-voice/electron-screen-voice.js, which also checks
  * that the sender is the overlay page) and LANA Briefs (its typed bridge and the capture frames,
- * checked by its host through electron-briefs.js). update-dialog-response is in IPC_POLICY.
+ * checked by its host through electron-briefs.js).
  */
 const RAW_IPC_LIMITS = Object.freeze({
   screenVoice: Object.freeze({

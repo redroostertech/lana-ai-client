@@ -268,13 +268,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   installUpdate: () => ipcRenderer.invoke('install-update', null),
 
   /**
-   * The update window's answer: 'update' | 'later' | 'skip' | 'retry' (src/update-dialog.html).
-   */
-  updateDialog: {
-    respond: (choice) => ipcRenderer.send('update-dialog-response', choice)
-  },
-
-  /**
    * Session Tracking (time tracking and activity monitoring). The main process
    * supplies the API base and the login token.
    */

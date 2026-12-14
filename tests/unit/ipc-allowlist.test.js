@@ -106,7 +106,7 @@ describe('the client preload', () => {
     expect(api.on).toBeUndefined();
     expect(api.vpn).toBeUndefined();
     expect(() => api.invoke('vpn-load-keys')).toThrow(TypeError);
-    expect(() => api.send('update-dialog-response', 'update')).toThrow(TypeError);
+    expect(() => api.send('first-launch:retry-server', {})).toThrow(TypeError);
   });
 
   test('every exposed function reaches only allowed channels', () => {

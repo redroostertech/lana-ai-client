@@ -127,7 +127,6 @@ const V = Object.freeze({
   string: (max) => (v) => typeof v === 'string' && v.length <= max,
   bool: () => (v) => typeof v === 'boolean',
   nullish: () => (v) => v === null || v === undefined,
-  oneOf: (values) => (v) => values.includes(v),
   object: (maxBytes) => (v) => isPlainObject(v) && jsonSize(v) <= maxBytes,
   /** Any structured-clone value small enough (log details). */
   small: (maxBytes) => (v) => jsonSize(v) <= maxBytes,

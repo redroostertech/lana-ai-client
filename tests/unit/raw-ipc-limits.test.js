@@ -7,7 +7,7 @@
  */
 
 const { payloadBytes } = require('../../electron-ipc-guard');
-const { RAW_IPC_LIMITS, IPC_POLICY } = require('../../electron-ipc-policy');
+const { RAW_IPC_LIMITS } = require('../../electron-ipc-policy');
 
 describe('payloadBytes', () => {
   test('counts strings, numbers, binary data and nested objects', () => {
@@ -34,7 +34,6 @@ describe('the limits table', () => {
     expect(RAW_IPC_LIMITS.screenVoice.default).toBeGreaterThan(0);
     expect(RAW_IPC_LIMITS.screenVoice['screen-voice:audio-complete']).toBeGreaterThan(16 * 1024 * 1024);
     for (const key of ['bridgeCall', 'recordingFrame', 'recordingLevels', 'talkFrame']) expect(RAW_IPC_LIMITS.briefs[key]).toBeGreaterThan(0);
-    expect(IPC_POLICY['update-dialog-response'].args).toHaveLength(1);
   });
 });
 
