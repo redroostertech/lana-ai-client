@@ -71,7 +71,7 @@ test('a new Pip build: check fails, write regenerates pip-pin.json and the embed
   expect(pip).toMatchObject({ build: 'abcdef123456', commit: m.source.lana_cpp });
   expect(pip.builds['windows-x64']).toMatchObject({ sha256: 'c'.repeat(64), bytes: 42 });
   expect(pip.cmake).toEqual(readRepo(FILES.pip).cmake);
-  expect(fs.readFileSync(path.join(root, FILES.models), 'utf8')).toContain("runtime: Object.freeze({ name: 'pip', version: '3.0.0', build: 'abcdef123456' })");
+  expect(fs.readFileSync(path.join(root, FILES.models), 'utf8')).toContain(`runtime: Object.freeze({ name: 'pip', version: '${m.parts.pip.version}', build: 'abcdef123456' })`);
   expect(run({ manifest: file, mode: 'check', root, ...quiet })).toBe(0);
 });
 

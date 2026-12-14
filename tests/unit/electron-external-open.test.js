@@ -170,7 +170,7 @@ describe('confirmAction', () => {
     expect(CONFIRMATIONS.installUpdate({}).message).toBe('Install the LANA update now?');
     expect(CONFIRMATIONS.installUpdate({ version: '4.2.0 <script>' }).message).toBe('Install the LANA update now?');
     const main = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'electron-main.js'), 'utf8');
-    expect(main).toMatch(/confirmFor\('installUpdate', \{ version: \(getLastCheckResult\(\) \|\| \{\}\)\.version \}, event\.sender\)/);
+    expect(main).toMatch(/confirmFor\('installUpdate', \{ version: ready\.version \}, event\.sender\)/);
   });
 
   test('a dialog that fails, or an unknown action, is a no', async () => {

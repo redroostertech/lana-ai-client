@@ -109,6 +109,8 @@ const IPC_POLICY = Object.freeze({
   'install-update': invoke([V.nullish()], { gesture: true }),
   'settings:system-info': none,
   'settings:ai-topology': none,
+  // The app updater's state (electron-updater-custom.js), for the shell banner and Settings.
+  'app-update:status': none,
   'settings:update-status': none,
   'settings:check-for-updates': none,
   'settings:install-update': invoke([], { gesture: true }),
@@ -176,6 +178,7 @@ const EVENT_CHANNELS = Object.freeze([
   'update-available',
   'update-downloaded',
   'update-progress',
+  'app-update:state',
   'update-error',
   'oauth-callback',
   'companion-bridge:request-consent',

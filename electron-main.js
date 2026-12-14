@@ -1356,7 +1356,8 @@ async function checkAppUpdatesFromMenu() {
     : state.phase === 'downloading' ? `Version ${state.version} is downloading. LANA will ask you to restart when it is ready.`
     : state.phase === 'error' ? state.error
     : `LANA ${getAppVersion()} is the version your organization uses.`;
-  dialog.showMessageBox(mainWindow || undefined, { type: 'info', title: 'Check for Updates', message: state.phase === 'up_to_date' ? 'LANA is up to date' : 'Software update', detail });
+  // Tracked so quitting closes it (electron-confirm.js).
+  trackedMessageBox(dialog, mainWindow || undefined, { type: 'info', title: 'Check for Updates', message: state.phase === 'up_to_date' ? 'LANA is up to date' : 'Software update', detail });
 }
 
 /**
@@ -1931,7 +1932,7 @@ ipc.handle('generate-oauth-state', async () => {
 ipc.handle('app-update:status', async () => (appUpdater ? appUpdater.status() : null));
 
 // The admin Updates page's app card (src/js/admin/client-app-update-state.js reads updateInfo).
-ipcMain.handle('check-updates', async () => {
+ipc.handle('check-updates', async () => {
   if (!appUpdater) return { success: false, error: 'Updates have not started yet.' };
   const state = await appUpdater.check();
   if (state.phase === 'error') return { success: false, error: state.error };

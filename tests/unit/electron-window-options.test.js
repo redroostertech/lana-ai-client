@@ -29,7 +29,6 @@ const WINDOWS = [
   { name: 'main window', file: 'electron-main.js', marker: 'function createWindow(', preload: 'CLIENT_PRELOAD()', sandbox: true },
   { name: 'login window', file: 'electron-main.js', marker: 'function createLoginWindow(', preload: 'CLIENT_PRELOAD()', sandbox: true },
   { name: 'Briefs capture window', file: 'electron-main.js', marker: 'createCaptureWindow: () => {', preload: 'CLIENT_PRELOAD()', sandbox: true },
-  { name: 'update dialog', file: 'electron-updater-custom.js', marker: 'function showUpdateDialog(', preload: 'clientPreloadPath(', sandbox: true },
   { name: 'screen voice overlay', file: 'src/screen-voice/electron-screen-voice.js', marker: 'createOverlay() {', preload: 'screen-voice-preload.js', sandbox: true }
 ];
 
@@ -76,7 +75,9 @@ test('every app window loads its page from the app protocol, not file://', () =>
   const main = read('electron-main.js');
   expect(main).not.toMatch(/createFileUrl|loadFile\(/);
   expect(main).toMatch(/capture\.loadURL\(appPageUrl\('briefs\/capture\.html'\)\)/);
-  expect(read('electron-updater-custom.js')).toMatch(/return appPageUrl\('update-dialog\.html'\)/);
+  // The updater opens no window of its own; a required update shows app-update.html in the main window.
+  expect(read('electron-updater-custom.js')).not.toMatch(/BrowserWindow|loadFile|file:\/\//);
+  expect(main).toMatch(/mainWindow\.loadURL\(publicPageUrl\('app-update\.html'\)\)/);
   expect(read('src/screen-voice/electron-screen-voice.js')).toMatch(/this\.overlay\.loadURL\(appPageUrl\(/);
 });
 
