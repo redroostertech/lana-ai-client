@@ -35,6 +35,9 @@
     loadSequence: 0,
     detailSequence: 0,
     agenda: null,
+    openDetail: null,    // GET /calendar-events/:id of the event in the panel
+    pendingOpen: '',     // ?event=: open this event once the agenda has it
+    pendingNew: null,    // ?new=1&link_matter=: start an event linked to a matter
     workHours: null      // GET /firm-handbook/work-hours (firm zone)
   };
 
@@ -80,6 +83,24 @@
     state.view = Model.normalizeView(params.get('view'));
     var day = params.get('date') || '';
     state.day = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : T.dayInTimeZone(T.nowDate(), currentZone());
+    // From a matter: open one of its events, or schedule one linked to it.
+    state.pendingOpen = params.get('event') || '';
+    state.pendingNew = params.get('new') === '1'
+      ? { matterId: params.get('link_matter') || '', label: params.get('link_label') || '' } : null;
+    // One-shot: a refresh or Back does not open them again.
+    if ((state.pendingOpen || state.pendingNew) && window.Lex && window.Lex.Nav && typeof window.Lex.Nav.updateParams === 'function') {
+      window.Lex.Nav.updateParams({ event: null, 'new': null, link_matter: null, link_label: null });
+    }
+  }
+
+  // A deep link's event, once the agenda that holds it has loaded.
+  function openPending() {
+    if (!state.pendingOpen || !state.agenda) return;
+    var id = state.pendingOpen;
+    state.pendingOpen = '';
+    var items = el('calGrid') ? el('calGrid').items || [] : [];
+    var item = items.filter(function (i) { return Form.detailId(i) === id; })[0];
+    if (item) openEvent(item);
   }
 
   function writeParams() {
@@ -140,6 +161,7 @@
         notice(agenda && agenda.complete === false
           ? 'Some events in this range are not shown. Narrow the range or the people to see them all.' : '');
         render(agenda);
+        openPending();
       })
       .catch(function (error) {
         if (sequence !== state.loadSequence) return;
@@ -208,6 +230,7 @@
     show(el('calDetailStatusRow'), !!STATUS_LABELS[item.status]);
     setText('calDetailOrganizer', item.organizer);
     show(el('calDetailOrganizerRow'), !!item.organizer);
+    state.openDetail = null;
     renderDetailExtras(item, null);
 
     var readOnlyNote = el('calDetailReadOnly');
@@ -235,7 +258,9 @@
     var id = Form.detailId(item);
     if (!id) return;
     Calendar.getEvent(id).then(function (detail) {
-      if (sequence === state.detailSequence && state.openItem === item) renderDetailExtras(item, detail);
+      if (sequence !== state.detailSequence || state.openItem !== item) return;
+      state.openDetail = detail;
+      renderDetailExtras(item, detail);
     }).catch(function () {
       // The panel keeps what the agenda gave.
     });
@@ -247,12 +272,54 @@
     setText('calDetailLocation', location);
     show(el('calDetailLocationRow'), !!location);
     var links = Form.detailLinks(item, detail);
+    var esc = window.Lex.Utils.escapeHtml;
     var list = el('calDetailLinks');
+    var targets = detail && Array.isArray(detail.links) ? detail.links : [];
     if (list) {
-      var esc = window.Lex.Utils.escapeHtml;
-      list.innerHTML = links.map(function (text) { return '<li>' + esc(text) + '</li>'; }).join('');
+      // A linked matter opens its page (the link names its matter code).
+      list.innerHTML = links.map(function (text, i) {
+        var href = Form.linkHref(targets[i]);
+        return '<li>' + (href ? '<a href="' + esc(href) + '" data-nav-href="' + esc(href) + '">' + esc(text) + '</a>' : esc(text)) + '</li>';
+      }).join('');
     }
     show(el('calDetailLinksRow'), links.length > 0);
+
+    var people = detail ? Form.attendeeLines(detail, state.viewerId) : [];
+    var peopleList = el('calDetailPeople');
+    if (peopleList) {
+      peopleList.innerHTML = people.map(function (p) {
+        return '<li class="cal-person"><span>' + esc(p.name) + '</span>'
+          + '<span class="cal-person-answer cal-person-answer--' + esc(p.status) + '">' + esc(p.answer) + '</span></li>';
+      }).join('');
+    }
+    show(el('calDetailPeopleRow'), people.length > 0);
+
+    var canAnswer = Form.canRespond(detail);
+    var choice = el('calRsvpChoice');
+    if (choice) choice.value = canAnswer && detail.my_response !== 'needs_action' ? detail.my_response : '';
+    show(el('calRsvp'), canAnswer);
+    // Edit only for someone the server says may change it (an invitee often may not).
+    if (detail && detail.can_edit === false) show(el('calEditBtn'), false);
+  }
+
+  // The viewer's answer to the open event's invitation.
+  function answer(response) {
+    var detail = state.openDetail;
+    var item = state.openItem;
+    if (!detail || !response || response === detail.my_response) return;
+    Calendar.rsvp(detail.calendar_event_id, response).then(function () {
+      return Calendar.getEvent(detail.calendar_event_id);
+    }).then(function (fresh) {
+      if (state.openItem === item) { state.openDetail = fresh; renderDetailExtras(item, fresh); }
+      if (window.Lex && window.Lex.Toast) {
+        window.Lex.Toast.success(response === 'declined' ? 'You are not going. It leaves your calendar.' : 'Answer sent.');
+      }
+      load();
+    }).catch(function () {
+      var choice = el('calRsvpChoice');
+      if (choice) choice.value = detail.my_response === 'needs_action' ? '' : detail.my_response;
+      if (window.Lex && window.Lex.Toast) window.Lex.Toast.error('Your answer could not be sent. Try again.');
+    });
   }
 
   function openSource() {
@@ -316,6 +383,16 @@
       openEvent(e.detail && e.detail.item);
     });
     el('calOpenSourceBtn').addEventListener('click', openSource);
+    el('calRsvpChoice').addEventListener('lex-change', function (e) {
+      answer(e.detail && e.detail.value);
+    });
+    el('calDetailLinks').addEventListener('click', function (e) {
+      var link = e.target.closest && e.target.closest('[data-nav-href]');
+      if (!link) return;
+      e.preventDefault();
+      el('calEventDrawer').open = false;
+      if (window.Lex && window.Lex.Nav) window.Lex.Nav.go(link.getAttribute('data-nav-href'));
+    });
     el('calEditBtn').addEventListener('click', function () {
       var item = state.openItem;
       el('calEventDrawer').open = false;
@@ -356,7 +433,14 @@
     state.timeZone = '';
     readParams();
     if (window.LanaCalendarEventDrawer) {
-      editor = window.LanaCalendarEventDrawer.create({ calendar: Calendar, viewerId: state.viewerId, timeZone: currentZone, onSaved: load });
+      editor = window.LanaCalendarEventDrawer.create({
+        calendar: Calendar, viewerId: state.viewerId, timeZone: currentZone, onSaved: load,
+        // The firm's work hours on one day, in a zone (Find a time).
+        workSegments: function (day, zone) {
+          var segments = WorkHours ? WorkHours.segmentsForDays(state.workHours, [day], zone) : null;
+          return segments ? segments[0] : null;
+        }
+      });
     }
     var toggle = el('calViewToggle');
     if (toggle) toggle.value = state.view;
@@ -373,6 +457,11 @@
       });
     }
     loadPeople();
+    if (state.pendingNew && editor) {
+      var start = state.pendingNew;
+      state.pendingNew = null;
+      editor.openNew({ day: state.day, links: start.matterId ? [{ target_type: 'matter', target_id: start.matterId, label: start.label }] : [] });
+    }
     // The firm's work hours (once): the work week's days and the shading.
     if (typeof Calendar.workHours === 'function') {
       Calendar.workHours().then(function (hours) {

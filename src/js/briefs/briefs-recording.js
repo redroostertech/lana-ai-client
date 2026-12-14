@@ -49,15 +49,28 @@
     };
   }
 
-  /** The three steps after Stop or Import, each "done", "active" or "waiting", with progress on the active one. */
+  /**
+   * The three steps after Stop or Import, each "done", "active", "waiting" or "stopped" (did not
+   * finish; the view's message says why), with progress on the active one.
+   */
   function progressSteps(view) {
     const phase = view.phase;
     const reading = phase === 'importing' || phase === 'saving';
+    const stopped = phase === 'done' ? view.stopped : null;
+    const finished = (step, after) => (stopped === step ? 'stopped' : stopped === 'transcribing' && step === 'writingNotes' ? 'stopped' : after);
     return [
       { title: phase === 'importing' ? 'Reading the recording' : 'Saving the recording', state: reading ? 'active' : 'done', progress: phase === 'importing' ? view.progress : null },
-      { title: 'Transcribing and telling the speakers apart', state: phase === 'transcribing' ? 'active' : (phase === 'writingNotes' || phase === 'done') ? 'done' : 'waiting', progress: phase === 'transcribing' ? view.progress : null },
-      { title: 'Writing key points, decisions, open questions and actions', state: phase === 'writingNotes' ? 'active' : phase === 'done' ? 'done' : 'waiting', progress: phase === 'writingNotes' ? view.progress : null },
+      { title: 'Transcribing and telling the speakers apart', state: phase === 'transcribing' ? 'active' : phase === 'writingNotes' ? 'done' : phase === 'done' ? finished('transcribing', 'done') : 'waiting', progress: phase === 'transcribing' ? view.progress : null },
+      { title: 'Writing key points, decisions, open questions and actions', state: phase === 'writingNotes' ? 'active' : phase === 'done' ? finished('writingNotes', 'done') : 'waiting', progress: phase === 'writingNotes' ? view.progress : null },
     ];
+  }
+
+  /** The progress page's overline: what LANA is doing, or how it ended. */
+  function progressOverline(view) {
+    if (view.phase !== 'done') return 'Writing notes';
+    if (view.stopped === 'transcribing') return 'Meeting saved';
+    if (view.stopped === 'writingNotes') return 'Transcript ready, no notes yet';
+    return 'Notes ready';
   }
 
   /** Keeps the last METER_BARS readings. */
@@ -93,7 +106,7 @@
     return notes;
   }
 
-  const api = { METER_BARS, isLive, isProcessing, panelFor, participants, missingReason, request, progressSteps, pushLevel, meterStatus, liveState, permissionNotes };
+  const api = { METER_BARS, isLive, isProcessing, panelFor, participants, missingReason, request, progressSteps, progressOverline, pushLevel, meterStatus, liveState, permissionNotes };
   global.BriefsRecording = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -135,7 +135,7 @@ function isLoaded(window) {
  * @param {object} deps.electron - { app, session, protocol, desktopCapturer, systemPreferences, shell, dialog, safeStorage, nativeTheme, BrowserWindow }
  * @param {function} deps.loadHost - () => the built host module (briefs/dist/briefs-host.cjs)
  * @param {string} deps.distDir - the folder holding the built bundles
- * @param {function} deps.engineBase - () => the local AI engine's URL while it is in use, else null
+ * @param {function} deps.engineBase - () => where model work (notes, Ask) goes: the local engine while it is in use, else the firm's server; null when neither is set
  * @param {function} deps.apiBase - () => the client's API base (the engine, which forwards to the firm's server, or the server)
  * @param {function} deps.getServer - () => the saved server (discovery), or null
  * @param {function} deps.getToken - () => the person's LANA session token, or null

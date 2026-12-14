@@ -266,7 +266,7 @@
         html += ''
           + '<div class="' + rowClasses + '" data-tool-name="' + name + '">'
           +   '<div class="tools-browser-tool-main">'
-          +     '<div class="tools-browser-tool-name">' + name
+          +     '<div class="tools-browser-tool-name">' + escHtml(t.label || t.name || '')
           +       (isSelected ? ' <span class="tools-browser-selected-badge">Added</span>' : '')
           +     '</div>'
           +     '<div class="tools-browser-tool-desc">' + desc + '</div>'

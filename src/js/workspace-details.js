@@ -1805,7 +1805,9 @@
     // Reset analytics cache so refreshed data is fetched on next visit
     _analyticsLoaded = false;
 
-    redactPage(true);
+    // A refresh after a save keeps the page as it is until the fresh data
+    // renders; blanking every tab to skeletons made the board flash after
+    // each new task (2026-12-09).
     await loadMatterDetails(matterId, { bustCache: true });
 
     if (currentMatterData) {
@@ -1814,7 +1816,6 @@
       applyMatterTabs();
       switchMatterTab(activeTab);
     }
-    redactPage(false);
   }
 
   // =========================================================================
@@ -2215,6 +2216,7 @@
           '<div id="dockPanelDetails"></div>' +
         '</div>' +
         '<div class="wsum-col">' +
+          '<div id="wsumEventsSlot"></div>' +
           buildInformationCardHtml(matter) +
           '<div id="wsumEngagementSlot"></div>' +
           activityCardHtml +
@@ -2237,6 +2239,13 @@
       } });
     }
     placeEngagementSection(matter);
+    // Scheduled: the calendar events linked to this matter (js/matter-events.js).
+    if (window.LanaMatterEvents) {
+      window.LanaMatterEvents.mount(document.getElementById('wsumEventsSlot'), matter, {
+        zone: window.Lex && window.Lex.Utils && typeof window.Lex.Utils.getOrganizationTimezone === 'function'
+          ? window.Lex.Utils.getOrganizationTimezone() : undefined
+      });
+    }
 
     // Fill the Details/Context placeholders so their cards (Shared With,
     // Custom Fields, Linked Matters, Connected Data) flow into the columns.
@@ -5445,7 +5454,7 @@
         '<div class="flex items-center justify-between mb-4">' +
           '<div>' +
             '<h3 class="text-lg font-semibold text-gray-900">Board</h3>' +
-            '<p class="text-sm text-gray-500">' + lanaCount + ' LANA tasks, ' + externalCount + ' external tasks</p>' +
+            '<p class="text-sm text-gray-500">' + lanaCount + ' LANA task' + (lanaCount === 1 ? '' : 's') + ', ' + externalCount + ' external task' + (externalCount === 1 ? '' : 's') + '</p>' +
           '</div>' +
           '<div class="flex flex-wrap gap-2">' +
             '<button' + window.LanaDomActions.on('click', 'openCreateTaskModal', [String(matterId)]) + ' class="px-4 py-2 lex-bg-accent text-white rounded-lg hover:lex-bg-accent transition-colors text-sm font-medium flex items-center gap-2">' +

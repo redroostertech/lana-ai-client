@@ -29,6 +29,8 @@ export const AUDIT_EVENTS = {
   meetingRecorded: "meeting.recorded",
   /** LANA wrote the notes for a meeting recorded here: `{key_points, intents}`. Subject the meeting id. */
   meetingNotesWritten: "meeting.notes_written",
+  /** A meeting recorded on this computer and never sent was deleted for good: `{audio_parts}`. Subject the meeting id. */
+  meetingDeleted: "meeting.deleted",
   meetingQueued: "meeting.queued",
   recordUpdateSent: "record.update_sent",
   recordConflictResolved: "record.conflict_resolved",

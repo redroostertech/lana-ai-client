@@ -337,3 +337,20 @@ describe('Create Task modal', () => {
     expect(modal).not.toContain('taskSuggestionsPanel');
   });
 });
+
+describe('task drawer description (2026-12-07 demo finding #14)', () => {
+  test('hides the Briefs action marker line and keeps the rest', async () => {
+    const { drawer, html } = loadDrawer(apiStub());
+    drawer.open(boardTask({ description: 'The firm will prepare and record a new deed.\n\nLana:int_01M98FNX7WDSTSKE5MECKGS43R' }));
+    await flush();
+    expect(html()).toContain('The firm will prepare and record a new deed.');
+    expect(html()).not.toContain('Lana:int_');
+  });
+
+  test('a description that is only the marker reads as no description', async () => {
+    const { drawer, html } = loadDrawer(apiStub());
+    drawer.open(boardTask({ description: 'Lana:int_01M98FNX7WDSTSKE5MECKGS43R' }));
+    await flush();
+    expect(html()).toContain('No description added.');
+  });
+});

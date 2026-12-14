@@ -1,6 +1,7 @@
 import { speakerDisplayName, type Speaker, type TranscriptSegment } from "../intent/meetingParts.js";
 import { splitLines } from "../runtime/answerFormat.js";
 import type { ModelOutputValidation } from "../runtime/kernel.js";
+import { copiesTranscript } from "./labelNames.js";
 import { lineScores, verifiedLines } from "./lineMatcher.js";
 import { spansFor, type DraftPoint } from "./summaryReducer.js";
 import { textSimilarity } from "./textNormalizer.js";
@@ -138,6 +139,15 @@ export function planQuestionCheck(drafts: readonly DraftPoint[], transcript: rea
 }
 
 /**
+ * The answer as a key point: a leading reply word ("Yes, the clients ...") is dropped and the
+ * sentence starts with a capital (2026-12-07 demo finding #16). "No" stays: it carries meaning.
+ */
+export function statedAnswer(answer: string): string {
+  const stated = answer.trim().replace(/^(?:yes|yeah|yep|correct|right)\b[,.!:;]?\s+/iu, "");
+  return stated.charAt(0).toUpperCase() + stated.slice(1);
+}
+
+/**
  * Swift `OpenQuestionCheck.apply`: each answered question becomes a key point stating the
  * answer, cited to the lines that gave it (only lines that exist and come after the question).
  */
@@ -147,7 +157,7 @@ export function applyQuestionCheck(resolutions: readonly QuestionResolution[], p
   for (const resolution of resolutions) {
     const group = plan.drafts[resolution.question];
     if (group === undefined) continue;
-    const answer = resolution.answer.trim();
+    const answer = statedAnswer(resolution.answer);
     if (answer === "" || replaced.has(group[0]!)) continue;
     const segments = plan.request.lines.segments;
     const lines = verifiedLines(answer, resolution.lines, segments);
@@ -157,6 +167,11 @@ export function applyQuestionCheck(resolutions: readonly QuestionResolution[], p
       return segment === undefined || segment.start < after ? [] : [segment];
     });
     if (cited.length === 0) continue;
+    // An answer that is only the reply pasted in closes the question without becoming a key point (demo finding #15).
+    if (copiesTranscript(answer, cited.map((segment) => segment.text))) {
+      for (const index of group) removed.add(index);
+      continue;
+    }
     const asked = drafts[group[0]!]!;
     // The answer keeps the question's transcript part, so the key point cap still takes points from every part.
     replaced.set(group[0]!, { kind: "summary", text: answer, sources: spansFor(cited), precision: "exact", ...(asked.chunk === undefined ? {} : { chunk: asked.chunk }) });

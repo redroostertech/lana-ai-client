@@ -8,8 +8,8 @@ import type { SourceSpan } from "../intent/keyPoint.js";
 import { INTENT_LIMITS } from "../intent/validator.js";
 import { graphemes } from "../text/graphemes.js";
 import { resolveDueText } from "./dueDates.js";
-import { checkDueYear, checkYears } from "./yearCheck.js";
-import { namesForLabels } from "./labelNames.js";
+import { checkBody, checkYears } from "./yearCheck.js";
+import { copiesTranscript, namesForLabels, ownerHint, taskTitle } from "./labelNames.js";
 import { groundQuotes } from "./evidenceGrounder.js";
 import { verifiedLines } from "./lineMatcher.js";
 import { quoteOf, type ChunkExtraction, type ChunkPhrasing, type ChunkRequest, type ExtractedPoint, type QuotedCandidate } from "./notesFormat.js";
@@ -152,7 +152,11 @@ export class MeetingSummarizer {
         }
         const draft = attributePoint(point, chunk);
         // Years the cited lines never said (Amendment 8): fixed after a date, else the point is dropped.
-        const citedText = chunk.segments.filter((segment) => draft.sources.some((span) => segment.end > span.start && segment.start < span.end)).map((segment) => segment.text).join(" ");
+        const cited = chunk.segments.filter((segment) => draft.sources.some((span) => segment.end > span.start && segment.start < span.end));
+        const citedText = cited.map((segment) => segment.text).join(" ");
+        // A point that only repeats what was said is a quote, not a note (2026-12-07 demo finding #15).
+        // (Summaries only: an open question or a decision may rightly repeat the words.)
+        if (draft.kind === "summary" && copiesTranscript(draft.text, cited.map((segment) => segment.text))) continue;
         const text = checkYears(draft.text, citedText, start);
         if (text !== undefined) points.push({ ...draft, text: namesForLabels(text, options.speakers), chunk: chunk.index });
       }
@@ -166,9 +170,11 @@ export class MeetingSummarizer {
         }
         // Speaker labels become names in what LANA writes, owner included (Amendment 9).
         const named = (value: string | undefined) => (value === undefined ? undefined : namesForLabels(value, options.speakers));
+        const checked = checkBody(finished.body, finished.dueDate, quotes, start);
+        const { dueDate: _unchecked, ...rest } = finished;
         const candidate = {
-          ...finished, title: namesForLabels(title, options.speakers), body: named(finished.body) ?? finished.body, assigneeHint: named(finished.assigneeHint),
-          ...(finished.dueDate === undefined ? {} : { dueDate: checkDueYear(finished.dueDate, quotes, start) }),
+          ...rest, title: namesForLabels(taskTitle(title, options.speakers), options.speakers), body: named(checked.body) ?? checked.body, assigneeHint: named(ownerHint(finished.assigneeHint)),
+          ...(checked.dueDate === undefined ? {} : { dueDate: checked.dueDate }),
         };
         const grounding = groundQuotes(candidate.evidence, chunk.segments, options.speakers);
         const result = assembleIntent(candidate, grounding, options.meetingID, options.now, options.intentID?.() ?? makeLanaId("intent", options.now));

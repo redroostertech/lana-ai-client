@@ -1,0 +1,134 @@
+/* An agent's work read in plain words (js/shared/artifact-reading.js).
+   Used on the Approvals detail page and the agents app run page. Lex tokens only. */
+
+.artifact-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.artifact-reading__flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.artifact-reading__flag p {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+}
+
+.artifact-reading__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.75rem 1rem;
+  margin: 0;
+}
+
+.artifact-reading__fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.artifact-reading__fact dt {
+  color: var(--lex-text-tertiary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+  font-weight: var(--lex-weight-medium, 500);
+}
+
+.artifact-reading__fact dd {
+  margin: 0;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+  font-weight: var(--lex-weight-medium, 500);
+  overflow-wrap: anywhere;
+}
+
+.artifact-reading__block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.artifact-reading__label {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+  font-weight: var(--lex-weight-semibold, 600);
+}
+
+.artifact-reading__text {
+  margin: 0;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.artifact-reading__quote {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--lex-border-strong);
+  border-radius: 0 var(--lex-radius-sm, 4px) var(--lex-radius-sm, 4px) 0;
+  background: var(--lex-bg-secondary);
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.artifact-reading__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.artifact-reading__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-radius-md, 0.375rem);
+  background: var(--lex-bg-primary);
+  min-width: 0;
+}
+
+.artifact-reading__item-title {
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+  font-weight: var(--lex-weight-semibold, 600);
+}
+
+.artifact-reading__item-text,
+.artifact-reading__item-detail {
+  margin: 0;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.artifact-reading__item-detail {
+  color: var(--lex-text-secondary);
+}
+
+.artifact-reading__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+  color: var(--lex-text-tertiary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+}

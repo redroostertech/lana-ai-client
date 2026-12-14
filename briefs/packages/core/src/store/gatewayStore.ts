@@ -88,6 +88,14 @@ export class GatewayStore implements TrustStore, BundleSink, RecordSync, Pairing
     this.shared.onPhoneRemovedKeyPoints = (id, points) => this.findMore.learnRemoved(id, points);
   }
 
+  /** Deletes a meeting recorded here and never sent (see `LocalMeetingRepository.delete`). */
+  deleteLocalMeeting(id: LanaId): "deleted" | "sent" {
+    return this.local.delete(id, (meetingID) => {
+      this.findMore.forget(meetingID);
+      this.clipDrafts.forgetMeeting(meetingID);
+    });
+  }
+
   /**
    * Seals bytes with the store's data key (AAD `lana.gateway|<context>`), for state that
    * lives next to the store, such as a recording in progress.

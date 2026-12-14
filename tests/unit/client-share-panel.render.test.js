@@ -161,7 +161,7 @@ describe('delivery and email setup', () => {
 
   test('the default "Set up email" target is Settings, Plugins & Connections', () => {
     const src = read('components/client-share.js');
-    expect(src).toContain("global.location.href = 'settings-v2.html#plugins';");
+    expect(src).toContain("global.location.href = 'settings-v2.html#connectors';");
   });
 
   test('after sending: the setup note beside the links to copy, and the send is not blocked', async () => {

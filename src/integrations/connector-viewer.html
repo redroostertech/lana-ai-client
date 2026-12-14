@@ -475,6 +475,9 @@
       connectorType: urlParams.get('connectorType') || '',
       connectorId: urlParams.get('connectorId') || '',
       connectorScope: normalizeConnectorScope(urlParams.get('connectorScope') || ''),
+      // The firm's shared account of a personal connector, opened from its
+      // own "Firm account (shared)" action on Data Connectors.
+      firmAccount: urlParams.get('account') === 'firm_shared',
       connectorName: urlParams.get('name') || 'Connector',
       uiEntryPoint: urlParams.get('ui') || '',
       catalog: null,
@@ -860,6 +863,7 @@
     }
 
     function connectorScopeLabel() {
+      if (state.firmAccount) return 'Firm account (shared)';
       return state.connectorScope === 'user' ? 'Personal' : 'Firm';
     }
 
@@ -6662,6 +6666,8 @@
           state.oauthRedirectUri = result.redirect_uri;
         }
         state.pendingAuthorizationUrl = result.authorization_url;
+        // Only the callback for this link is this page's to exchange.
+        state.oauthExpectedState = window.ConnectorOAuth.stateFromAuthorizationUrl(result.authorization_url);
         updatePendingAuthorizationUrlDisplay(result.authorization_url);
         return result.authorization_url;
       } catch (error) {
@@ -6735,6 +6741,12 @@
       electronAPI.onOAuthCallback(async (data) => {
         if (!data || (!data.code && !data.error)) return;
         if (!isOAuthConnector()) return;
+        // Every viewer opened this session listens on the parent window, and
+        // a closed one keeps listening: answer only the callback for the
+        // sign in this page started (2026-12-11, one Google callback was
+        // exchanged as Calendar, Docs, Drive and Sheets).
+        if (!window.ConnectorOAuth.callbackMatchesState(data, state.oauthExpectedState)) return;
+        state.oauthExpectedState = null;
 
         if (data.error) {
           showPageAlert(data.error_description || data.error, 'error');
@@ -6764,6 +6776,8 @@
           state.pendingAuthorizationUrl = null;
           state.pendingAuthorizationUrlError = null;
           await refreshBaseData(false);
+          loadHealthNotice();
+          notifyConnectionsChanged();
           showPageAlert(`${state.connectorName} authorization completed.`, 'success');
         } catch (error) {
           console.error('[Connector Viewer] OAuth callback exchange failed', error);
@@ -7679,7 +7693,18 @@
       }
     });
 
+    // Data Connectors hosts this page in a frame: after a sign-in it reloads
+    // its list and status instead of waiting for a manual refresh.
+    function notifyConnectionsChanged() {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'lex-connections-changed', sourceId: state.sourceId || '' }, '*');
+      }
+    }
+
+    // Back from the browser sign-in or another app: the health notice is
+    // read again (no polling).
     window.addEventListener('focus', async () => {
+      loadHealthNotice();
       if (!state.sourceId || !isOAuthConnector() || isOAuthAuthorized()) return;
       try {
         await refreshBaseData(false, { preserveDraft: true });

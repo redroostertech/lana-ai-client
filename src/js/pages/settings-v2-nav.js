@@ -40,7 +40,7 @@
     { id: 'screen-diction', icon: 'mic' },
     { id: 'apps',           icon: 'layout-grid' },
     { id: 'phone',          icon: 'smartphone' },
-    { id: 'plugins',        icon: 'plug' },
+    { id: 'connectors',     icon: 'plug' },
     { id: 'billing',        icon: 'sparkles' },
     { id: 'mappings',       icon: 'shuffle' },
     { id: 'usage',          icon: 'bar-chart-2' },

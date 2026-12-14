@@ -709,33 +709,25 @@
   display: none !important;
 }
 
-/* A Document Reviewer flag: suggested wording for the attorney, not an edit. */
-.agent-run-redline-flag {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.agent-run-redline-flag p,
-.agent-run-redline-flag-rationale {
+/* Plain-text deliverable fields (what_changed from the server). */
+.agent-run-artifact-fields {
+  display: grid;
+  gap: 4px 0;
   margin: 0;
-  color: var(--lex-text-secondary);
-  font-size: var(--lex-body-xs-size, 0.75rem);
 }
 
-.agent-run-redline-flag-text {
-  margin-top: 8px;
+.agent-run-artifact-fields dt {
+  margin-top: 10px;
+  color: var(--lex-text-tertiary, #747a75);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-.agent-run-redline-flag-text span {
-  color: var(--lex-text-tertiary);
-  font-size: var(--lex-body-xs-size, 0.75rem);
-  font-weight: var(--lex-weight-semibold, 600);
-}
-
-.agent-run-redline-flag-text p {
-  margin: 2px 0 0;
+.agent-run-artifact-fields dd {
+  margin: 0;
+  color: var(--lex-text-primary, #171b18);
+  line-height: 1.5;
   white-space: pre-line;
-  overflow-wrap: anywhere;
 }

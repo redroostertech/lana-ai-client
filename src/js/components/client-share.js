@@ -74,12 +74,12 @@
   }
 
   // Where "Set up email" goes. Mail is sent first from the person's own
-  // connected account, which everyone connects in Settings, Plugins &
-  // Connections (a standalone page; its section comes from the hash and it
+  // connected account, which everyone connects in Settings, Connectors
+  // (a standalone page; its section comes from the hash and it
   // has no way to preselect a connector). Admins also get the firm's Data
   // Connectors page. Replaceable in tests.
   var nav = {
-    personal: function () { global.location.href = 'settings-v2.html#plugins'; },
+    personal: function () { global.location.href = 'settings-v2.html#connectors'; },
     firm: function (connector) {
       if (global.Lex && global.Lex.Nav && typeof global.Lex.Nav.go === 'function') {
         global.Lex.Nav.go('data-connectors.html', connector ? { params: { connector: connector } } : {});

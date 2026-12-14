@@ -1,0 +1,282 @@
+/* Settings V2 > Connectors (src/js/pages/settings-connectors.js): the
+   person's own connectors, and the details/data drawer. Tokens only, so light
+   and dark follow lex-tokens.css. */
+
+.sv2-connectors {
+  margin-bottom: 0.5rem;
+}
+
+.sv2-connectors-status {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+}
+
+.sv2-connectors-status:empty {
+  display: none;
+}
+
+/* ── List ───────────────────────────────────────────────────────────── */
+
+.sv2-conn-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sv2-conn-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.sv2-conn-row:first-child {
+  border-top: 0;
+}
+
+.sv2-conn-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sv2-conn-open:focus-visible {
+  outline: 2px solid var(--lex-border-accent);
+  outline-offset: 2px;
+  border-radius: var(--lex-radius-md);
+}
+
+.sv2-conn-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-surface-subtle, var(--lex-bg-secondary));
+  color: var(--lex-text-secondary);
+  font-weight: 600;
+}
+
+.sv2-conn-avatar--lg {
+  width: 44px;
+  height: 44px;
+  font-size: 1.125rem;
+}
+
+.sv2-conn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sv2-conn-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sv2-conn-name {
+  color: var(--lex-text-primary);
+  font-weight: 500;
+}
+
+.sv2-conn-desc,
+.sv2-conn-meta {
+  overflow: hidden;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+  line-height: var(--lex-body-sm-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv2-conn-meta {
+  color: var(--lex-text-tertiary, var(--lex-text-secondary));
+}
+
+/* One button column, the same width on every row, centred vertically. */
+.sv2-conn-action {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 96px;
+}
+
+/* ── Drawer ─────────────────────────────────────────────────────────── */
+
+.sv2-conn-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sv2-conn-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sv2-conn-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sv2-conn-drawer-desc {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+  line-height: var(--lex-body-sm-height);
+}
+
+.sv2-conn-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.sv2-conn-h {
+  margin: 0;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size);
+  font-weight: 600;
+}
+
+.sv2-conn-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.sv2-conn-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.sv2-conn-sync-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+}
+
+.sv2-conn-scopes,
+.sv2-conn-can {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size);
+  line-height: var(--lex-body-sm-height);
+}
+
+.sv2-conn-approval {
+  color: var(--lex-text-secondary);
+  font-size: 0.75rem;
+}
+
+.sv2-conn-note p {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+  line-height: var(--lex-body-sm-height);
+}
+
+.sv2-conn-note strong {
+  color: var(--lex-text-primary);
+  font-weight: 600;
+}
+
+.sv2-conn-drawer-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0 4px;
+  border-top: 1px solid var(--lex-border-subtle);
+  background: var(--lex-surface, var(--lex-bg-primary));
+}
+
+.sv2-conn-drawer-actions--end {
+  justify-content: flex-end;
+}
+
+/* ── Drawer: data view ──────────────────────────────────────────────── */
+
+.sv2-conn-data > lex-btn[data-action="back"] {
+  align-self: flex-start;
+}
+
+.sv2-conn-data-filters {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) 1fr;
+  gap: 8px;
+}
+
+.sv2-conn-data-count {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+}
+
+.sv2-conn-records {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sv2-conn-record {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 0;
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.sv2-conn-record:first-child {
+  border-top: 0;
+}
+
+.sv2-conn-record-title {
+  overflow: hidden;
+  color: var(--lex-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sv2-conn-record-meta {
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+}
+
+.sv2-conn-loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}

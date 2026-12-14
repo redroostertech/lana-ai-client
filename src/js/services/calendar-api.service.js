@@ -82,6 +82,26 @@
       },
       removeLink: function (id, link) {
         return Promise.resolve(api().delete(EVENTS + '/' + encodeURIComponent(id) + '/links', link)).then(unwrap);
+      },
+      // The viewer's own answer to an invitation: accepted, tentative or declined.
+      rsvp: function (id, response) {
+        return Promise.resolve(api().post(EVENTS + '/' + encodeURIComponent(id) + '/rsvp', { response: response })).then(unwrap);
+      },
+      // Gaps when every named member is free; from and to are ISO instants.
+      freeTime: function (input) {
+        var opts = input || {};
+        var params = 'from=' + encodeURIComponent(opts.from) + '&to=' + encodeURIComponent(opts.to);
+        var ids = (opts.userIds || []).filter(Boolean);
+        if (ids.length) params += '&user_ids=' + encodeURIComponent(ids.join(','));
+        if (opts.minMinutes) params += '&min_minutes=' + encodeURIComponent(opts.minMinutes);
+        return Promise.resolve(api().get(EVENTS + '/free-time?' + params)).then(unwrap);
+      },
+      // A matter's events (linked to it), soonest first.
+      matterEvents: function (matterId, input) {
+        var opts = input || {};
+        var params = 'sortBy=start_time&sortOrder=asc&limit=' + encodeURIComponent(opts.limit || 20);
+        if (opts.from) params += '&start_date_gte=' + encodeURIComponent(opts.from);
+        return Promise.resolve(api().get(EVENTS + '/matter/' + encodeURIComponent(matterId) + '?' + params)).then(unwrap);
       }
     };
   }

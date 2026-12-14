@@ -16,6 +16,21 @@
   'use strict';
 
   var DEFAULT_PRESET = 'last7days';
+  // The preset names LanaTime.reportPresetDays knows; a dashboard layout may
+  // name one as the dates it opens on (layout.default_period).
+  var PRESETS = ['today', 'allTime', 'last24hours', 'yesterday', 'todayAndYesterday', 'thisWeek', 'lastWeek',
+    'last7days', 'last30days', 'thisMonth', 'lastMonth', 'thisQuarter', 'thisYear', 'lastYear'];
+
+  /**
+   * The preset a dashboard opens on: its layout's default_period when that
+   * is a known preset, else the page default.
+   * @param {Object|null} layout - the saved dashboard's layout
+   * @returns {string}
+   */
+  function openingPreset(layout) {
+    var declared = layout && typeof layout === 'object' ? layout.default_period : null;
+    return PRESETS.indexOf(declared) !== -1 ? declared : DEFAULT_PRESET;
+  }
   // All time starts here (LanaTime.ALL_TIME_START): such a range asks for
   // no comparison.
   var ALL_TIME_START = '2000-01-01';
@@ -106,6 +121,7 @@
 
   return {
     DEFAULT_PRESET: DEFAULT_PRESET,
+    openingPreset: openingPreset,
     isAllTime: isAllTime,
     matchPreset: matchPreset,
     isPlainDay: isPlainDay,

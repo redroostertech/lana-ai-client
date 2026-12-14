@@ -39,10 +39,13 @@
   var DEFAULT_PERMISSIONS = { comment: true, suggest: false, sign: true };
 
   // tone: the colour family a status shows in (CSS class suffix).
+  // hint: what the panel says the firm does next, when Chef sent no attention.
   var SHARE_STATUS = {
     sent: { label: 'Sent', tone: 'waiting' },
     in_review: { label: 'Being reviewed', tone: 'waiting' },
     changes_returned: { label: 'Changes sent back', tone: 'attention' },
+    new_version_to_send: { label: 'New version to send', tone: 'attention',
+      hint: 'You released a new version with the client\'s changes. Use Send next round so they see it before anyone signs.' },
     awaiting_signature: { label: 'Waiting for signature', tone: 'waiting' },
     partially_signed: { label: 'Partly signed', tone: 'waiting' },
     completed: { label: 'Signed by everyone', tone: 'done' },
@@ -586,7 +589,7 @@
       }),
       signedDocumentId: signedId,
       completed: s.status === 'completed',
-      attention: attentionText(s),
+      attention: attentionText(s) || (SHARE_STATUS[s.status] && SHARE_STATUS[s.status].hint) || '',
       signGate: signGateOf(s),
       canReplaceLink: summary.open,
       canReply: summary.open,

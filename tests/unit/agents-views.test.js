@@ -60,6 +60,14 @@ describe('agent-create view: pure helpers', () => {
     testApi = ctx.window.LanaAgentsApp.Views.create.__test;
   });
 
+  test('workspace labels name the client once', () => {
+    const labels = testApi.workspaceOptions([
+      { id: 'm1', name: 'Estate planning intake: Jordan Ellis', client_name: 'Jordan Ellis' },
+      { id: 'm2', name: 'Reyes Estate Plan', client_name: 'Morgan Reyes' }
+    ]).map((o) => o.label);
+    expect(labels).toEqual(['Estate planning intake: Jordan Ellis', 'Reyes Estate Plan · Morgan Reyes']);
+  });
+
   test('exposes the test surface', () => {
     expect(testApi).toBeTruthy();
     expect(typeof testApi.buildCreateBody).toBe('function');
@@ -387,6 +395,17 @@ describe('agent-detail view: editing and teaching helpers', () => {
     testApi = ctx.window.LanaAgentsApp.Views.agentDetail.__test;
   });
 
+  test('a start refused because the agent is already working on the workspace opens that run (control: other failures keep their message)', () => {
+    const active = testApi.runStartFailure(Object.assign(new Error('x'), {
+      status: 409, data: { error: { code: 'ACTIVE_RUN_EXISTS', message: 'This agent is already running on this matter.', active_run_id: 'run-7' }, active_run_id: 'run-7' }
+    }));
+    expect(active.activeRunId).toBe('run-7');
+    expect(active.message).toMatch(/already working on this workspace/);
+    expect(testApi.runStartFailure({ status: 409, data: {} })).toEqual({ activeRunId: null, message: 'Unable to start run' });
+    expect(testApi.runStartFailure({ status: 403 }).message).toBe('You do not have permission to run this agent.');
+    expect(testApi.runStartFailure(new Error('network')).message).toBe('Unable to start run');
+  });
+
   test('humanizes technical tool ids for non-technical users', () => {
     expect(testApi.humanizeToolName('search_documents')).toBe('Search documents');
     expect(testApi.humanizeToolName('lana-clone-matter')).toBe('Clone matter');
@@ -456,11 +475,13 @@ describe('activity-detail view: a Document Reviewer redline', () => {
   beforeAll(() => {
     const ctx = createContext();
     ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: String } };
-    ['src/js/shared/redline-flag.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
     testApi = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
   });
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
   const redline = (action) => ({ kind: 'redline', status: 'proposed',
-    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record' } });
+    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record',
+      citations: [{ section: 'Grantors', document_id: DEED }] } });
 
   test('a flag reads "Flag for the attorney" with its suggested wording, never as proposed language', () => {
     const html = testApi.renderTypedArtifactPayload(redline('flag'));
@@ -470,10 +491,52 @@ describe('activity-detail view: a Document Reviewer redline', () => {
     expect(html).not.toContain('Proposed language');
   });
 
-  test('an edit still reads as proposed language (control arm)', () => {
+  test('an edit reads as the change to make (control arm)', () => {
     const html = testApi.renderTypedArtifactPayload(redline('edit'));
-    expect(html).toContain('Proposed language');
+    expect(html).toContain('What to change it to');
     expect(html).not.toContain('Flag for the attorney');
+  });
+
+  test('a run deliverable shows no artifact id outside the collapsed raw JSON; its footer says when it was made', () => {
+    const ART_ID = 'aa0d03f9-8e7a-4435-9150-74f7c268aeb3';
+    const panel = { innerHTML: '' };
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: () => 'Yesterday', formatDateTime: () => 'Tue, Dec 8, 2026 7:06 AM EST' } };
+    ctx.document.getElementById = (id) => (id === 'atdDeliverables' ? panel : null);
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    const api = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    const art = Object.assign({ id: ART_ID, title: 'Redline', created_at: '2026-12-08T12:06:47Z' }, redline('flag'));
+    api.renderDeliverables({}, { artifacts: [art], document_names: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+    const outsideRaw = panel.innerHTML.split('<details').map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</details>')))).join('');
+    expect(panel.innerHTML).toContain(DEED); // the raw JSON keeps the ids
+    expect(outsideRaw).not.toContain(ART_ID);
+    expect(outsideRaw).not.toContain(DEED);
+    expect(outsideRaw).toContain('Made Tue, Dec 8, 2026 7:06 AM EST');
+    expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
+  });
+
+  test('a deliverable that arrives on the live stream cites its file by the name the stream sent', () => {
+    const panel = { innerHTML: '' };
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: () => 'Yesterday', formatDateTime: () => 'Tue, Dec 8, 2026 7:06 AM EST' } };
+    ctx.document.getElementById = (id) => (id === 'atdDeliverables' ? panel : null);
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    const api = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    const state = { task: { artifacts: [], document_names: {} } };
+    api.mergeDocumentNames(state, { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+    api.syncArtifactFromEvent(state, { id: 'evt-1', event_type: 'artifact', created_at: '2026-12-08T12:06:47Z',
+      content: { artifact_id: 'art-live', artifact_type: 'redline', title: 'Redline', content_raw_json: redline('flag').payload } });
+    const outsideRaw = panel.innerHTML.split('<details').map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</details>')))).join('');
+    expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
+    expect(outsideRaw).not.toContain(DEED);
+  });
+
+  test('cited documents are named from the run document_names, and the id is never shown', () => {
+    const named = testApi.renderTypedArtifactPayload(redline('flag'), { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+    expect(named).toContain('Ellis-Warranty-Deed-2018.pdf');
+    const unnamed = testApi.renderTypedArtifactPayload(redline('flag'));
+    expect(unnamed).toContain('A document in this workspace');
+    expect(unnamed).not.toContain(DEED);
   });
 });
 
@@ -571,6 +634,17 @@ describe('activity-detail view: verification and deliverable helpers', () => {
     expect(verification.checks.map((check) => check.state)).toEqual(['pass', 'pass', 'pass', 'pending']);
   });
 
+  test('after approval, before saving, the run says one step is left (never "In progress")', () => {
+    for (const status of ['awaiting_approval', 'approved']) {
+      const verification = testApi.buildVerificationState({
+        execution_status: status,
+        artifacts: [{ id: 'a1', status: 'approved', apply_target_type: 'document.generated' }],
+        events: []
+      });
+      expect(verification.overall).toBe('Approved, one step left');
+    }
+  });
+
   test('does not claim automatic validation passed when the runtime omitted evidence', () => {
     const verification = testApi.buildVerificationState({
       execution_status: 'completed',
@@ -578,7 +652,7 @@ describe('activity-detail view: verification and deliverable helpers', () => {
       events: []
     });
     expect(verification.checks[2].state).toBe('unreported');
-    expect(verification.checks[2].detail).toContain('not been reported');
+    expect(verification.checks[2].detail).toBe('No checks were reported.');
   });
 
   test('surfaces invalid artifact evidence as an outcome needing attention', () => {

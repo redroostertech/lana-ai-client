@@ -18,7 +18,7 @@ function boot() {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/src/dashboard.html', runScripts: 'outside-only', pretendToBeVisual: true });
   const { window } = dom;
   for (const rel of ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/lex/chat/lex-chat.format.js', 'js/lex/chat/lex-chat.message.js',
-    'js/lex/chat/lex-chat.conversations-api.js', 'js/lex/components/chat/lex-lana-side-panel.data.js',
+    'js/lex/chat/lex-chat.conversations-api.js', 'js/shared/approval-detail-view.js', 'js/lex/components/chat/lex-lana-side-panel.data.js',
     'js/lex/components/chat/lex-lana-side-panel.js']) {
     window.eval(read(rel));
   }
@@ -133,7 +133,8 @@ test('decided elsewhere first: the stored outcome is shown, not an error', async
 
 test('approvalOutcome words what the server recorded', () => {
   const D = boot().Lex.Chat.SidePanelData;
-  expect(D.approvalOutcome(decided('approved').approval).text).toBe('Approved. LANA is making the change.');
+  expect(D.approvalOutcome(decided('approved').approval).text).toBe('Approved.');
+  expect(D.approvalOutcome(decided('approved', { status: 'running' }).approval).text).toBe('Approved. LANA is making the change.');
   expect(D.approvalOutcome(decided('approved', { status: 'failed', error: { message: 'The matter is closed.' } }).approval))
     .toMatchObject({ ok: false, text: 'Approved, but the change did not go through. The matter is closed.' });
   expect(D.approvalOutcome(decided('expired').approval).text).toBe('This approval expired. Nothing was changed.');

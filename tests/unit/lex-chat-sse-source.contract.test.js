@@ -144,6 +144,23 @@ describe('SSEChatSource contract', () => {
     expect(citations[0].document_id).toBe('doc-original');
   });
 
+  // chat-workspace 13.1 (2026-12-13): the server sends one source row per
+  // document beside the per-statement citations, live and on the saved turn.
+  test('live and history adapters carry the server source list beside the citations', async () => {
+    const citations = [{ document_id: 'doc-1', filename: 'A.pdf', chunk_index: 0 }, { document_id: 'doc-1', filename: 'A.pdf', chunk_index: 1 }];
+    const sources = [{ source_type: 'document', document_id: 'doc-1', filename: 'A.pdf', citation_index: 0, citation_indexes: [0, 1] }];
+    const api = canonicalApi({ get: jest.fn().mockResolvedValue({
+      messages: [{ id: 'answer-1', role: 'assistant', content: 'Answer.', metadata: { citations, sources } }],
+      pagination: { hasMore: false }
+    }) });
+    const { Source } = loadSource(jest.fn(), { api });
+    const source = new Source({ api });
+    await source.connect('thread-1');
+    expect(source._mapEvent('citations', { citations, sources })).toEqual({ type: 'citations', citations, sources });
+    const history = await source.loadHistory(1, 20);
+    expect(history.messages[0].sources).toEqual(sources);
+  });
+
   test('maps the side panel frames: paired tool calls, entity changes and the whole context snapshot', () => {
     const { Source } = loadSource(jest.fn(), { api: canonicalApi() });
     const source = new Source();

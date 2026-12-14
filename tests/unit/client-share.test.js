@@ -13,6 +13,7 @@ describe('status words', () => {
     ['sent', 'Sent', 'waiting'],
     ['in_review', 'Being reviewed', 'waiting'],
     ['changes_returned', 'Changes sent back', 'attention'],
+    ['new_version_to_send', 'New version to send', 'attention'],
     ['awaiting_signature', 'Waiting for signature', 'waiting'],
     ['partially_signed', 'Partly signed', 'waiting'],
     ['completed', 'Signed by everyone', 'done'],
@@ -340,6 +341,13 @@ describe('production review: signing allowed, signing code, attention', () => {
   ])('attention %#', (share, expected) => {
     expect(S.attentionText(share)).toBe(expected);
     expect(S.shareViewModel(Object.assign({ id: 's', status: 'partially_signed' }, share)).attention).toBe(expected);
+  });
+
+  test('a released new version steers the firm to Send next round; Chef\'s own attention still wins', () => {
+    expect(S.shareViewModel({ id: 's', status: 'new_version_to_send' }).attention)
+      .toBe('You released a new version with the client\'s changes. Use Send next round so they see it before anyone signs.');
+    expect(S.shareViewModel({ id: 's', status: 'new_version_to_send', attention: 'Something else.' }).attention).toBe('Something else.');
+    expect(S.shareViewModel({ id: 's', status: 'awaiting_signature' }).attention).toBe('');
   });
 
   test('the type refusal (409) shows word for word', () => {

@@ -330,6 +330,9 @@ function withFilePolicy(response, filePath) {
   const headers = new Headers(response.headers);
   headers.set('content-security-policy', filePolicyFor(filePath));
   headers.set('x-content-type-options', 'nosniff');
+  // Never cached, like pages: a page and its scripts and styles must come from
+  // the same release, or an update runs new HTML with old cached JS.
+  headers.set('cache-control', 'no-store');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 

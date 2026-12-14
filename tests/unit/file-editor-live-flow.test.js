@@ -504,7 +504,7 @@ describe('File Editor live document boundary', () => {
     expect(editor).toContain("var packetActions = packet");
     expect(editor).toContain('data-action="new-signature-packet">Prepare another packet');
     expect(editor).toContain("var permissions = collaborator.permission");
-    expect(editor).toContain("was granted ' + permission + ' access");
+    expect(editor).toContain("' can now edit.' : ' can now view.'");
     expect(editor).toContain('var releasedComments = []');
     expect(editor).toContain('group && group.review_metadata');
     expect(editor).toContain('read_only: true');

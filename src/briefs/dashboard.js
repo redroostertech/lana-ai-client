@@ -83,7 +83,7 @@
     els.metricWaiting.setAttribute('value', String(stats.waiting));
     els.metricWaiting.setAttribute('status', stats.waiting > 0 ? 'yellow' : 'gray');
     els.metricOpen.setAttribute('value', String(stats.openItems));
-    renderAttention(H.attention(actions));
+    renderAttention(H.attention(actions, undefined, meetings));
     renderRecent(H.recentMeetings(meetings), meetings.length);
   }
 

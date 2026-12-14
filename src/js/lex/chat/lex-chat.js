@@ -497,6 +497,7 @@
       this._source = null;
       this._documents = [];
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._streamingContent = '';
@@ -903,6 +904,7 @@
 
       // Reset per-message state
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._streamingContent = '';
@@ -1476,16 +1478,33 @@
         const result = await this._source.loadHistory(1, this.maxHistory);
         if (!isCurrentLoad() || this._activeTurnId) return;
         let lastPersistedMessage = null;
+        let recoveryMessage = null;
         if (result && result.messages) {
           if (this._threadEl) {
             this._threadEl.clear();
             for (const m of result.messages) {
+              // A failed turn's server note (metadata.delivery set by the
+              // server) stands in for no answer: recovery still looks at the
+              // user turn above it, so Retry is offered after a reload.
+              const failedTurnNote = Boolean(m.metadata && m.metadata.host_notice === true && m.metadata.delivery);
+              recoveryMessage = failedTurnNote && lastPersistedMessage && lastPersistedMessage.role === 'user' ? lastPersistedMessage : m;
               lastPersistedMessage = m;
+              // A turn that ended without an answer keeps a short note written
+              // by the server (metadata.host_notice). It is a status line, not
+              // an answer: no feedback, copy or continue actions.
+              if (m.metadata && m.metadata.host_notice === true) {
+                this._threadEl.addSystemMessage(m.content, {
+                  messageId: m.id || m.message_id,
+                  timestamp: m.timestamp || m.created_at
+                });
+                continue;
+              }
               const messageAttachments = this._messageAttachmentsFromSendOptions({ attachments: m.attachments || [] });
               this._threadEl.addMessage(m.role, m.content, {
                 messageId: m.id || m.message_id,
                 timestamp: m.timestamp || m.created_at,
                 citations: m.citations && m.citations.length > 0 ? m.citations : undefined,
+                sources: m.sources && m.sources.length > 0 ? m.sources : undefined,
                 references: m.references && m.references.length > 0 ? m.references : undefined,
                 coverageSummary: persistedCoverageSummary(m),
                 artifacts: m.artifacts && m.artifacts.length > 0 ? m.artifacts : undefined,
@@ -1564,7 +1583,7 @@
           const status = await this._source.checkActiveGeneration(id);
           if (!isCurrentLoad() || this._activeTurnId) return;
           if (status && status.active) {
-            this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: true });
+            this._showPendingGenerationRecovery(recoveryMessage, { activeGeneration: true });
             this._watchActiveRetryReceipt({ generationId: status.generationId });
             this.dispatchEvent(new CustomEvent('lex-chat-generation-active', {
               bubbles: true,
@@ -1575,7 +1594,7 @@
             this.dispatchEvent(new CustomEvent('lex-chat-generation-active', {
               bubbles: true, composed: true, detail: { conversationId: id, active: false }
             }));
-            this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: false });
+            this._showPendingGenerationRecovery(recoveryMessage, { activeGeneration: false });
             if (status.active === false && lastPersistedMessage?.role === 'assistant') {
               this._offerContinuation(lastPersistedMessage.metadata?.continuation, lastPersistedMessage.id || lastPersistedMessage.message_id);
             }
@@ -1614,6 +1633,7 @@
         this._source.resetConversation();
       }
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._failedAttempt = null;
@@ -1994,6 +2014,7 @@
 
         case 'citations':
           this._citations = event.citations || [];
+          this._sources = event.sources || [];
           break;
 
         case 'references':
@@ -2076,6 +2097,13 @@
             this._ensureAssistantMessageForArtifacts();
           }
           this.emit('lex-chat-artifacts', { artifacts: event.artifacts || [] });
+          // Work left (awaiting approval, blocked or not started): the card
+          // under the answer says so, item by item. A finished turn gets none.
+          if (event.status && event.status !== 'completed' && event.completion
+              && this._threadEl && this._threadEl._container && global.LexDynamicCardRenderer) {
+            global.LexDynamicCardRenderer.renderCard({ card_type: 'goal_completion', completion: JSON.stringify(event.completion) }, this._threadEl._container);
+            if (this._threadEl.scrollToBottom) this._threadEl.scrollToBottom();
+          }
           break;
 
         case 'agentic_error':
@@ -2201,6 +2229,7 @@
               duration,
               tokenCount: event.tokenCount || null,
               citations: this._citations.length > 0 ? this._citations : undefined,
+              sources: this._sources.length > 0 ? this._sources : undefined,
               references: this._references.length > 0 ? this._references : undefined,
               artifacts: this._artifacts.length > 0 ? this._artifacts : undefined,
               grounding: this._groundingContext || undefined,
@@ -2253,6 +2282,7 @@
           if (this._threadEl) {
             this._threadEl.finalizeLastMessage({
               citations: this._citations.length > 0 ? this._citations : undefined,
+              sources: this._sources.length > 0 ? this._sources : undefined,
               references: this._references.length > 0 ? this._references : undefined
             });
           }
@@ -3208,6 +3238,7 @@
               messageId: m.id,
               timestamp: m.timestamp,
               citations: m.citations,
+              sources: m.sources,
               references: m.references,
               coverageSummary: persistedCoverageSummary(m),
               artifacts: m.artifacts,

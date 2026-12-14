@@ -139,6 +139,13 @@ describe('file-viewer review UX foundation', () => {
     expect(pageJs).not.toContain("reviewModeBtn.addEventListener('click'");
   });
 
+  // 2026-12-08 (e-sign demo): "Draft saved. Open File Editor to edit or
+  // release it." showed under a client's pending suggestion on the Redlines tab.
+  test('hides the editor draft footer while the Redlines tab is open', () => {
+    expect(pageJs).toContain("reviewRail.classList.toggle('file-viewer-review-rail--on-redlines', state.reviewTab === 'redlines')");
+    expect(fileViewerCss).toMatch(/\.file-viewer-review-rail--on-redlines \.file-viewer-review-workflow[^{]*\{\s*display: none;/);
+  });
+
   test('repositions the review segmented control after the hidden rail becomes visible', () => {
     expect(pageJs).toContain('tabs.value = state.reviewTab');
     expect(pageJs).toContain('tabs._positionIndicator()');
@@ -748,5 +755,52 @@ describe('file-viewer review UX foundation', () => {
     const centered = ruleBodyFor(fileViewerCss, '.file-viewer-insights__actions--center');
     expect(centered).not.toBeNull();
     expect(centered).toContain('justify-content: center;');
+  });
+});
+
+describe('file-viewer: a released version opened from the editor', () => {
+  const start = pageJs.indexOf('  function selectInitialReviewDisplay(file) {');
+  const end = pageJs.indexOf('  function normalizedDiffText(value) {');
+  const body = pageJs.slice(start, end);
+
+  function run({ explicit, target = null, releaseForFile = null, unreleased = false }) {
+    const calls = [];
+    const state = { reviewDisplayTarget: target };
+    // eslint-disable-next-line no-new-func
+    const select = new Function('state', 'releaseForCurrentFile', 'selectReviewDisplayScope', 'shouldHonorExplicitVersionView', 'hasUnreleasedWorkingCopy', 'openLatestReleasedDocumentIfAvailable',
+      body + '\nreturn selectInitialReviewDisplay;')(
+      state,
+      () => releaseForFile,
+      (scope, release) => calls.push([scope, release && release.id]),
+      () => explicit,
+      () => unreleased,
+      () => { calls.push(['latest']); return true; }
+    );
+    return { result: select({ id: 'doc-2' }), calls };
+  }
+
+  test('selects that release even when the version view is explicit, so Show changes can compare it', () => {
+    expect(run({ explicit: true, releaseForFile: { id: 'rel-1' } }).calls).toEqual([['release', 'rel-1']]);
+  });
+
+  test('an explicit view of a non-release file still stays put; a chosen display target is kept', () => {
+    expect(run({ explicit: true, unreleased: true }).calls).toEqual([]);
+    expect(run({ explicit: false, target: 'current', releaseForFile: { id: 'rel-1' } }).calls).toEqual([]);
+    expect(run({ explicit: false, unreleased: true }).calls).toEqual([['current', undefined]]);
+  });
+});
+
+describe('file-viewer: change history names who made each change', () => {
+  test('each history row renders its author under the heading, and nothing for an unknown author', () => {
+    const start = pageJs.indexOf('  function renderHistoryChangeAuthor(change) {');
+    const end = pageJs.indexOf('  function historyChangeDate(change, release) {');
+    // eslint-disable-next-line no-new-func
+    const render = new Function('escapeHtml', pageJs.slice(start, end) + '\nreturn renderHistoryChangeAuthor;')(
+      (v) => String(v).replace(/</g, '&lt;')
+    );
+    expect(render({ metadata: { author: 'Morgan Park' } })).toBe('<div class="file-viewer-review-history-row__author">Morgan Park</div>');
+    expect(render({})).toBe('');
+    expect(pageJs).toContain('renderHistoryChangeAuthor(change) +\n              renderReviewChangeDiff(change)');
+    expect(fileViewerCss).toContain('.file-viewer-review-history-row__author');
   });
 });

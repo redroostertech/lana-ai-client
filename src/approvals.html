@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-lex-theme="auto">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -64,13 +64,13 @@
       </div>
 
       <!-- Search / Sort / Filter toolbar (docs/TABLE-STANDARD.md) -->
-      <div class="bg-white rounded-lg shadow-sm border mb-4 p-4" style="border-color: var(--lex-border-default)" role="search" aria-label="Search and filter approvals">
+      <div class="apr-toolbar" role="search" aria-label="Search and filter approvals">
         <div class="flex items-center gap-4 flex-wrap">
           <div class="flex-1 min-w-[200px]">
             <lex-input id="aprSearch" placeholder="Search approvals..." clearable="true" leading-icon="search"></lex-input>
           </div>
           <div class="flex items-center gap-2">
-            <label class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)">Sort by:</label>
+            <label class="apr-toolbar-label">Sort by:</label>
             <lex-select id="aprSort" options='[{"value":"created_at","label":"Created"},{"value":"priority","label":"Priority"},{"value":"expires_at","label":"Expires"}]' value="created_at"></lex-select>
           </div>
           <lex-btn id="aprSortOrder" variant="ghost" icon="true" title="Toggle sort order" data-order="desc">
@@ -79,17 +79,17 @@
             </svg>
           </lex-btn>
           <div class="flex items-center gap-2">
-            <label class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)">Status:</label>
+            <label class="apr-toolbar-label">Status:</label>
             <lex-select id="aprStatusFilter" options='[{"value":"all","label":"All"},{"value":"pending","label":"Pending"},{"value":"approved","label":"Approved"},{"value":"rejected","label":"Rejected"},{"value":"expired","label":"Expired"},{"value":"cancelled","label":"Cancelled"}]' value="pending"></lex-select>
           </div>
-          <div id="aprCount" class="text-sm whitespace-nowrap" style="color: var(--lex-text-secondary)"></div>
+          <div id="aprCount" class="apr-toolbar-label"></div>
         </div>
       </div>
 
       <section aria-labelledby="aprHeading">
         <div class="flex items-center justify-between mb-3">
-          <h2 id="aprHeading" class="text-lg font-semibold" style="color: var(--lex-text-primary)">Approval Requests</h2>
-          <span id="aprSectionCount" class="text-sm" style="color: var(--lex-text-secondary)" aria-live="polite"></span>
+          <h2 id="aprHeading" class="apr-heading">Approval Requests</h2>
+          <span id="aprSectionCount" class="apr-toolbar-label" aria-live="polite"></span>
         </div>
 
         <lex-table

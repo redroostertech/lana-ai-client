@@ -122,6 +122,8 @@
         'js/user-picker-modal.js',
         'js/shared/matter-payments.js',
         'js/components/matter-payments-section.js',
+        'js/services/calendar-api.service.js',
+        'js/matter-events.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
@@ -137,6 +139,7 @@
         'css/matter-object-types.css',
         'css/matter-runnables.css',
         'css/workspace-summary.css',
+        'css/matter-events.css',
         'css/title-switcher.css',
         'css/lana-ask-btn.css'
       ]
@@ -263,6 +266,7 @@
         'js/lex/components/foundation/lex-modal.js',
         'js/file-editor/writer-tools.js',
         'js/file-editor/collaboration-tools.js',
+        'js/file-editor/comment-mentions.js',
         'js/file-editor/sheet-engine.js',
         'js/services/document-review-api.service.js',
         'js/services/file-editor-collaboration-api.service.js',
@@ -594,6 +598,8 @@
     'admin/dashboard-detail.html': {
       title: 'Dashboard',
       activeNav: 'insights-dashboards',
+      // Light and dark: the dashboard CSS reads only Lex tokens.
+      themed: true,
       scripts: [
         'js/shared/current-pipeline-presentation.js',
         'js/shared/acquisition-source-presentation.js',

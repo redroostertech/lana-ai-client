@@ -18,7 +18,7 @@ function boot(post) {
   window.console.error = () => {};
   window.Lex = { Toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() }, Utils: { escapeHtml: (v) => String(v == null ? '' : v) } };
   window.api = { post: jest.fn(post) };
-  ['src/js/shared/note-labels.js', 'src/js/shared/entity-links.js', 'src/js/shared/proposal-outline.js', 'src/js/shared/redline-flag.js', 'src/agents/js/views/agent-run.js']
+  ['src/js/shared/note-labels.js', 'src/js/shared/entity-links.js', 'src/js/shared/proposal-outline.js', 'src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/agent-run.js']
     .forEach((rel) => window.eval(read(rel)));
   return window;
 }
@@ -67,4 +67,26 @@ test('a Document Reviewer flag reads "Flag for the attorney" with its suggested 
   const edit = buildArtifactCard(state(redline('edit')), redline('edit'));
   expect(edit.querySelector('[data-art-action="apply"]')).not.toBeNull();
   expect(edit.textContent).not.toContain('Flag for the attorney');
+});
+
+test('a redline on the run page names its cited documents from the run document_names; control: without names it never shows the id', () => {
+  const window = boot();
+  const { buildArtifactCard } = window.LanaAgentsApp.Views.agentRun.__test;
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
+  const art = { id: 'art-n', kind: 'redline', status: 'pending', title: 'County',
+    payload: { action: 'flag', current_text: 'Marion County', proposed_text: 'Hamilton County', citations: [{ section: 'Grantors', document_id: DEED }] } };
+  const named = Object.assign(state(art), { documentNames: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+  expect(buildArtifactCard(named, art).textContent).toContain('Ellis-Warranty-Deed-2018.pdf');
+  const unnamed = buildArtifactCard(state(art), art);
+  expect(unnamed.textContent).toContain('A document in this workspace');
+  expect(unnamed.textContent).not.toContain(DEED);
+});
+
+test('the run stream snapshot carries document_names; the page keeps them for the artifacts it hydrates', () => {
+  const window = boot();
+  const { dispatchEvent } = window.LanaAgentsApp.Views.agentRun.__test;
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
+  const s = Object.assign(state(artifact('pending')), { artifacts: [], documentNames: { other: 'Kept.pdf' } });
+  dispatchEvent(s, 'snapshot', { run: null, steps: [], artifacts: [], document_names: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+  expect(s.documentNames).toEqual({ other: 'Kept.pdf', [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
 });

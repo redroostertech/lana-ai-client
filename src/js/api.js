@@ -261,6 +261,8 @@ class ApiClient {
         // must enroll in MFA first gets them once enrollment is done.
         if (this.token && !LanaSessionGate.holdsSession(this.user)) {
           this.startSessionServices();
+          // A user stored by an older sign in has no roles yet.
+          Promise.resolve(this._readyPromise).then(() => this.ensureUserRoles());
         }
       }
     }
@@ -1840,6 +1842,7 @@ class ApiClient {
     // enroll in MFA first can reach only enrollment until then (403
     // MFA_ENROLLMENT_REQUIRED), so they start after completeMfaEnrollment().
     if (!LanaSessionGate.holdsSession(this.user)) {
+      await this.ensureUserRoles();
       await this.startSessionServices();
     }
 
@@ -1986,6 +1989,29 @@ class ApiClient {
     localStorage.setItem('user', JSON.stringify(this.user));
     
     return { user: this.user, profile };
+  }
+
+  /**
+   * Admin-only controls read roles from the stored user (Lex.Auth). Sign in
+   * stores the short login user, which has none, and only the dashboard
+   * loaded the full profile, so a page opened before it (a matter, a file)
+   * showed an admin the non-admin view. Load the profile once when the stored
+   * user has no role. Never while the session is held (MFA enrollment, a
+   * password change): the profile does not carry those flags. A failed load
+   * is logged and the page keeps the stored user.
+   */
+  ensureUserRoles() {
+    const user = this.user;
+    // A frame borrows the top window's session; the top window loads it.
+    if (this.framed || this.demoMode || !this.token || !user || typeof user !== 'object') return Promise.resolve();
+    if (LanaSessionGate.holdsSession(user) || user.mustChangePassword) return Promise.resolve();
+    if (user.role_name || (Array.isArray(user.roles) && user.roles.length)) return Promise.resolve();
+    if (!this._userRolesLoad) {
+      this._userRolesLoad = this.loadUserProfile()
+        .catch((err) => { console.warn('[API] Could not load the user profile:', err && err.message); })
+        .then(() => { this._userRolesLoad = null; });
+    }
+    return this._userRolesLoad;
   }
 
   /**
@@ -3952,7 +3978,7 @@ class ApiClient {
 
   /**
    * Get computed dashboard metric card data for a dashboard view.
-   * @param {Object} params - Query parameters (type, limit)
+   * @param {Object} params - Query parameters (type, limit, period, metric_keys, parameters)
    * @returns {Promise<Object>} Dashboard metric card payload
    */
   async getDashboardMetricCards(params = {}) {
@@ -3967,6 +3993,8 @@ class ApiClient {
     if (params.compareMode) queryParts.push('compareMode=' + encodeURIComponent(params.compareMode));
     if (params.periodType) queryParts.push('periodType=' + encodeURIComponent(params.periodType));
     if (params.metric_keys) queryParts.push('metric_keys=' + encodeURIComponent(params.metric_keys));
+    // A card's control values (a JSON object string); the backend validates them.
+    if (params.parameters) queryParts.push('parameters=' + encodeURIComponent(params.parameters));
     if (queryParts.length > 0) url += '?' + queryParts.join('&');
     return this.get(url);
   }
@@ -4087,6 +4115,45 @@ class ApiClient {
   // sign on, suggest off). Body as createClientShare. Sets the letter to sent.
   async sendEngagementLetter(matterId, letterId, body, opts) {
     return this.post('/api/v1/matters/' + encodeURIComponent(matterId) + '/engagement-letters/' + encodeURIComponent(letterId) + '/send', body || {}, this.clientShareSendOptions(opts));
+  }
+
+  // ── Reusable work outputs (E6 f): an agent's or automation's output opened,
+  // attached to a task, saved to Documents, shared in the firm, or reused in
+  // another agent or automation. The server decides approval and access.
+  // Every write needs one Idempotency-Key per user action (reused when that
+  // action is tried again), so a retry returns the first result.
+  workOutputWriteOptions(idempotencyKey) {
+    if (!idempotencyKey) throw new Error('This write needs an Idempotency-Key, one per user action.');
+    return { headers: { 'Idempotency-Key': idempotencyKey } };
+  }
+
+  async resolveWorkOutput(reference) {
+    return this.post('/api/v1/work-outputs/resolve', { reference }, {});
+  }
+
+  async attachWorkOutputToTask(reference, taskId, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post('/api/v1/work-outputs/attach-to-task', { reference, task_id: taskId }, options);
+  }
+
+  async saveWorkOutput(reference, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post('/api/v1/work-outputs/save', { reference }, options);
+  }
+
+  async shareWorkOutput(reference, recipientUserId, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post('/api/v1/work-outputs/share', { reference, recipient_user_id: recipientUserId }, options);
+  }
+
+  async startAgentRunWithOutput(agentSlug, matterId, outputRef, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post(`/api/v1/agents/${encodeURIComponent(agentSlug)}/runs`, { matter_id: matterId, output_ref: outputRef }, options);
+  }
+
+  async executeMatterAutomationWithOutput(matterId, automationId, outputRef, idempotencyKey) {
+    const options = this.workOutputWriteOptions(idempotencyKey);
+    return this.post(`/api/v1/matters/${encodeURIComponent(matterId)}/automations/${encodeURIComponent(automationId)}/execute`, { output_ref: outputRef }, options);
   }
 
   // Calls that send to a client wait up to 180 s (Chef converts the document

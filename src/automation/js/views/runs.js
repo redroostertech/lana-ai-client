@@ -151,7 +151,7 @@ function renderArtifactPreviewBody(artifact) {
   return `<pre class="automation-detail-code run-artifact-preview-code">${escapeHtml(text)}</pre>`;
 }
 
-function renderArtifactCard(artifact, context) {
+function renderArtifactCard(artifact, context, matterId) {
   const id = artifactId(artifact);
   const preview = artifactPreviewText(artifact).replace(/\s+/g, ' ').trim();
   const isSelected = id && id === context.state.selectedRunArtifactId;
@@ -179,8 +179,18 @@ function renderArtifactCard(artifact, context) {
       </div>
       ${artifact.artifact_description ? `<p>${escapeHtml(artifact.artifact_description)}</p>` : ''}
       ${preview ? `<p class="muted run-artifact-card-preview">${escapeHtml(preview.slice(0, 220))}${preview.length > 220 ? '...' : ''}</p>` : ''}
+      ${workOutputMarkup(artifact, id, matterId)}
     </lex-card>
   `;
+}
+
+// Open, attach, reuse, save and share this output (js/shared/work-output-card.js,
+// E6 f). A run with no matter has no strip: every work output belongs to one.
+function workOutputMarkup(artifact, id, matterId) {
+  const card = window.LanaWorkOutputCard;
+  const matter = artifact.client_matter_id || matterId;
+  if (!card || !id || !matter) return '';
+  return card.markup({ kind: 'automation_artifact', id, matter_id: matter }, { html: Boolean(artifact.inline_data_is_html) });
 }
 
 function renderSelectedArtifactPreview(context, artifacts) {
@@ -278,14 +288,23 @@ function normalizeScopeType(value) {
   return '';
 }
 
-function runScope(run) {
+function runConfigScope(run) {
   const rawScope = run.automation_config?.scope || run.scope || {};
-  const configScope = rawScope && typeof rawScope === 'object' ? rawScope : { type: rawScope };
-  const matterId = configScope.matter_id
+  return rawScope && typeof rawScope === 'object' ? rawScope : { type: rawScope };
+}
+
+function runMatterId(run) {
+  const configScope = runConfigScope(run);
+  return configScope.matter_id
     || configScope.matterId
     || run.client_matter_id
     || run.matter_id
     || '';
+}
+
+function runScope(run) {
+  const configScope = runConfigScope(run);
+  const matterId = runMatterId(run);
   const type = normalizeScopeType(configScope.type || configScope.scope_type || run.scope_type || run.scopeType)
     || (String(run.source_type || '').toLowerCase() === 'matter' || matterId ? 'matter' : 'organization');
   const matterLabel = configScope.matter_name || run.matter_name || matterId || 'Selected matter';
@@ -373,7 +392,7 @@ function renderRunDetailsPanel(context) {
         body: artifacts.length
           ? `
             <div class="run-detail-list">
-              ${artifacts.map((artifact) => renderArtifactCard(artifact, context)).join('')}
+              ${artifacts.map((artifact) => renderArtifactCard(artifact, context, runMatterId(run))).join('')}
             </div>
             ${renderSelectedArtifactPreview(context, artifacts)}
           `
@@ -391,16 +410,14 @@ function renderRunDetailsPanel(context) {
 // Rows keep raw values; the renderers format them.
 export function mapRunRow(run) {
   const scope = runScope(run);
-  const matterId = scope.type === 'matter'
-    ? (run.client_matter_id || run.matter_id || run.automation_config?.scope?.matter_id || '')
-    : '';
+  const runMatter = Queries().runRowMatter(run, scope.type);
   const duration = Number(run.execution_duration_ms ?? run.duration_ms);
   return {
     execution_id: run.execution_id || run.id || '',
     automation_name: run.automation_name || run.automation_id || 'Automation',
     scope: scope.type,
-    matter: matterId,
-    matter_name: scope.type === 'matter' ? (run.matter_name || '') : '',
+    matter: runMatter.matter,
+    matter_name: runMatter.matter_name,
     trigger_event_type: run.trigger_event_type || 'manual',
     started_at: run.started_at || '',
     created_at: run.created_at || '',
@@ -608,8 +625,9 @@ export function renderRuns(context) {
       filter: { label: 'Status', key: 'status', options: statusOptions(store) },
       table: {
         id: TABLE_ID,
-        columns: ['automation_name', 'scope', 'matter', 'trigger_event_type', 'started_at', 'created_at', 'status', 'duration'],
-        labels: ['Automation', 'Scope', 'Matter', 'Trigger', 'Started', 'Created', 'Status', 'Duration'],
+        // Status sits beside the name so it stays on screen at laptop width.
+        columns: ['automation_name', 'status', 'matter', 'trigger_event_type', 'started_at', 'duration', 'scope', 'created_at'],
+        labels: ['Automation', 'Status', 'Matter', 'Trigger', 'Started', 'Duration', 'Scope', 'Created'],
         sortableColumns: Object.keys(Q.RUNS_SORT_BY),
         sortBy: 'started_at',
         sortDir: 'desc',

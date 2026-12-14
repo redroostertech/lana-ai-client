@@ -192,3 +192,34 @@ describe("a meeting sent to the phone without audio (synthetic)", () => {
     expect(rig.store.shared.audioWithheld(meeting.id)).toEqual([phone.publicKeys.deviceID]);
   });
 });
+
+describe("deleting a meeting recorded here (2026-12-07 demo finding #10)", () => {
+  it("removes the record, audio, actions and per-meeting state for good, and keeps one audit line", () => {
+    const meeting = record(rig);
+    rig.store.local.insert(meeting, audioParts(frames));
+    const action = makeIntent({ meetingID: meeting.id, params: { type: "task.create", task: { title: "Send the engagement letter", detail: "" } }, confidence: 0.7, evidence: [{ speaker: "S1", tStart: 0, tEnd: 2, quote: "Thanks for joining." }], createdAt: rig.clock.now() });
+    const notes = { keyPoints: [{ id: "kp-1", kind: "summary" as const, text: "Intake call.", sources: [{ start: 0, end: 5 }], precision: "exact" as const }], gaps: [] };
+    rig.store.local.applyNotes(meeting.id, notes, [action], "qwen");
+    rig.store.findMore.saveRun(meeting.id, []);
+    expect(rig.store.meetings.audioParts(meeting.id)).toHaveLength(3);
+
+    expect(rig.store.deleteLocalMeeting(meeting.id)).toBe("deleted");
+
+    expect(rig.store.local.isLocal(meeting.id)).toBe(false);
+    expect(rig.store.meetings.audioParts(meeting.id)).toEqual([]);
+    expect(rig.store.intents.list({ meetingID: meeting.id })).toEqual([]);
+    expect(rig.store.findMore.state(meeting.id).lastRun).toBeNull();
+    expect(rig.store.audit.verify().isIntact).toBe(true);
+    expect(rig.store.audit.entries().at(-1)).toMatchObject({ event: "meeting.deleted", subject: meeting.id });
+    expect(() => rig.store.deleteLocalMeeting(meeting.id)).toThrow();
+  });
+
+  it("refuses a meeting that was sent to a phone, and changes nothing", async () => {
+    await rig.store.pairDevice(phone.publicKeys, new Uint8Array(32).fill(7));
+    const meeting = record(rig);
+    rig.store.local.insert(meeting, audioParts(frames.slice(0, 10)));
+    rig.store.shared.queueForPhone(meeting.id, phone.publicKeys.deviceID);
+    expect(rig.store.deleteLocalMeeting(meeting.id)).toBe("sent");
+    expect(rig.store.local.isLocal(meeting.id)).toBe(true);
+  });
+});

@@ -526,3 +526,58 @@ test('axis and tooltip styles: light axis on the hero card, tokens for dark mode
   expect(dash).toContain('.dash-metric-card--hero .mini-cols__axis');
   expect(dash).toContain('.dash-metric-card--hero .mini-cols__tick');
 });
+
+describe('report charts', () => {
+  const V = require(path.join(__dirname, '../../src/js/shared/card-visuals.js'));
+  const money = (v) => '$' + v;
+
+  test('paired columns: a column per series with its value, the sub label and the toned change line', () => {
+    const html = MiniCharts.pairedColumnsHtml(V.pairedModel([{ label: 'Last <month>', sub_label: 'Oct', value: 65, prior: 71, change_percent: -8.2 }],
+      [{ field: 'value', label: 'This period' }, { field: 'prior', label: 'Last year', tone: 'muted' }]), { format: money, changeLabel: 'vs. last year' });
+    expect(html).toContain('vz-s0');
+    expect(html).toContain('vz-tone--muted');
+    expect(html).toContain('>$65<');
+    expect(html).toContain('>Oct<');
+    expect(html).toContain('class="vz-change vz-text--bad"');
+    expect(html).toContain('-8.2% vs. last year');
+    expect(html).toContain('Last &lt;month&gt;');
+    expect(MiniCharts.pairedColumnsHtml(null)).toBe('');
+  });
+
+  test('combo: bars per series, one line path, a loss point marked', () => {
+    const html = MiniCharts.comboHtml(V.comboModel([{ label: 'Jun', r: 80, e: 108, n: -28 }, { label: 'Jul', r: 90, e: 70, n: 20 }],
+      [{ field: 'r', label: 'Revenue' }, { field: 'e', label: 'Expenses' }], { field: 'n', label: 'Net income' }), { format: money });
+    expect((html.match(/<path class="vz-line vz-line--combo"/g) || []).length).toBe(1);
+    expect((html.match(/vz-dot--bad/g) || []).length).toBe(1);
+    expect(html).toContain('vz-legend__key--line');
+  });
+
+  test('stacked bars: name and sub label left, the total at the bar end, toned segments', () => {
+    const html = MiniCharts.stackedBarsHtml(V.stackModel([{ label: 'Probate', sub_label: '60% over 90 days', segments: { cur: 40, late: 60 } }],
+      [{ key: 'cur', label: 'Current', tone: 'good' }, { key: 'late', label: '90+ days', tone: 'bad' }]), { format: money });
+    expect(html).toContain('>Probate<');
+    expect(html).toContain('>60% over 90 days<');
+    expect(html).toContain('class="vz-total"');
+    expect(html).toContain('>$100<');
+    expect(html).toContain('vz-tone--good vz-seg');
+    expect(html).toContain('vz-tone--bad vz-seg');
+  });
+
+  test('stacked columns: one rect per positive segment and a tip with the total', () => {
+    const html = MiniCharts.stackedColumnsHtml(V.stackModel([{ label: 'Jan', segments: { a: 3, b: 0 } }], [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }]), { format: String });
+    expect((html.match(/vz-seg"/g) || []).length).toBe(1);
+    expect(html).toContain('Total 3');
+  });
+
+  test('forecast: a shaded forecast region, solid then dashed runs, a muted dashed series without dots', () => {
+    const rows = [{ label: 'Sep', rev: 70, exp: 60 }, { label: 'Oct', rev: 65, exp: 62 }, { label: 'Nov', projected: true, rev: 84, exp: 80 }];
+    const html = MiniCharts.forecastHtml(V.forecastModel(rows, [{ field: 'rev', label: 'Revenue', style: 'solid' }, { field: 'exp', label: 'Expenses', style: 'muted' }]), { format: money });
+    expect(html).toContain('class="vz-region"');
+    expect(html).toContain('>Forecast<');
+    expect((html.match(/class="vz-line vz-s0"/g) || []).length).toBe(1);
+    expect((html.match(/class="vz-line vz-s0 vz-line--dashed"/g) || []).length).toBe(1);
+    expect(html).toContain('vz-line--muted');
+    expect((html.match(/<circle class="vz-dot vz-tone--muted/g) || []).length).toBe(0);
+    expect(html).toContain('Nov (projected)');
+  });
+});

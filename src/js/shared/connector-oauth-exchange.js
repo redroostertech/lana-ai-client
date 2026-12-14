@@ -57,6 +57,19 @@
     });
   }
 
+  /**
+   * True only for the callback of the sign in a page started: its state is
+   * the one in the link that page opened. A page that started no sign in
+   * answers none. Every connector viewer listens on the same window, so
+   * without this one Google callback was exchanged as Calendar, Docs, Drive
+   * and Sheets at once and used up Drive's state (2026-12-11).
+   */
+  function callbackMatchesState(data, expectedState) {
+    if (!data || typeof data !== 'object') return false;
+    var expected = typeof expectedState === 'string' ? expectedState : '';
+    return expected !== '' && typeof data.state === 'string' && data.state === expected;
+  }
+
   /** The state parameter of an authorization URL, or ''. */
   function stateFromAuthorizationUrl(url) {
     try {
@@ -199,6 +212,7 @@
     isCallbackPayload: isCallbackPayload,
     exchangeCode: exchangeCode,
     stateFromAuthorizationUrl: stateFromAuthorizationUrl,
+    callbackMatchesState: callbackMatchesState,
     subscribe: subscribe,
     waitForSignIn: waitForSignIn
   };

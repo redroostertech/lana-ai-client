@@ -48,6 +48,18 @@ describe('Briefs Dashboard', () => {
     expect(H.attention(actions, 1).length).toBe(1);
   });
 
+  test('attention shows the newest meeting first within a status (demo finding #18)', () => {
+    const older = { id: 'm1', startedAt: '2026-11-06T09:00:00Z' };
+    const newer = { id: 'm2', startedAt: '2026-11-06T10:00:00Z' };
+    const list = [
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `o${i}`, meetingID: 'm1', kind: 'task', status: 'needsChoice' })),
+      { id: 'n1', meetingID: 'm2', kind: 'task', status: 'needsChoice' },
+      { id: 'n2', meetingID: 'm2', kind: 'task', status: 'needsChoice' },
+    ];
+    expect(H.attention(list, 6, [older, newer]).map((item) => item.id)).toEqual(['n1', 'n2', 'o0', 'o1', 'o2', 'o3']);
+    expect(H.attention(list, 2).map((item) => item.id)).toEqual(['o0', 'o1']);
+  });
+
   test('the banner line', () => {
     expect(H.bannerSubtitle({ waiting: 0 }, 0)).toContain('Record a meeting here');
     expect(H.bannerSubtitle({ waiting: 0 }, 3)).toBe('You are all caught up. Every proposed action has been handled.');

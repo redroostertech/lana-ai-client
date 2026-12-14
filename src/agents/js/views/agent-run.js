@@ -512,6 +512,13 @@
     if (sumEl) sumEl.textContent = summary;
   }
 
+  var ARTIFACT_STATE_LABELS = { pending: 'Needs your review', approved: 'Approved', rejected: 'Rejected', applied: 'Applied', failed_to_apply: 'Could not apply' };
+
+  function artifactWords(value) {
+    var text = String(value || '').split('_').join(' ').trim();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
+  }
+
   function buildArtifactCard(state, artifact) {
     var card = document.createElement('div');
     card.className = 'agent-run-artifact-card';
@@ -527,10 +534,11 @@
 
     var head = document.createElement('div');
     head.className = 'agent-run-artifact-head';
+    var kindWords = artifactWords(kind);
     head.innerHTML = ''
-      + '<span class="agent-run-artifact-kind">' + escHtml(kind) + '</span>'
+      + (kindWords.toLowerCase() === String(title).toLowerCase() ? '' : '<span class="agent-run-artifact-kind">' + escHtml(kindWords) + '</span>')
       + '<span class="agent-run-artifact-title">' + escHtml(title) + '</span>'
-      + '<span class="agent-run-artifact-state ' + stateClass + '">' + escHtml(artState) + '</span>'
+      + '<span class="agent-run-artifact-state ' + stateClass + '">' + escHtml(ARTIFACT_STATE_LABELS[artState] || artifactWords(artState)) + '</span>'
       + renderValidationChip(artifact.validation)
       + renderLegalApprovalChip(artifact)
       + renderProvenanceChip(artifact);
@@ -567,6 +575,17 @@
       + (isFlaggedRedline(artifact, kind) ? '' : '<lex-btn variant="primary" size="sm" data-art-action="apply" data-artifact-id="' + escHtml(artifact.id || '') + '">' + applyLabel + '</lex-btn>');
     card.appendChild(actions);
 
+    // Open, attach, reuse, save and share this output (js/shared/work-output-card.js, E6 f).
+    var outputCard = global.LanaWorkOutputCard;
+    var outputHtml = outputCard && artifact.id && artifact.matter_id
+      ? outputCard.markup({ kind: 'agent_artifact', id: artifact.id, matter_id: artifact.matter_id }, { artifactKind: kind })
+      : '';
+    if (outputHtml) {
+      var outputWrap = document.createElement('div');
+      outputWrap.innerHTML = outputHtml;
+      card.appendChild(outputWrap.firstChild);
+    }
+
     return card;
   }
 
@@ -575,29 +594,24 @@
     return kind === 'redline' && Boolean(flag) && flag.isFlag(artifact.payload || artifact.content_jsonb);
   }
 
-  function renderRedlineFlag(container, payload) {
-    var flag = global.LanaRedlineFlag;
-    var reason = flag.reasonText(payload);
-    var html = '<div class="agent-run-redline-flag"><lex-badge size="sm" color="yellow" label="' + escHtml(flag.FLAG_LABEL) + '"></lex-badge>' +
-      (reason ? '<p>' + escHtml(reason) + '</p>' : '') + '</div>';
-    if (payload.current_text) {
-      html += '<div class="agent-run-redline-flag-text"><span>' + escHtml(flag.CURRENT_LABEL) + '</span><p>' + escHtml(payload.current_text) + '</p></div>';
-    }
-    if (payload.proposed_text) {
-      html += '<div class="agent-run-redline-flag-text"><span>' + escHtml(flag.WORDING_LABEL) + '</span><p>' + escHtml(payload.proposed_text) + '</p></div>';
-    }
-    if (payload.rationale) {
-      html += '<p class="agent-run-redline-flag-rationale">' + escHtml(payload.rationale) + '</p>';
-    }
+  // The work in plain words (js/shared/artifact-reading.js), the same reading
+  // the Approvals detail page shows; documents are named from the run's
+  // document_names. False when there is nothing to read.
+  function renderReading(state, container, artifact, kind) {
+    var reading = global.LanaArtifactReading;
+    if (!reading) return false;
+    var options = { documentNames: (state && state.documentNames) || {} };
+    var html = reading.html(reading.read(artifact.payload || artifact.content_jsonb, kind, options), escHtml);
+    if (!html) return false;
     container.innerHTML = html;
+    return true;
   }
 
   function renderArtifactBody(state, container, artifact, kind) {
     if (!container) return;
     var BlockRenderer = window.Lex && window.Lex.BlockRenderer;
 
-    if (isFlaggedRedline(artifact, kind)) {
-      renderRedlineFlag(container, artifact.payload || artifact.content_jsonb);
+    if (isFlaggedRedline(artifact, kind) && renderReading(state, container, artifact, kind)) {
       return;
     }
 
@@ -617,6 +631,8 @@
           redlineBlock = Object.assign({ type: 'redline' }, artifact.payload);
         } else if (artifact.payload && Array.isArray(artifact.payload.segments)) {
           redlineBlock = Object.assign({ type: 'redline' }, artifact.payload);
+        } else if (kind === 'redline' && renderReading(state, container, artifact, kind)) {
+          return;
         } else {
           redlineBlock = {
             type: 'redline',
@@ -649,6 +665,22 @@
         stateHtml = '<p class="proposal-outline__state">' + escHtml(line.text) + '</p>';
       }
       container.innerHTML = stateHtml + global.LanaProposalOutline.html(proposal, escHtml);
+      return;
+    }
+
+    // A review summary or a missing document report reads by its kind.
+    if ((kind === 'matter_review_summary' || kind === 'missing_document_report') && renderReading(state, container, artifact, kind)) {
+      return;
+    }
+
+    // Anything else: the backend's plain-text reading of the content (what_changed).
+    var changed = artifact.what_changed;
+    if (changed && Array.isArray(changed.items) && changed.items.length) {
+      var html = '<dl class="agent-run-artifact-fields">';
+      for (var f = 0; f < changed.items.length; f++) {
+        html += '<dt>' + escHtml(changed.items[f].label) + '</dt><dd>' + escHtml(changed.items[f].value) + '</dd>';
+      }
+      container.innerHTML = html + '</dl>';
       return;
     }
 
@@ -883,6 +915,7 @@
           || state.legalHarnessManifest
           || null;
         state.artifactStates = {};
+        state.documentNames = (resp && resp.document_names) || state.documentNames || {};
         renderHeader(state, run);
         hydrateSteps(state, steps);
         hydrateArtifacts(state, artifacts);
@@ -1026,6 +1059,9 @@
         || null;
       if (snapRun) {
         renderHeader(state, snapRun);
+      }
+      if (data && data.document_names) {
+        state.documentNames = Object.assign({}, state.documentNames || {}, data.document_names);
       }
       hydrateSteps(state, (data && data.steps) || (snapRun && snapRun.steps) || []);
       hydrateArtifacts(state, (data && data.artifacts) || (snapRun && snapRun.artifacts) || []);
@@ -1205,6 +1241,7 @@
         state.legalHarnessManifest = (resp && resp.legal_harness_manifest)
           || (run && run.legal_harness_manifest)
           || null;
+        state.documentNames = (resp && resp.document_names) || state.documentNames || {};
         renderHeader(state, run);
         hydrateSteps(state, steps);
         hydrateArtifacts(state, artifacts);
@@ -1629,5 +1666,5 @@
     rootEl._agentRunState = null;
   }
 
-  global.LanaAgentsApp.Views.agentRun = { render: render, destroy: destroy, __test: { buildArtifactCard: buildArtifactCard, applyArtifact: applyArtifact } };
+  global.LanaAgentsApp.Views.agentRun = { render: render, destroy: destroy, __test: { buildArtifactCard: buildArtifactCard, applyArtifact: applyArtifact, dispatchEvent: dispatchEvent } };
 })(typeof window !== 'undefined' ? window : globalThis);

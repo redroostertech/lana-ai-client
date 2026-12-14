@@ -72,7 +72,7 @@ describe('run rows', () => {
   test('unknown runnable falls back to its key, then to the run kind; a refused start (run null) is explained from its row', () => {
     expect(H.runRowView({ run_kind: 'automation_execution', runnable_key: 'nightly-sweep' }, names).title).toBe('nightly-sweep');
     // An automation keyed by its id (made outside the makeup) reads as its kind, never as the uuid.
-    expect(H.runRowView({ run_kind: 'automation_execution', runnable_key: '6629b711-0ab2-475d-be8a-6e60d95c50d8' }, names).title).toBe('Skill run');
+    expect(H.runRowView({ run_kind: 'automation_execution', runnable_key: '6629b711-0ab2-475d-be8a-6e60d95c50d8' }, names).title).toBe('Automation run');
     const refused = H.runRowView({ ...row, run: null, outcome: 'skipped_cap' }, names);
     expect(refused).toMatchObject({ runId: '', explainable: true, outcome: { key: 'skipped_cap' } });
     expect(H.runRowView({}, names).explainable).toBe(false);

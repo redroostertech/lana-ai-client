@@ -352,6 +352,29 @@ describe('the reason on a row and in the viewer', () => {
     expect(H.viewerNoticeMarkup(null)).toBe('');
   });
 
+  // 2026-12-11: Gmail, signed in a minute earlier, read "Needs attention: No
+  // successful sync in the last day". A new connection says it has not synced.
+  test('a healthy connection that has never synced says so, without a warning (controls: synced, flagged)', () => {
+    const NEW = '44444444-5555-4666-8777-888888888888';
+    const OLD = '55555555-6666-4777-8888-999999999999';
+    const FLAGGED = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+    const view = H.healthView({ data: { connections: [
+      { id: NEW, name: 'Gmail', status: 'healthy', reasons: [], first_sync_pending: true },
+      { id: OLD, name: 'Drive', status: 'healthy', reasons: [], first_sync_pending: false },
+      { id: FLAGGED, name: 'Sheets', status: 'needs_attention', reasons: ['auth_expired'], first_sync_pending: true }
+    ] } });
+    const notice = H.viewerNotice(view, NEW);
+    expect(notice).toEqual({ kind: 'first_sync', name: 'Gmail', reason: H.FIRST_SYNC_COPY.reason, nextStep: H.FIRST_SYNC_COPY.nextStep });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('<lex-badge label="Not synced yet" color="gray" size="sm"></lex-badge>');
+    expect(html).not.toContain('Needs attention');
+    expect(H.viewerNotice(view, OLD)).toBeNull();
+    // a flagged connection keeps its warning
+    expect(H.viewerNotice(view, FLAGGED)).toMatchObject({ kind: 'attention', reason: H.reasonText('auth_expired') });
+    // and the page summary counts only the flagged one
+    expect(view.items.map((item) => item.id)).toEqual([FLAGGED]);
+  });
+
   test('viewer notice text is escaped', () => {
     expect(H.viewerNoticeMarkup({ reason: '<b>x</b>', nextStep: '' })).not.toContain('<b>');
   });

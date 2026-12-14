@@ -14,6 +14,9 @@
 
   var _matterId = null;
   var _entries = [];
+  // False until the period's entries answer: before that the table says it
+  // is loading, never "0 entries" (it flashed on every open, 2026-12-09).
+  var _entriesLoaded = false;
   var _dateFrom = '';
   var _dateTo = '';
   var ADMIN_BILLABLE_ROLES = ['system_admin', 'org_admin', 'organization_admin', 'admin'];
@@ -23,6 +26,7 @@
    * Called by switchMatterTab('billableHours') in workspace-details.js.
    */
   window.renderBillableHoursTab = function (matter) {
+    if (_matterId !== matter.matter_id) { _entriesLoaded = false; _entries = []; }
     _matterId = matter.matter_id;
 
     // If the caller deep-linked with `bhFrom` / `bhTo` (e.g. the dashboard
@@ -400,11 +404,16 @@
   function _recount() {
     var table = _table();
     if (!table || !_toolbar) return;
+    if (!_entriesLoaded) {
+      _toolbar.setCount(null);
+      table.emptyText = 'Loading time entries...';
+      return;
+    }
     _toolbar.setCount(Array.isArray(table.filteredRows) ? table.filteredRows.length : _entries.length);
     var filtered = Boolean(table.searchText) || (typeof table.getActiveFilters === 'function' && Object.keys(table.getActiveFilters() || {}).length > 0);
     table.emptyText = filtered
       ? 'No matching time entries. Try a different search or clear the filters.'
-      : 'No time entries for this period. Use "Generate for Today" to create drafts from today\'s activity.';
+      : 'No time entries for this period. Use "Draft today\'s entries" to create drafts from today\'s activity.';
   }
 
   function _showRows() {
@@ -442,6 +451,7 @@
       .then(function (entries) {
         if (seq !== _loadSeq) return;
         _entries = entries;
+        _entriesLoaded = true;
         _showRows();
       })
       .catch(function (err) {
