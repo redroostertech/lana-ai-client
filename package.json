@@ -16,6 +16,7 @@
   },
   "license": "Proprietary",
   "scripts": {
+    "release:pins": "node scripts/client-pins-from-manifest.js --check",
     "generate-version": "node scripts/generate-version.js",
     "bundle-electron": "node scripts/fetch-lana-editor.js && node scripts/build-briefs.js && node scripts/build-briefs-ble-helper.js && node scripts/build-screen-voice-helper.js && node scripts/bundle-electron.js",
     "build:tiptap": "node scripts/build-tiptap.js",

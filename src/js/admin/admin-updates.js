@@ -1,16 +1,22 @@
 /**
- * Backend Updates — Standalone Page Controller (admin/updates.html)
+ * Software Updates - Standalone Page Controller (admin/updates.html)
  *
- * Surfaces backend-update availability for THIS deployment and lets a
- * system_admin / org_admin apply it. For a CLOUD box, apply relays a re-provision
- * (the pod restarts → the client is briefly disconnected → it reconnects on the
- * new version); for ON-PREM the box self-updates in place. The controller tolerates
- * the reconnect window by polling status until the box reports the target version.
+ * Backend half: shows the release the firm is offered ("LANA 3.1.0 is ready"),
+ * its notes, the parts that change, the expected time and that the firm's data
+ * is backed up first, with Apply now, Schedule, live progress, history and Roll
+ * back. The backend decides which release, whether it is overdue or required,
+ * and who may act; this controller renders and calls it.
  *
- * Backend contract:
- *   GET  /api/v1/system/update/status  -> { data: { update_available, current_version,
- *          latest_version, mandatory, release_notes, delivery_mode, can_apply } }
- *   POST /api/v1/system/update/apply   -> 202 { data: { started, mode, target_version } }
+ * Backend contract (org_admin / system_admin):
+ *   GET    /api/v1/system/update/status
+ *   GET    /api/v1/system/update/progress
+ *   POST   /api/v1/system/update/apply      { version }
+ *   POST   /api/v1/system/update/schedule   { at, version }
+ *   DELETE /api/v1/system/update/schedule
+ *   POST   /api/v1/system/update/rollback
+ *
+ * While an update runs the backend restarts, so polls fail for a short while;
+ * those errors are expected and the poll keeps going.
  *
  * All state is scoped inside the IIFE.
  */
@@ -18,191 +24,289 @@
 (function () {
   'use strict';
 
-  var POLL_MS = 6000;              // reconnect poll cadence
-  var MAX_WAIT_MS = 12 * 60 * 1000; // give up confirming after ~12 min
-  var _applying = false;
+  var View = window.BackendUpdateView;
+  var POLL_MS = 3000;
+  var MAX_POLL_MS = 60 * 60 * 1000;
+  var _status = null;
+  var _polling = false;
 
   // -------------------------------------------------------------------------
-  // DOM helpers (mirror admin-health.js)
+  // DOM helpers
   // -------------------------------------------------------------------------
-  function setText(id, text) { var el = document.getElementById(id); if (el) el.textContent = text == null ? '' : String(text); }
-  function setKv(id, value) { var el = document.getElementById(id); if (el) el.setAttribute('value', (value == null || value === '') ? '--' : String(value)); }
-  function show(id) { var el = document.getElementById(id); if (el) el.classList.remove('hidden'); }
-  function hide(id) { var el = document.getElementById(id); if (el) el.classList.add('hidden'); }
+  function byId(id) { return document.getElementById(id); }
+  function setText(id, text) { var el = byId(id); if (el) el.textContent = text == null ? '' : String(text); }
+  function setKv(id, value) { var el = byId(id); if (el) el.setAttribute('value', (value == null || value === '') ? '--' : String(value)); }
+  function show(id) { var el = byId(id); if (el) el.classList.remove('hidden'); }
+  function hide(id) { var el = byId(id); if (el) el.classList.add('hidden'); }
+  function toggle(id, on) { if (on) show(id); else hide(id); }
+  function enable(id, on) { var el = byId(id); if (!el) return; if (on) el.removeAttribute('disabled'); else el.setAttribute('disabled', 'true'); }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
   function toast(kind, msg) {
     if (typeof Lex !== 'undefined' && Lex.Toast && typeof Lex.Toast[kind] === 'function') Lex.Toast[kind](msg);
   }
 
-  function injectBadge(containerId, label, color) {
-    var el = document.getElementById(containerId);
-    if (!el) return;
-    var badge = document.createElement('lex-badge');
-    badge.setAttribute('label', String(label).toUpperCase());
-    badge.setAttribute('color', color);
-    badge.setAttribute('size', 'lg');
-    el.innerHTML = '';
-    el.appendChild(badge);
+  function badge(label, color) {
+    var b = document.createElement('lex-badge');
+    b.setAttribute('label', String(label).toUpperCase());
+    b.setAttribute('color', color);
+    return b;
   }
 
-  function prettyDelivery(mode) {
-    if (mode === 'cloud') return 'Cloud (re-provision)';
-    if (mode === 'onprem') return 'On-prem (in place)';
-    return 'Unknown';
+  function formatDate(iso) {
+    var d = new Date(iso);
+    return (typeof Lex !== 'undefined' && Lex.Utils && Lex.Utils.formatDateTime) ? Lex.Utils.formatDateTime(d) : d.toLocaleString();
+  }
+
+  function errorMessage(err, fallback) {
+    return (err && err.data && (err.data.message || err.data.error)) || (err && err.message) || fallback;
   }
 
   // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
-  function renderStatus(data) {
-    var available = !!data.update_available;
+  function renderNotice(status) {
+    var notice = View.noticeFor(status);
+    var holder = byId('mustApplyNotice');
+    toggle('mustApplyNotice', notice.show);
+    if (!holder) return;
+    holder.innerHTML = '';
+    if (notice.show) holder.appendChild(View.buildNoticeBanner(document, notice));
+  }
 
-    setKv('kvCurrentVersion', data.current_version || 'Unknown');
-    setKv('kvLatestVersion', data.latest_version || (available ? '--' : (data.current_version || '--')));
-    setKv('kvUpdateStatus', available ? 'Update available' : 'Up to date');
-    setKv('kvDeliveryMode', prettyDelivery(data.delivery_mode));
+  function renderOffer(status) {
+    var o = status.offer || {};
+    // Text inside the card, never the card's own heading: changing a lex-card
+    // attribute re-renders it from its first content and drops these updates.
+    setText('offerTitle', View.offerHeading(status));
 
-    injectBadge('updateStatusBadge', available ? 'Update available' : 'Up to date', available ? 'yellow' : 'green');
+    setKv('kvCurrentVersion', status.current_version || 'Unknown');
+    setKv('kvTargetVersion', o.available ? o.version : 'None');
+    setKv('kvExpectedTime', o.available ? View.minutesLabel(o.expected_minutes) : '--');
+    setKv('kvDownloadSize', o.available && o.download_bytes ? View.bytesLabel(o.download_bytes) : '--');
 
-    var notes = (data.release_notes && String(data.release_notes).trim()) || '';
-    var notesEl = document.getElementById('releaseNotes');
-    if (notesEl) {
-      if (notes) notesEl.innerHTML = Lex.Markdown.toHtml(notes);
-      else notesEl.textContent = 'No release notes available.';
+    var flags = byId('offerFlags');
+    flags.innerHTML = '';
+    if (o.available) {
+      if (o.flags && o.flags.security) flags.appendChild(badge('Security', 'red'));
+      if (o.flags && o.flags.required) flags.appendChild(badge('Required', 'yellow'));
+      if (o.overdue) flags.appendChild(badge('Overdue', 'yellow'));
+      if (o.flags && o.flags.breaking) flags.appendChild(badge('Breaking change', 'purple'));
     }
 
-    if (available && data.mandatory) show('mandatoryBanner'); else hide('mandatoryBanner');
+    toggle('backupLine', o.available);
+    var rows = o.available ? View.partRows(status) : [];
+    var list = byId('partsList');
+    list.innerHTML = '';
+    rows.forEach(function (r) {
+      var li = document.createElement('li');
+      li.className = 'updates-parts__row';
+      var label = document.createElement('span');
+      label.className = 'updates-parts__label';
+      label.textContent = r.label;
+      var detail = document.createElement('span');
+      detail.className = 'updates-parts__detail';
+      detail.textContent = r.detail;
+      li.appendChild(label);
+      li.appendChild(detail);
+      list.appendChild(li);
+    });
+    toggle('partsBlock', rows.length > 0);
 
-    // The Apply CTA is ALWAYS visible; it's disabled unless an update is
-    // available AND this user can apply it (so an up-to-date box shows a clear,
-    // greyed-out "Apply Update" rather than nothing).
-    var applyBtn = document.getElementById('applyBtn');
-    if (applyBtn) {
-      var actionable = available && data.can_apply && !_applying;
-      if (actionable) applyBtn.removeAttribute('disabled');
-      else applyBtn.setAttribute('disabled', 'true');
+    var warning = o.available && !o.manifest_verified && o.manifest_error
+      ? 'The release details could not be checked yet (' + o.manifest_error + '). Applying checks the signed release again first.'
+      : '';
+    setText('manifestWarning', warning);
+    toggle('manifestWarning', Boolean(warning));
 
-      if (available && data.can_apply) {
-        setText('applyHint', data.delivery_mode === 'cloud'
-          ? 'The backend will restart; you may be briefly disconnected while it updates.'
-          : 'The backend will apply the update and restart briefly.');
-      } else if (available && !data.can_apply) {
-        setText('applyHint', 'A system administrator can apply this update.');
-      } else {
-        setText('applyHint', 'This deployment is on the latest version.');
-      }
-    }
+    var notesEl = byId('releaseNotes');
+    var notes = (o.notes && String(o.notes).trim()) || '';
+    if (notes) notesEl.innerHTML = Lex.Markdown.toHtml(notes);
+    else notesEl.textContent = 'No release notes available.';
+  }
+
+  function renderActions(status) {
+    var o = status.offer || {};
+    var busy = Boolean(status.in_flight) || _polling;
+    var onprem = status.delivery_mode !== 'cloud';
+    enable('applyBtn', o.available && !busy);
+    enable('scheduleBtn', o.available && onprem && !busy);
+    toggle('scheduleBtn', onprem);
+
+    var sched = status.schedule;
+    toggle('scheduleLine', Boolean(sched));
+    toggle('cancelScheduleBtn', Boolean(sched));
+    if (sched) setText('scheduleLine', 'Scheduled: LANA ' + sched.target_version + ' on ' + formatDate(sched.at) + '.');
+
+    var hint;
+    if (busy) hint = 'An update is running.';
+    else if (!o.available) hint = 'This deployment runs the release your firm is on.';
+    else if (status.delivery_mode === 'cloud') hint = 'Your LANA server restarts in the cloud; you may be briefly disconnected.';
+    else hint = 'LANA restarts during the update. Nothing installs until an admin applies or schedules it.';
+    setText('applyHint', hint);
+
+    var rb = byId('rollbackBtn');
+    toggle('rollbackBtn', Boolean(status.can_roll_back));
+    if (rb && status.rollback_to) rb.textContent = 'Roll back to ' + status.rollback_to;
+    enable('rollbackBtn', status.can_roll_back && !busy);
+  }
+
+  function renderHistory(status) {
+    var table = byId('historyTable');
+    if (table && typeof table.setData === 'function') table.setData(View.historyRows(status.history, formatDate));
+  }
+
+  function renderProgress(progress) {
+    if (!progress) { hide('progressCard'); return; }
+    show('progressCard');
+    var summary = View.progressSummary(progress);
+    var running = View.isRunning(progress);
+    toggle('progressSpinner', running);
+    var holder = byId('progressBadge');
+    holder.innerHTML = '';
+    holder.appendChild(badge(summary.label, summary.tone));
+    setText('progressMessage', summary.message);
+    var stepper = byId('progressStepper');
+    if (stepper) stepper.items = View.stepperItems(progress);
+  }
+
+  function render(status) {
+    _status = status;
+    renderNotice(status);
+    renderOffer(status);
+    renderActions(status);
+    renderHistory(status);
+    renderProgress(status.progress);
+    setText('lastUpdatedText', 'Checked ' + formatDate(LanaTime.nowDate()));
   }
 
   function loadStatus() {
     return api.getSystemUpdateStatus().then(function (resp) {
       var data = (resp && resp.data) || {};
-      renderStatus(data);
-      var when = (typeof Lex !== 'undefined' && Lex.Utils && Lex.Utils.formatDateTime)
-        ? Lex.Utils.formatDateTime(LanaTime.nowDate()) : LanaTime.nowDate().toLocaleString();
-      setText('lastUpdatedText', 'Updated: ' + when);
+      render(data);
+      if (data.in_flight && !_polling) pollProgress();
       return data;
     }).catch(function (err) {
-      if (err && (err.status === 401 || err.status === 403)) {
-        toast('error', 'You do not have access to backend updates.');
-      } else {
-        toast('error', 'Failed to load update status');
-      }
+      if (err && (err.status === 401 || err.status === 403)) toast('error', 'Only org admins and system admins can manage updates.');
+      else if (!_polling) toast('error', 'Failed to load update status');
       return null;
     });
   }
 
   // -------------------------------------------------------------------------
-  // Progress card
+  // Progress polling. The backend restarts mid-update, so failed polls are
+  // expected; they are retried until the attempt reaches a final state.
   // -------------------------------------------------------------------------
-  function setProgress(state, message) {
-    show('progressCard');
-    var spinner = document.getElementById('progressSpinner');
-    if (spinner) spinner.classList.toggle('hidden', state !== 'working');
-    injectBadge('progressBadge',
-      state === 'done' ? 'Done' : (state === 'failed' ? 'Failed' : 'Updating'),
-      state === 'done' ? 'green' : (state === 'failed' ? 'red' : 'blue'));
-    setText('progressMessage', message);
-  }
-
-  // Poll status until the box reports targetVersion. Unreachable / transient
-  // errors during a cloud re-provision are EXPECTED — swallow them and keep waiting.
-  function waitForVersion(targetVersion) {
-    var deadline = Lex.Utils.nowMs() + MAX_WAIT_MS;
+  function pollProgress() {
+    if (_polling) return Promise.resolve();
+    _polling = true;
+    if (_status) renderActions(_status);
+    var deadline = LanaTime.nowMs() + MAX_POLL_MS;
     function attempt() {
-      return api.getSystemUpdateStatus().then(function (resp) {
-        var d = (resp && resp.data) || {};
-        return d.current_version === targetVersion && !d.update_available;
+      return api.getSystemUpdateProgress().then(function (resp) {
+        var p = resp && resp.data && resp.data.progress;
+        renderProgress(p);
+        return p && !View.isRunning(p) ? p : null;
       }).catch(function () {
-        return false; // pod recreating → not reachable yet
-      }).then(function (done) {
-        if (done) return true;
-        if (LanaTime.nowMs() > deadline) return false;
-        setProgress('working', 'Applying update and reconnecting to the backend…');
+        setText('progressMessage', 'LANA is restarting. Reconnecting...');
+        return null;
+      }).then(function (finished) {
+        if (finished || LanaTime.nowMs() > deadline) return finished;
         return sleep(POLL_MS).then(attempt);
       });
     }
-    return attempt();
+    return attempt().then(function (finished) {
+      _polling = false;
+      if (finished) {
+        var s = View.progressSummary(finished);
+        toast(finished.state === 'applied' ? 'success' : 'error', s.message);
+      }
+      return loadStatus();
+    });
   }
 
   // -------------------------------------------------------------------------
-  // Apply
+  // Actions
   // -------------------------------------------------------------------------
   function onApply() {
-    if (_applying) return;
-    loadStatus().then(function (data) {
-      if (!data || !data.update_available) { toast('info', 'No update is available.'); return; }
-      var target = data.latest_version;
-      var cloud = data.delivery_mode === 'cloud';
-      var body = cloud
-        ? ('This will re-provision the backend onto version ' + target + '. The backend will restart and you may be briefly disconnected while it updates. Continue?')
-        : ('This will apply backend version ' + target + '. The backend will restart briefly. Continue?');
+    var o = (_status && _status.offer) || {};
+    if (!o.available) return;
+    var body = 'LANA ' + o.version + ' will be installed now. ' + View.minutesLabel(o.expected_minutes)
+      + '. Your firm\'s data is backed up first, and LANA restarts during the update. Continue?';
+    Lex.Modal.confirm('Apply LANA ' + o.version + '?', body, function () {
+      enable('applyBtn', false);
+      renderProgress({ action: 'apply', state: 'queued', step: 'queued', message: 'Starting the update.' });
+      api.applySystemUpdate(o.version).then(function (resp) {
+        var data = (resp && resp.data) || {};
+        if (data.mode === 'reprovision') {
+          renderProgress({ action: 'apply', state: 'running', step: 'swap', message: 'The control plane is updating your LANA server. Reconnecting...' });
+        }
+        return pollProgress();
+      }).catch(function (err) {
+        toast('error', errorMessage(err, 'The update could not start.'));
+        loadStatus();
+      });
+    }, { confirmText: 'Apply now' });
+  }
 
-      // Lex.Modal.confirm(title, message, onConfirm, options) — positional; the
-      // apply runs from the onConfirm callback (Cancel simply closes the modal).
-      Lex.Modal.confirm('Apply backend update?', body, function () {
-        _applying = true;
-        var applyBtn = document.getElementById('applyBtn');
-        if (applyBtn) { applyBtn.setAttribute('loading', ''); applyBtn.setAttribute('disabled', 'true'); }
-        setProgress('working', 'Requesting update…');
+  function selectedScheduleTime() {
+    var preset = byId('schedulePreset');
+    var value = preset && preset.value;
+    if (value === 'custom') {
+      var custom = byId('scheduleCustom');
+      var local = custom && custom.value;
+      return local ? new Date(local).toISOString() : null;
+    }
+    return value || null;
+  }
 
-        api.applySystemUpdate().then(function () {
-          setProgress('working', cloud
-            ? 'The control plane is re-provisioning the backend. Reconnecting…'
-            : 'The backend is applying the update. Reconnecting…');
-          return waitForVersion(target);
-        }).then(function (ok) {
-          if (ok === undefined) return; // apply threw; handled in catch
-          if (ok) {
-            setProgress('done', 'Backend updated to ' + target + '.');
-            toast('success', 'Backend updated to ' + target);
-          } else {
-            setProgress('failed', 'The update did not confirm within the expected time. Refresh to check, or contact support if it persists.');
-            toast('error', 'Update did not confirm in time');
-          }
-          loadStatus();
-        }).catch(function (err) {
-          var status = err && err.status;
-          var msg = (err && err.data && err.data.error) || (err && err.message) || 'Update failed to start';
-          if (status === 409) {
-            // already in progress (or already latest) — reflect reality by polling
-            setProgress('working', 'An update is already in progress. Reconnecting…');
-            waitForVersion(target).then(function (ok) {
-              setProgress(ok ? 'done' : 'failed', ok ? ('Backend updated to ' + target + '.') : msg);
-              loadStatus();
-            });
-          } else {
-            setProgress('failed', msg);
-            toast('error', msg);
-            loadStatus();
-          }
-        }).then(function () {
-          _applying = false;
-          if (applyBtn) applyBtn.removeAttribute('loading');
-        });
-      }, { confirmText: 'Apply Update' });
+  function onSchedule() {
+    var o = (_status && _status.offer) || {};
+    if (!o.available) return;
+    var preset = byId('schedulePreset');
+    var options = View.schedulePresets(LanaTime.nowDate()).concat([{ value: 'custom', label: 'Pick a time' }]);
+    preset.options = options;
+    preset.value = options[0].value;
+    hide('scheduleCustom');
+    byId('scheduleModal').open = true;
+  }
+
+  function onScheduleConfirm(event) {
+    var at = selectedScheduleTime();
+    var o = (_status && _status.offer) || {};
+    if (!at) {
+      if (event && event.target && typeof event.target.keepOpen === 'function') event.target.keepOpen();
+      toast('error', 'Pick a time for the update.');
+      return;
+    }
+    api.scheduleSystemUpdate(at, o.version).then(function () {
+      toast('success', 'LANA ' + o.version + ' is scheduled for ' + formatDate(at) + '.');
+      loadStatus();
+    }).catch(function (err) {
+      toast('error', errorMessage(err, 'The update could not be scheduled.'));
     });
+  }
+
+  function onCancelSchedule() {
+    api.cancelSystemUpdateSchedule().then(function () {
+      toast('info', 'The scheduled update was cancelled.');
+      loadStatus();
+    }).catch(function (err) { toast('error', errorMessage(err, 'Could not cancel the schedule.')); });
+  }
+
+  function onRollback() {
+    if (!_status || !_status.can_roll_back) return;
+    var to = _status.rollback_to;
+    Lex.Modal.confirm('Roll back to LANA ' + to + '?',
+      'LANA goes back to ' + to + ' and the parts it ran with. Your data stays as it is. LANA restarts during the roll back. Continue?',
+      function () {
+        enable('rollbackBtn', false);
+        renderProgress({ action: 'rollback', state: 'queued', step: 'queued', message: 'Going back to LANA ' + to + '.' });
+        api.rollbackSystemUpdate().then(function () { return pollProgress(); }).catch(function (err) {
+          toast('error', errorMessage(err, 'The roll back could not start.'));
+          loadStatus();
+        });
+      }, { confirmText: 'Roll back', variant: 'danger' });
   }
 
   // -------------------------------------------------------------------------
@@ -346,10 +450,18 @@
   // Wiring + boot
   // -------------------------------------------------------------------------
   function setupButtons() {
-    var applyBtn = document.getElementById('applyBtn');
-    if (applyBtn) applyBtn.addEventListener('click', onApply);
-    var refreshBtn = document.getElementById('refreshBtn');
-    if (refreshBtn) refreshBtn.addEventListener('click', function () { loadStatus(); });
+    var on = function (id, ev, fn) { var el = byId(id); if (el) el.addEventListener(ev, fn); };
+    on('applyBtn', 'click', onApply);
+    on('scheduleBtn', 'click', onSchedule);
+    on('cancelScheduleBtn', 'click', onCancelSchedule);
+    on('rollbackBtn', 'click', onRollback);
+    on('refreshBtn', 'click', function () { loadStatus(); });
+    on('scheduleModal', 'lex-confirm', onScheduleConfirm);
+    on('schedulePreset', 'lex-change', function (e) {
+      toggle('scheduleCustom', e && e.detail && e.detail.value === 'custom');
+    });
+    var icon = byId('backupIcon');
+    if (icon && Lex.Icons && typeof Lex.Icons.get === 'function') icon.innerHTML = Lex.Icons.get({ name: 'shield-check', size: 'small' });
   }
 
   function init() {

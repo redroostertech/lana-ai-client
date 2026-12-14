@@ -163,6 +163,26 @@ Installers are created in `dist/` directory:
 
 ---
 
+### Release builds on our own machines (`release-steps/client-installer.sh`)
+
+Release installers are built on our own machines, never on GitHub. One signed installer per run,
+on a computer of its platform, non-interactive (exit 0 done, 1 failed, 2 cannot run):
+
+```bash
+LANA_CLIENT_PARTS_URLS=<parts list> CSC_NAME="Developer ID Application: ..." \
+  APPLE_KEYCHAIN_PROFILE=lana-notary APPLE_TEAM_ID=<team> \
+  scripts/release-steps/client-installer.sh --target darwin-arm64 --out <dir>
+LANA_CLIENT_PARTS_URLS=<parts list> LANA_WIN_CERT_SHA1=<thumbprint> \
+  scripts/release-steps/client-installer.sh --target win32-x64 --out <dir>   # in Git Bash on Windows
+```
+
+Mac signing uses the Developer ID identity in that Mac's keychain and a notarytool keychain profile;
+Windows signing uses the certificate in that machine's store, by thumbprint. A missing credential
+refuses; signing is never skipped. LANA-AI `scripts/release/build-release-local.sh` runs this step on
+each machine and collects the output (LANA-AI docs/RELEASE-RUNBOOK.md section 8).
+`npm run release:pins` checks the client pins against LANA-AI `release/release.json`
+(`LANA_RELEASE_MANIFEST=<path>` when the LANA-AI checkout is not beside this one).
+
 ### `bundle-electron.js`
 Helper script for bundling Electron application code.
 
@@ -173,14 +193,13 @@ Used internally by `build-client.sh`. You typically don't need to run this direc
 ## Test Scripts
 
 ### `test/test-ota.sh`
-Tests the over-the-air (OTA) update mechanism for the Electron client.
+Runs the app update tests: the decision rules, the updater wiring, and the end-to-end
+test against a local feed with a test-signed release and a fake installer (nothing is installed).
 
 **Usage:**
 ```bash
 ./scripts/test/test-ota.sh
 ```
-
-Verifies that the auto-update feature works correctly.
 
 ---
 

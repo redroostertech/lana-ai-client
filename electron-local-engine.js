@@ -212,6 +212,9 @@ function createLocalEngineHost({ ipcMain, app, storage, getWindows, env = proces
     // The engine's runtime folder: it keeps the turns it has open there, so a
     // turn a crash or restart left open is reported to Chef on the next start.
     const extra = { LANA_ENGINE_ID: engineId(), LANA_ENGINE_STATE_DIR: cwd };
+    // Phase 2 (updates contract A6): the engine reports this app's version to Chef, which counts
+    // the firm's desktop app versions for the portal's fleet view.
+    if (typeof app.getVersion === 'function') {extra.LANA_APP_VERSION = app.getVersion();}
     // Phase 10: the engine's offline copy folder, in this app's own data folder.
     if (offlineKey) {extra.LANA_ENGINE_OFFLINE_DIR = path.join(cwd, 'offline');}
     for (const name of [...ENGINE_MODEL_ENV, ...DOCLING_ENV]) {

@@ -42,48 +42,46 @@ describe('systemInfo', () => {
 });
 
 describe('update IPC', () => {
-  function setup(checkResult) {
+  function setup(state, { started = true } = {}) {
     const handlers = {};
     const ipcMain = { handle: (channel, fn) => { handlers[channel] = fn; } };
-    const installUpdate = jest.fn(() => Promise.resolve());
-    const checkForUpdates = jest.fn(() => Promise.resolve(checkResult));
-    let checked = null;
-    let result = null;
+    const updater = {
+      status: jest.fn(() => state),
+      check: jest.fn(() => Promise.resolve(state)),
+      restartNow: jest.fn(() => state.phase === 'ready'),
+    };
     registerSystemInfoIpc(ipcMain, {
       app: fakeApp,
       displayVersion: () => 'v4.1.0',
-      checkForUpdates: (...args) => { checked = new Date('2026-11-08T18:42:00.000Z'); result = checkResult; return checkForUpdates(...args); },
-      lastChecked: () => checked,
-      lastResult: () => result,
-      savedServer: () => ({ url: 'http://server:8080', orgId: 'org_1' }),
-      installUpdate,
+      appUpdater: () => (started ? updater : null),
       logError: () => {},
     });
-    return { handlers, installUpdate, checkForUpdates };
+    return { handlers, updater };
   }
 
-  test('before a check: the version and no result', async () => {
-    const { handlers } = setup({ updateAvailable: false });
-    expect(await handlers['settings:update-status']()).toEqual({ success: true, status: { currentVersion: 'v4.1.0', packaged: true, lastChecked: null, result: null } });
+  const ready = { phase: 'ready', version: '4.2.0', required: false, rollback: false, percent: 100, notes: 'Faster search.', error: null, lastChecked: '2026-11-08T18:42:00.000Z' };
+
+  test('before updates start: the version and no state', async () => {
+    const { handlers } = setup(ready, { started: false });
+    expect(await handlers['settings:update-status']()).toEqual({ success: true, status: { currentVersion: 'v4.1.0', packaged: true, lastChecked: null, update: null } });
   });
 
-  test('a check passes the saved server and keeps the result', async () => {
-    const { handlers, checkForUpdates } = setup({ updateAvailable: true, version: '4.2.0', releaseNotes: 'Faster search.' });
-    const answer = await handlers['settings:check-for-updates']();
-    expect(checkForUpdates).toHaveBeenCalledWith('http://server:8080', null, 'org_1');
+  test('the status carries the updater state', async () => {
+    const { handlers } = setup(ready);
+    const answer = await handlers['settings:update-status']();
     expect(answer.status.lastChecked).toBe('2026-11-08T18:42:00.000Z');
-    expect(answer.status.result).toMatchObject({ updateAvailable: true, version: '4.2.0', releaseNotes: 'Faster search.', error: null });
+    expect(answer.status.update).toEqual({ phase: 'ready', version: '4.2.0', required: false, rollback: false, percent: 100, notes: 'Faster search.', error: null });
   });
 
-  test('a failed check is a plain line, never the raw error', async () => {
-    const { handlers } = setup({ updateAvailable: false, error: 'getaddrinfo ENOTFOUND www.redroostertec.com' });
+  test('check asks the updater and returns its new state', async () => {
+    const { handlers, updater } = setup({ ...ready, phase: 'downloading', percent: 0 });
     const answer = await handlers['settings:check-for-updates']();
-    expect(answer.status.result.error).toBe('LANA could not reach the update service.');
+    expect(updater.check).toHaveBeenCalled();
+    expect(answer.status.update.phase).toBe('downloading');
   });
 
-  test('install hands off to the existing update flow with the saved server', async () => {
-    const { handlers, installUpdate } = setup({});
-    expect(await handlers['settings:install-update']()).toEqual({ success: true });
-    expect(installUpdate).toHaveBeenCalledWith('http://server:8080');
+  test('restart now installs only a ready update', async () => {
+    expect(await setup(ready).handlers['settings:install-update']()).toEqual({ success: true });
+    expect(await setup({ ...ready, phase: 'downloading' }).handlers['settings:install-update']()).toEqual({ success: false });
   });
 });

@@ -516,6 +516,9 @@
       // LANA Briefs handoff prompts (QR fallback, phone approval) on every page.
       this._startBriefsHandoff();
 
+      // "Update required" notice for org and system admins (never applies anything).
+      this._startBackendUpdateNotice();
+
       // Initialize backend reachability monitoring
       this._startReachabilityMonitor();
 
@@ -1125,6 +1128,30 @@
      * approval). Those prompts show over every page, so the shell loads them here
      * (src/js/briefs/briefs-handoff-ui.js) whenever the Briefs bridge exists.
      */
+    _startBackendUpdateNotice() {
+      const user = (window.Lex && window.Lex.state && window.Lex.state.user) || null;
+      const jsBase = docStudioAssetBase();
+      if (!jsBase || !user) return;
+      const cssBase = jsBase.replace(/js\/$/, 'css/');
+      // BackendUpdateNotice.start shows nothing to anyone but org and system
+      // admins; the backend is the real gate (a 403 stops it).
+      const banner = window.customElements && window.customElements.get('lex-banner')
+        ? Promise.resolve() : loadAssetOnce('script', jsBase + 'lex/components/foundation/lex-banner.js');
+      const badge = window.customElements && window.customElements.get('lex-badge')
+        ? Promise.resolve() : loadAssetOnce('script', jsBase + 'lex/components/foundation/lex-badge.js');
+      Promise.all([
+        banner,
+        badge,
+        loadAssetOnce('link', cssBase + 'backend-update-notice.css'),
+        window.BackendUpdateView ? Promise.resolve() : loadAssetOnce('script', jsBase + 'admin/backend-update-view.js'),
+        window.BackendUpdateNotice ? Promise.resolve() : loadAssetOnce('script', jsBase + 'shared/backend-update-notice.js')
+      ]).then(() => {
+        if (window.BackendUpdateNotice) window.BackendUpdateNotice.start(this._content, user);
+      }).catch((error) => {
+        console.warn('[updates] notice unavailable:', error && error.message);
+      });
+    }
+
     _startBriefsHandoff() {
       const briefs = window.lanaBriefs;
       if (!briefs || !briefs.handoff || typeof briefs.onEvent !== 'function') return;
@@ -1323,6 +1350,7 @@
       // Build the banner element (hidden by default via CSS transform)
       this._buildOfflineBanner();
       this._mountEngineStatus();
+      this._mountAppUpdate();
 
       // Initial check after a short delay (let the first page load)
       var self = this;
@@ -1355,6 +1383,25 @@
         if (window.LanaEngineStatus) window.LanaEngineStatus.mount(engineApi);
       }).catch(function (error) {
         console.warn('[LexApp] Engine status banner could not load:', error && error.message);
+      });
+    }
+
+    /**
+     * Desktop app: load the "Restart to update" banner (src/js/app-update-banner.js +
+     * css/app-update-banner.css) once and let it follow the app updater's state.
+     */
+    _mountAppUpdate() {
+      var api = window.electronAPI;
+      if (!api || typeof api.onAppUpdateState !== 'function') return;
+      var base = docStudioAssetBase();
+      if (!base) return;
+      Promise.all([
+        loadAssetOnce('link', base.replace(/\/js\/$/, '/css/') + 'app-update-banner.css'),
+        window.LanaAppUpdateBanner ? Promise.resolve() : loadAssetOnce('script', base + 'app-update-banner.js')
+      ]).then(function () {
+        if (window.LanaAppUpdateBanner) window.LanaAppUpdateBanner.mount(api);
+      }).catch(function (error) {
+        console.warn('[LexApp] Update banner could not load:', error && error.message);
       });
     }
 

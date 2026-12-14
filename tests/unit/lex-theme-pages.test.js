@@ -33,7 +33,7 @@ test.each(themed.map((p) => [p.rel, p]))('%s loads lex.theme.js in <head>, befor
 });
 
 test('the pages without lex-tokens.css and the separate windows load the theme script too', () => {
-  ['auth_error.html', 'error.html', 'logged_out.html', 'session_expired.html', 'update-dialog.html',
+  ['auth_error.html', 'error.html', 'logged_out.html', 'session_expired.html',
     'screen-voice/overlay/index.html', 'briefs/index.html', 'briefs/dashboard.html'].forEach((rel) => {
     expect(themed.map((p) => p.rel)).toContain(rel);
   });
@@ -41,7 +41,7 @@ test('the pages without lex-tokens.css and the separate windows load the theme s
 
 test('only pages already dark-ready ask for the theme on <html> (the batches add the rest)', () => {
   const marked = pages.filter((p) => /<html[^>]*data-lex-theme="auto"/.test(p.html)).map((p) => p.rel).sort();
-  expect(marked).toEqual(['accept-invite.html', 'activate.html', 'admin/dashboard-detail.html', 'briefs/dashboard.html', 'briefs/index.html', 'calendar.html', 'data-connectors.html', 'firm-handbook.html', 'first-launch.html', 'mfa-setup.html', 'settings-v2.html', 'shared-link.html', 'workspace-details.html']);
+  expect(marked).toEqual(['accept-invite.html', 'activate.html', 'admin/dashboard-detail.html', 'admin/updates.html', 'app-update.html', 'briefs/dashboard.html', 'briefs/index.html', 'calendar.html', 'data-connectors.html', 'firm-handbook.html', 'first-launch.html', 'mfa-setup.html', 'settings-v2.html', 'shared-link.html', 'workspace-details.html']);
 });
 
 test('the app-link pages are themed on <html> and no longer read prefers-color-scheme themselves', () => {

@@ -1,6 +1,6 @@
 # LANA Desktop Client: Release Runbook
 
-Operator runbook for building, publishing, promoting, and verifying releases of the LANA desktop client (Electron app, repo `redroostertech/lana-ai-client`).
+Operator runbook for building, laying out, and verifying releases of the LANA desktop client (Electron app, repo `redroostertech/lana-ai-client`).
 
 Planned security work for the 3.1.0 initiative: [Organization and server identity binding](plans/3.1.0-organization-server-identity-scope.md). This scope defines the proposed release gate and coordinated Core/control-plane work; implementation and the corresponding desktop release version are pending.
 
@@ -66,7 +66,7 @@ npm run generate-version
 
 Commit `package.json`, `src/version.js`, and `public_html/js/version.js` together.
 
-Release versions must be clean semver (`X.Y.Z`, no suffix). Prerelease suffixes on the `package.json` version (for example `4.1.0-pre.b11fab0`) interact badly with the update feeds electron-updater reads: strip them before a release build.
+Release versions must be clean semver (`X.Y.Z`, no suffix): the release manifest (`lana.release/v1`) and the app's version check both refuse anything else. Strip a prerelease suffix (for example `4.1.0-pre.b11fab0`) before a release build.
 
 ## 4. Build and publish the release
 
@@ -104,59 +104,67 @@ Platform outputs in `dist/` (artifact name pattern `LanaAI--genesis--<version>`)
 - Windows: `dist/windows/` with NSIS `-setup.exe` (x64) and `.zip` (not code signed yet)
 - Linux: `dist/linux/` with `.AppImage` and `.deb`
 
-`--publish` uploads nothing. It runs `node scripts/stage-client-release.js --dist dist --version <version>`, which lays the build out in `dist/r2/` in the bucket's exact shape and prints the object list:
+`--publish` lays the build out for https://releases.lanaai.io/client/ (R2 bucket `lana-releases`) with `scripts/stage-client-release.js`. It never uploads, tags or pushes:
 
-- `client/<version>/`: every installer, zip and `.blockmap`
-- `client/latest/`: stable-name copies for the download page and emails (`LANA-mac-arm64.dmg`, `LANA-mac-x64.dmg`, `LANA-windows-x64-setup.exe`, `LANA-linux-x86_64.AppImage`, `LANA-linux-amd64.deb`)
-- `client/latest.yml`, `client/latest-mac.yml`, `client/latest-linux.yml`: the update feeds installed apps read (electron-updater generic provider, `https://releases.lanaai.io/client/`). Mac builds made one arch at a time are merged into one `latest-mac.yml`.
+1. `dist/r2/client/<version>/`: every installer, zip and `.blockmap` of the version, and `feeds/latest*.yml` (this version's electron-updater feeds, kept with the version).
+2. `dist/r2/client/latest/`: the installers under names that never change, for the download page and emails.
+3. It prints the upload, which the owner runs.
 
-Upload `dist/r2/` to bucket `lana-releases` keeping those paths, with the `latest*.yml` feeds last so no app is pointed at a file that is not there yet. Then `curl -sI` each `client/latest/` link and expect 200.
+A release never writes `client/latest*.yml`. Those top-level feeds are only the one-time bridge (section 5).
 
-electron-builder config: `electron-builder.client.json`, publish block `{"provider": "generic", "url": "https://releases.lanaai.io/client/"}`.
+## 5. How the release reaches computers
 
-## 5. Promote the release
+Installed apps do not read a feed. Each app asks `POST https://www.redroostertec.com/lana-ai/v1/client/version-check` which version its firm runs, and installs exactly that installer (`electron-updater-custom.js`, a pinned provider):
 
-Open item (2026-11-23): the portal's Client releases page (`https://redroostertec.com/admin/updates/client`) and its Promote step were built to read GitHub releases. Releases now live on releases.lanaai.io, so check what that page lists before promoting, and do not promote a release to a firm whose server is older than the engine the app carries (the engine refuses a Chef below its data API minimum).
+- The answer comes from the release manifest of the release the firm's BACKEND runs: `client.version`, `client.installers["<platform>-<arch>"]` (url, sha256) and `client.min_version`. Put the version's installer URLs and sha256 in the manifest: the macOS `.zip` (Squirrel.Mac cannot use the dmg), the Windows NSIS `.exe`, the Linux AppImage.
+- So a new app version reaches a firm when the firm's backend runs a release that names it. There is no client policy to promote; the ClientUpdatePolicy rows no longer drive any answer.
+- The app verifies the manifest signature (packaged builds trust only `lana-release-prod`), downloads in the background, checks the sha256 and installs on the next quit. Below `client.min_version` the update is required and blocks use until it installs. It never downgrades unless the firm's policy has `client_rollback` on.
 
-Promote, where it applies, upserts:
+### The one-time bridge for apps older than the pinned updater
 
-- One `ClientUpdatePolicy` row keyed on `{org_id, update_channel}`.
-- One `ClientDownload` row per installer asset, keyed `{version, platform, arch}`.
+Apps released before the pinned updater read `latest_version` from the version check and then download whatever `client/latest*.yml` names. They are moved once, to the first app version that has the pinned updater (the bridge version):
+
+1. Stage the bridge version as usual (section 4) and upload its version folder.
+2. Write the bridge feeds, pinned to that version (nothing is uploaded):
+
+   ```bash
+   node scripts/release-steps/publish-bridge-feed.js --version <bridge version> --stage dist/r2 --out dist/r2-bridge
+   ```
+
+   It writes `client/latest*.yml` for that version only and `client/BRIDGE.json`, and refuses to run for any other version once a bridge exists. Upload them once.
+3. Set `LANA_CLIENT_BRIDGE_VERSION=<bridge version>` on the portal. The version check then points old apps only at the bridge, and only when their firm's release pairs with that version or newer.
+
+After that, `client/latest*.yml` is never written or uploaded again.
 
 ## 6. Verify
 
-Run the same wire check clients perform on launch:
+What a firm's computers are told:
 
 ```bash
 curl -s -X POST https://www.redroostertec.com/lana-ai/v1/client/version-check \
   -H 'Content-Type: application/json' \
-  -d '{"client_version":"<old>","platform":"darwin","arch":"arm64"}'
+  -d '{"client_version":"<old>","platform":"darwin","arch":"arm64","org_id":"<org id>"}'
 ```
 
-Method: POST. Auth: none required (clients may send `Authorization: Bearer <token>` and an `org_id` field for org-scoped policies). Optional body field `update_channel` (default `stable`).
+Expect `version`, `url` and `sha256` from the firm's release for that platform, `required`, `rollback`, and `manifest` (the signed files). `decision` says why (`update_available`, `update_required`, `current`, `ahead`, `rollback`, `no_release`, `no_installer`). The older fields `status`, `latest_version` and `force_update` only ever name the bridge version.
 
-Expect `status: "update_available"` with `latest_version` set to the promoted version, the platform-specific `download_url`, and `release_notes`. Other response fields the client consumes: `force_update`, `update_channel`, `checksum_sha256`. Repeat with `"platform":"win32","arch":"x64"` and `"platform":"linux"` to verify each installer URL.
+The updater end to end, against a local feed with a test-signed release and a fake installer (nothing installed): `npx jest tests/integration/app-update-local-feed.test.js`.
 
-Known limitation: `checksum_sha256` is currently always `null`. Nothing records the installers' hashes where the portal can read them. Download integrity relies on signed and notarized installers plus HTTPS. To close this, have `stage-client-release.js` write a `SHASUMS256` file into `client/<version>/` and have the portal read it.
+## 7. What people see
 
-## 7. What customers see
+- Downloading happens in the background. When it is ready, the app shell shows "Restart to update" (Restart now, Later), and Settings > General shows the state. Overnight, an idle computer restarts LANA to install it.
+- A required version shows the update page with progress until it installs. If the computer refuses the installer twice, LANA stops restarting and shows the error with the support line.
+- Backend updates are applied by an org admin or system admin, not by the app.
 
-- On every app launch the client posts to the version-check endpoint. If an update is available, every user gets the update dialog: forced and non-dismissible when `force_update` is set (or `status` is `update_required`), otherwise dismissible with Later and Skip.
-- Backend updates are NOT shown to non-admin users. This is by design.
-- Admins additionally get the Client App card on Administration > Updates, and Help > Check for Updates (shipping with the next release).
-
-## 8. Quick reference: the whole release in 3 steps
+## 8. Quick reference
 
 ```bash
-# 1. Build and publish (clean semver in package.json first, see section 3)
+# 1. Build and lay out (clean semver in package.json first, see section 3)
 ./scripts/build-client.sh --auto-discovery --platform all --publish
-```
-
-2. Promote in the portal: https://redroostertec.com/admin/updates/client, click Promote on the release row.
-
-```bash
-# 3. Verify
+# 2. Upload dist/r2/client/<version>/ and dist/r2/client/latest/ (printed by step 1)
+# 3. Name the version in the release manifest (client.version, client.installers, client.min_version)
+# 4. Verify what a firm is told
 curl -s -X POST https://www.redroostertec.com/lana-ai/v1/client/version-check \
   -H 'Content-Type: application/json' \
-  -d '{"client_version":"0.0.1","platform":"darwin","arch":"arm64"}'
+  -d '{"client_version":"0.0.1","platform":"darwin","arch":"arm64","org_id":"<org id>"}'
 ```

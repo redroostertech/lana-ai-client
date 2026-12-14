@@ -93,43 +93,69 @@
     return new Intl.DateTimeFormat('en-US', options).format(date);
   }
 
-  /** Software update: the badge, the line under it, and the one button. */
+  /**
+   * Software update: the badge, the lines under it, and the one button. `status.update` is the
+   * app updater's state (electron-updater-custom.js): idle, checking, up_to_date, downloading,
+   * ready or error, with the version, required, rollback and the download percent.
+   */
   function updateView(status, timeZone) {
     var s = status || {};
-    var result = s.result;
+    var u = s.update;
     var checked = s.lastChecked ? 'Last checked ' + dateTime(s.lastChecked, timeZone) + '.' : 'Not checked since LANA started.';
     var view = {
       version: s.currentVersion || 'Not available',
       checked: checked,
+      state: 'not_checked',
       badge: 'Not checked',
       color: 'gray',
-      summary: 'LANA checks for updates each time it starts.',
+      summary: 'LANA checks for updates when it starts and every 4 hours, and installs them by itself.',
       action: 'check',
       actionLabel: 'Check for updates',
+      disabled: false,
       releaseNotes: '',
       note: s.packaged === false ? 'This copy runs from source code, so updates apply to installed copies only.' : '',
     };
-    if (!result) return view;
-    if (result.error) {
-      view.badge = 'Could not check';
+    if (!u || u.phase === 'idle') return view;
+    var version = u.version ? 'Version ' + u.version : 'The new version';
+    if (u.phase === 'checking') {
+      view.state = 'checking';
+      view.badge = 'Checking';
+      view.summary = 'Checking for updates';
+      view.disabled = true;
+      return view;
+    }
+    if (u.phase === 'error') {
+      view.state = 'error';
+      view.badge = 'Could not update';
       view.color = 'red';
-      view.summary = result.error;
+      view.summary = u.error || 'LANA could not reach the update service.';
       return view;
     }
-    if (result.updateAvailable) {
-      view.badge = result.updateRequired ? 'Update required' : 'Update available';
-      view.color = result.updateRequired ? 'yellow' : 'blue';
-      view.summary = result.version
-        ? 'Version ' + result.version + ' is ready to install.' + (result.updateRequired ? ' Your organization requires it.' : '')
-        : 'A new version is ready to install.';
-      view.action = 'install';
-      view.actionLabel = result.version ? 'Update to ' + result.version : 'Update';
-      view.releaseNotes = result.releaseNotes || '';
+    if (u.phase === 'downloading') {
+      view.state = u.required ? 'required' : 'downloading';
+      view.badge = u.required ? 'Update required' : 'Downloading';
+      view.color = u.required ? 'yellow' : 'blue';
+      view.summary = 'Downloading ' + version.charAt(0).toLowerCase() + version.slice(1) + ' (' + (u.percent || 0) + '%).'
+        + (u.required ? ' Your organization requires it.' : ' LANA will ask you to restart when it is ready.');
+      view.disabled = true;
+      view.releaseNotes = u.notes || '';
       return view;
     }
+    if (u.phase === 'ready') {
+      view.state = u.required ? 'required' : 'ready';
+      view.badge = u.required ? 'Update required' : 'Ready to restart';
+      view.color = u.required ? 'yellow' : 'blue';
+      view.summary = version + ' is ready.' + (u.rollback ? ' Your organization moved LANA back to it.' : '')
+        + ' It installs when LANA restarts, or tonight if this computer is not in use.';
+      view.action = 'restart';
+      view.actionLabel = 'Restart now';
+      view.releaseNotes = u.notes || '';
+      return view;
+    }
+    view.state = 'up_to_date';
     view.badge = 'Up to date';
     view.color = 'green';
-    view.summary = 'You have the latest version of LANA for this computer.';
+    view.summary = 'You have the version of LANA your organization uses.';
     return view;
   }
 

@@ -1,0 +1,65 @@
+/* The required update page (app-update.html): LANA blocks use while a version the
+   organization requires downloads and installs. js/lex/lex.theme.js sets data-lex-theme
+   on <html> before the first paint; the colors are lex-tokens.css's light and dark themes. */
+
+.au-body {
+  margin: 0;
+  background: var(--lex-bg-primary);
+  color: var(--lex-text-primary);
+  font-family: var(--lex-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+}
+
+.au-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 100vh;
+  padding: 32px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.au-title {
+  margin: 8px 0 0;
+  font-size: 22px;
+  font-weight: var(--lex-weight-semibold, 600);
+}
+
+.au-summary {
+  margin: 0;
+  max-width: 440px;
+  color: var(--lex-text-secondary);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.au-progress {
+  width: 100%;
+  max-width: 360px;
+  margin-top: 8px;
+}
+
+.au-progress[hidden] {
+  display: none;
+}
+
+.au-detail {
+  margin: 0;
+  min-height: 1.4em;
+  color: var(--lex-text-secondary);
+  font-size: 13px;
+}
+
+.au-detail[data-tone="error"] {
+  color: var(--lex-status-danger-text);
+}
+
+.au-actions {
+  min-height: 36px;
+}
+
+.au-actions lex-btn[hidden] {
+  display: none;
+}

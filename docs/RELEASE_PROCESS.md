@@ -84,8 +84,8 @@ dist/
 
 ### Step 3: Build and Lay Out the Release
 
-Installers and update feeds are served from https://releases.lanaai.io/client/ (R2 bucket
-`lana-releases`). The build script lays the files out for that bucket; it does not upload them.
+Installers are served from https://releases.lanaai.io/client/ (R2 bucket `lana-releases`). The
+build script lays the files out for that bucket; it does not upload them.
 
 ```bash
 ./scripts/build-client.sh --publish
@@ -95,38 +95,43 @@ Installers and update feeds are served from https://releases.lanaai.io/client/ (
 This will:
 1. Build the client for the specified platform(s)
 2. Copy the files into `dist/r2/` (`scripts/stage-client-release.js`):
-   - `client/<version>/`: every installer, zip and `.blockmap` of the version
+   - `client/<version>/`: every installer, zip and `.blockmap` of the version, and
+     `feeds/latest*.yml`, this version's electron-updater feeds, kept with the version
    - `client/latest/`: the installers under names that never change
      (`LANA-mac-arm64.dmg`, `LANA-mac-x64.dmg`, `LANA-windows-x64-setup.exe`,
      `LANA-linux-x86_64.AppImage`, `LANA-linux-amd64.deb`, `LANA-linux-x86_64.rpm`)
-   - `client/latest-mac.yml`, `client/latest.yml`, `client/latest-linux.yml`: the update feeds
-     (electron-updater generic provider), with file entries pointing at `<version>/<file>`
-3. Print the objects to upload and an example upload command. Upload the version folder and
-   `latest/` first and the feeds last, so no feed points at a missing file.
+3. Print the objects to upload.
 
-The app checks the feeds through `electron-updater-custom.js` (generic provider,
-`https://releases.lanaai.io/client/`).
+Installed apps do not read feeds: each app asks
+`POST https://www.redroostertec.com/lana-ai/v1/client/version-check` which version its firm runs
+and installs exactly that installer (`electron-updater-custom.js`, a pinned provider). A release
+never writes `client/latest*.yml`. Those top-level feeds exist only as the ONE-TIME bridge for apps
+older than the pinned updater, pinned to the first version that has it and never moved:
+`scripts/release-steps/publish-bridge-feed.js --version <bridge version>` writes them (no upload),
+and the portal's `LANA_CLIENT_BRIDGE_VERSION` names the same version. See
+`docs/RELEASE-RUNBOOK.md` section 5.
 
-### Step 4: Update Server Policy
+### Step 4: The release names the app version
 
-After release is published, update the hosted discovery service to allow the new version:
+The answer comes from the release manifest (`lana.release/v1`) of the release the firm's backend
+runs: `client.version`, `client.installers["<platform>-<arch>"]` (url, sha256) and
+`client.min_version`. There is no separate client policy to edit. On macOS the installer the
+app updates from is the `.zip` (Squirrel.Mac needs it); Windows uses the NSIS `.exe`.
 
-1. Log in to the Red Rooster Tech admin panel
-2. Navigate to Client Updates management
-3. Update the `latest_version` to the new version number
-4. Set `force_update` as needed (false for optional, true for required)
+- The app downloads in the background, checks the sha256 and installs on the next restart.
+  A "Restart to update" banner offers it sooner; overnight, an idle computer restarts LANA itself.
+- Below `client.min_version` the update is required: LANA blocks use and shows the download
+  until it installs.
+- A newer app never downgrades unless the firm's policy has `client_rollback` on.
+- Packaged builds trust only the `lana-release-prod` signing key: `scripts/bundle-electron.js` leaves the
+  dev key out. An internal test build that must accept dev-signed releases sets
+  `LANA_TRUST_DEV_RELEASE_KEY=1` when bundling; never for a customer build.
 
-**API Endpoints Reference:**
-- **Version Check**: `POST https://www.redroostertec.com/lana-ai/v1/client/version-check`
-- **Admin List**: `GET https://www.redroostertec.com/api/admin/client-updates`
-
-**Verify the update policy:**
+**Check what a firm's computers are told:**
 ```bash
-# Test version check endpoint
 curl -X POST https://www.redroostertec.com/lana-ai/v1/client/version-check \
   -H "Content-Type: application/json" \
-  -H "User-Agent: LanaAI-Client/1.0.0" \
-  -d '{"client_version": "1.0.0", "platform": "darwin", "arch": "arm64"}'
+  -d '{"client_version": "4.1.0", "platform": "darwin", "arch": "arm64", "org_id": "<org id>"}'
 ```
 
 ---

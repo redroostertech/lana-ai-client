@@ -11,10 +11,6 @@ const fs = require('fs');
 const rootDir = path.join(__dirname, '..');
 const distDir = path.join(rootDir, 'electron-dist');
 
-// Ensure dist directory exists
-if (!fs.existsSync(distDir)) {
-  fs.mkdirSync(distDir, { recursive: true });
-}
 
 // Files to bundle
 const entryPoints = [
@@ -27,7 +23,43 @@ const entryPoints = [
   'electron-logger.js'
 ];
 
+/**
+ * Packaged builds trust only the production release key: the dev key's module is replaced
+ * with an empty one (electron-release-keys.js). An internal test build may keep it with
+ * LANA_TRUST_DEV_RELEASE_KEY=1.
+ */
+function releaseKeyPlugin({ trustDevKey = process.env.LANA_TRUST_DEV_RELEASE_KEY === '1' } = {}) {
+  return {
+    name: 'lana-release-keys',
+    setup(build) {
+      if (trustDevKey) return;
+      build.onResolve({ filter: /electron-release-keys-dev(\.js)?$/ }, (args) => ({ path: args.path, namespace: 'lana-no-dev-key' }));
+      build.onLoad({ filter: /.*/, namespace: 'lana-no-dev-key' }, () => ({ contents: 'module.exports = {};', loader: 'js' }));
+    }
+  };
+}
+
+/** The esbuild options for one entry file (exported for tests). */
+function bundleOptions(entry, outfile, options = {}) {
+  return {
+    entryPoints: [path.join(rootDir, entry)],
+    bundle: true,
+    platform: 'node',
+    target: 'node20',
+    outfile,
+    // Native and runtime-loaded modules load from node_modules (LANA Briefs: speech, phone discovery).
+    external: ['electron', 'electron-store', 'sherpa-onnx-node', 'bonjour-service'],
+    minify: false,
+    sourcemap: false,
+    plugins: [releaseKeyPlugin(options)],
+  };
+}
+
 async function bundle() {
+  // Ensure dist directory exists
+  if (!fs.existsSync(distDir)) {
+    fs.mkdirSync(distDir, { recursive: true });
+  }
   console.log('Bundling Electron files...');
 
   for (const entry of entryPoints) {
@@ -40,17 +72,7 @@ async function bundle() {
     }
 
     try {
-      await esbuild.build({
-        entryPoints: [inputPath],
-        bundle: true,
-        platform: 'node',
-        target: 'node20',
-        outfile: outputPath,
-        // Native and runtime-loaded modules load from node_modules (LANA Briefs: speech, phone discovery).
-        external: ['electron', 'electron-store', 'sherpa-onnx-node', 'bonjour-service'],
-        minify: false,
-        sourcemap: false,
-      });
+      await esbuild.build(bundleOptions(entry, outputPath));
       console.log(`  Bundled: ${entry}`);
     } catch (error) {
       console.error(`  Error bundling ${entry}:`, error.message);
@@ -81,4 +103,6 @@ async function bundle() {
   console.log('Done! Bundled files are in electron-dist/');
 }
 
-bundle().catch(console.error);
+if (require.main === module) bundle().catch(console.error);
+
+module.exports = { bundleOptions, releaseKeyPlugin };
