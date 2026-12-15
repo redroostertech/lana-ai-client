@@ -186,10 +186,14 @@ describe('release email for a release (4.3.0)', () => {
     }
   });
 
-  test('signs off "- Michael" in both parts', async () => {
-    const e = await render();
-    expect(e.text.trimEnd().split('\n').pop()).toBe('- Michael');
-    expect(e.html).toMatch(/Reply here if anything looks wrong\.<br><br>- Michael\s*<\/p>/);
+  test.each([
+    ['release', {}],
+    ['pre-release', { preRelease: true, tag: 'v4.3.0-pre.abc1234' }],
+  ])('the %s email signs off "- Michael, Cofounder & CEO" in both parts', async (_name, opts) => {
+    const e = await render(opts);
+    expect(e.text.trimEnd().split('\n').pop()).toBe('- Michael, Cofounder & CEO');
+    expect(e.html).toMatch(/Reply here if anything looks wrong\.<br><br>- Michael, Cofounder &amp; CEO\s*<\/p>/);
+    expect(e.html).not.toMatch(/Cofounder & CEO/);
   });
 
   test('"Installing" has a Linux line in both parts only when the email has Linux files', async () => {
@@ -226,7 +230,6 @@ describe('release email for a pre-release (control)', () => {
     expect(e.text).toContain('*This is a test build.* Please keep it inside the team.');
     expect(e.text).toContain('is up as a pre-release.');
     expect(e.html).not.toMatch(/releases\.lanaai\.io/);
-    expect(e.text.trimEnd().split('\n').pop()).toBe('- Michael');
   });
 });
 

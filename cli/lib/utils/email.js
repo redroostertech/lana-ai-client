@@ -195,7 +195,7 @@ async function writeReleaseEmail({ repoRoot, tag, artifacts, preRelease = false 
     })),
     releaseUrl: preRelease ? releaseUrl(tag) : null,
     changes,
-    signOff: 'Michael',
+    signOff: 'Michael, Cofounder & CEO',
   };
 
   const subject = preRelease
