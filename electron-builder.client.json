@@ -1,7 +1,7 @@
 {
   "appId": "com.redroostertech.lana-ai-client",
   "productName": "LANA AI",
-  "copyright": "Copyright © 2026 RedRooster Technologies Inc.",
+  "copyright": "Copyright © 2026 LANA AI",
   "directories": {
     "output": "dist",
     "buildResources": "build"

@@ -1,0 +1,45 @@
+/**
+ * Where customers see a company name in the installers, it is "LANA AI"
+ * (Michael's decision, 2026-12-15). electron-builder takes it from
+ * package.json author.name (its AppInfo.companyName) and the config's
+ * copyright, and puts it in:
+ *   Windows  exe CompanyName and LegalCopyright, NSIS COMPANY_NAME (the
+ *            Publisher shown in installed apps), winPackager / NsisTarget
+ *   Linux    .deb maintainer and vendor, "<author.name> <<author.email>>"
+ *            unless linux.maintainer / linux.vendor are set (FpmTarget)
+ *   macOS    NSHumanReadableCopyright (the copyright)
+ * The test asks electron-builder's own AppInfo, so it follows its rules.
+ */
+'use strict';
+
+const { AppInfo } = require('app-builder-lib/out/appInfo');
+const pkg = require('../../package.json');
+const config = require('../../electron-builder.client.json');
+
+function appInfo(platformOptions) {
+  const info = { metadata: pkg, devMetadata: pkg, config, framework: { defaultAppIdPrefix: 'com.electron.' }, isPrepackedAppAsar: false };
+  return new AppInfo(info, null, platformOptions);
+}
+
+describe('installer company name', () => {
+  test.each([['mac'], ['win'], ['linux']])('%s: company name and copyright say LANA AI', (platform) => {
+    const a = appInfo(config[platform]);
+    expect(a.companyName).toBe('LANA AI');
+    expect(a.copyright).toBe('Copyright © 2026 LANA AI');
+  });
+
+  test('the Linux packages take the maintainer and vendor from author (no override names someone else)', () => {
+    const linux = config.linux || {};
+    expect(linux.maintainer).toBeUndefined();
+    expect(linux.vendor).toBeUndefined();
+    expect(`${pkg.author.name} <${pkg.author.email}>`).toBe('LANA AI <support@redroostertec.com>');
+  });
+
+  test('no installer setting names Red Rooster in either spelling', () => {
+    const shown = JSON.stringify({ author: pkg.author.name, copyright: config.copyright, win: config.win, nsis: config.nsis, linux: config.linux, mac: config.mac, dmg: config.dmg });
+    expect(shown).not.toMatch(/red ?rooster tech/i);
+    // Control: the pattern catches both spellings.
+    expect('Red Rooster Technologies').toMatch(/red ?rooster tech/i);
+    expect('RedRooster Technologies Inc.').toMatch(/red ?rooster tech/i);
+  });
+});
