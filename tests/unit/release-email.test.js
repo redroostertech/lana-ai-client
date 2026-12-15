@@ -32,7 +32,7 @@ const PUBLISHED_430 = [
   sizeMB: (a.sizeBytes / (1024 * 1024)).toFixed(1),
 }));
 
-const DASH_OR_EMOJI = /[–—]|\p{Extended_Pictographic}/u;
+const DASH_OR_EMOJI = /[\u2013\u2014]|\p{Extended_Pictographic}/u;
 
 let repoRoot;
 beforeEach(() => { repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'release-email-')); });
@@ -75,8 +75,17 @@ describe('release email', () => {
     const text = await email(opts);
     expect(text).not.toMatch(DASH_OR_EMOJI);
     // Control: the pattern does catch them.
-    expect('Red Rooster — Technologies').toMatch(DASH_OR_EMOJI);
-    expect('done ✅').toMatch(DASH_OR_EMOJI);
+    expect('RedRooster \u2014 Technologies').toMatch(DASH_OR_EMOJI);
+    expect('done \u2705').toMatch(DASH_OR_EMOJI);
+  });
+
+  test.each([
+    ['release', {}],
+    ['pre-release', { preRelease: true, tag: 'v4.3.0-pre.abc1234' }],
+  ])('the %s email signs off as RedRooster Technologies (one word)', async (_name, opts) => {
+    const text = await email(opts);
+    expect(text.trimEnd().split('\n').pop()).toBe('RedRooster Technologies');
+    expect(text).not.toMatch(/Red Rooster/);
   });
 
   test('a pre-release links the GitHub pre-release its files were uploaded to', async () => {

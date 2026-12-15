@@ -124,7 +124,7 @@ async function writeReleaseEmail({ repoRoot, tag, artifacts, preRelease = false 
     lines.push('');
   }
 
-  lines.push('Red Rooster Technologies');
+  lines.push('RedRooster Technologies');
   lines.push('');
 
   fs.writeFileSync(outPath, lines.join('\n'));
