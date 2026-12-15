@@ -94,7 +94,7 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
   const shortSha = git(['rev-parse', '--short', 'HEAD'], { cwd: repoRoot });
   const tag = buildPreReleaseTag(version, shortSha);
 
-  // Refuse if a GH release already exists for this tag — avoids silent double-publish
+  // Refuse if a GH release already exists for this tag: avoids a silent double publish
   const existing = spawnSync('gh', ['release', 'view', tag], {
     cwd: repoRoot,
     stdio: 'ignore',
@@ -108,7 +108,7 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
 
   // Create local tag if missing
   if (!tagExists(tag, repoRoot)) {
-    console.log(`Tagging HEAD as ${tag}…`);
+    console.log(`Tagging HEAD as ${tag}...`);
     spawnSync('git', ['tag', '-a', tag, '-m', `Pre-release ${tag}`], {
       cwd: repoRoot,
       stdio: 'inherit',
@@ -117,8 +117,8 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
     console.log(`Tag ${tag} already exists locally; reusing.`);
   }
 
-  // Push tag (only the tag — branch state isn't required)
-  console.log(`Pushing tag ${tag} to origin…`);
+  // Push tag (only the tag; branch state isn't required)
+  console.log(`Pushing tag ${tag} to origin...`);
   const push = spawnSync('git', ['push', 'origin', tag], {
     cwd: repoRoot,
     stdio: 'inherit',
@@ -131,7 +131,7 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
   const prevTag = tryGit(['describe', '--tags', '--abbrev=0', `${tag}^`], {
     cwd: repoRoot,
   });
-  let notes = `## Pre-release ${tag}\n\nBuilt for testing — please do not redistribute.\n`;
+  let notes = `## Pre-release ${tag}\n\nBuilt for testing. Please do not redistribute.\n`;
   if (prevTag) {
     const log = tryGit(
       ['log', `${prevTag}..${tag}`, '--pretty=format:- %s (%h)', '--no-merges'],
@@ -146,7 +146,7 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
   }
 
   // Create the GitHub release as prerelease
-  console.log(`Creating GitHub pre-release ${tag}…`);
+  console.log(`Creating GitHub pre-release ${tag}...`);
   const create = spawnSync(
     'gh',
     [
@@ -167,9 +167,9 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
 
   // Upload artifacts
   if (artifacts.length === 0) {
-    console.warn('No artifacts to upload — pre-release created with no files.');
+    console.warn('No artifacts to upload. The pre-release was created with no files.');
   } else {
-    console.log(`Uploading ${artifacts.length} artifact(s)…`);
+    console.log(`Uploading ${artifacts.length} artifact(s)...`);
     for (const a of artifacts) {
       const r = spawnSync('gh', ['release', 'upload', tag, a.path, '--clobber'], {
         cwd: repoRoot,
@@ -190,7 +190,7 @@ async function publishPreRelease({ repoRoot, version, artifacts, platform }) {
   });
 
   console.log('');
-  console.log(`✓ Pre-release ${tag} published`);
+  console.log(`Pre-release ${tag} published`);
   console.log(`  Page:  https://github.com/redroostertech/lana-ai-client/releases/tag/${tag}`);
   console.log(`  Email: ${emailPath}`);
 }
@@ -240,7 +240,7 @@ module.exports = async function builds(target, options) {
     }
   }
 
-  // Validation for pre-release publish (no branch / tag-at-HEAD requirement —
+  // Validation for pre-release publish (no branch / tag-at-HEAD requirement:
   // we tag whatever HEAD is, so the pre-release is reproducible from sha).
   if (options.publishPreRelease) {
     if (!workingTreeClean(repoRoot)) {
@@ -295,7 +295,7 @@ module.exports = async function builds(target, options) {
     console.log('Artifacts:');
     for (const a of artifacts) {
       console.log(
-        `  ${a.platform}/${a.file}  ${a.sizeMB} MB  sha256:${a.sha256.slice(0, 16)}…`
+        `  ${a.platform}/${a.file}  ${a.sizeMB} MB  sha256:${a.sha256.slice(0, 16)}...`
       );
     }
   }
@@ -308,7 +308,7 @@ module.exports = async function builds(target, options) {
       preRelease: false,
     });
     console.log('');
-    console.log(`✓ Release email written to: ${emailPath}`);
+    console.log(`Release email written to: ${emailPath}`);
   } else if (options.publishPreRelease) {
     await publishPreRelease({
       repoRoot,

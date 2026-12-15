@@ -88,6 +88,13 @@ describe('release email', () => {
     expect(text).not.toMatch(/Red Rooster/);
   });
 
+  // builds.js prints the release steps and writes the pre-release notes.
+  test.each(['cli/lib/utils/email.js', 'cli/lib/commands/builds.js'])('%s has no em or en dash, check mark or emoji', (rel) => {
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', rel), 'utf8');
+    expect(src).not.toMatch(DASH_OR_EMOJI);
+    expect(src).not.toMatch(/[\u2713\u2714]/);
+  });
+
   test('a pre-release links the GitHub pre-release its files were uploaded to', async () => {
     const text = await email({ preRelease: true, tag: 'v4.3.0-pre.abc1234' });
     expect(text).toContain('https://github.com/redroostertech/lana-ai-client/releases/download/v4.3.0-pre.abc1234/LanaAI--genesis--4.3.0-setup.exe');
