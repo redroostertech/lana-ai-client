@@ -6,9 +6,11 @@
  * ---------------------------------------------------------------------------
  * Reusable sender for Lana AI Client release / pre-release emails.
  *
- * It reads an email file produced by the release-email generator
- * (cli/lib/utils/email.js -> dist/release-email-<tag>.txt), then sends it over
- * SMTP. Zero npm dependencies: it speaks SMTP directly using Node's built-in
+ * It reads the email produced by the release-email generator
+ * (cli/lib/utils/email.js -> dist/release-email-<tag>.eml: To, Subject and a
+ * multipart/related body holding the HTML, its plain text copy and the inline
+ * logo), adds From, Date and Message-ID, and sends it over SMTP unchanged.
+ * Zero npm dependencies: it speaks SMTP directly using Node's built-in
  * `net`/`tls`, so it runs anywhere Node does without `npm install`.
  *
  * Why SMTP: our Google OAuth client was deleted, which kills every Gmail *API*
@@ -34,7 +36,7 @@
  *       --env-file ../../RedRoosterTech-Web/.env
  *
  * FLAGS:
- *   --tag <tag>        locate dist/release-email-<tag>.txt in this repo
+ *   --tag <tag>        locate dist/release-email-<tag>.eml in this repo
  *   --file <path>      explicit email file (overrides --tag)
  *   --to <a,b,c>       recipients (overrides the file's "To:" line and env)
  *   --from <addr>      From address (default: EMAIL_USER)
@@ -98,16 +100,19 @@ function loadEnvFile(file) {
 }
 
 // ------------------------- email file parsing -----------------------------
+// The .eml's headers: To and Subject are read (and may be overridden); the
+// rest (MIME-Version, Content-Type) travel with the body untouched.
 function parseEmailFile(file) {
   const raw = fs.readFileSync(file, 'utf8');
-  const lines = raw.split('\n');
-  const subjLine = lines.find((l) => /^Subject:/i.test(l));
-  const toLine = lines.find((l) => /^To:/i.test(l));
-  const subject = subjLine ? subjLine.replace(/^Subject:\s*/i, '').trim() : '';
-  const to = toLine ? toLine.replace(/^To:\s*/i, '').trim() : '';
-  const firstBlank = lines.findIndex((l) => l.trim() === '');
-  const body = lines.slice(firstBlank + 1).join('\n').trim() + '\n';
-  return { subject, to, body };
+  const at = raw.indexOf('\r\n\r\n');
+  if (at === -1) throw new Error(`Not a MIME email (no header block): ${file}`);
+  const headerLines = raw.slice(0, at).split('\r\n');
+  const pick = (name) => {
+    const line = headerLines.find((l) => l.toLowerCase().startsWith(name + ':'));
+    return line ? line.slice(name.length + 1).trim() : '';
+  };
+  const mimeHeaders = headerLines.filter((l) => !/^(to|subject):/i.test(l));
+  return { subject: pick('subject'), to: pick('to'), mimeHeaders, body: raw.slice(at + 4) };
 }
 
 function splitRecipients(csv) {
@@ -226,7 +231,7 @@ class SmtpClient {
 }
 
 // ------------------------------ MIME build --------------------------------
-function buildMessage({ fromName, fromAddr, to, subject, body }) {
+function buildMessage({ fromName, fromAddr, to, subject, email }) {
   const domain = (fromAddr.split('@')[1] || 'localhost');
   const rand = Math.abs(Date.now() ^ (Math.floor(Math.random() * 1e9))).toString(36);
   const messageId = `<${rand}@${domain}>`;
@@ -237,11 +242,9 @@ function buildMessage({ fromName, fromAddr, to, subject, body }) {
     `Subject: ${subject}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: ${messageId}`,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: 8bit',
+    ...email.mimeHeaders,
   ];
-  return { message: headers.join('\r\n') + '\r\n\r\n' + body, messageId };
+  return { message: headers.join('\r\n') + '\r\n\r\n' + email.body, messageId };
 }
 
 // -------------------------------- main ------------------------------------
@@ -273,7 +276,7 @@ async function main() {
   // Resolve the email file.
   let file = args.file;
   if (!file && args.tag) {
-    file = path.join(REPO_ROOT, 'dist', `release-email-${args.tag}.txt`);
+    file = path.join(REPO_ROOT, 'dist', `release-email-${args.tag}.eml`);
   }
   if (!file) throw new Error('Provide --file <path> or --tag <tag>.');
   if (!fs.existsSync(file)) throw new Error(`Email file not found: ${file}`);
@@ -303,29 +306,33 @@ async function main() {
   await client.connect();
   await client.starttlsIfNeeded(domainOfHost());
   await client.authLogin(user, pass);
-  console.log('✓ SMTP authentication OK');
+  console.log('SMTP authentication OK');
 
   if (!args.send) {
     await client.quit();
-    console.log('\n--- BODY PREVIEW ---\n' + parsed.body);
+    console.log('\nThe message is ' + file + '. Open it in a mail app to preview it.');
     console.log('Dry-run complete. Nothing was sent. Re-run with --send to deliver.');
     return;
   }
 
-  const { message, messageId } = buildMessage({ fromName, fromAddr, to: recipients.join(', '), subject, body: parsed.body });
+  const { message, messageId } = buildMessage({ fromName, fromAddr, to: recipients.join(', '), subject, email: parsed });
   await client.send({ from: fromAddr, recipients, message });
   await client.quit();
-  console.log('\n✓ SENT');
+  console.log('\nSENT');
   console.log('  messageId :', messageId);
   console.log('  accepted  :', recipients.join(', '));
 }
 
 function domainOfHost() {
-  // EHLO name — hostname is fine; use the sender domain for tidiness.
+  // EHLO name: hostname is fine; use the sender domain for tidiness.
   return (process.env.EMAIL_USER || 'localhost').split('@')[1] || 'localhost';
 }
 
-main().catch((err) => {
-  console.error('\n✗ ' + (err && err.message ? err.message : err));
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('\nFailed: ' + (err && err.message ? err.message : err));
+    process.exit(1);
+  });
+}
+
+module.exports = { parseEmailFile, buildMessage };
