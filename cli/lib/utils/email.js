@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { tryGit } = require('./git');
 const credsUtil = require('./credentials');
+const { versionKey, publicUrl } = require('../../../scripts/stage-client-release');
 
 const REPO_OWNER = 'redroostertech';
 const REPO_NAME = 'lana-ai-client';
@@ -12,6 +13,12 @@ function releaseUrl(tag) {
   return `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/tag/${tag}`;
 }
 
+// A release is published at releases.lanaai.io under the stager's layout.
+function releaseFileUrl(tag, fileName) {
+  return publicUrl(versionKey(tag.replace(/^v/, ''), fileName));
+}
+
+// A pre-release's files are uploaded to its GitHub pre-release (builds.js).
 function assetUrl(tag, fileName) {
   return `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${tag}/${encodeURIComponent(
     fileName
@@ -48,10 +55,10 @@ function previousTag(tag, cwd) {
  *
  * @param {object} opts
  * @param {string} opts.repoRoot
- * @param {string} opts.tag        — full git tag, e.g. "v4.0.0" or "v4.0.0-pre.abc1234"
- * @param {Array}  opts.artifacts  — { platform, file, sha256, sizeMB }
+ * @param {string} opts.tag        full git tag, e.g. "v4.0.0" or "v4.0.0-pre.abc1234"
+ * @param {Array}  opts.artifacts  { platform, file, sha256, sizeBytes, sizeMB }
  * @param {boolean} [opts.preRelease=false]
- * @returns {Promise<string>}      — absolute path of the written email
+ * @returns {Promise<string>}      absolute path of the written email
  */
 async function writeReleaseEmail({ repoRoot, tag, artifacts, preRelease = false }) {
   const distDir = path.join(repoRoot, 'dist');
@@ -75,9 +82,9 @@ async function writeReleaseEmail({ repoRoot, tag, artifacts, preRelease = false 
     downloadLines.push('');
     downloadLines.push(`${label}:`);
     for (const a of items) {
-      downloadLines.push(`  ${assetUrl(tag, a.file)}`);
+      downloadLines.push(`  ${preRelease ? assetUrl(tag, a.file) : releaseFileUrl(tag, a.file)}`);
       downloadLines.push(`    sha256: ${a.sha256}`);
-      downloadLines.push(`    size:   ${a.sizeMB} MB`);
+      downloadLines.push(`    size:   ${a.sizeBytes} bytes (${a.sizeMB} MB)`);
     }
   }
 
@@ -98,8 +105,7 @@ async function writeReleaseEmail({ repoRoot, tag, artifacts, preRelease = false 
     '',
     lead,
     '',
-    `Release page: ${releaseUrl(tag)}`,
-    '',
+    ...(preRelease ? [`Release page: ${releaseUrl(tag)}`, ''] : []),
     'Downloads:',
     ...downloadLines,
     '',
@@ -118,7 +124,7 @@ async function writeReleaseEmail({ repoRoot, tag, artifacts, preRelease = false 
     lines.push('');
   }
 
-  lines.push('— Red Rooster Technologies');
+  lines.push('Red Rooster Technologies');
   lines.push('');
 
   fs.writeFileSync(outPath, lines.join('\n'));
