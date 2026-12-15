@@ -164,6 +164,20 @@ function releaseEmailContent({
     });
   }
 
+  // Linux gets its own line only when the email has Linux files, naming the
+  // ones it has.
+  const installing = [
+    { lead: 'On Mac', rest: ', open the .dmg and drag LANA AI into Applications. If you still have Lana AI Client there, move it to the Trash.' },
+    { lead: 'On Windows', rest: ', run the installer and follow the prompts.' },
+  ];
+  const linux = artifacts.filter((a) => a.platform === 'linux');
+  const appImage = linux.find((a) => /\.AppImage$/i.test(a.file));
+  const deb = linux.find((a) => /\.deb$/i.test(a.file));
+  const linuxSteps = [];
+  if (appImage) linuxSteps.push(`make the AppImage executable (chmod +x ${appImage.file}) and run it`);
+  if (deb) linuxSteps.push(`install the .deb with your package manager, for example sudo apt install ./${deb.file}`);
+  if (linuxSteps.length) installing.push({ lead: 'On Linux', rest: ', ' + linuxSteps.join('. Or ') + '.' });
+
   // Commit subjects often read "area: what changed". The area is bolded so
   // the list scans vertically instead of as a wall of sentences.
   const changeItems = changes.map((c) => {
@@ -178,10 +192,7 @@ function releaseEmailContent({
       ? ['Version ', { strong: version }, ' is up as a pre-release. Grab the build for your machine below, then let me know what breaks.']
       : ['Version ', { strong: version }, ' is ready. Grab the build for your machine below.'],
     cards,
-    installing: [
-      { lead: 'On Mac', rest: ', open the .dmg and drag LANA AI into Applications. If you still have Lana AI Client there, move it to the Trash.' },
-      { lead: 'On Windows', rest: ', run the installer and follow the prompts.' },
-    ],
+    installing,
     notes,
     changes: changeItems,
     verifyIntro: ['Optional. Run ', { code: 'shasum -a 256 <file>' }, ' and match it against the value here.'],

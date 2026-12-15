@@ -192,6 +192,21 @@ describe('release email for a release (4.3.0)', () => {
     expect(e.html).toMatch(/Reply here if anything looks wrong\.<br><br>- Michael\s*<\/p>/);
   });
 
+  test('"Installing" has a Linux line in both parts only when the email has Linux files', async () => {
+    const line = 'On Linux*, make the AppImage executable (chmod +x LanaAI--genesis--4.3.0.AppImage) and run it. '
+      + 'Or install the .deb with your package manager, for example sudo apt install ./LanaAI--genesis--4.3.0.deb.';
+    const withLinux = await render();
+    expect(withLinux.text).toContain('*' + line);
+    expect(withLinux.html).toContain('On Linux</strong>, make the AppImage executable (chmod +x LanaAI--genesis--4.3.0.AppImage) and run it.');
+    expect(withLinux.html).toContain('sudo apt install ./LanaAI--genesis--4.3.0.deb.');
+
+    const noLinux = await render({ artifacts: PUBLISHED_430.filter((a) => a.platform !== 'linux') });
+    for (const body of [noLinux.text, noLinux.html]) {
+      expect(body).not.toMatch(/On Linux|AppImage|apt install/);
+      expect(body).toMatch(/On Windows/);
+    }
+  });
+
   test('"What\'s new" lists the changes in both parts', async () => {
     mockGitLog.mockReturnValue('fix: keep the dock chat\nAdd document library');
     const e = await render();
