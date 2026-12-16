@@ -247,6 +247,25 @@
     // this one explains the state.
     if (view.visible) doc.documentElement.setAttribute('data-lana-engine-banner', view.state);
     else doc.documentElement.removeAttribute('data-lana-engine-banner');
+    syncBannerHeight(doc, banner);
+  }
+
+  /**
+   * engine-status.css moves the shell down by --lana-engine-banner-h while
+   * the banner shows, so it never covers the page. The banner can wrap to two
+   * lines on a narrow window, so the height is measured, not assumed.
+   */
+  function syncBannerHeight(doc, banner) {
+    var root = doc.documentElement;
+    var measure = function () {
+      if (root.hasAttribute('data-lana-engine-banner')) root.style.setProperty('--lana-engine-banner-h', banner.offsetHeight + 'px');
+      else root.style.removeProperty('--lana-engine-banner-h');
+    };
+    measure();
+    if (!banner._lanaHeightObserver && typeof ResizeObserver === 'function') {
+      banner._lanaHeightObserver = new ResizeObserver(measure);
+      banner._lanaHeightObserver.observe(banner);
+    }
   }
 
   /**
@@ -285,12 +304,17 @@
   function mount(engineApi) {
     if (controller || !engineApi || typeof document === 'undefined') return controller;
     var doc = document;
+    var latestView = null;
     controller = createController({
       render: function (view) {
         if (!doc.body) return;
+        latestView = view;
         renderBanner(doc, withOfflineCopy(view));
         if (view.state === 'chef_unavailable') {
-          refreshOfflineCopy(function () { renderBanner(doc, withOfflineCopy(view)); });
+          // Redraw from the latest state, not this one: the server may be
+          // back by the time the offline status answers, and an old view
+          // would put the offline banner up again with nothing to clear it.
+          refreshOfflineCopy(function () { if (latestView) renderBanner(doc, withOfflineCopy(latestView)); });
         }
       }
     });
