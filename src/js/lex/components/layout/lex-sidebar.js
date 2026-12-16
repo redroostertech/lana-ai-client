@@ -2394,14 +2394,9 @@
     // -----------------------------------------------------------------------
 
     _renderUserOverlay() {
-      const menuItems = this.userMenuItems && this.userMenuItems.length > 0
-        ? this.userMenuItems
-        : [
-            { id: 'connectors', label: 'Data Connectors', icon: 'plug', href: 'data-connectors.html' },
-            { id: 'settings', label: 'Settings', icon: 'settings', action: 'settings' },
-            { id: 'help', label: 'Help & Support', icon: 'help-circle', action: 'help' },
-            { id: 'signout', label: 'Sign Out', icon: 'log-out', action: 'signout', danger: true }
-          ];
+      // Only what the shell's menu builder (LexApp.buildUserMenuItems) set;
+      // no built-in default list, so nothing shows before it is set.
+      const menuItems = Array.isArray(this.userMenuItems) ? this.userMenuItems : [];
 
       let menuHtml = '';
       for (const item of menuItems) {
