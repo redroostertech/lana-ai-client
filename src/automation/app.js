@@ -300,14 +300,8 @@ function bindGlobalEvents() {
 
   if (els.topbar) {
     // Settings + Administration live in the host shell (LanaWorks). The
-    // topbar menu and cog route there so every sub-app reaches the same
-    // canonical pages — see LanaSidebarFooter.hydrate() for the matching
-    // user-menu items in the sidebar drawer.
-    els.topbar.menuItems = [
-      { id: 'settings', label: 'Settings', icon: 'settings' },
-      { divider: true },
-      { id: 'logout', label: 'Sign Out', icon: 'log-out', variant: 'danger' }
-    ];
+    // topbar menu is the shell's account menu (lex-app builds it with the
+    // '../' prefix); its links and the cog route to the canonical pages.
     els.topbar.addEventListener('topbar-menu-action', onTopbarMenuAction);
     els.topbar.addEventListener('topbar-settings-click', () => {
       window.location.href = '../settings-v2.html';
@@ -644,12 +638,13 @@ function onAutomationPopState() {
 function onTopbarMenuAction(event) {
   event.stopPropagation();
   const action = event.detail?.actionId;
-  if (action === 'settings') {
-    window.location.href = '../settings-v2.html';
-    return;
-  }
   if (action === 'signout' || action === 'logout') {
     onLogout();
+    return;
+  }
+  const item = (els.topbar?.menuItems || []).find((entry) => entry.id === action);
+  if (item && item.href) {
+    window.location.href = item.href;
   }
 }
 
