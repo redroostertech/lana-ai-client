@@ -206,10 +206,14 @@
 
     if (mode === 'oauth2') {
       var oauth = type === 'oauth2_or_api_key' ? (auth.oauth2 || {}) : auth;
-      return [
+      var ownApp = [
         { name: oauth.client_id_field || 'client_id', secret: true, required: true, label: 'Client ID' },
         { name: oauth.client_secret_field || 'client_secret', secret: true, required: true, label: 'Client secret' }
       ];
+      // A declared tenant field (Microsoft) belongs to the firm's own app too:
+      // hidden with LANA's app, optional under "Use your own app".
+      if (oauth.tenant_id_field) ownApp.push({ name: oauth.tenant_id_field, secret: false, required: false });
+      return ownApp;
     }
 
     return [];
@@ -573,7 +577,7 @@
       if (branchInfo.branch === 'credentials') {
         authFields.forEach(function (f) { if (f.required && required.indexOf(f.name) === -1) required.push(f.name); });
       } else if (branchInfo.branch === 'oauth' && useOwnApp && !firmAppSaved) {
-        authFields.forEach(function (f) { if (required.indexOf(f.name) === -1) required.push(f.name); });
+        authFields.forEach(function (f) { if (f.required && required.indexOf(f.name) === -1) required.push(f.name); });
       }
     }
 

@@ -69,6 +69,34 @@ function googleDrive(steps, scope) {
   };
 }
 
+// Shape of the Microsoft packages after LANA-AI 6a22daef1: tenant_id is the
+// first optional field and the auth block names it as the tenant field.
+function microsoftOutlook(steps) {
+  return {
+    connector: {
+      id: 'microsoft-outlook',
+      metadata: { name: 'Microsoft Outlook' },
+      connector_scope: 'org',
+      auth: { type: 'oauth2', client_id_field: 'client_id', client_secret_field: 'client_secret', tenant_id_field: 'tenant_id' },
+      configuration: {
+        required_fields: [
+          { name: 'client_id', label: 'OAuth Client ID', type: 'string' },
+          { name: 'client_secret', label: 'OAuth Client Secret', type: 'password' }
+        ],
+        optional_fields: [
+          { name: 'tenant_id', label: 'Azure tenant ID (own Azure app only)', type: 'string' },
+          { name: 'folder_filter', label: 'Filter by Folder', type: 'multiselect' }
+        ]
+      },
+      documentation: guide(steps || [
+        { title: 'Create a new app registration', body: 'In Entra ID.', instructions: [], audience: 'admin' },
+        { title: 'Paste your credentials into LANA', body: 'Paste them.', instructions: [], fields: ['tenant_id', 'client_id', 'client_secret', 'folder_filter'] }
+      ])
+    },
+    metadata: { connectorType: 'microsoft-outlook' }
+  };
+}
+
 function postgres() {
   return {
     connector: {
@@ -408,6 +436,48 @@ describe('auth branches', () => {
     expect(own.useOwnApp).toBe(true);
     expect(own.steps.filter((s) => s.kind === 'guide')).toHaveLength(2);
     expect(own.requiredFieldNames.sort()).toEqual(['client_id', 'client_secret']);
+  });
+
+  test('the OAuth own-app fields include a declared tenant field, not required', () => {
+    expect(M.authFieldsForMode(microsoftOutlook().connector, 'oauth2')).toEqual([
+      { name: 'client_id', secret: true, required: true, label: 'Client ID' },
+      { name: 'client_secret', secret: true, required: true, label: 'Client secret' },
+      { name: 'tenant_id', secret: false, required: false }
+    ]);
+    expect(M.authFieldsForMode(googleDrive().connector, 'oauth2').map((f) => f.name)).toEqual(['client_id', 'client_secret']);
+  });
+
+  test('LANA managed Microsoft: tenant ID, client ID and secret stay hidden and Connect needs no fields', () => {
+    const userStep = { title: 'Pick folders', body: 'Choose.', audience: 'user', fields: ['tenant_id', 'client_id', 'client_secret', 'folder_filter'] };
+    const model = M.buildWizard({ catalog: microsoftOutlook([userStep]), capability: admin, oauthApp: { lana_managed_available: true, credential_source: 'lana' } });
+    expect(model.useOwnApp).toBe(false);
+    expect(model.canUseOwnApp).toBe(true);
+    expect(Object.keys(model.fields)).toEqual(['folder_filter']);
+    expect(model.requiredFieldNames).toEqual([]);
+    expect(ids(model)).not.toContain('details');
+    expect(ids(model)).toContain('connect');
+
+    const shipped = M.buildWizard({ catalog: microsoftOutlook(), capability: admin, oauthApp: { lana_managed_available: true, credential_source: 'lana' } });
+    expect(shipped.fields).toEqual({});
+    expect(ids(shipped)).toEqual(['before_you_start', 'secure_it', 'connect', 'result', 'sync', 'done']);
+  });
+
+  test('Microsoft "Use your own app" shows the tenant ID with the client fields; only the client fields are required', () => {
+    const own = M.buildWizard({ catalog: microsoftOutlook(), capability: admin, oauthApp: { lana_managed_available: true, credential_source: 'lana' }, options: { useOwnApp: true } });
+    expect(own.useOwnApp).toBe(true);
+    expect(Object.keys(own.fields).sort()).toEqual(['client_id', 'client_secret', 'folder_filter', 'tenant_id']);
+    expect(own.fields.tenant_id.required).toBe(false);
+    expect(own.fields.tenant_id.label).toBe('Azure tenant ID (own Azure app only)');
+    expect(own.requiredFieldNames.sort()).toEqual(['client_id', 'client_secret']);
+  });
+
+  test('control: without LANA\'s app, Microsoft shows the tenant ID, client ID and secret as before', () => {
+    const model = M.buildWizard({ catalog: microsoftOutlook(), capability: admin, oauthApp: { lana_managed_available: false } });
+    expect(model.useOwnApp).toBe(true);
+    expect(model.canUseOwnApp).toBe(false);
+    expect(Object.keys(model.fields).sort()).toEqual(['client_id', 'client_secret', 'folder_filter', 'tenant_id']);
+    expect(model.fields.tenant_id.required).toBe(false);
+    expect(model.requiredFieldNames.sort()).toEqual(['client_id', 'client_secret']);
   });
 
   test('a firm app already saved makes the client fields optional', () => {
