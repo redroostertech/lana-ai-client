@@ -50,6 +50,8 @@
       this._createdInstanceId = '';
       this._oauth = null;
       this._syncFrequency = 'daily';
+      this._pickOptions = {};
+      this._pickLoading = '';
       this._copyValues = [];
       this._links = [];
       this._focusTitle = false;
@@ -144,11 +146,19 @@
         method.value = this._model.method;
       }
 
+      this.querySelectorAll('[data-cw-pick]').forEach(function (el) {
+        var name = el.getAttribute('data-cw-pick');
+        el.options = self._pickOptions[name] || [];
+        if (Object.prototype.hasOwnProperty.call(self._values, name)) el.value = self._values[name];
+      });
+
       var ownApp = this.querySelector('[data-cw-own-app]');
       if (ownApp) ownApp.checked = !!this._model.useOwnApp;
 
       this.delegate('lex-input', '[data-cw-field]', this._onFieldInput);
       this.delegate('lex-change', '[data-cw-field]', this._onFieldInput);
+      this.delegate('lex-change', '[data-cw-pick]', this._onPickChange);
+      this.delegate('click', '[data-cw-discover]', this._onDiscover);
       this.delegate('lex-change', '[data-cw-method]', this._onMethodChange);
       this.delegate('lex-change', '[data-cw-own-app]', this._onOwnAppChange);
       this.delegate('lex-change', '[data-cw-sync-frequency]', function (event) {
@@ -179,6 +189,7 @@
         case 'details': return this._renderDetails(step);
         case 'connect': return this._renderConnect(step);
         case 'result': return this._renderResult();
+        case 'pick': return this._renderPick(step);
         case 'sync': return this._renderSync();
         case 'done': return this._renderDone();
         default: return '';
@@ -322,6 +333,36 @@
       return html;
     }
 
+    _renderPick(step) {
+      var self = this;
+      return this._p('Now that ' + this._model.connectorName + ' is signed in, choose what LANA should connect to.') +
+        '<div class="lex-cw-fields">' + step.pickers.map(function (picker) {
+          var name = self.escapeHtml(picker.name);
+          var options = self._pickOptions[picker.name];
+          var loading = self._pickLoading === picker.name;
+          var list = '';
+          if (options && options.length) {
+            list = '<lex-select data-cw-pick="' + name + '" name="' + name + '"' +
+              ' label="' + self.escapeHtml(picker.label) + '"' +
+              (picker.help ? ' help="' + self.escapeHtml(picker.help) + '"' : '') +
+              (picker.required ? ' required' : '') +
+              ' searchable="true"></lex-select>';
+          } else if (options) {
+            list = self._p('Nothing was found to choose from. Check access in ' + self._model.connectorName + ', then try again.', 'lex-cw-text lex-cw-muted');
+          }
+          return '<div class="lex-cw-picker">' +
+            '<h5 class="lex-cw-subtitle">' + self.escapeHtml(picker.label) + (picker.required ? '' : ' (optional)') + '</h5>' +
+            '<div class="lex-cw-link-row">' +
+              '<lex-btn variant="secondary" size="sm" data-cw-discover="' + name + '"' +
+                (loading ? ' loading' : '') + (self._busy && !loading ? ' disabled' : '') + '>' +
+                self.escapeHtml(picker.buttonLabel) +
+              '</lex-btn>' +
+            '</div>' +
+            list +
+          '</div>';
+        }).join('') + '</div>';
+    }
+
     _renderSync() {
       return this._p('LANA can keep ' + this._model.connectorName + ' up to date on its own. Until you turn this on, LANA syncs only when you ask it to.') +
         '<lex-select data-cw-sync-frequency name="cw-sync-frequency" label="How often"></lex-select>';
@@ -378,6 +419,82 @@
       var name = el.getAttribute('data-cw-field');
       var detail = event.detail || {};
       this._values[name] = detail.value;
+    }
+
+    _onPickChange(event, el) {
+      var name = el.getAttribute('data-cw-pick');
+      var value = event.detail && event.detail.value;
+      if (this._values[name] === value) return;
+      this._values[name] = value;
+      // A later source may depend on this pick: its options and value go stale.
+      var pickers = this._model.pickers;
+      var at = pickers.map(function (p) { return p.name; }).indexOf(name);
+      var cleared = false;
+      for (var i = at + 1; i > 0 && i < pickers.length; i++) {
+        var later = pickers[i].name;
+        if (this._pickOptions[later] || Object.prototype.hasOwnProperty.call(this._values, later)) cleared = true;
+        delete this._pickOptions[later];
+        delete this._values[later];
+      }
+      if (cleared) this._scheduleUpdate();
+    }
+
+    _onDiscover(event, el) {
+      var self = this;
+      var name = el.getAttribute('data-cw-discover');
+      var request = Model().discoveryRequest(this._model, this._values, name);
+      if (!request || this._busy) return;
+      if (!this._sourceId) {
+        this._showError('LANA could not find the connection to look up. Use Advanced setup to finish.', -1);
+        return;
+      }
+      this._busy = true;
+      this._pickLoading = name;
+      this._error = null;
+      this._scheduleUpdate();
+      this._services().discover(this._sourceId, request.sourceName, request.config).then(function (res) {
+        self._busy = false;
+        self._pickLoading = '';
+        self._pickOptions[name] = ((res && res.options) || []).filter(function (o) { return o && o.value != null; }).map(function (o) {
+          return { value: String(o.value), label: String(o.label == null ? o.value : o.label) };
+        });
+        self._scheduleUpdate();
+      }).catch(function (error) {
+        self._pickLoading = '';
+        self._showError(self._errorMessage(error, 'Could not load the choices.'), -1);
+      });
+    }
+
+    _savePicks() {
+      var self = this;
+      var M = Model();
+      var missing = M.missingPicks(this._model, this._values);
+      if (missing.length) {
+        this._showError('Choose ' + this._pickLabels(missing) + ' to finish connecting.', -1);
+        return;
+      }
+      var config = M.buildPickPayload(this._model, this._values);
+      if (!Object.keys(config).length) {
+        this._goTo(this._index + 1);
+        return;
+      }
+      this._busy = true;
+      this._error = null;
+      this._scheduleUpdate();
+      this._services().patchConfig(this._sourceId, config).then(function () {
+        self._busy = false;
+        self._goTo(self._index + 1);
+      }).catch(function (error) {
+        self._showError(self._errorMessage(error, 'Could not save your choice.'), -1);
+      });
+    }
+
+    _pickLabels(names) {
+      var pickers = this._model.pickers;
+      return names.map(function (n) {
+        var picker = pickers.filter(function (p) { return p.name === n; })[0];
+        return picker ? picker.label : n;
+      }).join(', ');
     }
 
     _onMethodChange(event) {
@@ -465,6 +582,10 @@
 
     _next() {
       var step = this.currentStep;
+      if (step.kind === 'pick') {
+        this._savePicks();
+        return;
+      }
       var missing = Model().missingRequiredFields(this._model, this._values, [step.id]);
       if (missing.length) {
         this._showError('Fill in ' + this._fieldLabels(missing) + ' to continue.', -1);

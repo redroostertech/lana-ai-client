@@ -648,3 +648,85 @@ describe('sanitizeForLog', () => {
     expect(M.sanitizeForLog([{ token: 't' }])).toEqual([{ token: '[redacted]' }]);
   });
 });
+
+// Fields with a dynamic_source are picked after sign in from the backend's
+// discovery route (POST .../integration-sources/:id/discovery/:sourceName),
+// which needs ORG_CONNECTION_MANAGE: org scope only.
+function sharepoint(scope) {
+  return {
+    connector: {
+      id: 'microsoft-sharepoint',
+      metadata: { name: 'SharePoint' },
+      connector_scope: scope || 'org',
+      auth: { type: 'oauth2', client_id_field: 'client_id', client_secret_field: 'client_secret', tenant_id_field: 'tenant_id' },
+      configuration: {
+        required_fields: [
+          { name: 'client_id', label: 'Application (Client) ID', type: 'string' },
+          { name: 'client_secret', label: 'Client Secret', type: 'password' },
+          { name: 'site_id', label: 'SharePoint Site ID', type: 'string', required: true, dynamic_source: 'list_sites', discovery_button_label: 'Choose a site' },
+          { name: 'drive_id', label: 'Drive ID', type: 'string', required: true, dynamic_source: 'list_site_drives', discovery_button_label: 'Choose a library' }
+        ],
+        optional_fields: [{ name: 'folder_path', label: 'Folder Path', type: 'string' }]
+      },
+      documentation: guide([
+        { title: 'Paste your details', body: 'Paste them.', instructions: [], fields: ['site_id', 'drive_id', 'folder_path'] }
+      ])
+    },
+    metadata: { connectorType: 'microsoft-sharepoint' }
+  };
+}
+
+describe('dynamic source pickers', () => {
+  const managed = { lana_managed_available: true };
+
+  test('(a) a required dynamic_source field is not asked or required before Connect', () => {
+    const model = M.buildWizard({ catalog: sharepoint(), capability: admin, oauthApp: managed });
+    expect(model.requiredFieldNames).not.toContain('site_id');
+    expect(model.requiredFieldNames).not.toContain('drive_id');
+    expect(model.fields).not.toHaveProperty('site_id');
+    expect(model.fields).not.toHaveProperty('drive_id');
+    const beforeConnect = model.steps.slice(0, M.stepIndex(model, 'connect'));
+    beforeConnect.forEach((step) => (step.fields || []).forEach((f) => expect(['site_id', 'drive_id']).not.toContain(f.name)));
+    expect(M.missingRequiredFields(model, {})).toEqual([]);
+  });
+
+  test('(b) after sign in there is a pick step with the button label and source name', () => {
+    const model = M.buildWizard({ catalog: sharepoint(), capability: admin, oauthApp: managed });
+    expect(ids(model).slice(-4)).toEqual(['result', 'pick', 'sync', 'done']);
+    const step = model.steps[M.stepIndex(model, 'pick')];
+    expect(step.kind).toBe('pick');
+    expect(step.pickers.map((p) => [p.name, p.sourceName, p.buttonLabel, p.required])).toEqual([
+      ['site_id', 'list_sites', 'Choose a site', true],
+      ['drive_id', 'list_site_drives', 'Choose a library', true]
+    ]);
+    expect(step.pickers[0].label).toBe('SharePoint Site ID');
+  });
+
+  test('(c) a dependent source gets every earlier pick in config; picks are what the step saves', () => {
+    const model = M.buildWizard({ catalog: sharepoint(), capability: admin, oauthApp: managed });
+    expect(M.discoveryRequest(model, {}, 'site_id')).toEqual({ sourceName: 'list_sites', config: {} });
+    expect(M.discoveryRequest(model, { site_id: 'site-a' }, 'drive_id')).toEqual({ sourceName: 'list_site_drives', config: { site_id: 'site-a' } });
+    expect(M.missingPicks(model, { site_id: 'site-a' })).toEqual(['drive_id']);
+    expect(M.missingPicks(model, { site_id: 'site-a', drive_id: 'drv-1' })).toEqual([]);
+    expect(M.buildPickPayload(model, { site_id: 'site-a', drive_id: 'drv-1', folder_path: '/x' })).toEqual({ site_id: 'site-a', drive_id: 'drv-1' });
+  });
+
+  test('(d) control: a connector with no dynamic_source fields is unchanged', () => {
+    const drive = M.buildWizard({ catalog: googleDrive(), capability: admin, oauthApp: managed });
+    const key = M.buildWizard({ catalog: stripe(), capability: admin });
+    expect(drive.pickers).toEqual([]);
+    expect(key.pickers).toEqual([]);
+    expect(ids(drive)).not.toContain('pick');
+    expect(ids(key).slice(-5)).toEqual(['details', 'connect', 'result', 'sync', 'done']);
+    expect(key.requiredFieldNames).toEqual(['api_key']);
+  });
+
+  test('(e) user scope: the field is left out and no picker is offered', () => {
+    const model = M.buildWizard({ catalog: sharepoint('user'), capability: member, userConnection: { status: 'available' } });
+    expect(model.blocked).toBeNull();
+    expect(model.pickers).toEqual([]);
+    expect(ids(model)).not.toContain('pick');
+    expect(model.fields).not.toHaveProperty('site_id');
+    expect(model.requiredFieldNames).toEqual([]);
+  });
+});

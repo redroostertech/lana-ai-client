@@ -417,6 +417,114 @@ describe('<lex-connect-wizard>', () => {
   });
 });
 
+describe('<lex-connect-wizard> dynamic source pickers', () => {
+  function sharepointCatalog(scope) {
+    return {
+      connector: {
+        id: 'microsoft-sharepoint',
+        metadata: { name: 'SharePoint' },
+        connector_scope: scope || 'org',
+        auth: { type: 'oauth2' },
+        configuration: {
+          required_fields: [
+            { name: 'site_id', label: 'SharePoint Site ID', type: 'string', required: true, dynamic_source: 'list_sites', discovery_button_label: 'Choose a site' },
+            { name: 'drive_id', label: 'Drive ID', type: 'string', required: true, dynamic_source: 'list_site_drives', discovery_button_label: 'Choose a library' }
+          ]
+        }
+      },
+      metadata: { connectorType: 'microsoft-sharepoint' }
+    };
+  }
+
+  function pick(wizard, name, value) {
+    const el = wizard.querySelector('[data-cw-pick="' + name + '"]');
+    el.dispatchEvent(new wizard.ownerDocument.defaultView.CustomEvent('lex-change', { bubbles: true, detail: { name, value } }));
+  }
+
+  test('after sign in: choose a site, then a library with the site in config, then save the picks', async () => {
+    const window = boot();
+    let callback = null;
+    let exchanged = false;
+    const { services, calls } = fakeServices({
+      subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
+      exchange: () => { exchanged = true; return Promise.resolve({}); },
+      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured' }),
+      discover: (sourceId, sourceName, config) => {
+        calls.push(['discover', sourceId, sourceName, config]);
+        return Promise.resolve(sourceName === 'list_sites'
+          ? { source: sourceName, options: [{ value: 'site-a', label: 'Legal' }, { value: 'site-b', label: 'Ops' }] }
+          : { source: sourceName, options: [{ value: 'drv-1', label: 'Documents' }] });
+      }
+    });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush();
+    expect(calls).toContainEqual(['configure', {}]);
+    callback({ code: 'c1', state: 'abc' }); await flush(); await flush(); await flush();
+    expect(wizard.currentStep.id).toBe('result');
+
+    click(wizard, 'next'); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    const siteBtn = wizard.querySelector('[data-cw-discover="site_id"]');
+    expect(siteBtn.textContent).toContain('Choose a site');
+    expect(wizard.querySelector('[data-cw-discover="drive_id"]').textContent).toContain('Choose a library');
+
+    // Required picks block moving on.
+    click(wizard, 'next'); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    expect(wizard.querySelector('.lex-cw-error').textContent).toContain('SharePoint Site ID');
+
+    wizard.querySelector('[data-cw-discover="site_id"]').click(); await flush(); await flush();
+    expect(calls).toContainEqual(['discover', 'src-1', 'list_sites', {}]);
+    const siteSelect = wizard.querySelector('lex-select[data-cw-pick="site_id"]');
+    expect(siteSelect.options.map((o) => o.value)).toEqual(['site-a', 'site-b']);
+    pick(wizard, 'site_id', 'site-a'); await flush();
+
+    wizard.querySelector('[data-cw-discover="drive_id"]').click(); await flush(); await flush();
+    expect(calls).toContainEqual(['discover', 'src-1', 'list_site_drives', { site_id: 'site-a' }]);
+    pick(wizard, 'drive_id', 'drv-1'); await flush();
+
+    click(wizard, 'next'); await flush(); await flush();
+    expect(calls).toContainEqual(['patchConfig', 'src-1', { site_id: 'site-a', drive_id: 'drv-1' }]);
+    expect(wizard.currentStep.id).toBe('sync');
+    wizard.remove();
+  });
+
+  test('changing an earlier pick clears the later ones', async () => {
+    const window = boot();
+    const { services } = fakeServices({
+      discover: (id, sourceName) => Promise.resolve({ options: [{ value: sourceName + '-1', label: 'One' }] })
+    });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._sourceId = 'src-1';
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'pick'));
+    await flush();
+    wizard.querySelector('[data-cw-discover="site_id"]').click(); await flush(); await flush();
+    pick(wizard, 'site_id', 'list_sites-1'); await flush();
+    wizard.querySelector('[data-cw-discover="drive_id"]').click(); await flush(); await flush();
+    pick(wizard, 'drive_id', 'list_site_drives-1'); await flush();
+    pick(wizard, 'site_id', 'other-site'); await flush();
+    expect(wizard._values.drive_id).toBeUndefined();
+    expect(wizard.querySelector('lex-select[data-cw-pick="drive_id"]')).toBeNull();
+  });
+
+  test('user scope: no pick step after sign in', async () => {
+    const window = boot();
+    const { services } = fakeServices();
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog('user'), capability: { canManageCredentials: false }, userConnection: { status: 'available' }
+    }, services);
+    expect(wizard.model.steps.map((s) => s.id)).not.toContain('pick');
+    expect(wizard.model.steps.map((s) => s.id).slice(-3)).toEqual(['result', 'sync', 'done']);
+  });
+});
+
 describe('ConnectorOAuth', () => {
   test('state from the authorization URL and the exchange body', async () => {
     const window = boot();

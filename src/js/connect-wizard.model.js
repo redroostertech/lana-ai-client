@@ -8,7 +8,13 @@
  * wizard steps:
  *
  *   before_you_start, [choose_method], setup guide steps..., secure_it,
- *   [details], connect, result, sync, done
+ *   [details], connect, result, [pick], sync, done
+ *
+ * A configuration field with a dynamic_source is not asked before Connect.
+ * It becomes a picker on the pick step, after sign in, whose options come
+ * from the backend discovery route. That route needs org connection
+ * management, so a personal (user scope) connect leaves the field out and
+ * offers no picker.
  *
  * The backend stays the source of truth: this module only reads the package
  * and maps it to view steps. It holds no field values, never logs, and the
@@ -132,6 +138,10 @@
     // api_key, basic, connection_params, and older types such as oauth1_legacy
     // whose package asks for a pasted token: all collected as credentials.
     return { authType: authType, branch: 'credentials', methods: null, method: null };
+  }
+
+  function hasDynamicSource(field) {
+    return !!(field && str(field.dynamic_source).trim());
   }
 
   /** Field definitions by name, merged from configuration and auth blocks (labels, types). */
@@ -521,6 +531,7 @@
       secretFieldNames: secrets,
       fields: {},
       requiredFieldNames: [],
+      pickers: [],
       steps: []
     };
 
@@ -570,9 +581,28 @@
     var authOverrides = {};
     authFields.forEach(function (f) { authOverrides[f.name] = f; });
 
+    // Fields picked after sign in, in package order. They are never asked
+    // before Connect, in either scope.
+    if (scope === 'org') {
+      [['required_fields', true], ['optional_fields', false]].forEach(function (pair) {
+        ((connector.configuration && connector.configuration[pair[0]]) || []).forEach(function (f) {
+          if (!f || !f.name || authNames[f.name] || !hasDynamicSource(f)) return;
+          if (model.pickers.some(function (p) { return p.name === f.name; })) return;
+          model.pickers.push({
+            name: f.name,
+            label: str(f.label || titleCase(f.name)),
+            help: str(f.help_text || f.description),
+            sourceName: str(f.dynamic_source).trim(),
+            buttonLabel: str(f.discovery_button_label || 'Choose'),
+            required: pair[1] && f.required !== false
+          });
+        });
+      });
+    }
+
     if (scope === 'org') {
       ((connector.configuration && connector.configuration.required_fields) || []).forEach(function (f) {
-        if (f && f.name && !authNames[f.name] && required.indexOf(f.name) === -1) required.push(f.name);
+        if (f && f.name && !authNames[f.name] && !hasDynamicSource(f) && required.indexOf(f.name) === -1) required.push(f.name);
       });
       if (branchInfo.branch === 'credentials') {
         authFields.forEach(function (f) { if (f.required && required.indexOf(f.name) === -1) required.push(f.name); });
@@ -591,7 +621,7 @@
     }
     if (scope === 'org') {
       ((connector.configuration && connector.configuration.optional_fields) || []).forEach(function (f) {
-        if (f && f.name && !authNames[f.name]) bindable[f.name] = true;
+        if (f && f.name && !authNames[f.name] && !hasDynamicSource(f)) bindable[f.name] = true;
       });
     }
 
@@ -677,6 +707,9 @@
         : (branchInfo.branch === 'none' ? 'Save' : 'Save and test')
     });
     model.steps.push({ id: 'result', kind: 'result', title: 'Result' });
+    if (model.pickers.length) {
+      model.steps.push({ id: 'pick', kind: 'pick', title: 'Choose what to connect', pickers: model.pickers });
+    }
     if (model.supportsSync) {
       model.steps.push({ id: 'sync', kind: 'sync', title: 'Sync', frequencies: SYNC_FREQUENCIES.slice() });
     }
@@ -800,6 +833,38 @@
     return config;
   }
 
+  /** Picked values only, filled ones, trimmed when text. */
+  function buildPickPayload(model, values, exceptName) {
+    var vals = values || {};
+    var config = {};
+    (model.pickers || []).forEach(function (picker) {
+      if (picker.name === exceptName) return;
+      var value = vals[picker.name];
+      if (isBlank(value)) return;
+      config[picker.name] = typeof value === 'string' ? value.trim() : value;
+    });
+    return config;
+  }
+
+  /**
+   * The discovery call for one picker: its source, and every other pick made
+   * so far as config, so a source that depends on an earlier pick gets it.
+   * @returns {{sourceName: string, config: Object}|null}
+   */
+  function discoveryRequest(model, values, name) {
+    var picker = (model.pickers || []).filter(function (p) { return p.name === name; })[0];
+    if (!picker) return null;
+    return { sourceName: picker.sourceName, config: buildPickPayload(model, values, name) };
+  }
+
+  /** Required pickers with no value. */
+  function missingPicks(model, values) {
+    var vals = values || {};
+    return (model.pickers || []).filter(function (picker) {
+      return picker.required && isBlank(vals[picker.name]);
+    }).map(function (picker) { return picker.name; });
+  }
+
   /** instance_key as the instances route accepts it: lower case, dashes for spaces. */
   function normalizeInstanceKey(value) {
     return str(value).trim().toLowerCase().split(' ').filter(Boolean).join('-');
@@ -907,6 +972,9 @@
     firstFieldStepIndex: firstFieldStepIndex,
     stepIndex: stepIndex,
     buildConfigPayload: buildConfigPayload,
+    buildPickPayload: buildPickPayload,
+    discoveryRequest: discoveryRequest,
+    missingPicks: missingPicks,
     normalizeInstanceKey: normalizeInstanceKey,
     isValidInstanceKey: isValidInstanceKey,
     interpretTestResult: interpretTestResult,

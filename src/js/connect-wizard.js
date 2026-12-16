@@ -163,6 +163,7 @@
       configure: function (config) { return C.configureGuided(connectorType, config); },
       createInstance: function (key) { return C.createInstance(connectorType, key); },
       patchConfig: function (sourceId, config) { return C.patchSourceConfig(sourceId, config); },
+      discover: function (sourceId, sourceName, config) { return C.runDiscoverySource(sourceId, sourceName, config); },
       test: function (sourceId) { return C.testSourceConnection(sourceId); },
       authorize: function (sourceId) {
         return C.authorizeSource(sourceId, flow, flow === 'web' ? window.location.href : '');

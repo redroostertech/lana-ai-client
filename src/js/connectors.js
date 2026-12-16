@@ -513,6 +513,16 @@ const Connectors = {
     return api.patch(`/api/v1/generic-connectors/integration-sources/${encodeURIComponent(sourceId)}/config`, config || {});
   },
 
+  /**
+   * Options for a field with a dynamic_source: { source, option_count, options: [{ value, label }] }.
+   * config carries picks made so far, for a source that depends on them.
+   */
+  async runDiscoverySource(sourceId, sourceName, config) {
+    return api.post(`/api/v1/generic-connectors/integration-sources/${encodeURIComponent(sourceId)}/discovery/${encodeURIComponent(sourceName)}`, {
+      config: config || {}
+    });
+  },
+
   /** { success, status_code, message, error, code, identity, checked, verified }. */
   async testSourceConnection(sourceId) {
     return api.post(`/api/v1/generic-connectors/integration-sources/${encodeURIComponent(sourceId)}/test-connection`, {
