@@ -5469,8 +5469,14 @@
 
     var run = async function () {
       try {
-        await api.deleteDocument(fileId, { hard: true });
-        notify('File deleted', 'success');
+        var result = await api.deleteDocument(fileId, { hard: true });
+        // The server keeps a document a released version depends on and
+        // says so with outcome 'retained' and a message for the person.
+        if (result && result.outcome === 'retained') {
+          notify(result.message || 'This file was kept and moved out of view.', 'info');
+        } else {
+          notify('File deleted', 'success');
+        }
         navigateBack();
       } catch (error) {
         console.error('[FileViewerPage] Delete error:', error);
