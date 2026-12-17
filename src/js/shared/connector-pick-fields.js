@@ -152,6 +152,20 @@
     return { names: [], text: ids.length + ' chosen' };
   }
 
+  /**
+   * After a pick this list depends on changed and the list reloaded: the picks that are
+   * still offered, values kept exactly as given (they are opaque to the client).
+   */
+  function keepAvailable(field, value, options) {
+    var offered = {};
+    (Array.isArray(options) ? options : []).forEach(function (option) {
+      if (option && option.value != null) offered[str(option.value)] = true;
+    });
+    var raw = pickValue(field, value);
+    if (Array.isArray(raw)) return raw.filter(function (id) { return offered[id]; });
+    return raw && offered[raw] ? raw : '';
+  }
+
   /** A setting only a firm's own sign-in app needs, while LANA's sign-in is used. */
   function hiddenWithLanaSignIn(field, usingLanaSignIn) {
     return Boolean(usingLanaSignIn && field && field.own_app_only === true);
@@ -163,6 +177,7 @@
     pickFieldView: pickFieldView,
     pickValue: pickValue,
     pickedSummary: pickedSummary,
+    keepAvailable: keepAvailable,
     hiddenWithLanaSignIn: hiddenWithLanaSignIn
   };
 

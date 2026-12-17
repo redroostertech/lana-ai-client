@@ -3289,7 +3289,8 @@
       `;
     }
 
-    // A pick changed: the lists that need it load again, and their picks are cleared.
+    // A pick changed: the lists that need it load again; once they are in, their picks keep
+    // only what is still offered (adding a parent pick keeps what was picked under another).
     function onPickFieldChange(name) {
       state.formDraft = captureConfigFormDraft();
       const fields = getCatalogFields();
@@ -3301,7 +3302,8 @@
         if (!needsIt || entry.name === name) return;
         delete state.dynamicFieldOptions[entry.name];
         delete state.dynamicFieldErrors[entry.name];
-        if (state.formDraft) state.formDraft[entry.name] = spec.multiple ? [] : '';
+        state.dynamicFieldPrune = state.dynamicFieldPrune || {};
+        state.dynamicFieldPrune[entry.name] = true;
       });
       renderConfiguration();
     }
@@ -6296,6 +6298,15 @@
         state.dynamicFieldOptions[fieldName] = Array.isArray(result?.options) ? result.options : [];
         state.dynamicFieldTruncated[fieldName] = result?.truncated === true;
         delete state.dynamicFieldErrors[fieldName];
+        // Reloaded because an earlier pick changed: drop picks no longer offered. Not on a
+        // first load, nor from a list cut short, so saved picks are never lost unseen.
+        if (state.dynamicFieldPrune && state.dynamicFieldPrune[fieldName]) {
+          delete state.dynamicFieldPrune[fieldName];
+          if (!state.dynamicFieldTruncated[fieldName]) {
+            state.formDraft = state.formDraft || {};
+            state.formDraft[fieldName] = PickFields.keepAvailable(field, currentConfigValues()[fieldName], state.dynamicFieldOptions[fieldName]);
+          }
+        }
         if (!options.quiet) showPageAlert(`${field.label || titleCase(field.name)} options loaded.`, 'success');
       } catch (error) {
         console.error('[Connector Viewer] Failed to discover dynamic field options', error);

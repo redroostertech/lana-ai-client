@@ -141,3 +141,22 @@ describe('an optional pick whose empty choice means something (empty_label)', ()
     expect(v.placeholder).toBe('Choose one or more');
   });
 });
+
+describe('keepAvailable: after an earlier pick changes, keep the dependent picks still offered', () => {
+  const tabs = { name: 'sheet_tabs', type: 'multiselect_dynamic', multiple: true, dynamic_source: 'list_tabs', depends_on: ['spreadsheet_ids'] };
+  const reloaded = [{ value: 'S1/0', label: 'Budget / Q1' }, { value: 'S2/7', label: 'Clients / Open' }];
+
+  test('adding a spreadsheet keeps the tabs already picked for another (values kept exactly as given)', () => {
+    expect(P.keepAvailable(tabs, ['S1/0'], reloaded)).toEqual(['S1/0']);
+  });
+
+  test('removing a spreadsheet drops its tabs', () => {
+    expect(P.keepAvailable(tabs, ['S1/0', 'S9/3'], reloaded)).toEqual(['S1/0']);
+  });
+
+  test('one value: kept if offered, else cleared', () => {
+    const lib = { name: 'drive_id', dynamic_source: 'list_site_drives' };
+    expect(P.keepAvailable(lib, 'b!1', [{ value: 'b!1', label: 'Docs' }])).toBe('b!1');
+    expect(P.keepAvailable(lib, 'b!1', [{ value: 'b!2', label: 'HR' }])).toBe('');
+  });
+});
