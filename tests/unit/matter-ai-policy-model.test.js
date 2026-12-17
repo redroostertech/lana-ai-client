@@ -1,5 +1,7 @@
 'use strict';
 
+// DEPRECATED, scheduled for removal (Michael 2026-12-17); not loaded.
+
 // Matter AI policy card (src/js/matter-ai-policy.model.js and the card markup
 // in src/js/matter-ai-policy.js): the three options with their one-line
 // explanations, editable only when the backend says this person may change
