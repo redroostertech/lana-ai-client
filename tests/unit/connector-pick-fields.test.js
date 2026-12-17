@@ -123,3 +123,21 @@ describe('pickedSummary: saved picks shown by name, never by id', () => {
     expect(P.pickedSummary(site, '', null)).toEqual({ names: [], text: 'None chosen' });
   });
 });
+
+describe('an optional pick whose empty choice means something (empty_label)', () => {
+  const folders = { name: 'folder_id', label: 'Folders', type: 'multiselect_dynamic', multiple: true, dynamic_source: 'list_folders', required: false, empty_label: 'All files this account can open' };
+
+  test('nothing picked shows the package\'s words, not "None chosen"', () => {
+    expect(P.pickedSummary(folders, [], null)).toEqual({ names: [], text: 'All files this account can open' });
+  });
+
+  test('the list\'s placeholder says it too', () => {
+    const v = P.pickFieldView({ field: folders, authorized: true, options: [{ value: 'f1', label: 'Clients' }] });
+    expect(v.placeholder).toBe('All files this account can open');
+  });
+
+  test('a required pick keeps "Choose ..."', () => {
+    const v = P.pickFieldView({ field: { ...folders, required: true }, authorized: true, options: [{ value: 'f1', label: 'Clients' }] });
+    expect(v.placeholder).toBe('Choose one or more');
+  });
+});

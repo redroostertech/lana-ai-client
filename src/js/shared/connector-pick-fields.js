@@ -9,6 +9,8 @@
  *     waits for the picks above it.
  *   - own_app_only: true: a setting only a firm's own sign-in app needs; hidden while
  *     LANA's sign-in is used.
+ *   - empty_label: what an empty optional pick means (e.g. everything is synced); shown
+ *     instead of "None chosen" and as the list's placeholder.
  * Nothing here knows any one connector.
  */
 (function (global) {
@@ -75,10 +77,12 @@
     var i = input || {};
     var label = labelOf(i.field);
     var multiple = pickSpec(i.field).multiple;
+    // An optional pick whose empty choice means something says so (package empty_label).
+    var emptyLabel = i.field && !i.field.required ? str(i.field.empty_label) : '';
     var out = {
       mode: 'pick',
       note: '',
-      placeholder: multiple ? 'Choose one or more' : 'Choose a ' + label,
+      placeholder: emptyLabel || (multiple ? 'Choose one or more' : 'Choose a ' + label),
       multiple: multiple,
       shouldLoad: false,
       retry: false
@@ -138,7 +142,7 @@
   function pickedSummary(field, value, options) {
     var raw = pickValue(field, value);
     var ids = Array.isArray(raw) ? raw : (raw ? [raw] : []);
-    if (!ids.length) return { names: [], text: 'None chosen' };
+    if (!ids.length) return { names: [], text: str(field && field.empty_label) || 'None chosen' };
     var byValue = {};
     (Array.isArray(options) ? options : []).forEach(function (option) {
       if (option && option.value != null) byValue[str(option.value)] = str(option.label == null ? option.value : option.label);

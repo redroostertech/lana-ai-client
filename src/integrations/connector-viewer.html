@@ -1575,7 +1575,7 @@
         const pickField = configName && getCatalogFields().find((entry) => entry && entry.name === configName[1] && isPickField(entry));
         if (pickField) {
           const summary = PickFields.pickedSummary(pickField, rawValue, state.dynamicFieldOptions[pickField.name]);
-          if (!summary.names.length && summary.text === 'None chosen') return field.empty_label || 'Not set';
+          if (!summary.names.length && PickFields.pickValue(pickField, rawValue).length === 0) return field.empty_label || summary.text;
           return summary.names.length ? summary.names.join(', ') : summary.text;
         }
       }
