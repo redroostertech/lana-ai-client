@@ -543,6 +543,45 @@ describe('<lex-connect-wizard> dynamic source pickers', () => {
     expect(calls.filter((c) => c[0] === 'discover')).toHaveLength(0);
   });
 
+  test('a list field: several choices in one picker, saved as a list', async () => {
+    const window = boot();
+    const { services, calls } = fakeServices({
+      discover: () => Promise.resolve({ options: [
+        { value: 's1', label: 'Budget' }, { value: 's2', label: 'Leads' }, { value: 's3', label: 'Old' }
+      ] })
+    });
+    const wizard = await mountWizard(window, {
+      catalog: {
+        connector: {
+          id: 'google-sheets', metadata: { name: 'Google Sheets' }, connector_scope: 'org', auth: { type: 'oauth2' },
+          configuration: { dynamic_fields: [{
+            name: 'spreadsheets', label: 'Spreadsheets', type: 'array', min_items: 1, max_items: 2,
+            item_fields: [{ name: 'spreadsheet_id', dynamic_source: 'list_spreadsheets', discovery_button_label: 'Choose spreadsheets' }, { name: 'label' }]
+          }] }
+        },
+        metadata: { connectorType: 'google-sheets' }
+      },
+      capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._sourceId = 'src-1';
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'pick'));
+    await flush();
+    wizard.querySelector('[data-cw-discover="spreadsheets"]').click(); await flush(); await flush();
+    expect(wizard.querySelector('lex-select[data-cw-pick="spreadsheets"]').multiple).toBe(true);
+
+    pick(wizard, 'spreadsheets', ['s1', 's2', 's3']); await flush();
+    click(wizard, 'next'); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    expect(wizard.querySelector('.lex-cw-error').textContent).toContain('up to 2');
+
+    pick(wizard, 'spreadsheets', ['s1', 's2']); await flush();
+    click(wizard, 'next'); await flush(); await flush();
+    expect(calls).toContainEqual(['patchConfig', 'src-1', {
+      spreadsheets: [{ spreadsheet_id: 's1', label: 'Budget' }, { spreadsheet_id: 's2', label: 'Leads' }]
+    }]);
+    wizard.remove();
+  });
+
   test('user scope: no pick step after sign in', async () => {
     const window = boot();
     const { services } = fakeServices();

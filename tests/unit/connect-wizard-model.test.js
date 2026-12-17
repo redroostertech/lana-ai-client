@@ -730,3 +730,77 @@ describe('dynamic source pickers', () => {
     expect(model.requiredFieldNames).toEqual([]);
   });
 });
+
+// A list field (configuration.dynamic_fields) whose item id names a
+// dynamic_source is one picker that takes several choices, saved as a list of
+// items in the shape the connector's sync reads.
+function sheets(scope) {
+  return {
+    connector: {
+      id: 'google-sheets',
+      metadata: { name: 'Google Sheets' },
+      connector_scope: scope || 'org',
+      auth: { type: 'oauth2', client_id_field: 'client_id', client_secret_field: 'client_secret' },
+      configuration: {
+        required_fields: [],
+        dynamic_fields: [{
+          name: 'spreadsheets', label: 'Spreadsheets', type: 'array', min_items: 1, max_items: 2,
+          description: 'Add spreadsheets to sync',
+          item_fields: [
+            { name: 'spreadsheet_id', label: 'Spreadsheet ID', required: true, dynamic_source: 'list_spreadsheets', discovery_button_label: 'Choose spreadsheets' },
+            { name: 'label', label: 'Label' },
+            { name: 'range', label: 'Cell Range' }
+          ]
+        }]
+      }
+    },
+    metadata: { connectorType: 'google-sheets' }
+  };
+}
+
+describe('list pickers', () => {
+  const managed = { lana_managed_available: true };
+  const build = (source, scope) => M.buildWizard({ catalog: sheets(scope), capability: admin, oauthApp: managed, source });
+  const options = { spreadsheets: [{ value: 's1', label: 'Budget' }, { value: 's2', label: 'Leads' }, { value: 's3', label: 'Old' }] };
+
+  test('the list is one required picker that takes several choices', () => {
+    const model = build();
+    expect(ids(model)).toContain('pick');
+    expect(model.pickers).toHaveLength(1);
+    expect(model.pickers[0]).toMatchObject({
+      name: 'spreadsheets', label: 'Spreadsheets', sourceName: 'list_spreadsheets',
+      buttonLabel: 'Choose spreadsheets', required: true, multiple: true, maxItems: 2
+    });
+    expect(M.missingPicks(model, {})).toEqual(['spreadsheets']);
+    expect(M.missingPicks(model, { spreadsheets: [] })).toEqual(['spreadsheets']);
+    expect(M.missingPicks(model, { spreadsheets: ['s1', 's2'] })).toEqual([]);
+  });
+
+  test('several choices save as items named by their option', () => {
+    expect(M.buildPickPayload(build(), { spreadsheets: ['s1', 's2'] }, null, options)).toEqual({
+      spreadsheets: [{ spreadsheet_id: 's1', label: 'Budget' }, { spreadsheet_id: 's2', label: 'Leads' }]
+    });
+  });
+
+  test('more than the package allows is named, not cut', () => {
+    const model = build();
+    expect(M.overLimitPicks(model, { spreadsheets: ['s1', 's2', 's3'] }).map((p) => p.name)).toEqual(['spreadsheets']);
+    expect(M.overLimitPicks(model, { spreadsheets: ['s1', 's2'] })).toEqual([]);
+  });
+
+  test('items already saved start chosen and keep their own settings', () => {
+    const saved = [{ spreadsheet_id: 's1', label: 'Mine', range: 'A1:E9' }, { spreadsheet_id: 's1', range: 'G1:H9' }];
+    const model = build({ id: 'src-1', connector_id: 'google-sheets', config: { spreadsheets: saved } });
+    expect(M.savedPicks(model)).toEqual({ spreadsheets: ['s1'] });
+    expect(M.buildPickPayload(model, { spreadsheets: ['s1', 's2'] }, null, options)).toEqual({
+      spreadsheets: [...saved, { spreadsheet_id: 's2', label: 'Leads' }]
+    });
+  });
+
+  test('controls: no dynamic_source on the items, or a personal connection, offers no picker', () => {
+    const plain = sheets();
+    delete plain.connector.configuration.dynamic_fields[0].item_fields[0].dynamic_source;
+    expect(M.buildWizard({ catalog: plain, capability: admin, oauthApp: managed }).pickers).toEqual([]);
+    expect(build(undefined, 'user').pickers).toEqual([]);
+  });
+});
