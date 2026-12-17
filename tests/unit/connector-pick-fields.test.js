@@ -103,3 +103,23 @@ describe('hiddenWithLanaSignIn: settings only for a firm\'s own sign-in app', ()
     expect(P.hiddenWithLanaSignIn({ name: 'folder_path' }, true)).toBe(false);
   });
 });
+
+describe('pickedSummary: saved picks shown by name, never by id', () => {
+  const libs = { name: 'drive_id', label: 'Document library', type: 'multiselect_dynamic', multiple: true, dynamic_source: 'list_site_drives' };
+  const options = [{ value: 'b!1', label: 'Main / Documents' }, { value: 'b!2', label: 'HR / Policies' }];
+
+  test('names from the loaded list', () => {
+    expect(P.pickedSummary(libs, ['b!1', 'b!2'], options)).toEqual({ names: ['Main / Documents', 'HR / Policies'], text: '' });
+  });
+
+  test('list not loaded, or an id it no longer has: a count, not the ids', () => {
+    expect(P.pickedSummary(libs, ['b!1', 'b!9'], null)).toEqual({ names: [], text: '2 chosen' });
+    expect(P.pickedSummary(libs, ['b!1', 'b!9'], options)).toEqual({ names: [], text: '2 chosen' });
+    expect(P.pickedSummary(site, 'abc', null)).toEqual({ names: [], text: '1 chosen' });
+  });
+
+  test('nothing picked', () => {
+    expect(P.pickedSummary(libs, [], options)).toEqual({ names: [], text: 'None chosen' });
+    expect(P.pickedSummary(site, '', null)).toEqual({ names: [], text: 'None chosen' });
+  });
+});

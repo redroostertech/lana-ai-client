@@ -70,3 +70,9 @@ test('Configuration renders provider-list fields (dynamic_source) as picks, neve
   expect(pickCode).not.toMatch(/sharepoint|site_id|drive_id|google|spreadsheet/i);
   expect(html).not.toMatch(/shared viewer renders the selected auth path/);
 });
+
+test('saved picks show by name or count, never ids, in Configuration and the Overview rows', () => {
+  expect(html).toMatch(/if \(isPickField\(field\)\) \{\s*\/\/ Picked from a list: names when the list is loaded, else a count; never ids\.\s*const summary = PickFields\.pickedSummary/);
+  expect(html).toMatch(/const configName = \/\^config/);
+  expect(html).toContain('PickFields.pickedSummary(pickField, rawValue, state.dynamicFieldOptions[pickField.name])');
+});

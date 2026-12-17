@@ -1569,6 +1569,15 @@
         rawValue = getComputedUiValue(field.computed);
       } else if (field.path) {
         rawValue = getValueByPath(getUiBehaviorContext(), field.path);
+        // A setting picked from a list (config.<name> with dynamic_source): names or a
+        // count, never ids (js/shared/connector-pick-fields.js pickedSummary).
+        const configName = /^config\.([A-Za-z0-9_]+)$/.exec(String(field.path));
+        const pickField = configName && getCatalogFields().find((entry) => entry && entry.name === configName[1] && isPickField(entry));
+        if (pickField) {
+          const summary = PickFields.pickedSummary(pickField, rawValue, state.dynamicFieldOptions[pickField.name]);
+          if (!summary.names.length && summary.text === 'None chosen') return field.empty_label || 'Not set';
+          return summary.names.length ? summary.names.join(', ') : summary.text;
+        }
       }
 
       if (rawValue == null || rawValue === '') {
@@ -1775,7 +1784,13 @@
       const isBool = field.type === 'boolean';
       const isMulti = field.type === 'multiselect' || field.type === 'multi_select';
 
-      if (value === null || typeof value === 'undefined' || value === '') {
+      if (isPickField(field)) {
+        // Picked from a list: names when the list is loaded, else a count; never ids.
+        const summary = PickFields.pickedSummary(field, value, state.dynamicFieldOptions[field.name]);
+        display = summary.names.length
+          ? summary.names.map((name) => `<span class="mr-2 inline-flex rounded-full border cv-border cv-sunken px-2 py-0.5 text-xs cv-text-2">${escapeHtml(name)}</span>`).join('')
+          : `<span class="cv-text-3">${escapeHtml(summary.text)}</span>`;
+      } else if (value === null || typeof value === 'undefined' || value === '') {
         display = `<span class="cv-text-3">Not set</span>`;
       } else if (isPassword) {
         const raw = String(value);
@@ -2585,7 +2600,7 @@
               <div class="connector-label">Connector Settings</div>
               <div class="mt-2 text-sm cv-text-3">Saved settings. Use Edit to change.</div>
             </div>
-            ${settingsFields.map((field) => renderReadonlyField(field, currentConfig[field.name])).join('')}
+            ${settingsFields.filter((field) => !PickFields.hiddenWithLanaSignIn(field, isUsingLanaManagedCredentials())).map((field) => renderReadonlyField(field, currentConfig[field.name])).join('')}
           ` : ''}
 
           <div class="flex flex-wrap gap-3 pt-2">
@@ -6291,6 +6306,8 @@
       } finally {
         state.dynamicFieldLoading[fieldName] = false;
         renderConfiguration();
+        // The Overview rows show picks by name once their list is in.
+        if (pick) renderOverview();
       }
     }
 

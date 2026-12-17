@@ -130,6 +130,24 @@
     return [text];
   }
 
+  /**
+   * Saved picks for a read-only view: their names from the loaded list, or a count when
+   * the list is not loaded or no longer has one of them. Ids are never shown.
+   * @returns {{ names: string[], text: string }}
+   */
+  function pickedSummary(field, value, options) {
+    var raw = pickValue(field, value);
+    var ids = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    if (!ids.length) return { names: [], text: 'None chosen' };
+    var byValue = {};
+    (Array.isArray(options) ? options : []).forEach(function (option) {
+      if (option && option.value != null) byValue[str(option.value)] = str(option.label == null ? option.value : option.label);
+    });
+    var names = ids.map(function (id) { return byValue[id]; });
+    if (names.every(Boolean)) return { names: names, text: '' };
+    return { names: [], text: ids.length + ' chosen' };
+  }
+
   /** A setting only a firm's own sign-in app needs, while LANA's sign-in is used. */
   function hiddenWithLanaSignIn(field, usingLanaSignIn) {
     return Boolean(usingLanaSignIn && field && field.own_app_only === true);
@@ -140,6 +158,7 @@
     missingDependency: missingDependency,
     pickFieldView: pickFieldView,
     pickValue: pickValue,
+    pickedSummary: pickedSummary,
     hiddenWithLanaSignIn: hiddenWithLanaSignIn
   };
 
