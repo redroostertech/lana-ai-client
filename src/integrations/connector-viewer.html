@@ -82,15 +82,7 @@
 
         <section class="connector-card overflow-hidden">
           <div class="border-b cv-border px-4">
-            <nav id="tabNav" class="flex flex-wrap gap-2 py-3">
-              <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="overview">Overview</button>
-              <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="configuration">Configuration</button>
-              <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="run">Run</button>
-              <button type="button" id="webhooksTabButton" class="connector-tab hidden rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="webhooks">Webhooks</button>
-              <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="data">Output</button>
-              <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="logs">Execution Logs</button>
-              <button type="button" class="connector-tab rounded-full border border-transparent px-4 py-2 text-sm font-medium cv-text-2 transition" data-tab="docs">Documentation</button>
-            </nav>
+            <lex-tabs id="connectorTabs" variant="pills" active="overview" class="block py-3"></lex-tabs>
           </div>
 
           <div class="p-6">
@@ -303,6 +295,7 @@
   <script src="../js/lex/components/form/lex-dropdown-btn.js"></script>
   <script src="../js/lex/components/form/lex-input.js"></script>
   <script src="../js/lex/components/foundation/lex-badge.js"></script>
+  <script src="../js/lex/components/foundation/lex-tabs.js"></script>
   <script src="../js/lex/components/data/lex-table.js"></script>
   <script src="../js/lex/components/layout/lex-sidebar.js"></script>
   <script src="../js/lex/components/layout/lex-topbar.js"></script>
@@ -639,7 +632,8 @@
     }
 
     function getBadgeHtml(label, variant) {
-      return `<span class="badge ${variant}">${escapeHtml(label)}</span>`;
+      const color = { 'badge-green': 'green', 'badge-yellow': 'yellow', 'badge-amber': 'yellow', 'badge-red': 'red' }[variant] || 'gray';
+      return `<lex-badge label="${escapeHtml(label)}" color="${color}" size="sm"></lex-badge>`;
     }
 
     function showPageAlert(message, type) {
@@ -6063,9 +6057,8 @@
         tabName = 'overview';
       }
       state.activeTab = tabName;
-      document.querySelectorAll('.connector-tab').forEach((button) => {
-        button.classList.toggle('active', button.dataset.tab === tabName);
-      });
+      const tabs = document.getElementById('connectorTabs');
+      if (tabs && tabs.active !== tabName) tabs.active = tabName;
       document.querySelectorAll('.connector-tabpane').forEach((pane) => {
         pane.classList.toggle('active', pane.id === `tab-${tabName}`);
       });
@@ -6075,14 +6068,32 @@
       }
     }
 
+    // The tab list for lex-tabs#connectorTabs: Webhooks only when the connector has one,
+    // and only Documentation when the link carried no source id.
+    function renderTabs() {
+      const tabs = document.getElementById('connectorTabs');
+      if (!tabs) return;
+      const all = [
+        { id: 'overview', label: 'Overview' },
+        { id: 'configuration', label: 'Configuration' },
+        { id: 'run', label: 'Run' },
+        { id: 'webhooks', label: 'Webhooks' },
+        { id: 'data', label: 'Output' },
+        { id: 'logs', label: 'Execution Logs' },
+        { id: 'docs', label: 'Documentation' }
+      ];
+      const list = state.iframeOnlyFallback
+        ? all.filter((tab) => tab.id === 'docs')
+        : all.filter((tab) => tab.id !== 'webhooks' || hasWebhookTab());
+      tabs.tabs = list;
+      tabs.active = state.activeTab || 'overview';
+    }
+
     function updateTabVisibility() {
-      const webhooksButton = document.getElementById('webhooksTabButton');
       const webhooksPane = document.getElementById('tab-webhooks');
       const enabled = hasWebhookTab() && !state.iframeOnlyFallback;
 
-      if (webhooksButton) {
-        webhooksButton.classList.toggle('hidden', !enabled);
-      }
+      renderTabs();
 
       if (webhooksPane) {
         webhooksPane.classList.toggle('hidden', !enabled);
@@ -7266,12 +7277,7 @@
 
       if (state.iframeOnlyFallback) {
         showPageAlert('This connector link did not include an integration source ID. Generic controls are unavailable for this launch, so LANA is falling back to the embedded connector documentation only.', 'info');
-        ['overview', 'configuration', 'webhooks', 'data', 'logs'].forEach((tabName) => {
-          const button = document.querySelector(`.connector-tab[data-tab="${tabName}"]`);
-          if (button) {
-            button.classList.add('hidden');
-          }
-        });
+        renderTabs();
         switchTab('docs');
         return;
       }
@@ -7490,9 +7496,8 @@
           renderViewer();
         }
 
-        document.querySelectorAll('.connector-tab').forEach((button) => {
-          button.addEventListener('click', () => switchTab(button.dataset.tab));
-        });
+        renderTabs();
+        document.getElementById('connectorTabs').addEventListener('tab-change', (event) => switchTab(event.detail.tab));
         handleOAuthRedirectResult();
       } catch (error) {
         console.error('[Connector Viewer] Initialization failed', error);

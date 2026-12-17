@@ -35,3 +35,28 @@ describe('connector viewer theme', () => {
     expect(missing).toEqual([]);
   });
 });
+
+describe('connector viewer uses Lex components (phase 2)', () => {
+  test('tabs are a lex-tabs, not hand-made tab buttons, and every pane still has its tab id', () => {
+    expect(html).toMatch(/<lex-tabs id="connectorTabs"/);
+    const tabsSrc = html.match(/src="\.\.\/(js\/lex\/components\/[a-z]+\/lex-tabs\.js)"/);
+    expect(tabsSrc && fs.existsSync(path.join(root, tabsSrc[1]))).toBe(true);
+    expect(html).not.toMatch(/class="connector-tab[\s"]/);
+    for (const id of ['overview', 'configuration', 'run', 'webhooks', 'data', 'logs', 'docs']) {
+      expect(html).toContain(`id="tab-${id}"`);
+      expect(html).toMatch(new RegExp(`id: '${id}'`));
+    }
+    expect(html).toMatch(/addEventListener\('tab-change'/);
+  });
+
+  test('status badges are lex-badge with Lex colors; the old .badge classes are gone', () => {
+    const fn = html.match(/function getBadgeHtml\([^)]*\) \{[\s\S]*?\n {4}\}/)[0];
+    const getBadgeHtml = new Function('escapeHtml', `${fn}; return getBadgeHtml;`)((v) => String(v));
+    expect(getBadgeHtml('Connected', 'badge-green')).toBe('<lex-badge label="Connected" color="green" size="sm"></lex-badge>');
+    expect(getBadgeHtml('Failed', 'badge-red')).toContain('color="red"');
+    expect(getBadgeHtml('Queued', 'badge-yellow')).toContain('color="yellow"');
+    expect(getBadgeHtml('Other', 'badge-slate')).toContain('color="gray"');
+    const css = fs.readFileSync(path.join(root, 'css/connector-viewer.css'), 'utf8');
+    expect(css).not.toMatch(/\.badge-(green|yellow|amber|red|slate)\b/);
+  });
+});

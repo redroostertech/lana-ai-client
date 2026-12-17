@@ -72,12 +72,6 @@ input::placeholder, textarea::placeholder {
 }
 
 /* Moved from the page's <style> block. */
-.connector-tab.active {
-  border-color: var(--lex-border-focus);
-  color: var(--lex-text-link);
-  background: var(--lex-status-info-bg);
-}
-
 .connector-tabpane {
   display: none;
 }
@@ -157,41 +151,6 @@ lex-topbar {
 .docs-overlay.hidden {
   opacity: 0;
   pointer-events: none;
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-  border-radius: 9999px;
-  padding: 0.25rem 0.75rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.badge-green {
-  background: var(--lex-status-success-bg);
-  color: var(--lex-status-success-text);
-}
-
-.badge-yellow {
-  background: var(--lex-status-warning-bg);
-  color: var(--lex-status-warning-text);
-}
-
-.badge-amber {
-  background: var(--lex-status-warning-bg);
-  color: var(--lex-status-warning-text);
-}
-
-.badge-red {
-  background: var(--lex-status-danger-bg);
-  color: var(--lex-status-danger-text);
-}
-
-.badge-slate {
-  background: var(--lex-status-neutral-bg);
-  color: var(--lex-status-neutral-text);
 }
 
 .output-layout {
