@@ -320,6 +320,65 @@ describe('<lex-connect-wizard>', () => {
     wizard.remove();
   });
 
+  test('org OAuth reconnect: only the sign-in result decides; a refused sign-in is not shown as success', async () => {
+    // The connection keeps working with its old tokens, so its status says connected the
+    // whole time. Polling it would report success before a refused sign-in comes back.
+    const window = boot();
+    let callback = null;
+    const { services, calls } = fakeServices({
+      subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
+      exchange: () => Promise.reject(Object.assign(new Error('You signed in to a different HubSpot account than this connection uses.'), { status: 409, code: 'CONNECTOR_ACCOUNT_CHANGED' })),
+      authStatus: () => Promise.resolve({ auth_status: 'connected' })
+    });
+    const waits = [];
+    const realWait = window.ConnectorOAuth.waitForSignIn;
+    window.ConnectorOAuth.waitForSignIn = (opts) => { waits.push(opts); return realWait(opts); };
+    const catalog = {
+      connector: { id: 'hubspot', metadata: { name: 'HubSpot' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'hubspot' }
+    };
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+
+    expect(waits).toHaveLength(1);
+    await expect(waits[0].poll()).resolves.toBeNull();
+
+    callback({ code: 'c1', state: 'abc' }); await flush(); await flush(); await flush();
+    expect(wizard.currentStep.id).not.toBe('result');
+    expect(wizard.textContent).toContain('You signed in to a different HubSpot account than this connection uses.');
+    expect(calls.filter((c) => c[0] === 'openExternal')).toHaveLength(1);
+    wizard.remove();
+  });
+
+  test('org OAuth first sign-in still finishes on the poll when the callback never arrives', async () => {
+    const window = boot();
+    let connected = false;
+    const { services } = fakeServices({
+      subscribeOAuth: () => () => {},
+      authStatus: () => Promise.resolve({ auth_status: connected ? 'connected' : 'configured' })
+    });
+    const waits = [];
+    const realWait = window.ConnectorOAuth.waitForSignIn;
+    window.ConnectorOAuth.waitForSignIn = (opts) => { waits.push(opts); return realWait(opts); };
+    const catalog = {
+      connector: { id: 'hubspot', metadata: { name: 'HubSpot' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'hubspot' }
+    };
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+    connected = true;
+    await expect(waits[0].poll()).resolves.toEqual({ sourceId: 'src-1' });
+    wizard.remove();
+  });
+
   test('personal OAuth goes through /me/connections and never calls configure', async () => {
     const window = boot();
     let callback = null;
