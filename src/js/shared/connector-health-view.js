@@ -25,14 +25,14 @@
   // connection details), firm_app_credentials_invalid (the firm's own OAuth
   // app: fix it in Configuration, then sign in again),
   // app_credentials_invalid (LANA's OAuth app: contact support) or
-  // not_connected (the kind is unknown: neutral copy).
+  // not_connected (never connected: authorize to connect).
   var REASON_COPY = {
     auth_expired: 'Not signed in. Sign in again to keep syncing.',
     api_key_invalid: 'The API key is missing or was not accepted.',
     credentials_invalid: 'The connection details are missing or were not accepted.',
-    firm_app_credentials_invalid: 'Your OAuth app credentials for this connector were not accepted.',
+    firm_app_credentials_invalid: 'Your firm\'s own sign-in app for this connector was not accepted.',
     app_credentials_invalid: 'The app credentials for this connector need fixing. Signing in again will not help.',
-    not_connected: 'This connection is not connected.',
+    not_connected: 'Not connected yet.',
     inactive: 'This connection is turned off.',
     sync_disabled: 'Syncing is turned off.',
     provider_unavailable: 'The provider was unavailable for several syncs, so syncing paused.',
@@ -53,7 +53,7 @@
     credentials_invalid: 'Go to Configuration and check the connection details.',
     firm_app_credentials_invalid: 'Fix the app credentials in Configuration, then sign in again.',
     app_credentials_invalid: 'Contact support to fix the app credentials.',
-    not_connected: 'Go to Configuration and check the connection.',
+    not_connected: 'Go to Configuration and authorize.',
     inactive: 'Go to Configuration and turn the connection back on.',
     sync_disabled: 'Go to Configuration and turn syncing back on.',
     provider_unavailable: 'Run a sync from the Run tab once the provider is back.',
@@ -72,7 +72,7 @@
     api_key_invalid: 'Check the API key',
     credentials_invalid: 'Check the connection details',
     firm_app_credentials_invalid: 'Fix the app credentials',
-    not_connected: 'Check the connection',
+    not_connected: 'Authorize',
     calendar_people_need_reconnect: 'Reconnect'
   };
   var FALLBACK_REASON = 'Something needs a look.';
@@ -226,6 +226,47 @@
     var pending = view && view.firstSyncPending && view.firstSyncPending[String(sourceId)];
     if (!pending) return null;
     return { kind: 'first_sync', name: pending, reason: FIRST_SYNC_COPY.reason, nextStep: FIRST_SYNC_COPY.nextStep };
+  }
+
+  // ── Connection state in the connector viewer ───────────────────────
+
+  var NOT_CONNECTED = 'Not connected yet';
+
+  /**
+   * The one state the connector viewer shows in Setup, Authentication and
+   * Overview, so a connector never says three different things at once.
+   * @param {Object} input
+   * @param {boolean} input.oauth - signs in with OAuth
+   * @param {boolean} input.configured - the firm has saved settings
+   * @param {boolean} input.authorized - OAuth sign-in done
+   * @param {boolean} [input.lanaManaged] - LANA's own sign-in app is used
+   * @param {string[]} [input.reasons] - health reason codes from the server
+   * @returns {{ label, authLabel, badge, message, overviewTitle, overviewText, connected }}
+   */
+  function connectionState(input) {
+    var i = input || {};
+    var reasons = Array.isArray(i.reasons) ? i.reasons : [];
+    var connected = i.configured && (!i.oauth || i.authorized);
+    if (connected && reasons.indexOf('not_connected') === -1) {
+      return { label: 'Connected', authLabel: 'Connected', badge: 'badge-green', message: 'Connected to LANA.', overviewTitle: 'Connected', overviewText: 'Connected to LANA.', connected: true };
+    }
+    var message;
+    var overview;
+    if (!i.configured || reasons.indexOf('not_connected') !== -1) {
+      if (i.oauth && (i.lanaManaged || i.configured)) {
+        message = 'Authorize to connect.';
+        overview = 'Open Configuration and click Authorize.';
+      } else if (i.oauth) {
+        message = 'Add your firm\'s sign-in app details, then authorize.';
+        overview = 'Open Configuration, add your firm\'s sign-in app details, then click Authorize.';
+      } else {
+        message = 'Add the connection details to connect.';
+        overview = 'Open Configuration and add the connection details.';
+      }
+      return { label: NOT_CONNECTED, authLabel: NOT_CONNECTED, badge: 'badge-yellow', message: message, overviewTitle: NOT_CONNECTED, overviewText: overview, connected: false };
+    }
+    message = 'Your settings are saved. Authorize to finish connecting.';
+    return { label: 'Sign-in needed', authLabel: 'Sign-in needed', badge: 'badge-yellow', message: message, overviewTitle: 'Sign-in needed', overviewText: 'Open Configuration and click Authorize.', connected: false };
   }
 
   // ── Google write permission (write_access.needs_reauth) ────────────
@@ -444,6 +485,7 @@
     nextStepText: nextStepText,
     actionText: actionText,
     viewerNotice: viewerNotice,
+    connectionState: connectionState,
     viewerNoticeMarkup: viewerNoticeMarkup,
     capabilityText: capabilityText,
     reauthNotices: reauthNotices,

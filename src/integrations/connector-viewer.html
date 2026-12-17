@@ -351,7 +351,7 @@
 
                   <div class="rounded-2xl border border-amber-200 bg-amber-50 p-5">
                     <div class="connector-label">Flag For Later Review</div>
-                    <div class="mt-2 text-sm text-gray-600">Tag selected rows for someone to revisit. Flags don't change matter assignments or modify source data — a dedicated review queue page is coming, and these flags will populate it.</div>
+                    <div class="mt-2 text-sm text-gray-600">Tag selected rows for someone to revisit. Flags don't change matter assignments or change the source data. A review page for flagged rows is coming, and these flags will show there.</div>
 
                     <div class="mt-5 space-y-3">
                       <button type="button" id="shortlistSelectedButton" onclick="shortlistSelectedForEdit()" class="w-full rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-60">
@@ -1489,49 +1489,23 @@
       return true;
     }
 
+    // One state for Setup, Authentication and Overview (connector-health-view.js connectionState).
+    function getConnectionState() {
+      return window.LanaConnectorHealthView.connectionState({
+        oauth: isOAuthConnector(),
+        configured: isConnectorConfigured(),
+        authorized: isOAuthConnector() ? isOAuthAuthorized() : true,
+        lanaManaged: isUsingLanaManagedCredentials()
+      });
+    }
+
     function getConnectorSetupState() {
-      if (!isConnectorConfigured()) {
-        if (isUsingLanaManagedCredentials()) {
-          return {
-            label: 'Ready to Authorize',
-            badge: 'badge-yellow',
-            message: 'LANA-managed credentials are available for this connector. No OAuth app setup is needed — just authorize.'
-          };
-        }
-        return {
-          label: 'Needs Setup',
-          badge: 'badge-yellow',
-          message: 'Credentials or settings still need to be saved.'
-        };
-      }
-
-      if (isOAuthConnector() && !isOAuthAuthorized()) {
-        return {
-          label: 'Authorization Required',
-          badge: 'badge-yellow',
-          message: 'Credentials are saved. Finish OAuth authorization before syncing.'
-        };
-      }
-
-      return {
-        label: 'Connected',
-        badge: 'badge-green',
-        message: 'Integration is configured in LANA.'
-      };
+      const view = getConnectionState();
+      return { label: view.label, badge: view.badge, message: view.message };
     }
 
     function getAuthenticationStatusDisplay() {
-      if (isOAuthConnector()) {
-        if (isOAuthAuthorized()) {
-          return 'Connected';
-        }
-
-        return isConnectorConfigured() ? 'Authorization Required' : 'Needs Setup';
-      }
-
-      return isConnectorConfigured()
-        ? humanizeStatus(state.configResponse?.auth_status || 'configured')
-        : 'Needs Setup';
+      return getConnectionState().authLabel;
     }
 
     function getGeneratedConnectSteps() {
@@ -2288,7 +2262,7 @@
       // Normalize to the rich structure. Legacy packages emit only
       // connect_steps + getting_started — we'll render those as a bare list.
       const intro = guide?.intro || description || '';
-      const audienceNote = guide?.audience_note || 'Follow each step in order. You don\'t need to be technical — every click and field is spelled out below.';
+      const audienceNote = guide?.audience_note || 'Follow each step in order. You don\'t need to be technical. Every click and field is spelled out below.';
       const prerequisites = Array.isArray(guide?.prerequisites) ? guide.prerequisites : [];
       const steps = Array.isArray(guide?.steps) ? guide.steps : normalizeLegacyConnectSteps(documentation.connect_steps);
       const troubleshooting = Array.isArray(guide?.troubleshooting)
@@ -2554,8 +2528,7 @@
                     </div>
                   ` : `
                     <div class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 p-4">
-                      <p class="mb-1 text-sm font-medium text-yellow-900">Configuration Required</p>
-                      <p class="text-sm text-yellow-700">This integration needs credentials or setup before LANA can sync data from it.</p>
+                      <p class="text-sm font-medium text-yellow-900">${escapeHtml(getConnectionState().overviewText)}</p>
                     </div>
                     <button type="button"${LanaDomActions.on('click', 'switchTab', ['configuration'])} class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
                       Go to Configuration
@@ -2683,7 +2656,6 @@
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div class="connector-label">${escapeHtml(state.connectorName)} Connection</div>
-            <div class="mt-2 text-sm text-gray-500">This shared panel keeps API-flow connector setup opinionated and consistent across every connector UI.</div>
           </div>
           <div class="flex flex-wrap gap-2">
             ${isOauthConnector ? `
@@ -2801,14 +2773,14 @@
                 <div>
                   <div class="text-sm font-semibold text-green-800">LANA-managed credentials</div>
                   <div class="mt-1 text-sm text-green-700">
-                    No OAuth app setup is required. Click Authorize and sign in with your ${escapeHtml(state.connectorName)} account — LANA's pre-registered app handles the rest.
+                    No app setup is needed. Click Authorize and sign in with your ${escapeHtml(state.connectorName)} account. LANA handles the rest.
                   </div>
                   ${state.configResponse?.lana_client_id ? `
                     <div class="mt-2 text-xs text-green-700">Client ID: <span class="font-mono">${escapeHtml(state.configResponse.lana_client_id)}</span></div>
                   ` : ''}
                 </div>
                 <button type="button"${LanaDomActions.on('click', 'useOwnOAuthAppMode', [])} class="text-sm font-semibold text-green-800 underline hover:text-green-900">
-                  Use your own OAuth app instead
+                  Use your firm's own sign-in app instead
                 </button>
               </div>
             </div>
@@ -3711,7 +3683,7 @@
       const matterId = document.getElementById('dataMatterSelect')?.value || '';
       hint.textContent = matterId
         ? ''
-        : 'A new matter will be created when you assign — you\'ll name it in the next step.';
+        : 'A new matter will be created when you assign. You\'ll name it in the next step.';
     }
 
     function onMatterDropdownChange() {
@@ -4418,7 +4390,7 @@
       const skippedHtml = skippedCount > 0
         ? `
           <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-            <div class="font-medium">${formatNumber(skippedCount)} row${skippedCount === 1 ? '' : 's'} already assigned to a matter — these will be skipped.</div>
+            <div class="font-medium">${formatNumber(skippedCount)} row${skippedCount === 1 ? '' : 's'} already assigned to a matter. These will be skipped.</div>
             ${examplesHtml}
             <div class="mt-2 text-xs text-amber-700">Edit individually via Inspect &rarr; Assign if you need to reassign.</div>
           </div>`
@@ -4692,10 +4664,10 @@
         if (failureCount === 0) {
           showPageAlert(`Created ${formatNumber(successCount)} matter${successCount === 1 ? '' : 's'}.`, 'success');
         } else if (successCount === 0) {
-          showPageAlert(`Failed to create ${formatNumber(failureCount)} matter${failureCount === 1 ? '' : 's'} — check the console for details.`, 'error');
+          showPageAlert(`Failed to create ${formatNumber(failureCount)} matter${failureCount === 1 ? '' : 's'}. Try again, or contact support if it keeps happening.`, 'error');
           console.error('[Connector Viewer] Per-row matter create failures', failures);
         } else {
-          showPageAlert(`Created ${formatNumber(successCount)} of ${formatNumber(total)} matters. ${formatNumber(failureCount)} failed — check the console for details.`, 'warning');
+          showPageAlert(`Created ${formatNumber(successCount)} of ${formatNumber(total)} matters. ${formatNumber(failureCount)} failed. Try again, or contact support if it keeps happening.`, 'warning');
           console.error('[Connector Viewer] Per-row matter create partial failures', failures);
         }
 
@@ -5416,7 +5388,7 @@
 
       const mediumIdCell = (attr) => {
         const id = attr && typeof attr.mediumId === 'string' ? attr.mediumId : '';
-        if (!id) return '<span class="text-gray-400">—</span>';
+        if (!id) return '<span class="text-gray-400">-</span>';
         const medium = attr && typeof attr.medium === 'string' ? attr.medium.toLowerCase() : '';
         // calendar -> existing calendar row; form/survey/quiz -> form row
         // (new in leadly 2.4.7). Anything else stays as a plain id label.
@@ -5430,7 +5402,7 @@
       };
 
       const cellTextLink = (value, max) => {
-        if (typeof value !== 'string' || !value) return '<span class="text-gray-400">—</span>';
+        if (typeof value !== 'string' || !value) return '<span class="text-gray-400">-</span>';
         const display = escapeHtml(truncate(value, max));
         if (/^https?:\/\//i.test(value)) {
           return `<a href="${escapeHtml(value)}" target="_blank" rel="noopener" class="text-xs text-blue-600 hover:underline break-all" title="${escapeHtml(value)}">${display}</a>`;
@@ -5447,9 +5419,9 @@
         return `
           <tr class="border-t border-gray-100 align-top">
             <td class="px-3 py-2">${positionBadge(pos)}</td>
-            <td class="px-3 py-2"><span class="text-xs font-medium text-gray-800">${escapeHtml(medium || '—')}</span></td>
+            <td class="px-3 py-2"><span class="text-xs font-medium text-gray-800">${escapeHtml(medium || '-')}</span></td>
             <td class="px-3 py-2">${mediumIdCell(attr)}</td>
-            <td class="px-3 py-2"><span class="text-xs text-gray-700">${escapeHtml(utm || '—')}</span></td>
+            <td class="px-3 py-2"><span class="text-xs text-gray-700">${escapeHtml(utm || '-')}</span></td>
             <td class="px-3 py-2">${cellTextLink(pageUrl, 80)}</td>
             <td class="px-3 py-2">${cellTextLink(referrer, 60)}</td>
           </tr>
@@ -6000,9 +5972,9 @@
       const inFlight = isLogInFlight(log.status);
       const completedDisplay = log.completed_at
         ? escapeHtml(formatDateTime(log.completed_at))
-        : (inFlight ? '<span class="text-amber-600">Still running…</span>' : '<span class="text-gray-400">—</span>');
+        : (inFlight ? '<span class="text-amber-600">Still running…</span>' : '<span class="text-gray-400">-</span>');
       const durationDisplay = (log.duration_seconds === null || log.duration_seconds === undefined)
-        ? '<span class="text-gray-400">—</span>'
+        ? '<span class="text-gray-400">-</span>'
         : `${escapeHtml(String(log.duration_seconds))}s`;
       const triggeredBy = log.triggered_by || (log.triggered_by_user_id ? 'user' : 'system');
       const triggeredByUser = log.triggered_by_user_id ? ` (${escapeHtml(String(log.triggered_by_user_id))})` : '';
@@ -6043,7 +6015,7 @@
               </div>
               <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-gray-500">Sync Type</div>
-                <div class="mt-2 text-sm font-semibold text-gray-900">${escapeHtml(log.sync_type || '—')}</div>
+                <div class="mt-2 text-sm font-semibold text-gray-900">${escapeHtml(log.sync_type || '-')}</div>
               </div>
             </div>
 
@@ -6522,8 +6494,8 @@
 
       const confirmed = await Lex.Modal.confirmAsync(
         'Use LANA-managed credentials',
-        `Remove your own OAuth app credentials for ${state.connectorName} and use LANA-managed credentials instead? ` +
-        'Existing connections will need to be re-authorized.',
+        `Remove your firm's own sign-in app for ${state.connectorName} and use LANA's instead? ` +
+        'Existing connections will need to authorize again.',
         { confirmText: 'Switch credentials', variant: 'danger' }
       );
       if (!confirmed) return;
@@ -7254,7 +7226,7 @@
         const skipped = Number.isFinite(response?.rows_skipped) ? response.rows_skipped : 0;
         const parts = [`Unassigned ${formatNumber(assigned)} row${assigned === 1 ? '' : 's'}`];
         if (skipped > 0) parts.push(`${formatNumber(skipped)} already unassigned`);
-        showPageAlert(`${parts.join(' — ')}.`, 'success');
+        showPageAlert(`${parts.join('. ')}.`, 'success');
         state.cascadeIndex = {};
         state.cascadeIndexErrors = {};
         await Promise.all([refreshDataPreview(), refreshBaseData(false)]);
