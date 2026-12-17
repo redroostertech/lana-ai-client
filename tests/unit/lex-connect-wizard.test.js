@@ -582,6 +582,48 @@ describe('<lex-connect-wizard> dynamic source pickers', () => {
     wizard.remove();
   });
 
+  describe('a client_credentials package', () => {
+    const input = () => ({
+      catalog: {
+        connector: {
+          id: 'example', metadata: { name: 'Example' }, connector_scope: 'org',
+          auth: { type: 'oauth2', grant_type: 'client_credentials' },
+          configuration: { required_fields: [{ name: 'account_id', label: 'Account ID' }] }
+        },
+        metadata: { connectorType: 'example' }
+      },
+      capability: { canManageCredentials: true }
+    });
+    async function connect(connectServer) {
+      const window = boot();
+      const { services, calls } = fakeServices();
+      services.connectServer = (id) => { calls.push(['connectServer', id]); return connectServer(); };
+      const wizard = await mountWizard(window, input(), services);
+      wizard._values = { account_id: 'a', client_id: 'b', client_secret: 'c' };
+      wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+      await flush();
+      const copy = wizard.textContent;
+      click(wizard, 'connect'); await flush(); await flush(); await flush();
+      return { wizard, copy, names: calls.map((c) => c[0]) };
+    }
+
+    test('saves, connects on the server, then tests; no browser opens', async () => {
+      const { wizard, copy, names } = await connect(() => Promise.resolve({ auth_status: 'connected' }));
+      expect(copy).toContain('no sign in page');
+      expect(names).toEqual(['configure', 'connectServer', 'test']);
+      expect(wizard.currentStep.id).toBe('result');
+      wizard.remove();
+    });
+
+    test('a refusal is shown and nothing is tested', async () => {
+      const { wizard, names } = await connect(() => Promise.reject(new Error('The app was refused.')));
+      expect(names).toEqual(['configure', 'connectServer']);
+      expect(wizard.currentStep.id).toBe('connect');
+      expect(wizard.querySelector('.lex-cw-error').textContent).toContain('The app was refused.');
+      wizard.remove();
+    });
+  });
+
   test('user scope: no pick step after sign in', async () => {
     const window = boot();
     const { services } = fakeServices();

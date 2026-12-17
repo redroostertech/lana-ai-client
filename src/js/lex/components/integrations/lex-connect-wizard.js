@@ -324,6 +324,9 @@
       if (step.branch === 'none') {
         return this._p('LANA saves these settings for ' + name + '.');
       }
+      if (this._model.serverConnect) {
+        return this._p('LANA saves the details of your firm\'s ' + name + ' app, connects with them, then checks that they work. There is no sign in page.');
+      }
       return this._p('LANA saves your details for ' + name + ', then checks that they work.');
     }
 
@@ -700,6 +703,9 @@
       var self = this;
       var services = this._services();
       return this._save().then(function (sourceId) {
+        if (!self._model.serverConnect) return sourceId;
+        return services.connectServer(sourceId).then(function () { return sourceId; });
+      }).then(function (sourceId) {
         if (self._model.branch === 'none' || self._model.testKind === 'none') {
           return { code: 'TEST_NOT_DEFINED' };
         }

@@ -6465,6 +6465,15 @@
       if (!state.sourceId || !isOAuthConnector()) return;
 
       try {
+        if (LanaConnectorAuthModes.connectsWithoutSignIn(getSelectedAuthMode())) {
+          showPageAlert(`Connecting ${state.connectorName}...`, 'info');
+          await saveConfiguration({ silentLoading: true, silentSuccess: true });
+          await api.post(`/api/v1/integrations/connectors/${encodeURIComponent(state.sourceId)}/connect-server`, {});
+          await refreshBaseData(false);
+          showPageAlert(`${state.connectorName} is connected.`, 'success');
+          return;
+        }
+
         showPageAlert(`Saving ${state.connectorName} configuration before redirecting to OAuth...`, 'info');
         await saveConfiguration({ silentLoading: true, silentSuccess: true });
 

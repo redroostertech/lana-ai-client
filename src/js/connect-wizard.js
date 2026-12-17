@@ -170,6 +170,7 @@
       authorize: function (sourceId) {
         return C.authorizeSource(sourceId, flow, flow === 'web' ? window.location.href : '');
       },
+      connectServer: function (sourceId) { return C.connectServer(sourceId); },
       authStatus: function (sourceId) { return C.getAuthStatus(sourceId); },
       exchange: function (data, redirectUri) {
         return window.ConnectorOAuth.exchangeCode(api, { data: data, connectorType: connectorType, redirectUri: redirectUri });

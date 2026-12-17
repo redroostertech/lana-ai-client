@@ -60,6 +60,14 @@ describe('connector auth modes', () => {
     expect(start(catalog, {})).toBe('api_key');
   });
 
+  test('only a declared client_credentials grant connects without a sign-in page', () => {
+    const mode = (auth) => M.listAuthModes({ auth })[0];
+    expect(M.connectsWithoutSignIn(mode({ type: 'oauth2', grant_type: 'client_credentials' }))).toBe(true);
+    expect(M.connectsWithoutSignIn(mode({ type: 'oauth2' }))).toBe(false);
+    expect(M.connectsWithoutSignIn(M.listAuthModes(leadly)[0])).toBe(false);
+    expect(M.connectsWithoutSignIn(null)).toBe(false);
+  });
+
   test('controls: other packages are unchanged', () => {
     expect(types(airtable)).toEqual(['api_key', 'oauth2']);
     expect(start(airtable, {})).toBe('api_key');

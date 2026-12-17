@@ -129,6 +129,11 @@
         method: chosen
       };
     }
+    // The firm's own app connects directly: its details are collected like any
+    // credentials, and the backend asks the provider for access.
+    if (authType === 'oauth2' && lower(auth.grant_type) === 'client_credentials') {
+      return { authType: authType, branch: 'credentials', methods: null, method: null, serverConnect: true };
+    }
     if (authType === 'oauth2') {
       return { authType: authType, branch: 'oauth', methods: null, method: null };
     }
@@ -515,6 +520,7 @@
       scope: scope,
       authType: branchInfo.authType,
       branch: branchInfo.branch,
+      serverConnect: branchInfo.serverConnect === true,
       methods: branchInfo.methods,
       method: branchInfo.method,
       saveMode: saveMode,
@@ -552,7 +558,10 @@
       kind: 'before_you_start',
       title: 'Before you start',
       intro: str(guide.intro),
-      audienceNote: str(guide.audience_note),
+      audienceNote: str(guide.audience_note || (model.serverConnect
+        ? 'An admin of your firm\'s ' + name + ' account creates an app for LANA in ' + name +
+          ' and copies its details here. LANA connects with those details, so nobody signs in through a browser.'
+        : '')),
       prerequisites: (Array.isArray(guide.prerequisites) ? guide.prerequisites : []).map(str),
       blocked: model.blocked
     });

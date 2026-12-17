@@ -80,7 +80,12 @@
     return modes[0] ? modes[0].type : '';
   }
 
-  const api = { normalizeAuthType, listAuthModes, defaultAuthModeType };
+  /** The firm's own app connects directly (connect-server), with no browser sign-in. */
+  function connectsWithoutSignIn(mode) {
+    return Boolean(mode) && mode.type === 'oauth2' && normalizeAuthType(mode.config.grant_type) === 'client_credentials';
+  }
+
+  const api = { normalizeAuthType, listAuthModes, defaultAuthModeType, connectsWithoutSignIn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (global) global.LanaConnectorAuthModes = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -804,3 +804,43 @@ describe('list pickers', () => {
     expect(build(undefined, 'user').pickers).toEqual([]);
   });
 });
+
+// auth.grant_type client_credentials: the firm's own app connects directly,
+// with no browser sign-in. Keyed on the declared grant, not the connector.
+function serverApp(auth) {
+  return {
+    connector: {
+      id: 'example', metadata: { name: 'Example' }, connector_scope: 'org',
+      auth: { type: 'oauth2', grant_type: 'client_credentials', client_id_field: 'client_id', client_secret_field: 'client_secret', ...auth },
+      configuration: { required_fields: [
+        { name: 'account_id', label: 'Account ID', type: 'string' },
+        { name: 'client_id', label: 'App Client ID', type: 'string' },
+        { name: 'client_secret', label: 'App Client Secret', type: 'password' }
+      ] }
+    },
+    metadata: { connectorType: 'example' }
+  };
+}
+
+describe('client_credentials packages', () => {
+  const build = (auth) => M.buildWizard({ catalog: serverApp(auth), capability: admin });
+
+  test('connect with the app details, not a browser sign-in', () => {
+    const model = build();
+    expect(model).toMatchObject({ branch: 'credentials', serverConnect: true, managedOAuth: false, canUseOwnApp: false });
+    expect(model.requiredFieldNames.sort()).toEqual(['account_id', 'client_id', 'client_secret']);
+    expect(model.fields.client_secret).toMatchObject({ secret: true, input: 'password' });
+  });
+
+  test('the first step says who creates the app', () => {
+    expect(build().steps[0].audienceNote).toContain('An admin of your firm\'s Example account creates an app');
+  });
+
+  test('controls: other grants still sign in through the browser', () => {
+    [{ grant_type: 'authorization_code' }, { grant_type: undefined }].forEach((auth) => {
+      const model = build(auth);
+      expect(model).toMatchObject({ branch: 'oauth', serverConnect: false });
+      expect(model.steps[0].audienceNote).toBe('');
+    });
+  });
+});
