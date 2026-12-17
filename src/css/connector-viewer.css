@@ -1,0 +1,222 @@
+/* connector-viewer.html: colors on the Lex tokens, so the page follows the app theme
+   (lex.theme.js, <html data-lex-theme="auto">). Generated from the Tailwind color utilities
+   it replaced; the log block stays dark in both themes, like a terminal. */
+
+.cv-accent { background-color: var(--lex-bg-accent); }
+.cv-border { border-color: var(--lex-border-subtle); }
+.cv-border-danger { border-color: color-mix(in srgb, var(--lex-status-danger) 35%, transparent); }
+.cv-border-focus { border-color: var(--lex-border-focus); }
+.cv-border-info { border-color: color-mix(in srgb, var(--lex-status-info) 35%, transparent); }
+.cv-border-strong { border-color: var(--lex-border-default); }
+.cv-border-success { border-color: color-mix(in srgb, var(--lex-status-success) 35%, transparent); }
+.cv-border-warning { border-color: color-mix(in srgb, var(--lex-status-warning) 35%, transparent); }
+.cv-code-bg { background-color: #0b0f14; }
+.cv-code-bg-hover { background-color: #1f2937; }
+.cv-code-danger { color: #f87171; }
+.cv-code-info { color: #93c5fd; }
+.cv-code-success { color: #6ee7b7; }
+.cv-code-text { color: #e5e7eb; }
+.cv-code-warning { color: #fcd34d; }
+.cv-danger { color: var(--lex-status-danger); }
+.cv-danger-bg { background-color: var(--lex-status-danger-bg); }
+.cv-danger-text { color: var(--lex-status-danger-text); }
+.cv-divide > * + * { border-color: var(--lex-border-subtle); }
+.cv-focus-border-focus:focus { border-color: var(--lex-border-focus); }
+.cv-focus-ring:focus { --tw-ring-color: var(--lex-border-focus); box-shadow: 0 0 0 3px var(--lex-border-focus); }
+.cv-hover-accent:hover { background-color: var(--lex-bg-accent-hover); }
+.cv-hover-border-danger:hover { border-color: color-mix(in srgb, var(--lex-status-danger) 35%, transparent); }
+.cv-hover-code-bg-hover:hover { background-color: #1f2937; }
+.cv-hover-danger:hover { color: var(--lex-status-danger); }
+.cv-hover-danger-bg:hover { background-color: var(--lex-status-danger-bg); }
+.cv-hover-info-bg:hover { background-color: var(--lex-status-info-bg); }
+.cv-hover-info-text:hover { color: var(--lex-status-info-text); }
+.cv-hover-link:hover { color: var(--lex-text-link); }
+.cv-hover-success-bg:hover { background-color: var(--lex-status-success-bg); }
+.cv-hover-success-solid:hover { background-color: var(--lex-status-success); }
+.cv-hover-success-text:hover { color: var(--lex-status-success-text); }
+.cv-hover-sunken:hover { background-color: var(--lex-bg-secondary); }
+.cv-hover-surface:hover { background-color: var(--lex-bg-primary); }
+.cv-hover-warning-bg:hover { background-color: var(--lex-status-warning-bg); }
+.cv-hover-warning-solid:hover { background-color: var(--lex-status-warning); }
+.cv-info-bg { background-color: var(--lex-status-info-bg); }
+.cv-info-text { color: var(--lex-status-info-text); }
+.cv-link { color: var(--lex-text-link); }
+.cv-ring { box-shadow: 0 0 0 1px var(--lex-border-focus); }
+.cv-success { color: var(--lex-status-success); }
+.cv-success-bg { background-color: var(--lex-status-success-bg); }
+.cv-success-solid { background-color: var(--lex-status-success); }
+.cv-success-text { color: var(--lex-status-success-text); }
+.cv-sunken { background-color: var(--lex-bg-secondary); }
+.cv-sunken-2 { background-color: var(--lex-bg-tertiary); }
+.cv-surface { background-color: var(--lex-bg-primary); }
+.cv-text { color: var(--lex-text-primary); }
+.cv-text-2 { color: var(--lex-text-secondary); }
+.cv-text-3 { color: var(--lex-text-tertiary); }
+.cv-text-on-accent { color: var(--lex-text-on-accent); }
+.cv-warning { color: var(--lex-status-warning); }
+.cv-warning-bg { background-color: var(--lex-status-warning-bg); }
+.cv-warning-solid { background-color: var(--lex-status-warning); }
+.cv-warning-text { color: var(--lex-status-warning-text); }
+
+/* Page base: the frame's own background, text and form fields follow the theme. */
+html[data-lex-theme] body {
+  background: var(--lex-bg-primary);
+  color: var(--lex-text-primary);
+}
+input, select, textarea {
+  background-color: var(--lex-bg-primary);
+  color: var(--lex-text-primary);
+}
+input::placeholder, textarea::placeholder {
+  color: var(--lex-text-tertiary);
+}
+
+/* Moved from the page's <style> block. */
+.connector-tab.active {
+  border-color: var(--lex-border-focus);
+  color: var(--lex-text-link);
+  background: var(--lex-status-info-bg);
+}
+
+.connector-tabpane {
+  display: none;
+}
+
+.connector-tabpane.active {
+  display: block;
+}
+
+.connector-card {
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: 1rem;
+  background: var(--lex-bg-primary);
+  box-shadow: var(--lex-shadow-sm);
+}
+
+.connector-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--lex-text-tertiary);
+}
+
+.connector-value {
+  color: var(--lex-text-primary);
+}
+
+lex-topbar,
+.lex-topbar-root,
+.lex-topbar-center {
+  overflow: visible;
+}
+
+lex-topbar {
+  z-index: 1000;
+}
+
+.connector-switcher {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(360px, 52vw);
+  min-width: 220px;
+}
+
+.connector-switcher lex-dropdown-btn {
+  max-width: 100%;
+}
+
+.connector-switcher .lex-ddbtn-trigger {
+  max-width: 100%;
+  padding: 0.375rem 0.625rem;
+  border-radius: 0.5rem;
+  color: var(--lex-topbar-text, var(--lex-text-primary));
+  font-size: var(--lex-h5-size, 1.125rem);
+  font-weight: 600;
+}
+
+.connector-switcher .lex-ddbtn-trigger--open {
+  background: var(--lex-bg-tertiary);
+}
+
+.connector-switcher .lex-ddbtn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.docs-frame {
+  min-height: 70vh;
+}
+
+.docs-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.badge-green {
+  background: var(--lex-status-success-bg);
+  color: var(--lex-status-success-text);
+}
+
+.badge-yellow {
+  background: var(--lex-status-warning-bg);
+  color: var(--lex-status-warning-text);
+}
+
+.badge-amber {
+  background: var(--lex-status-warning-bg);
+  color: var(--lex-status-warning-text);
+}
+
+.badge-red {
+  background: var(--lex-status-danger-bg);
+  color: var(--lex-status-danger-text);
+}
+
+.badge-slate {
+  background: var(--lex-status-neutral-bg);
+  color: var(--lex-status-neutral-text);
+}
+
+.output-layout {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.output-sidebar,
+.output-main {
+  min-width: 0;
+}
+
+@media (min-width: 1024px) {
+  .output-layout {
+    grid-template-columns: 340px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .output-sidebar {
+    position: sticky;
+    top: 1.5rem;
+  }
+}
+/* The open record / log row in the lex-tables (marker rendered in a cell). */
+#connectorDataTable tr:has([data-rtk-selected]) td,
+#connectorLogsTable tr:has([data-rtk-selected]) td {
+  background: var(--lex-status-info-bg);
+}

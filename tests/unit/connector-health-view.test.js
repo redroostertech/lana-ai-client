@@ -581,5 +581,6 @@ describe('connectionState: one state for every panel of the connector viewer', (
     const viewer = fs.readFileSync(path.join(root, 'integrations/connector-viewer.html'), 'utf8');
     expect(viewer).not.toMatch(/API-flow|opinionated/);
     expect(viewer).not.toMatch(/just authorize/);
+    expect(viewer).not.toMatch(/shared UI contract|read-time overlay|current payload|payload paths|validate that the connector/);
   });
 });
