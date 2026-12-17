@@ -57,7 +57,7 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     const wasOn = persistence.read().enabled;
     if (wasOn) {
       persistence.write({ enabled: false, changedAt: now().toISOString() });
-      publish({ enabled: false, phase: 'turning_off', error: null });
+      publish({ enabled: false, phase: 'turning_off', error: null, warmed: false });
       const status = firstLaunch.status() || {};
       const cutOff = status.phase === 'downloading' || status.phase === 'checking';
       await firstLaunch.pause();

@@ -126,6 +126,18 @@ describe('turning local AI on', () => {
     expect((await h.sw.pipReady({ chat: 'http://127.0.0.1:8081' })).phase).toBe('on');
   });
 
+  test('every turn on warms again, even after an earlier warm-up', async () => {
+    const h = harness({ enabled: false });
+    await h.sw.setEnabled(true);
+    await h.sw.pipReady({ chat: 'http://127.0.0.1:8081' });
+    expect(h.sw.state().warmed).toBe(true);
+    await h.sw.setEnabled(false);
+    expect(h.sw.state().warmed).toBe(false);
+    await h.sw.setEnabled(true);
+    await h.sw.pipReady({ chat: 'http://127.0.0.1:8081' });
+    expect(h.warm).toHaveBeenCalledTimes(2);
+  });
+
   test('a failed download leaves it on, with the error and a way to try again', async () => {
     const h = harness({ enabled: false });
     h.firstLaunch.start.mockImplementationOnce(async () => { h.firstLaunch.phase = 'failed'; return null; });
