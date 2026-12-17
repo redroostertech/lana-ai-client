@@ -1,7 +1,8 @@
 /**
  * Settings > AI > "Use this computer for AI" (electron-local-ai-switch.js through
- * window.electronAPI.localAi). Turning it on runs at once. Turning it off first asks, and offers
- * to delete the model files with the space that frees. While it is off, the chat model controls
+ * window.electronAPI.localAi). The toggle is the only control. Turning it on runs at once.
+ * Moving it off leaves it off and opens a confirmation modal that offers to delete the model
+ * files with the space that frees; Cancel or closing the modal moves it back on. While it is off, the chat model controls
  * are hidden (settings-capabilities.css .sv2-cap--local-ai-off).
  * Words come from settings-local-ai.model.js.
  */
@@ -16,18 +17,18 @@
 
     var cap = document.getElementById('sv2-cap');
     var toggle = document.getElementById('sv2-local-ai-toggle');
-    var confirmBox = document.getElementById('sv2-local-ai-confirm');
+    var modal = document.getElementById('sv2-local-ai-modal');
     var deleteBox = document.getElementById('sv2-local-ai-delete');
     var deleteNote = document.getElementById('sv2-local-ai-delete-note');
     var sharedNote = document.getElementById('sv2-local-ai-shared-note');
-    var offBtn = document.getElementById('sv2-local-ai-off');
-    var cancelBtn = document.getElementById('sv2-local-ai-cancel');
     var status = document.getElementById('sv2-local-ai-status');
     var retryRow = document.getElementById('sv2-local-ai-retry-row');
     var retryBtn = document.getElementById('sv2-local-ai-retry');
 
     document.getElementById('sv2-local-ai-name').textContent = M.NAME;
     document.getElementById('sv2-local-ai-description').textContent = M.DESCRIPTION;
+    document.getElementById('sv2-local-ai-modal-text').textContent = M.OFF_BODY;
+    modal.heading = M.OFF_HEADING;
 
     var last = null;
     var deleteChosen = false;
@@ -42,8 +43,7 @@
       if (!state) return;
       last = state;
       var view = M.switchView(state);
-      // While asking about off, the switch stays on until the person confirms.
-      setChecked(confirmBox.hidden ? view.checked : true);
+      setChecked(flow.shownChecked(view.checked));
       if (view.disabled) toggle.setAttribute('disabled', '');
       else toggle.removeAttribute('disabled');
       status.textContent = view.status;
@@ -54,14 +54,14 @@
       box.hidden = false;
     }
 
-    function showConfirm() {
+    function openPrompt() {
       deleteChosen = false;
       deleteBox.removeAttribute('checked');
+      deleteBox.checked = false;
       deleteBox.hidden = true;
       deleteNote.hidden = true;
       sharedNote.hidden = true;
-      confirmBox.hidden = false;
-      setChecked(true);
+      modal.open = true;
       api.getDiskUse().then(function (result) {
         var choice = M.offChoice(result && result.success ? result.diskUse : null);
         if (!choice.canDelete) return;
@@ -76,11 +76,6 @@
       }).catch(function () {});
     }
 
-    function hideConfirm() {
-      confirmBox.hidden = true;
-      if (last) render(last);
-    }
-
     function send(options) {
       return api.set(options).then(function (result) {
         if (result && result.success) render(result.state);
@@ -91,23 +86,17 @@
       });
     }
 
+    var flow = M.createOffFlow({ send: send, openPrompt: openPrompt, setChecked: setChecked });
+
     toggle.addEventListener('lex-change', function (event) {
-      var value = Boolean(event.detail && event.detail.value);
-      if (value) {
-        hideConfirm();
-        send({ enabled: true });
-      } else {
-        showConfirm();
-      }
+      flow.toggled(Boolean(event.detail && event.detail.value));
     });
     deleteBox.addEventListener('lex-change', function (event) {
       deleteChosen = Boolean(event.detail && event.detail.value);
     });
-    offBtn.addEventListener('click', function () {
-      confirmBox.hidden = true;
-      send({ enabled: false, deleteModels: deleteChosen });
-    });
-    cancelBtn.addEventListener('click', hideConfirm);
+    modal.addEventListener('lex-confirm', function () { flow.confirm(deleteChosen); });
+    modal.addEventListener('lex-cancel', function () { flow.dismiss(); });
+    modal.addEventListener('lex-close', function () { flow.dismiss(); });
     retryBtn.addEventListener('click', function () {
       api.retry().then(function (result) { if (result && result.success) render(result.state); });
     });

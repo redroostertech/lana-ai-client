@@ -337,16 +337,14 @@
                   </div>
                   <lex-toggle id="sv2-local-ai-toggle" name="use_this_computer_for_ai" aria-label="Use this computer for AI"></lex-toggle>
                 </div>
-                <div id="sv2-local-ai-confirm" class="sv2-local-ai-confirm" hidden>
-                  <p class="sv2-local-ai-confirm-text">Turn off the AI on this computer?</p>
-                  <lex-checkbox id="sv2-local-ai-delete" name="delete_models" hidden></lex-checkbox>
-                  <p id="sv2-local-ai-delete-note" class="sv2-cap-note" hidden></p>
-                  <p id="sv2-local-ai-shared-note" class="sv2-cap-note" hidden></p>
-                  <div class="sv2-cap-actions">
-                    <lex-btn id="sv2-local-ai-off" variant="primary" size="sm" label="Turn off"></lex-btn>
-                    <lex-btn id="sv2-local-ai-cancel" variant="ghost" size="sm" label="Cancel"></lex-btn>
+                <lex-modal id="sv2-local-ai-modal" size="sm" confirm-text="Turn off" cancel-text="Cancel" expandable="false">
+                  <div class="sv2-local-ai-modal-body">
+                    <p id="sv2-local-ai-modal-text" class="sv2-local-ai-modal-text"></p>
+                    <lex-checkbox id="sv2-local-ai-delete" name="delete_models" hidden></lex-checkbox>
+                    <p id="sv2-local-ai-delete-note" class="sv2-cap-note" hidden></p>
+                    <p id="sv2-local-ai-shared-note" class="sv2-cap-note" hidden></p>
                   </div>
-                </div>
+                </lex-modal>
                 <p id="sv2-local-ai-status" class="sv2-local-ai-status" role="status"></p>
                 <div id="sv2-local-ai-retry-row" class="sv2-cap-actions" hidden>
                   <lex-btn id="sv2-local-ai-retry" variant="primary" size="sm" label="Try again"></lex-btn>

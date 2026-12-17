@@ -5,6 +5,9 @@
  *
  *   switchView(state)   { checked, disabled, busy, status, tone, showRetry }
  *   offChoice(diskUse)  { canDelete, deleteLabel, note, sharedNote }
+ *   createOffFlow({ send, openPrompt, setChecked })  the toggle is the only control: moving it
+ *                       off leaves it off and opens a confirmation modal; Turn off sends, and
+ *                       Cancel or closing moves it back on.
  *   formatBytes(bytes)
  *
  * Copy rules: words a 6th grader can follow, "this computer" and never a brand of device.
@@ -72,7 +75,42 @@
     return out;
   }
 
-  var api = { NAME: NAME, DESCRIPTION: DESCRIPTION, switchView: switchView, offChoice: offChoice, formatBytes: formatBytes };
+  /**
+   * @param {Object} deps
+   * @param {(options: Object) => void} deps.send - local-ai:set
+   * @param {() => void} deps.openPrompt - opens the confirmation modal
+   * @param {(checked: boolean) => void} deps.setChecked - moves the toggle
+   */
+  function createOffFlow(deps) {
+    var asking = false;
+    return {
+      toggled: function (value) {
+        if (value) {
+          asking = false;
+          deps.send({ enabled: true });
+          return;
+        }
+        asking = true;
+        deps.openPrompt();
+      },
+      confirm: function (deleteModels) {
+        if (!asking) return;
+        asking = false;
+        deps.send({ enabled: false, deleteModels: deleteModels === true });
+      },
+      dismiss: function () {
+        if (!asking) return;
+        asking = false;
+        deps.setChecked(true);
+      },
+      /** While the modal asks, the toggle shows off; otherwise it follows the state. */
+      shownChecked: function (stateChecked) {
+        return asking ? false : stateChecked;
+      }
+    };
+  }
+
+  var api = { NAME: NAME, DESCRIPTION: DESCRIPTION, OFF_HEADING: 'Turn off the AI on this computer?', OFF_BODY: 'LANA stops the AI on this computer to free its memory. Chat and search use your organization\'s server.', switchView: switchView, offChoice: offChoice, createOffFlow: createOffFlow, formatBytes: formatBytes };
   global.LanaLocalAiSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

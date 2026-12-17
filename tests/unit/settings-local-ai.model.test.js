@@ -78,3 +78,62 @@ test('Settings loads every Lex control the switch uses (a missing one renders as
     expect({ tag, loaded: new RegExp(`<script src="js/lex/components/[a-z]+/${tag}\\.js"></script>`).test(html) }).toEqual({ tag, loaded: true });
   }
 });
+
+describe('turning off asks in a modal; the toggle is the only control', () => {
+  function flow() {
+    const calls = { sent: [], prompts: 0, checked: [] };
+    const f = M.createOffFlow({
+      send: (o) => calls.sent.push(o),
+      openPrompt: () => { calls.prompts += 1; },
+      setChecked: (c) => calls.checked.push(c)
+    });
+    return { f, calls };
+  }
+
+  test('moving the toggle to off leaves it off and opens the modal; nothing is sent yet', () => {
+    const { f, calls } = flow();
+    f.toggled(false);
+    expect(calls.prompts).toBe(1);
+    expect(calls.sent).toEqual([]);
+    expect(f.shownChecked(true)).toBe(false);
+  });
+
+  test('confirming turns it off, with or without deleting the model files', () => {
+    const { f, calls } = flow();
+    f.toggled(false);
+    f.confirm(true);
+    expect(calls.sent).toEqual([{ enabled: false, deleteModels: true }]);
+    expect(f.shownChecked(true)).toBe(true);
+  });
+
+  test('cancelling or closing the modal moves the toggle back on and sends nothing', () => {
+    const { f, calls } = flow();
+    f.toggled(false);
+    f.dismiss();
+    expect(calls.checked).toEqual([true]);
+    expect(calls.sent).toEqual([]);
+    f.dismiss();
+    expect(calls.checked).toEqual([true]);
+  });
+
+  test('closing after confirming does not move the toggle back', () => {
+    const { f, calls } = flow();
+    f.toggled(false);
+    f.confirm(false);
+    f.dismiss();
+    expect(calls.checked).toEqual([]);
+  });
+
+  test('moving the toggle on turns it on at once', () => {
+    const { f, calls } = flow();
+    f.toggled(true);
+    expect(calls.sent).toEqual([{ enabled: true }]);
+    expect(calls.prompts).toBe(0);
+  });
+
+  test('Settings has no separate Turn off button beside the toggle', () => {
+    const html = require('fs').readFileSync(require('path').join(__dirname, '../../src/settings-v2.html'), 'utf8');
+    expect(html).not.toMatch(/id="sv2-local-ai-off"/);
+    expect(html).toMatch(/<lex-modal id="sv2-local-ai-modal"/);
+  });
+});
