@@ -76,6 +76,7 @@
       this._options = Object.assign({}, (ctx && ctx.options) || {});
       this._buildModel();
       this._sourceId = this._model.sourceId || '';
+      Object.assign(this._values, Model().savedPicks(this._model));
       var startIndex = this._ctx.startStep ? Model().stepIndex(this._model, this._ctx.startStep) : -1;
       this._index = startIndex === -1 ? 0 : startIndex;
       this._furthest = this._index;
@@ -323,6 +324,9 @@
       if (step.branch === 'none') {
         return this._p('LANA saves these settings for ' + name + '.');
       }
+      if (this._model.serverConnect) {
+        return this._p('LANA saves the details of your firm\'s ' + name + ' app, connects with them, then checks that they work. There is no sign in page.');
+      }
       return this._p('LANA saves your details for ' + name + ', then checks that they work.');
     }
 
@@ -353,6 +357,7 @@
               ' label="' + self.escapeHtml(picker.label) + '"' +
               (picker.help ? ' help="' + self.escapeHtml(picker.help) + '"' : '') +
               (picker.required ? ' required' : '') +
+              (picker.multiple ? ' multiple="true"' : '') +
               ' searchable="true"></lex-select>';
           } else if (options) {
             list = self._p('Nothing was found to choose from. Check access in ' + self._model.connectorName + ', then try again.', 'lex-cw-text lex-cw-muted');
@@ -483,7 +488,12 @@
         this._showError('Choose ' + this._pickLabels(missing) + ' to finish connecting.', -1);
         return;
       }
-      var config = M.buildPickPayload(this._model, this._values);
+      var over = M.overLimitPicks(this._model, this._values)[0];
+      if (over) {
+        this._showError('Choose up to ' + over.maxItems + ' for ' + over.label + '.', -1);
+        return;
+      }
+      var config = M.buildPickPayload(this._model, this._values, null, this._pickOptions);
       if (!Object.keys(config).length) {
         this._goTo(this._index + 1);
         return;
@@ -693,6 +703,9 @@
       var self = this;
       var services = this._services();
       return this._save().then(function (sourceId) {
+        if (!self._model.serverConnect) return sourceId;
+        return services.connectServer(sourceId).then(function () { return sourceId; });
+      }).then(function (sourceId) {
         if (self._model.branch === 'none' || self._model.testKind === 'none') {
           return { code: 'TEST_NOT_DEFINED' };
         }

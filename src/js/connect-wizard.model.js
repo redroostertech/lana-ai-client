@@ -129,6 +129,11 @@
         method: chosen
       };
     }
+    // The firm's own app connects directly: its details are collected like any
+    // credentials, and the backend asks the provider for access.
+    if (authType === 'oauth2' && lower(auth.grant_type) === 'client_credentials') {
+      return { authType: authType, branch: 'credentials', methods: null, method: null, serverConnect: true };
+    }
     if (authType === 'oauth2') {
       return { authType: authType, branch: 'oauth', methods: null, method: null };
     }
@@ -515,6 +520,7 @@
       scope: scope,
       authType: branchInfo.authType,
       branch: branchInfo.branch,
+      serverConnect: branchInfo.serverConnect === true,
       methods: branchInfo.methods,
       method: branchInfo.method,
       saveMode: saveMode,
@@ -552,7 +558,10 @@
       kind: 'before_you_start',
       title: 'Before you start',
       intro: str(guide.intro),
-      audienceNote: str(guide.audience_note),
+      audienceNote: str(guide.audience_note || (model.serverConnect
+        ? 'An admin of your firm\'s ' + name + ' account creates an app for LANA in ' + name +
+          ' and copies its details here. LANA connects with those details, so nobody signs in through a browser.'
+        : '')),
       prerequisites: (Array.isArray(guide.prerequisites) ? guide.prerequisites : []).map(str),
       blocked: model.blocked
     });
@@ -596,6 +605,27 @@
             buttonLabel: str(f.discovery_button_label || 'Choose'),
             required: pair[1] && f.required !== false
           });
+        });
+      });
+      // A list whose item id names a dynamic_source: one picker, several
+      // choices, each saved as an item. A second instance starts empty.
+      var savedConfig = (saveMode !== 'create_instance' && source && source.config) || {};
+      ((connector.configuration && connector.configuration.dynamic_fields) || []).forEach(function (f) {
+        var itemFields = (f && f.item_fields) || [];
+        var idField = itemFields.filter(hasDynamicSource)[0];
+        if (!f || !f.name || !idField) return;
+        model.pickers.push({
+          name: f.name,
+          label: str(f.label || titleCase(f.name)),
+          help: str(f.help_text || f.description),
+          sourceName: str(idField.dynamic_source).trim(),
+          buttonLabel: str(idField.discovery_button_label || 'Choose'),
+          required: f.min_items > 0,
+          multiple: true,
+          maxItems: f.max_items || 0,
+          itemField: idField.name,
+          itemLabelField: itemFields.some(function (item) { return item.name === 'label'; }) ? 'label' : '',
+          savedItems: Array.isArray(savedConfig[f.name]) ? savedConfig[f.name] : []
         });
       });
     }
@@ -748,6 +778,7 @@
   function isBlank(value) {
     if (value == null) return true;
     if (typeof value === 'string') return value.trim() === '';
+    if (Array.isArray(value)) return value.length === 0;
     return false;
   }
 
@@ -833,14 +864,54 @@
     return config;
   }
 
-  /** Picked values only, filled ones, trimmed when text. */
-  function buildPickPayload(model, values, exceptName) {
+  /**
+   * The items a list picker saves: the saved items of each choice as they
+   * are (their own range, view and so on), else a new item named by its option.
+   */
+  function pickedItems(picker, chosen, options) {
+    var items = [];
+    chosen.forEach(function (value) {
+      var saved = picker.savedItems.filter(function (item) { return item && str(item[picker.itemField]) === value; });
+      if (saved.length) {
+        items = items.concat(saved);
+        return;
+      }
+      var item = {};
+      item[picker.itemField] = value;
+      var option = (options || []).filter(function (o) { return o.value === value; })[0];
+      if (picker.itemLabelField && option && option.label) item[picker.itemLabelField] = option.label;
+      items.push(item);
+    });
+    return items;
+  }
+
+  /** List picks a saved source already has, by picker name. */
+  function savedPicks(model) {
+    var values = {};
+    (model.pickers || []).forEach(function (picker) {
+      if (!picker.multiple) return;
+      var ids = picker.savedItems.map(function (item) { return str(item && item[picker.itemField]); })
+        .filter(function (id, index, all) { return id && all.indexOf(id) === index; });
+      if (ids.length) values[picker.name] = ids;
+    });
+    return values;
+  }
+
+  /**
+   * Picked values only, filled ones, trimmed when text.
+   * @param {Object} [options] - loaded options by picker name, for item labels
+   */
+  function buildPickPayload(model, values, exceptName, options) {
     var vals = values || {};
     var config = {};
     (model.pickers || []).forEach(function (picker) {
       if (picker.name === exceptName) return;
       var value = vals[picker.name];
       if (isBlank(value)) return;
+      if (picker.multiple) {
+        config[picker.name] = pickedItems(picker, value, options && options[picker.name]);
+        return;
+      }
       config[picker.name] = typeof value === 'string' ? value.trim() : value;
     });
     return config;
@@ -863,6 +934,14 @@
     return (model.pickers || []).filter(function (picker) {
       return picker.required && isBlank(vals[picker.name]);
     }).map(function (picker) { return picker.name; });
+  }
+
+  /** List pickers that would save more items than the package allows. */
+  function overLimitPicks(model, values) {
+    var payload = buildPickPayload(model, values);
+    return (model.pickers || []).filter(function (picker) {
+      return picker.multiple && picker.maxItems > 0 && (payload[picker.name] || []).length > picker.maxItems;
+    });
   }
 
   /** instance_key as the instances route accepts it: lower case, dashes for spaces. */
@@ -975,6 +1054,8 @@
     buildPickPayload: buildPickPayload,
     discoveryRequest: discoveryRequest,
     missingPicks: missingPicks,
+    savedPicks: savedPicks,
+    overLimitPicks: overLimitPicks,
     normalizeInstanceKey: normalizeInstanceKey,
     isValidInstanceKey: isValidInstanceKey,
     interpretTestResult: interpretTestResult,

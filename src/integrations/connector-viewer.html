@@ -308,6 +308,7 @@
   <script src="../insights/js/record-table-kit.js"></script>
   <script src="js/integration-tables.js"></script>
   <script src="js/connector-viewer-tables.js"></script>
+  <script src="js/connector-auth-modes.js"></script>
   <script src="js/connector-collection-mappings.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
   <script src="../js/shared/connector-pick-fields.js"></script>
@@ -460,39 +461,7 @@
     }
 
     function getAvailableAuthModes() {
-      const auth = state.catalog?.auth || {};
-      const modes = [];
-      const seen = new Set();
-      const addMode = (type, config, source) => {
-        const normalizedType = normalizeAuthType(type || config?.type);
-        if (!normalizedType || seen.has(normalizedType)) {
-          return;
-        }
-        seen.add(normalizedType);
-        modes.push({
-          type: normalizedType,
-          config: config || {},
-          source: source || 'primary'
-        });
-      };
-
-      addMode(auth.type, auth, 'primary');
-
-      if (auth.oauth2_alternative && auth.oauth2_alternative.enabled !== false) {
-        addMode(auth.oauth2_alternative.type || 'oauth2', {
-          ...auth.oauth2_alternative,
-          type: 'oauth2'
-        }, 'oauth2_alternative');
-      }
-
-      if (auth.oauth2_fallback) {
-        addMode(auth.oauth2_fallback.type || 'oauth2', {
-          ...auth.oauth2_fallback,
-          type: normalizeAuthType(auth.oauth2_fallback.type || 'oauth2') || 'oauth2'
-        }, 'oauth2_fallback');
-      }
-
-      return modes;
+      return LanaConnectorAuthModes.listAuthModes(state.catalog);
     }
 
     function getSelectedAuthModeType() {
@@ -506,12 +475,12 @@
         return state.authModeDraft;
       }
 
-      const savedType = normalizeAuthType(state.formDraft?.auth_type || state.configResponse?.config?.auth_type);
-      if (savedType && modes.some((mode) => mode.type === savedType)) {
-        return savedType;
+      const draftType = normalizeAuthType(state.formDraft?.auth_type);
+      if (draftType && modes.some((mode) => mode.type === draftType)) {
+        return draftType;
       }
 
-      return modes[0]?.type || normalizeAuthType(state.catalog?.auth?.type) || 'unknown';
+      return LanaConnectorAuthModes.defaultAuthModeType(state.catalog, state.configResponse?.config) || 'unknown';
     }
 
     function getSelectedAuthMode() {
@@ -6458,6 +6427,15 @@
       if (!state.sourceId || !isOAuthConnector()) return;
 
       try {
+        if (LanaConnectorAuthModes.connectsWithoutSignIn(getSelectedAuthMode())) {
+          showPageAlert(`Connecting ${state.connectorName}...`, 'info');
+          await saveConfiguration({ silentLoading: true, silentSuccess: true });
+          await api.post(`/api/v1/integrations/connectors/${encodeURIComponent(state.sourceId)}/connect-server`, {});
+          await refreshBaseData(false);
+          showPageAlert(`${state.connectorName} is connected.`, 'success');
+          return;
+        }
+
         showPageAlert(`Saving ${state.connectorName} configuration before redirecting to OAuth...`, 'info');
         await saveConfiguration({ silentLoading: true, silentSuccess: true });
 

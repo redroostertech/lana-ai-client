@@ -539,6 +539,11 @@ const Connectors = {
     return api.get(`/api/v1/integrations/connectors/${encodeURIComponent(sourceId)}/authorize${query ? `?${query}` : ''}`);
   },
 
+  /** Connect an org source that declares grant_type client_credentials: { auth_status, ... }. No browser sign-in. */
+  async connectServer(sourceId) {
+    return api.post(`/api/v1/integrations/connectors/${encodeURIComponent(sourceId)}/connect-server`, {});
+  },
+
   /** { auth_status, ... } */
   async getAuthStatus(sourceId) {
     return api.get(`/api/v1/integrations/connectors/${encodeURIComponent(sourceId)}/auth-status`);
