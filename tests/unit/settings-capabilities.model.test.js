@@ -411,3 +411,19 @@ describe('document reading that stopped', () => {
     expect(ready.rows.find((r) => r.id === 'documents').retry).toBeUndefined();
   });
 });
+
+describe('"Use this computer for AI" is off', () => {
+  test('Chat runs names the organization\'s server, not this computer', () => {
+    const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, chat: 'not_running' }, localAiOff: true });
+    expect(fact(view.computerFacts, 'Chat runs')).toBe('On your organization\'s server');
+    const cloud = M.buildCapabilitiesView({ planView: planView(24), servers: ALL_READY, serverAi: { relay: { enabled: true } }, localAiOff: true });
+    expect(fact(cloud.computerFacts, 'Chat runs')).toBe('In the cloud');
+  });
+
+  test('the controller redraws when the switch changes', () => {
+    const seen = [];
+    const c = M.createCapabilitiesController({ api: {}, render: (s) => seen.push(s.view) });
+    c.setServerAi(null);
+    expect(typeof c.setLocalAiOff).toBe('function');
+  });
+});

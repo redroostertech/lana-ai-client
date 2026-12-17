@@ -2327,6 +2327,7 @@ window.LanaDomActions.registerGlobals([
   'openAddInstanceModal',
   'openConnectorManage',
   'openConnectorUpdateModal',
+  'openFirmAccount',
   'openMcpServerPanel',
   'setConnectorDefault',
   'showConnectorDetails'

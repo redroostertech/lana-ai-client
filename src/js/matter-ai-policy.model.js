@@ -1,3 +1,4 @@
+/* DEPRECATED, scheduled for removal (Michael 2026-12-17); not loaded. */
 /*
  * MatterAiPolicyModel - pure view model for a matter's AI policy card.
  *

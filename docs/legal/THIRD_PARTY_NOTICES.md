@@ -308,7 +308,7 @@ npm packages compiled into the app's main process and editor bundles, or shipped
 
 The document editor the app runs on this computer (lana-editor, shipped in the app's resources/lana-editor folder). lana-editor is RedRooster Technologies owned code; the third-party parts it bundles are listed here and below, and their license files also ship inside that folder.
 
-### LANA document editor (lana-editor) 974d0a2091092be4cdc9f9429b21cbc6280e1dae
+### LANA document editor (lana-editor) bee60a1c1be0f94891d02e27f5a696d12ce8feb6
 
 - License: Proprietary (RedRooster Technologies owned code, not third-party)
 - Copyright: Copyright (c) RedRooster Technologies Inc.

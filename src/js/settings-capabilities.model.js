@@ -8,7 +8,7 @@
  * not_running, not_installed). This module turns them into words; the sizing itself stays in
  * local-ai-fit.model.js.
  *
- *   buildCapabilitiesView({ planView, servers, status, serverAi, includeSpeech })
+ *   buildCapabilitiesView({ planView, servers, status, serverAi, includeSpeech, localAiOff })
  *       serverAi        GET /api/v1/system/ai from the organization's server (relay.enabled: it
  *                       uses the cloud; chat.state: its own chat model), or null when unknown.
  *                       Where chat runs before local setup finishes is said only from these facts.
@@ -136,9 +136,10 @@
    * Where chat runs, and why, from the plan, the chat server, the setup and the server's facts.
    * @returns {{ runs: string, note: string }}
    */
-  function chatPlace(plan, servers, view, status, serverAi) {
-    if (!plan.chat || plan.chat.where !== 'local') {
-      // Too small for a chat model here: the organization's server answers, by its own facts.
+  function chatPlace(plan, servers, view, status, serverAi, localAiOff) {
+    if (localAiOff || !plan.chat || plan.chat.where !== 'local') {
+      // Too small for a chat model here, or "Use this computer for AI" is off: the
+      // organization's server answers, by its own facts.
       if (!serverAi) {return { runs: 'On your organization\'s server', note: '' };}
       if (serverAi.relay && serverAi.relay.enabled === true) {return { runs: 'In the cloud', note: '' };}
       if (serverAi.chat && serverAi.chat.state === 'running') {return { runs: 'On your server', note: '' };}
@@ -325,7 +326,7 @@
     var servers = input.servers || null;
     var status = input.status || view.status || null;
     var plan = view.plan || {};
-    var place = chatPlace(plan, servers, view, status, input.serverAi || null);
+    var place = chatPlace(plan, servers, view, status, input.serverAi || null, input.localAiOff === true);
     var computerFacts = firstLaunch.buildChoiceView(view).computerFacts.concat([{ label: 'Chat runs', value: place.runs }]);
     return {
       computerFacts: computerFacts,
@@ -353,7 +354,7 @@
     var state = { planView: null, servers: null, status: null, serverAi: null, error: null, notice: null, chooserOpen: false, selectedId: null, busy: false, switchingTo: null };
 
     function current() {
-      return state.planView ? buildCapabilitiesView({ planView: state.planView, servers: state.servers, status: state.status, serverAi: state.serverAi, includeSpeech: includeSpeech() }) : null;
+      return state.planView ? buildCapabilitiesView({ planView: state.planView, servers: state.servers, status: state.status, serverAi: state.serverAi, includeSpeech: includeSpeech(), localAiOff: state.localAiOff }) : null;
     }
 
     function draw() {
@@ -488,6 +489,12 @@
       draw();
     }
 
+    /** "Use this computer for AI" (settings-local-ai.js): off means chat runs on the server. */
+    function setLocalAiOff(off) {
+      state.localAiOff = off === true;
+      draw();
+    }
+
     /** The setup offer: the first-launch Continue, so later launches pick setup up again. */
     function setUp() {
       if (state.busy) {return Promise.resolve();}
@@ -506,6 +513,7 @@
     return {
       load: load,
       setServerAi: setServerAi,
+      setLocalAiOff: setLocalAiOff,
       setUp: setUp,
       refreshServers: refreshServers,
       retryServer: retryServer,

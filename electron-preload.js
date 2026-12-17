@@ -214,6 +214,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
    * First-launch setup screen (electron-first-launch-ipc.js): the plan for this computer, the
    * chat choice, Continue, and the downloads. No file addresses reach the page.
    */
+  // "Use this computer for AI" (electron-local-ai-ipc.js)
+  localAi: {
+    getState: () => ipcRenderer.invoke('local-ai:state'),
+    set: (options) => ipcRenderer.invoke('local-ai:set', { enabled: Boolean(options && options.enabled), deleteModels: Boolean(options && options.deleteModels) }),
+    retry: () => ipcRenderer.invoke('local-ai:retry'),
+    getDiskUse: () => ipcRenderer.invoke('local-ai:disk-use'),
+    onStateChanged: (callback) => {
+      const handler = (_event, state) => callback(state);
+      ipcRenderer.on('local-ai:state-changed', handler);
+      return () => ipcRenderer.removeListener('local-ai:state-changed', handler);
+    }
+  },
   firstLaunch: {
     getPlan: () => ipcRenderer.invoke('first-launch:plan'),
     choose: (chatId) => ipcRenderer.invoke('first-launch:choose', { chatId: typeof chatId === 'string' ? chatId : null }),

@@ -723,8 +723,17 @@
     _runOrgOAuth() {
       var self = this;
       var services = this._services();
+      // A reconnect starts from a connection that already works: its status says connected
+      // whatever this sign-in's outcome (a refused one keeps the old tokens), so only the
+      // sign-in result (callback and exchange) decides. A first sign-in may also finish on
+      // the poll, for when the callback never reaches the app.
+      var reconnect = false;
       return this._save().then(function (sourceId) {
-        return services.authorize(sourceId);
+        return services.authStatus(sourceId).then(function (status) {
+          reconnect = Model().isAuthorized(status);
+        }, function () { /* unknown: treat as a first sign-in */ }).then(function () {
+          return services.authorize(sourceId);
+        });
       }).then(function (auth) {
         var url = auth && auth.authorization_url;
         if (!url) throw new Error('The sign in link was not returned. Try again.');
@@ -739,6 +748,7 @@
             });
           },
           poll: function () {
+            if (reconnect) return Promise.resolve(null);
             return services.authStatus(self._sourceId).then(function (status) {
               return Model().isAuthorized(status) ? { sourceId: self._sourceId } : null;
             });
@@ -816,7 +826,9 @@
         onError: function (error) {
           if (self._oauth !== oauth) return;
           self._stopOAuth();
-          self._showError(self._errorMessage(error, 'Could not finish signing in.'), Model().firstFieldStepIndex(self._model));
+          // A different account than the connection holds: its message as is, and the
+          // person stays where they are (nothing about the connection changed).
+          self._showError(self._errorMessage(error, 'Could not finish signing in.'), window.ConnectorOAuth.isAccountChanged(error) ? -1 : Model().firstFieldStepIndex(self._model));
         },
         onTimeout: function () {
           if (self._oauth !== oauth) return;

@@ -463,6 +463,36 @@ function updateLocalEnginePreferences(changes = {}) {
   return next;
 }
 
+// "Use this computer for AI" (Settings): whether this computer runs its own chat and search
+// models (Pip). Per computer, kept apart from the saved server so signing out keeps it.
+//   enabled:   true (default) | false. Off stops Pip and the engine uses the firm's server.
+//   changedAt: when it last changed (ISO), or null
+const LOCAL_AI_KEY = 'localAi';
+const LOCAL_AI_DEFAULTS = Object.freeze({ enabled: true, changedAt: null });
+
+/** Read and write the "Use this computer for AI" setting (electron-local-ai-switch.js). */
+const localAiPersistence = {
+  read() {
+    try {
+      const value = store.get(LOCAL_AI_KEY, null);
+      const saved = { ...LOCAL_AI_DEFAULTS, ...(value && typeof value === 'object' ? value : {}) };
+      return { enabled: saved.enabled !== false, changedAt: typeof saved.changedAt === 'string' ? saved.changedAt : null };
+    } catch (error) {
+      logError('[electron-storage] Failed to read the local AI setting', error);
+      return { ...LOCAL_AI_DEFAULTS };
+    }
+  },
+  write(changes = {}) {
+    const next = { ...localAiPersistence.read() };
+    if (Object.prototype.hasOwnProperty.call(changes, 'enabled')) {next.enabled = changes.enabled !== false;}
+    if (Object.prototype.hasOwnProperty.call(changes, 'changedAt')) {
+      next.changedAt = typeof changes.changedAt === 'string' ? changes.changedAt : null;
+    }
+    store.set(LOCAL_AI_KEY, next);
+    return next;
+  }
+};
+
 // First-launch local AI setup (docs/plans/first-launch-local-ai-plan.md, D8): what the person
 // chose and whether this computer's model files are all in place. Kept apart from the saved
 // server, so signing out does not start setup again.
@@ -577,6 +607,7 @@ module.exports = {
   getLocalEnginePreferences,
   updateLocalEnginePreferences,
   firstLaunchPersistence,
+  localAiPersistence,
   locationPersistence,
   appearancePersistence,
   getAllData,

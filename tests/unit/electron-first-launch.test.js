@@ -19,7 +19,7 @@ function memoryState(initial = {}) {
 // Docling's sizes are the pinned archive's and models' (electron-docling-install.js).
 const DOCLING_SIZES = require('../../electron-docling-install').sizes('macos-arm64');
 
-function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, state = memoryState(), reuse = undefined, doclingKey = null, doclingProvided = false, doclingMemoryBytes = 0 } = {}) {
+function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, state = memoryState(), reuse = undefined, doclingKey = null, doclingProvided = false, doclingMemoryBytes = 0, localAiEnabled = undefined } = {}) {
   const have = new Set(installed);
   const doclingReady = jest.fn();
   const downloads = [];
@@ -61,6 +61,7 @@ function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, sta
     onDoclingReady: doclingReady,
     onStatus: (s) => statuses.push(s),
     onReady: ready,
+    ...(localAiEnabled === undefined ? {} : { localAiEnabled }),
     io: {
       readHardware: () => ({ totalMemoryBytes: memoryGb * GB, accelerator: { backend: 'metal' }, freeDiskBytes: diskGb * GB, chip: 'Test' }),
       loadModelCatalog: async () => ({ ...parseCatalog(BUILT_IN), source: 'built_in' }),
@@ -300,5 +301,35 @@ describe('Docling', () => {
     await run.firstLaunch.start();
     expect(run.firstLaunch.status()).toMatchObject({ phase: 'paused' });
     expect(run.ready).not.toHaveBeenCalled();
+  });
+});
+
+describe('"Use this computer for AI" off (electron-local-ai-switch.js)', () => {
+  test('setup downloads no chat, image or search model, still installs Docling, and is ready', async () => {
+    const { firstLaunch, downloads, ready } = setup({ doclingKey: 'macos-arm64', localAiEnabled: () => false });
+    await firstLaunch.start();
+    expect(downloads).toEqual(['docling']);
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  test('turned back on, setup downloads them again', async () => {
+    let on = false;
+    const { firstLaunch, downloads } = setup({ localAiEnabled: () => on });
+    await firstLaunch.start();
+    expect(downloads).toEqual([]);
+    on = true;
+    await firstLaunch.start();
+    expect(downloads).toEqual(['nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b']);
+  });
+
+  test('modelEntries names every chat, image and search model LANA could have downloaded, with its kind', async () => {
+    const { firstLaunch } = setup();
+    const list = await firstLaunch.modelEntries();
+    const kinds = new Set(list.map((item) => item.kind));
+    expect(kinds).toEqual(new Set(['embedding', 'chat', 'vision']));
+    expect(list.find((item) => item.entry.id === 'nomic-embed-text-v1.5-f16').kind).toBe('embedding');
+    expect(list.find((item) => item.entry.id === 'qwen3.5-9b-q4').kind).toBe('chat');
+    expect(list.find((item) => item.entry.id === 'mmproj-qwen3.5-9b').kind).toBe('vision');
+    expect(list.every((item) => typeof item.entry.filename === 'string')).toBe(true);
   });
 });

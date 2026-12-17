@@ -1,3 +1,4 @@
+/* DEPRECATED, scheduled for removal (Michael 2026-12-17); not loaded. */
 /*
  * MatterAiPolicy - the "AI policy" card in a matter's details panel.
  *

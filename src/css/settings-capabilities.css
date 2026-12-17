@@ -121,3 +121,55 @@
 .sv2-cap-computer {
   margin-bottom: 4px;
 }
+
+/* "Use this computer for AI" (settings-local-ai.js). */
+.sv2-local-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.sv2-local-ai[hidden] {
+  display: none;
+}
+
+.sv2-local-ai .sv2-local-engine-option {
+  margin-top: 8px;
+}
+
+.sv2-local-ai-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sv2-local-ai-modal-text {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-size, 0.9375rem);
+}
+
+.sv2-local-ai-status {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+  line-height: var(--lex-body-sm-height);
+}
+
+.sv2-local-ai-status:empty {
+  display: none;
+}
+
+.sv2-local-ai-status[data-tone="error"] {
+  padding: 8px 12px;
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-status-danger-bg);
+  color: var(--lex-status-danger-text);
+}
+
+/* Off: this computer runs no chat model, so its chooser is not shown. */
+.sv2-cap--local-ai-off .sv2-cap-subhead,
+.sv2-cap--local-ai-off .sv2-cap-chat {
+  display: none;
+}

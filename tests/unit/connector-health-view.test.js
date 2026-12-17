@@ -421,9 +421,9 @@ describe('not signed in, by backend reason code', () => {
       'Contact support to fix the app credentials.', 'Open'],
     ['credentials_invalid', 'The connection details are missing or were not accepted.',
       'Go to Configuration and check the connection details.', 'Check the connection details'],
-    ['firm_app_credentials_invalid', 'Your OAuth app credentials for this connector were not accepted.',
+    ['firm_app_credentials_invalid', "Your firm's own sign-in app for this connector was not accepted.",
       'Fix the app credentials in Configuration, then sign in again.', 'Fix the app credentials'],
-    ['not_connected', 'This connection is not connected.', 'Go to Configuration and check the connection.', 'Check the connection'],
+    ['not_connected', 'Not connected yet.', 'Go to Configuration and authorize.', 'Authorize'],
     ['provider_unavailable', 'The provider was unavailable for several syncs, so syncing paused.',
       'Run a sync from the Run tab once the provider is back.', 'Open']
   ])('%s', (code, reason, step, action) => {
@@ -517,5 +517,70 @@ describe('setup needed', () => {
 
   test('the summary click wiring routes data-dc-health-setup to the picker', () => {
     expect(read('js/data_connectors.js')).toMatch(/getAttribute\('data-dc-health-setup'\)/);
+  });
+});
+
+describe('connectionState: one state for every panel of the connector viewer', () => {
+  const V = require('../../src/js/shared/connector-health-view');
+
+  test('a never-connected OAuth connector says the same thing in Setup, Authentication and Overview', () => {
+    const s = V.connectionState({ oauth: true, configured: false, authorized: false, lanaManaged: true });
+    expect(s.label).toBe('Not connected yet');
+    expect(s.authLabel).toBe('Not connected yet');
+    // Shown under the label, so together they read "Not connected yet. Authorize to connect."
+    expect(s.message).toBe('Authorize to connect.');
+    expect(s.overviewTitle).toBe('Not connected yet');
+    expect(s.overviewText).toBe('Open Configuration and click Authorize.');
+    expect(s.connected).toBe(false);
+  });
+
+  test('the server reason not_connected gives the same state even when settings exist', () => {
+    const s = V.connectionState({ oauth: true, configured: true, authorized: false, reasons: ['not_connected'] });
+    expect(s.label).toBe('Not connected yet');
+  });
+
+  test('a firm using its own OAuth app is told to add its app details first, in plain words', () => {
+    const s = V.connectionState({ oauth: true, configured: false, authorized: false, lanaManaged: false });
+    expect(s.label).toBe('Not connected yet');
+    expect(s.overviewText).toMatch(/Configuration/);
+  });
+
+  test('saved but not signed in is a separate state from never connected', () => {
+    const s = V.connectionState({ oauth: true, configured: true, authorized: false, lanaManaged: true });
+    expect(s.label).toBe('Sign-in needed');
+    expect(s.authLabel).toBe('Sign-in needed');
+  });
+
+  test('connected', () => {
+    const s = V.connectionState({ oauth: true, configured: true, authorized: true });
+    expect(s).toMatchObject({ label: 'Connected', connected: true, badge: 'badge-green' });
+  });
+
+  test('not_connected copy says to authorize; auth_expired keeps its reconnect copy', () => {
+    const view = { attention: [] };
+    expect(V.nextStepText(['not_connected'])).toBe('Go to Configuration and authorize.');
+    expect(V.actionText(['not_connected'])).toBe('Authorize');
+    expect(V.nextStepText(['auth_expired'])).toBe('Go to Configuration and sign in again.');
+    expect(V.actionText(['auth_expired'])).toBe('Sign in again');
+    void view;
+  });
+
+  test('no copy in the shared view or the viewer uses dashes or developer words', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const root = path.join(__dirname, '../../src');
+    const states = [
+      V.connectionState({ oauth: true, configured: false, lanaManaged: true }),
+      V.connectionState({ oauth: true, configured: false, lanaManaged: false }),
+      V.connectionState({ oauth: false, configured: false }),
+      V.connectionState({ oauth: true, configured: true, authorized: false })
+    ];
+    for (const s of states) {
+      expect(`${s.label} ${s.message} ${s.overviewText}`).not.toMatch(/[–—]|OAuth app|API-flow|opinionated/);
+    }
+    const viewer = fs.readFileSync(path.join(root, 'integrations/connector-viewer.html'), 'utf8');
+    expect(viewer).not.toMatch(/API-flow|opinionated/);
+    expect(viewer).not.toMatch(/just authorize/);
+    expect(viewer).not.toMatch(/shared UI contract|read-time overlay|current payload|payload paths|validate that the connector/);
   });
 });
