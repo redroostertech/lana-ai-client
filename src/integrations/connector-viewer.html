@@ -317,6 +317,8 @@
   <script>
     const urlParams = new URLSearchParams(window.location.search);
     const state = {
+      // The health notice when a pick is still missing after sign-in (setup_needed), else null.
+      setupPending: null,
       sourceId: urlParams.get('sourceId') || '',
       connectorType: urlParams.get('connectorType') || '',
       connectorId: urlParams.get('connectorId') || '',
@@ -2857,12 +2859,20 @@
 
       const lastSyncDisplay = getLastSyncHeadline();
       const syncFrequency = getConfigValue('sync_frequency', 'manual');
-      const ready = isConnectorReady();
-      const setupState = getConnectorSetupState();
+      const signedIn = isConnectorReady();
+      const setupPending = signedIn ? state.setupPending : null;
+      const ready = signedIn && !setupPending;
+      const setupState = setupPending
+        ? { label: 'Setup is not finished', message: setupPending.reason }
+        : getConnectorSetupState();
       const docsUrl = getDocumentationLink();
       const disabledAttr = ready ? '' : 'disabled aria-disabled="true"';
       const buttonDisabledClass = ready ? '' : ' opacity-60 cursor-not-allowed';
       const inputDisabledClass = ready ? '' : ' cv-sunken cv-text-3 cursor-not-allowed';
+      // The custom API request needs only the sign-in, not the picks.
+      const apiDisabledAttr = signedIn ? '' : disabledAttr;
+      const apiButtonDisabledClass = signedIn ? '' : buttonDisabledClass;
+      const apiInputDisabledClass = signedIn ? '' : inputDisabledClass;
       const runModel = getRunTabModel();
       const supportsValidationHarness = Boolean(runModel.supportsValidationHarness && isApiConnector());
 
@@ -2877,6 +2887,7 @@
                   <div class="rounded-2xl border cv-border-warning cv-warning-bg p-4 text-sm cv-warning-text">
                     <div class="font-semibold">${escapeHtml(setupState.label)}</div>
                     <p class="mt-2">${escapeHtml(setupState.message)}</p>
+                    ${setupPending ? `<button type="button"${LanaDomActions.on('click', 'switchTab', ['configuration'])} class="mt-3 rounded-lg cv-accent px-4 py-2 text-sm font-medium cv-text-on-accent cv-hover-accent">Open Configuration</button>` : ''}
                   </div>
                 `}
                 <div class="grid gap-6 md:grid-cols-3">
@@ -2965,31 +2976,31 @@
                   <div class="space-y-7">
                     <div class="block">
                       <div class="mb-3 text-sm font-medium cv-text">Method</div>
-                      <lex-select id="customRequestMethod" ${disabledAttr} options='[{"value":"GET","label":"GET"},{"value":"POST","label":"POST"},{"value":"PUT","label":"PUT"},{"value":"PATCH","label":"PATCH"},{"value":"DELETE","label":"DELETE"}]' value="GET"></lex-select>
+                      <lex-select id="customRequestMethod" ${apiDisabledAttr} options='[{"value":"GET","label":"GET"},{"value":"POST","label":"POST"},{"value":"PUT","label":"PUT"},{"value":"PATCH","label":"PATCH"},{"value":"DELETE","label":"DELETE"}]' value="GET"></lex-select>
                     </div>
 
                     <label class="block">
                       <div class="mb-3 text-sm font-medium cv-text">Endpoint Path</div>
-                      <input id="customRequestPath" type="text" placeholder="/users/me" ${disabledAttr} class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring${inputDisabledClass}">
+                      <input id="customRequestPath" type="text" placeholder="/users/me" ${apiDisabledAttr} class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring${apiInputDisabledClass}">
                     </label>
 
                     <div class="grid gap-6 md:grid-cols-2">
                       <label class="block">
                         <div class="mb-3 text-sm font-medium cv-text">Query Parameters (optional)</div>
-                        <textarea id="customRequestQuery" rows="5" ${disabledAttr} class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm font-mono cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring${inputDisabledClass}">{}</textarea>
+                        <textarea id="customRequestQuery" rows="5" ${apiDisabledAttr} class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm font-mono cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring${apiInputDisabledClass}">{}</textarea>
                       </label>
                       <label class="block">
                         <div class="mb-3 text-sm font-medium cv-text">JSON Body (optional)</div>
-                        <textarea id="customRequestBody" rows="5" ${disabledAttr} class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm font-mono cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring${inputDisabledClass}">{}</textarea>
+                        <textarea id="customRequestBody" rows="5" ${apiDisabledAttr} class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm font-mono cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring${apiInputDisabledClass}">{}</textarea>
                       </label>
                     </div>
                   </div>
 
                   <div class="flex flex-wrap gap-3">
-                    <button type="button"${LanaDomActions.on('click', 'executeCustomApiRequest', [])} ${disabledAttr} class="rounded-xl cv-accent px-4 py-2 text-sm font-semibold cv-text-on-accent cv-hover-accent${buttonDisabledClass}">
+                    <button type="button"${LanaDomActions.on('click', 'executeCustomApiRequest', [])} ${apiDisabledAttr} class="rounded-xl cv-accent px-4 py-2 text-sm font-semibold cv-text-on-accent cv-hover-accent${apiButtonDisabledClass}">
                       Execute Request
                     </button>
-                    <button type="button"${LanaDomActions.on('click', 'clearCustomApiRequest', [])} ${disabledAttr} class="rounded-xl border cv-border-strong px-4 py-2 text-sm font-semibold cv-text-2 cv-hover-sunken${buttonDisabledClass}">
+                    <button type="button"${LanaDomActions.on('click', 'clearCustomApiRequest', [])} ${apiDisabledAttr} class="rounded-xl border cv-border-strong px-4 py-2 text-sm font-semibold cv-text-2 cv-hover-sunken${apiButtonDisabledClass}">
                       Clear
                     </button>
                   </div>
@@ -5898,9 +5909,8 @@
         : `${escapeHtml(String(log.duration_seconds))}s`;
       const triggeredBy = log.triggered_by || (log.triggered_by_user_id ? 'user' : 'system');
       const triggeredByUser = log.triggered_by_user_id ? ` (${escapeHtml(String(log.triggered_by_user_id))})` : '';
-      const errorDetailsJson = log.error_details
-        ? (typeof log.error_details === 'string' ? log.error_details : JSON.stringify(log.error_details, null, 2))
-        : '';
+      // The error's technical details (a stack trace) stay in Raw JSON below, never in the Error box.
+      const errorText = log.error_message || (log.error_details ? 'The sync stopped with an error. Raw JSON below has the technical details.' : '');
 
       const consoleOutputHtml = renderConsoleOutput(metadata);
 
@@ -5981,11 +5991,10 @@
               </div>
             </div>
 
-            ${(log.error_message || errorDetailsJson) ? `
+            ${errorText ? `
               <div class="rounded-xl border cv-border-danger cv-danger-bg p-4">
                 <div class="text-sm font-semibold cv-danger-text">Error</div>
-                ${log.error_message ? `<div class="mt-2 text-sm cv-danger-text">${escapeHtml(log.error_message)}</div>` : ''}
-                ${errorDetailsJson ? `<pre class="mt-3 max-h-[320px] overflow-auto rounded-lg cv-danger-bg p-3 text-xs cv-danger-text">${escapeHtml(errorDetailsJson)}</pre>` : ''}
+                <div class="mt-2 text-sm cv-danger-text">${escapeHtml(errorText)}</div>
               </div>
             ` : ''}
 
@@ -6845,6 +6854,9 @@
         if (!isConnectorReady()) {
           throw new Error(getConnectorSetupState().message);
         }
+        if (state.setupPending) {
+          throw new Error(state.setupPending.reason);
+        }
 
         const startDate = document.getElementById('runStartDate')?.value || '';
         const endDate = document.getElementById('runEndDate')?.value || '';
@@ -7587,6 +7599,19 @@
         const notice = view.viewerNotice(view.healthView(await Connectors.getHealth()), state.sourceId);
         node.innerHTML = view.viewerNoticeMarkup(notice);
         node.hidden = !notice;
+        if (!node.dataset.openTabWired) {
+          node.dataset.openTabWired = '1';
+          node.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-health-open-tab]');
+            if (button) switchTab(button.getAttribute('data-health-open-tab'));
+          });
+        }
+        // A pick still missing after sign-in (setup_needed): Run's Sync waits for it.
+        const pending = notice && notice.setup ? notice : null;
+        if (Boolean(pending) !== Boolean(state.setupPending)) {
+          state.setupPending = pending;
+          renderRunTab();
+        }
       } catch (error) {
         console.warn('[Connector Viewer] Connection health could not be loaded', error && error.message);
       }

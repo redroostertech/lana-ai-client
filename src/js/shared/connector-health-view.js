@@ -222,7 +222,15 @@
   function viewerNotice(view, sourceId) {
     if (!sourceId) return null;
     var item = rowAttention(view, [sourceId]);
-    if (item) return { kind: 'attention', name: item.name, reason: item.reasonText, nextStep: item.nextStep };
+    if (item && item.setup) {
+      // The pick is on this viewer's Configuration tab: name it and open it.
+      var step = item.setup.buttonLabel !== SETUP_FALLBACK_LABEL ? item.setup.buttonLabel : 'Choose ' + item.setup.label;
+      return {
+        kind: 'attention', name: item.name, reason: step + ' in Configuration to start syncing.', nextStep: null,
+        openTab: { tab: 'configuration', label: 'Open Configuration' }, setup: item.setup
+      };
+    }
+    if (item) return { kind: 'attention', name: item.name, reason: item.reasonText, nextStep: item.nextStep, setup: null };
     var pending = view && view.firstSyncPending && view.firstSyncPending[String(sourceId)];
     if (!pending) return null;
     return { kind: 'first_sync', name: pending, reason: FIRST_SYNC_COPY.reason, nextStep: FIRST_SYNC_COPY.nextStep };
@@ -453,7 +461,9 @@
       '<div class="connector-health-notice-text">' +
       '<p class="connector-health-notice-reason">' + esc(notice.reason || FALLBACK_REASON) + '</p>' +
       (notice.nextStep ? '<p class="connector-health-notice-step">' + esc(notice.nextStep) + '</p>' : '') +
-      '</div></div>';
+      '</div>' +
+      (notice.openTab ? '<lex-btn variant="secondary" size="sm" data-health-open-tab="' + esc(notice.openTab.tab) + '">' + esc(notice.openTab.label) + '</lex-btn>' : '') +
+      '</div>';
   }
 
   /** The permission notices, or '' when there are none. */

@@ -459,7 +459,7 @@ describe('setup needed', () => {
     const html = H.attentionMarkup(view);
     expect(html).toContain('Choose a site to start syncing.');
     expect(html).toContain(`data-dc-health-open="${SHAREPOINT}" data-dc-health-connector="microsoft-sharepoint" data-dc-health-setup="site_id">Choose a site</lex-btn>`);
-    expect(H.viewerNotice(view, SHAREPOINT).reason).toBe('Choose a site to start syncing.');
+    expect(H.viewerNotice(view, SHAREPOINT).reason).toBe('Choose a site in Configuration to start syncing.');
   });
 
   test('a null button_label falls back to Finish setup', () => {
@@ -582,5 +582,50 @@ describe('connectionState: one state for every panel of the connector viewer', (
     expect(viewer).not.toMatch(/API-flow|opinionated/);
     expect(viewer).not.toMatch(/just authorize/);
     expect(viewer).not.toMatch(/shared UI contract|read-time overlay|current payload|payload paths|validate that the connector/);
+  });
+});
+
+// Inside the connector viewer the pick is on this same viewer's Configuration
+// tab, so the notice names the field and opens that tab. (Michael's Sheets test,
+// 2026-12-17: "Finish setup from Needs attention on the Data Connectors page"
+// sent him away from the picker.) The Data Connectors list keeps "Finish setup".
+describe('setup needed, inside the connector viewer', () => {
+  const SHEETS = '12121212-3434-4565-8787-909090909090';
+  const viewOf = (setupNeeded, reasons) => H.healthView({ data: { summary: { needs_attention: 1 }, connections: [{
+    id: SHEETS, connector_id: 'google-sheets', name: 'Google Sheets', scope: 'organization',
+    status: 'needs_attention', reasons: reasons || ['setup_incomplete'], setup_needed: setupNeeded
+  }] } });
+
+  test('names the field and points to Configuration, with a button that opens it', () => {
+    const notice = H.viewerNotice(viewOf([{ field: 'spreadsheet_ids', label: 'Spreadsheets', button_label: null }]), SHEETS);
+    expect(notice).toMatchObject({
+      kind: 'attention',
+      reason: 'Choose Spreadsheets in Configuration to start syncing.',
+      nextStep: null,
+      openTab: { tab: 'configuration', label: 'Open Configuration' },
+      setup: { field: 'spreadsheet_ids', label: 'Spreadsheets' }
+    });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('Choose Spreadsheets in Configuration to start syncing.');
+    expect(html).toContain('data-health-open-tab="configuration">Open Configuration</lex-btn>');
+    expect(html).not.toContain('Data Connectors page');
+  });
+
+  test('a package button label is used as the step', () => {
+    const notice = H.viewerNotice(viewOf([{ field: 'site_id', label: 'SharePoint sites', button_label: 'Choose a site' }]), SHEETS);
+    expect(notice.reason).toBe('Choose a site in Configuration to start syncing.');
+  });
+
+  test('the Data Connectors list keeps Finish setup', () => {
+    const view = viewOf([{ field: 'spreadsheet_ids', label: 'Spreadsheets', button_label: null }]);
+    expect(view.items[0]).toMatchObject({ reasons: ['Finish setup to start syncing.'], action: 'Finish setup' });
+  });
+
+  test('control: other notices have no button and keep their next step', () => {
+    const notice = H.viewerNotice(viewOf([], ['stale_sync']), SHEETS);
+    expect(notice.openTab).toBeUndefined();
+    expect(notice.setup).toBeNull();
+    expect(H.viewerNoticeMarkup(notice)).not.toContain('data-health-open-tab');
+    expect(notice.nextStep).toBe('Run a sync from the Run tab.');
   });
 });
