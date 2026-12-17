@@ -584,3 +584,38 @@ describe('connectionState: one state for every panel of the connector viewer', (
     expect(viewer).not.toMatch(/shared UI contract|read-time overlay|current payload|payload paths|validate that the connector/);
   });
 });
+
+describe('pickFieldView: a field picked from a server list (dynamic_source) in Configuration', () => {
+  const V = require('../../src/js/shared/connector-health-view');
+  const site = { name: 'site_id', label: 'SharePoint site', dynamic_source: 'list_sites' };
+
+  test('before authorizing there is no box to type in, only a note', () => {
+    const v = V.pickFieldView({ field: site, authorized: false });
+    expect(v).toMatchObject({ mode: 'after_authorize', shouldLoad: false });
+    expect(v.note).toBe('You choose this from a list after you authorize.');
+  });
+
+  test('after authorizing the list loads by itself, then offers the choices', () => {
+    expect(V.pickFieldView({ field: site, authorized: true, options: null })).toMatchObject({ mode: 'loading', shouldLoad: true });
+    expect(V.pickFieldView({ field: site, authorized: true, options: null, loading: true })).toMatchObject({ mode: 'loading', shouldLoad: false });
+    const v = V.pickFieldView({ field: site, authorized: true, options: [{ value: 'a', label: 'Main site' }] });
+    expect(v).toMatchObject({ mode: 'pick', shouldLoad: false });
+    expect(v.placeholder).toBe('Choose a SharePoint site');
+  });
+
+  test('a list that depends on an earlier pick waits for it', () => {
+    const lib = { name: 'drive_id', label: 'Document library', dynamic_source: 'list_site_drives' };
+    const v = V.pickFieldView({ field: lib, authorized: true, options: null, waitingFor: 'SharePoint site' });
+    expect(v).toMatchObject({ mode: 'waiting', shouldLoad: false });
+    expect(v.note).toBe('Choose a SharePoint site first.');
+  });
+
+  test('a failed or empty list says so in plain words and can be tried again', () => {
+    const failed = V.pickFieldView({ field: site, authorized: true, options: null, error: 'Microsoft did not answer.' });
+    expect(failed).toMatchObject({ mode: 'error', shouldLoad: false, retry: true });
+    expect(failed.note).toBe('Microsoft did not answer.');
+    const empty = V.pickFieldView({ field: site, authorized: true, options: [] });
+    expect(empty).toMatchObject({ mode: 'empty', retry: true });
+    expect(empty.note).toBe('This account has no SharePoint site to choose.');
+  });
+});

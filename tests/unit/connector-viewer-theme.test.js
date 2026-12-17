@@ -60,3 +60,9 @@ describe('connector viewer uses Lex components (phase 2)', () => {
     expect(css).not.toMatch(/\.badge-(green|yellow|amber|red|slate)\b/);
   });
 });
+
+test('Configuration renders provider-list fields (dynamic_source) as picks, never a text box', () => {
+  expect(html).toMatch(/if \(isPickField\(field\)\) return renderPickField\(field, value\);/);
+  expect(html).toMatch(/pickFieldView\(\{/);
+  expect(html).not.toMatch(/shared viewer renders the selected auth path/);
+});

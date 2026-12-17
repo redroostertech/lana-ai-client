@@ -2650,7 +2650,7 @@
                   options="${lexSelectOptionsAttr(authModes.map((mode) => ({ value: mode.type, label: getAuthModeDisplayLabel(mode) })))}"
                   value="${escapeHtml(authModes.some((mode) => mode.type === selectedAuthType) ? selectedAuthType : (authModes[0]?.type || ''))}"
                 ></lex-select>
-                <p class="mt-2 text-xs cv-text-3">The shared viewer renders the selected auth path from the connector package. Save before testing or connecting.</p>
+                <p class="mt-2 text-xs cv-text-3">Save before you test or connect.</p>
               </div>
             ` : ''}
             ${authFields.map((field) => renderField(field, currentConfig[field.name])).join('')}
@@ -3203,7 +3203,89 @@
       };
     }
 
+    // A single pick whose choices come from the provider after sign-in (catalog
+    // dynamic_source, e.g. SharePoint site, then library): no typing. Before
+    // authorizing, a note; after, the list loads by itself (connector-health-view.js
+    // pickFieldView decides which).
+    function isPickField(field) {
+      return Boolean(field && field.dynamic_source) && field.type !== 'multiselect_dynamic';
+    }
+
+    function isConnectionAuthorized() {
+      return isOAuthConnector() ? isOAuthAuthorized() : isConnectorConfigured();
+    }
+
+    function pickFieldValue(name) {
+      const saved = state.configResponse && state.configResponse.config ? state.configResponse.config : {};
+      const merged = { ...saved, ...(state.formDraft || {}) };
+      const value = merged[name];
+      return value == null ? '' : String(value);
+    }
+
+    function renderPickField(field, value) {
+      const safeName = escapeHtml(field.name);
+      const safeLabel = escapeHtml(field.label || field.name);
+      const requiredMark = field.required ? '<span class="cv-danger">*</span>' : '';
+      const picks = getCatalogFields().filter(isPickField);
+      const earlier = picks.slice(0, picks.findIndex((entry) => entry.name === field.name));
+      const missing = earlier.find((entry) => !pickFieldValue(entry.name));
+      const loaded = state.dynamicFieldOptions[field.name];
+      const view = window.LanaConnectorHealthView.pickFieldView({
+        field,
+        authorized: isConnectionAuthorized(),
+        options: Array.isArray(loaded) ? loaded : null,
+        loading: Boolean(state.dynamicFieldLoading[field.name]),
+        error: state.dynamicFieldErrors[field.name] || '',
+        waitingFor: missing ? (missing.label || missing.name) : ''
+      });
+      if (view.shouldLoad) {
+        state.dynamicFieldLoading[field.name] = true;
+        setTimeout(() => { void discoverDynamicFieldOptions(field.name, { quiet: true, queued: true }); }, 0);
+      }
+      const currentValue = value == null ? '' : String(value);
+      if (view.mode !== 'pick') {
+        return `
+          <div class="block" data-pick-field="${safeName}">
+            <div class="mb-2 text-sm font-medium cv-text">${safeLabel} ${requiredMark}</div>
+            <input type="hidden" name="${safeName}" value="${escapeHtml(currentValue)}" data-required="false">
+            <p class="text-sm ${view.mode === 'error' ? 'cv-danger' : 'cv-text-3'}">${escapeHtml(view.note)}</p>
+            ${view.retry ? `<button type="button"${LanaDomActions.on('click', 'discoverDynamicFieldOptions', [String(field.name)])} class="mt-2 rounded-lg border cv-border-info px-3 py-1.5 text-xs font-semibold cv-link cv-hover-info-bg">Try again</button>` : ''}
+          </div>
+        `;
+      }
+      const options = getSelectableFieldOptions(field, '').concat(
+        currentValue && !loaded.some((option) => String(option?.value ?? option) === currentValue) ? [{ value: currentValue, label: currentValue }] : []
+      );
+      return `
+        <div class="block" data-pick-field="${safeName}">
+          <div class="mb-2 text-sm font-medium cv-text">${safeLabel} ${requiredMark}</div>
+          <lex-select
+            name="${safeName}"
+            searchable
+            placeholder="${escapeHtml(view.placeholder)}"
+            data-required="${field.required ? 'true' : 'false'}"
+            ${field.required ? 'required' : ''}
+            options="${lexSelectOptionsAttr(options)}"
+            value="${escapeHtml(currentValue)}"
+          ></lex-select>
+        </div>
+      `;
+    }
+
+    // A pick changed: the lists after it depend on it, so they load again.
+    function onPickFieldChange(name) {
+      state.formDraft = captureConfigFormDraft();
+      const picks = getCatalogFields().filter(isPickField);
+      picks.slice(picks.findIndex((entry) => entry.name === name) + 1).forEach((entry) => {
+        delete state.dynamicFieldOptions[entry.name];
+        delete state.dynamicFieldErrors[entry.name];
+        if (state.formDraft) state.formDraft[entry.name] = '';
+      });
+      renderConfiguration();
+    }
+
     function renderField(field, value) {
+      if (isPickField(field)) return renderPickField(field, value);
       const safeName = escapeHtml(field.name);
       const safeLabel = escapeHtml(field.label || field.name);
       const safeHelp = field.help_text ? `<p class="mt-2 text-xs cv-text-3">${escapeHtml(field.help_text)}</p>` : '';
@@ -6162,19 +6244,20 @@
       return payload;
     }
 
-    async function discoverDynamicFieldOptions(fieldName) {
+    async function discoverDynamicFieldOptions(fieldName, options = {}) {
       if (!state.sourceId) return;
 
-      const field = getCatalogFields().find((entry) => entry?.name === fieldName && entry?.type === 'multiselect_dynamic');
-      if (!field || !field.dynamic_source) {
+      const field = getCatalogFields().find((entry) => entry?.name === fieldName && entry?.dynamic_source);
+      if (!field) {
         return;
       }
+      const pick = isPickField(field);
 
       try {
         state.formDraft = captureConfigFormDraft();
         state.dynamicFieldLoading[fieldName] = true;
         delete state.dynamicFieldErrors[fieldName];
-        renderConfiguration();
+        if (!options.queued) renderConfiguration();
 
         const payload = serializeConfigForm();
         const result = await api.post(connectorApi(`/discovery/${encodeURIComponent(field.dynamic_source)}`), {
@@ -6183,11 +6266,13 @@
 
         state.dynamicFieldOptions[fieldName] = Array.isArray(result?.options) ? result.options : [];
         delete state.dynamicFieldErrors[fieldName];
-        showPageAlert(`${field.label || titleCase(field.name)} options loaded.`, 'success');
+        if (!options.quiet) showPageAlert(`${field.label || titleCase(field.name)} options loaded.`, 'success');
       } catch (error) {
         console.error('[Connector Viewer] Failed to discover dynamic field options', error);
-        state.dynamicFieldErrors[fieldName] = error.message || 'Failed to load options.';
-        showPageAlert(error.message || 'Failed to load connector options.', 'error');
+        state.dynamicFieldErrors[fieldName] = pick
+          ? 'The list could not be loaded. Try again.'
+          : (error.message || 'Failed to load options.');
+        if (!pick) showPageAlert(error.message || 'Failed to load connector options.', 'error');
       } finally {
         state.dynamicFieldLoading[fieldName] = false;
         renderConfiguration();
@@ -7590,6 +7675,8 @@
         onMatterDropdownChange();
       } else if (target.id === 'authModeSelect') {
         handleAuthModeChange();
+      } else if (target.closest('[data-pick-field]')) {
+        onPickFieldChange(target.getAttribute('name'));
       } else if (target.id === 'assignDialogMatterSelect') {
         setAssignDialogMatter(value);
       } else if (target.id === 'recordCorrectionFieldSelect') {
