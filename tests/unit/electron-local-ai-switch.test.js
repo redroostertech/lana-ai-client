@@ -255,3 +255,45 @@ describe('model files on disk (createModelFiles)', () => {
     expect(fs.removed).toEqual([]);
   });
 });
+
+
+describe('setupChanged: the switch follows a download it did not start (resumed after a restart)', () => {
+  function make(enabled) {
+    const states = [];
+    let stored = { enabled, changedAt: null };
+    const localAi = createLocalAiSwitch({
+      persistence: { read: () => stored, write: (next) => { stored = next; } },
+      pip: { stop: jest.fn(async () => {}), waitIdle: jest.fn(async () => {}) },
+      firstLaunch: { status: () => ({}), pause: jest.fn(async () => {}), start: jest.fn(async () => ({})) },
+      modelFiles: { remove: jest.fn() },
+      onState: (state) => states.push(state)
+    });
+    return { localAi, states };
+  }
+
+  test('on at launch, then a resumed download: it reads setting up, not on', () => {
+    const { localAi } = make(true);
+    expect(localAi.state().phase).toBe('on');
+    localAi.setupChanged({ phase: 'downloading', totalBytes: 5e9 });
+    expect(localAi.state().phase).toBe('setting_up');
+    localAi.setupChanged({ phase: 'ready' });
+    expect(localAi.state().phase).toBe('starting');
+  });
+
+  test('a resumed download that stops reads failed, with its error', () => {
+    const { localAi } = make(true);
+    localAi.setupChanged({ phase: 'downloading', totalBytes: 5e9 });
+    localAi.setupChanged({ phase: 'failed', error: { code: 'network', message: 'cut' } });
+    expect(localAi.state()).toMatchObject({ phase: 'failed', error: { code: 'network' } });
+  });
+
+  test('off, or a quick check with nothing to download: no change', () => {
+    const off = make(false);
+    off.localAi.setupChanged({ phase: 'downloading', totalBytes: 5e9 });
+    expect(off.localAi.state().phase).toBe('off');
+    const on = make(true);
+    on.localAi.setupChanged({ phase: 'checking', totalBytes: 0 });
+    on.localAi.setupChanged({ phase: 'ready' });
+    expect(on.localAi.state().phase).toBe('on');
+  });
+});

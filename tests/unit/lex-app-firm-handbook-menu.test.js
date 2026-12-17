@@ -37,7 +37,7 @@ function loadLexApp() {
 const ids = (items) => items.filter((item) => item.id).map((item) => item.id);
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const CANONICAL = ['admin', 'connectors', 'firm-handbook', 'billing', 'profile', 'settings', 'help', 'tour', 'signout'];
+const CANONICAL = ['admin', 'connectors', 'firm-handbook', 'billing', 'settings', 'help', 'tour', 'signout'];
 function expectedIds(showAdmin, isLanaOne) {
   return CANONICAL.filter((id) => {
     if (id === 'admin' || id === 'connectors') return showAdmin;
@@ -83,9 +83,12 @@ describe('one canonical account menu', () => {
     expect(ids(LexApp.buildUserMenuItems({ showAdmin, isLanaOne }))).toEqual(expectedIds(showAdmin, isLanaOne));
   });
 
-  test('Profile opens the profile section of Settings, and Personalization is not its own item', () => {
+  // Michael, 2026-12-17: Profile and Settings both opened Settings, so Settings is
+  // the one entry (it opens on Profile first). Personalization is not its own item.
+  test('Settings is the single entry to Settings: no Profile item, no Personalization item', () => {
     const items = LexApp.buildUserMenuItems({ showAdmin: true, isLanaOne: true });
-    expect(items.find((item) => item.id === 'profile')).toEqual({ id: 'profile', label: 'Profile', icon: 'user', href: 'settings-v2.html#profile' });
+    expect(ids(items)).not.toContain('profile');
+    expect(items.filter((item) => /settings-v2\.html(#profile)?$/.test(item.href || '')).map((item) => item.label)).toEqual(['Settings']);
     expect(ids(items)).not.toContain('personalization');
   });
 

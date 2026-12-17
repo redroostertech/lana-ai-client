@@ -459,7 +459,7 @@ describe('setup needed', () => {
     const html = H.attentionMarkup(view);
     expect(html).toContain('Choose a site to start syncing.');
     expect(html).toContain(`data-dc-health-open="${SHAREPOINT}" data-dc-health-connector="microsoft-sharepoint" data-dc-health-setup="site_id">Choose a site</lex-btn>`);
-    expect(H.viewerNotice(view, SHAREPOINT).reason).toBe('Choose a site to start syncing.');
+    expect(H.viewerNotice(view, SHAREPOINT).reason).toBe('Choose a site in Configuration to start syncing.');
   });
 
   test('a null button_label falls back to Finish setup', () => {
@@ -582,5 +582,106 @@ describe('connectionState: one state for every panel of the connector viewer', (
     expect(viewer).not.toMatch(/API-flow|opinionated/);
     expect(viewer).not.toMatch(/just authorize/);
     expect(viewer).not.toMatch(/shared UI contract|read-time overlay|current payload|payload paths|validate that the connector/);
+  });
+});
+
+// Inside the connector viewer the pick is on this same viewer's Configuration
+// tab, so the notice names the field and opens that tab. (Michael's Sheets test,
+// 2026-12-17: "Finish setup from Needs attention on the Data Connectors page"
+// sent him away from the picker.) The Data Connectors list keeps "Finish setup".
+describe('setup needed, inside the connector viewer', () => {
+  const SHEETS = '12121212-3434-4565-8787-909090909090';
+  const viewOf = (setupNeeded, reasons) => H.healthView({ data: { summary: { needs_attention: 1 }, connections: [{
+    id: SHEETS, connector_id: 'google-sheets', name: 'Google Sheets', scope: 'organization',
+    status: 'needs_attention', reasons: reasons || ['setup_incomplete'], setup_needed: setupNeeded
+  }] } });
+
+  test('names the field and points to Configuration, with a button that opens it', () => {
+    const notice = H.viewerNotice(viewOf([{ field: 'spreadsheet_ids', label: 'Spreadsheets', button_label: null }]), SHEETS);
+    expect(notice).toMatchObject({
+      kind: 'attention',
+      reason: 'Choose Spreadsheets in Configuration to start syncing.',
+      nextStep: null,
+      openTab: { tab: 'configuration', label: 'Open Configuration' },
+      setup: { field: 'spreadsheet_ids', label: 'Spreadsheets' }
+    });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('Choose Spreadsheets in Configuration to start syncing.');
+    expect(html).toContain('data-health-open-tab="configuration">Open Configuration</lex-btn>');
+    expect(html).not.toContain('Data Connectors page');
+  });
+
+  test('a package button label is used as the step', () => {
+    const notice = H.viewerNotice(viewOf([{ field: 'site_id', label: 'SharePoint sites', button_label: 'Choose a site' }]), SHEETS);
+    expect(notice.reason).toBe('Choose a site in Configuration to start syncing.');
+  });
+
+  test('the Data Connectors list keeps Finish setup', () => {
+    const view = viewOf([{ field: 'spreadsheet_ids', label: 'Spreadsheets', button_label: null }]);
+    expect(view.items[0]).toMatchObject({ reasons: ['Finish setup to start syncing.'], action: 'Finish setup' });
+  });
+
+  test('control: other notices have no button and keep their next step', () => {
+    const notice = H.viewerNotice(viewOf([], ['stale_sync']), SHEETS);
+    expect(notice.openTab).toBeUndefined();
+    expect(notice.setup).toBeNull();
+    expect(H.viewerNoticeMarkup(notice)).not.toContain('data-health-open-tab');
+    expect(notice.nextStep).toBe('Run a sync from the Run tab.');
+  });
+});
+
+// MacBook Pro demo, 2026-12-17: Michael's own Gmail had syncing turned off
+// (health: personal, sync_disabled) while the firm's shared Gmail was healthy.
+// The table's "Personal" Gmail row said Connected next to a summary card naming
+// it, because the row did not carry the personal connection's id. A personal
+// row now also takes the viewer's own flagged connection of the same connector
+// (health only ever lists the viewer's own personal connections).
+describe('Data Connectors: a personal row and the viewer\'s own flagged connection', () => {
+  const MINE = 'a61c7f74-0000-4000-8000-000000000001';
+  const FIRM = 'a61a8d77-0000-4000-8000-000000000002';
+  const health = (connections) => Promise.resolve({ data: { summary: { needs_attention: 1 }, connections } });
+  const flaggedMine = { id: MINE, connector_id: 'gmail', name: 'Gmail', scope: 'personal', status: 'needs_attention', reasons: ['sync_disabled'] };
+
+  function loadPage(getHealth) {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.ConnectorRegistry = { isConnectorInstalled: () => true };
+    win.Lex.Toast = { error: () => {}, warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.addEventListener = () => {};
+    const doc = { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, { getHealth }, {}, win.Lex, win.console
+    );
+    return win.DataConnectorsTable;
+  }
+
+  test('a personal Gmail row without that id still shows Needs attention and the reason', async () => {
+    const page = loadPage(() => health([flaggedMine]));
+    await page.loadConnectorHealth();
+    const row = { id: 'gmail', connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'user' };
+    expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'needs_attention', needs_attention: 'yes' });
+    expect(page.mapConnectorRow(row, [row], []).attention_reason).toMatch(/Syncing is turned off/);
+  });
+
+  test('control: a firm row is not flagged by the viewer\'s personal connection', async () => {
+    const page = loadPage(() => health([flaggedMine]));
+    await page.loadConnectorHealth();
+    const firm = { id: FIRM, connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'org' };
+    expect(page.mapConnectorRow(firm, [firm], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
+  });
+
+  test('control: a flagged firm connection does not flag the personal row', async () => {
+    const page = loadPage(() => health([{ ...flaggedMine, id: FIRM, scope: 'organization' }]));
+    await page.loadConnectorHealth();
+    const row = { id: 'gmail', connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'user' };
+    expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
   });
 });

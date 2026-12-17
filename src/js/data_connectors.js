@@ -620,7 +620,12 @@
     var raw = normalized.raw || {};
     var pinKey = getConnectorPinKey(connector);
     var category = String(normalized.category || '').toLowerCase();
-    var attention = healthModule() ? healthModule().rowAttention(connectorHealth, [normalized.id, raw.id]) : null;
+    var health = healthModule();
+    var attention = health ? health.rowAttention(connectorHealth, [normalized.id, raw.id]) : null;
+    // A personal row stands for the viewer's own connection of that connector.
+    if (!attention && health && normalized.connector_scope === 'user' && typeof health.personalAttention === 'function') {
+      attention = health.personalAttention(connectorHealth, raw.connector_id || raw.connector_type || normalized.id);
+    }
     var status = getConnectorStatusKey(connector, installedConnectors);
     if (status === 'connected' && attention) status = 'needs_attention';
     return {
