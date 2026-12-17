@@ -1,11 +1,12 @@
 /*
  * MatterDeleteRefusal - what the client shows when the backend keeps a matter
- * because it has billing records (code MATTER_HAS_BILLING_RECORDS).
+ * it will not delete: billing records (MATTER_HAS_BILLING_RECORDS) or records
+ * that must be kept (MATTER_HAS_KEPT_RECORDS).
  *
  * The backend decides and words the refusal:
  *   409 { error: { message, code, details: { counts: { <kind>: n }, archive: { method, path } } } }
  * Bulk delete answers 200 with { matter_id, code, error } items in errors[].
- * This module keys off the code only, shows the backend message, turns the
+ * This module keys off the code (and details.archive), never the message, shows the backend message, turns the
  * counts into plain words ("3 time entries, 1 invoice") and, where allowed,
  * offers "Archive instead", which calls details.archive through the api client.
  *
@@ -15,8 +16,8 @@
 (function (global) {
   'use strict';
 
-  var CODE = 'MATTER_HAS_BILLING_RECORDS';
-  var FALLBACK_MESSAGE = "This matter has billing records, so it can't be deleted.";
+  var CODES = ['MATTER_HAS_BILLING_RECORDS', 'MATTER_HAS_KEPT_RECORDS'];
+  var FALLBACK_MESSAGE = "This matter can't be deleted.";
   var HEADING = 'Matter kept';
 
   function lex() {
@@ -50,15 +51,27 @@
       .join(', ');
   }
 
+  function isRefusalCode(code) {
+    return CODES.indexOf(code) !== -1;
+  }
+
+  function errorBody(error) {
+    return (error && error.data && error.data.error && typeof error.data.error === 'object') ? error.data.error : {};
+  }
+
+  // A 409 with one of the codes and an archive route in its details.
   function isRefusal(error) {
-    return !!(error && error.code === CODE);
+    if (!error || !isRefusalCode(error.code)) return false;
+    if (error.status != null && error.status !== 409) return false;
+    var archive = (errorBody(error).details || {}).archive;
+    return !!(archive && archive.path);
   }
 
   function readRefusal(error) {
     if (!isRefusal(error)) return null;
-    var body = (error.data && error.data.error && typeof error.data.error === 'object') ? error.data.error : {};
+    var body = errorBody(error);
     var details = body.details || {};
-    var archive = details.archive && details.archive.path ? details.archive : null;
+    var archive = details.archive;
     return {
       message: error.message || body.message || FALLBACK_MESSAGE,
       countsText: formatCounts(details.counts),
@@ -70,7 +83,7 @@
   function keptMatters(result) {
     var errors = (result && Array.isArray(result.errors)) ? result.errors : [];
     return errors
-      .filter(function (item) { return item && item.code === CODE; })
+      .filter(function (item) { return item && isRefusalCode(item.code); })
       .map(function (item) {
         return { matterId: item.matter_id, message: item.error || FALLBACK_MESSAGE };
       });
@@ -134,7 +147,7 @@
   }
 
   var api = {
-    CODE: CODE,
+    CODES: CODES,
     kindWords: kindWords,
     formatCounts: formatCounts,
     isRefusal: isRefusal,

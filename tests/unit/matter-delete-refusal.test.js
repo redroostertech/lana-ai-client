@@ -172,3 +172,49 @@ describe('page wiring', () => {
     expect(read('js/workspace.js')).toMatch(/MatterDeleteRefusal\.showKept\(result,/);
   });
 });
+
+// A second refusal code: records that must be kept (same envelope).
+describe('kept records (MATTER_HAS_KEPT_RECORDS)', () => {
+  const KEPT_MESSAGE = "This matter has records that must be kept, so it can't be deleted. You can archive it instead.";
+  const KEPT_DETAILS = {
+    counts: { agent_definitions: 1, implementation_assurance_changes: 2, matter_asset_command_receipts: 1 },
+    archive: { method: 'POST', path: `/api/v1/matters/${MATTER}/archive` }
+  };
+  function keptError(details) {
+    const data = { error: { message: KEPT_MESSAGE, code: 'MATTER_HAS_KEPT_RECORDS', details } };
+    return Object.assign(new Error(KEPT_MESSAGE), { status: 409, data, code: 'MATTER_HAS_KEPT_RECORDS' });
+  }
+
+  test('kept kinds read as plain words', () => {
+    expect(R.formatCounts(KEPT_DETAILS.counts)).toBe('1 agent definition, 2 implementation assurance changes, 1 matter asset command receipt');
+  });
+
+  test('shows the message as is, the counts and Archive instead, which calls the archive path', async () => {
+    const calls = fakeLex(true);
+    const api = { request: jest.fn(async () => ({ success: true })) };
+    const onArchived = jest.fn();
+    expect(R.isRefusal(keptError(KEPT_DETAILS))).toBe(true);
+    await R.show(keptError(KEPT_DETAILS), { api, onArchived });
+    expect(calls.confirm).toHaveLength(1);
+    expect(calls.confirm[0].body).toContain('records that must be kept');
+    expect(calls.confirm[0].body).toContain('1 agent definition, 2 implementation assurance changes, 1 matter asset command receipt');
+    expect(calls.confirm[0].opts.confirmText).toBe('Archive instead');
+    expect(api.request).toHaveBeenCalledWith('POST', `/api/v1/matters/${MATTER}/archive`, {});
+    expect(onArchived).toHaveBeenCalledTimes(1);
+  });
+
+  test('control: a listed code without details.archive, or a 409 with another code, is not a refusal', () => {
+    expect(R.isRefusal(keptError({ counts: KEPT_DETAILS.counts }))).toBe(false);
+    const other = Object.assign(new Error('Conflict'), { status: 409, code: 'SOMETHING_ELSE', data: { error: { code: 'SOMETHING_ELSE', details: KEPT_DETAILS } } });
+    expect(R.isRefusal(other)).toBe(false);
+  });
+
+  test('bulk errors[] with the kept code list the matter', async () => {
+    const calls = fakeLex(true);
+    const result = { soft_deleted: 0, hard_deleted: 0, errors: [{ matter_id: MATTER, code: 'MATTER_HAS_KEPT_RECORDS', error: KEPT_MESSAGE }] };
+    expect(R.keptMatters(result)).toEqual([{ matterId: MATTER, message: KEPT_MESSAGE }]);
+    await R.showKept(result, () => 'Smith Estate');
+    expect(calls.alert[0].body).toContain('Smith Estate: ');
+    expect(calls.alert[0].body).toContain('records that must be kept');
+  });
+});
