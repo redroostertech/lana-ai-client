@@ -803,7 +803,9 @@
         onError: function (error) {
           if (self._oauth !== oauth) return;
           self._stopOAuth();
-          self._showError(self._errorMessage(error, 'Could not finish signing in.'), Model().firstFieldStepIndex(self._model));
+          // A different account than the connection holds: its message as is, and the
+          // person stays where they are (nothing about the connection changed).
+          self._showError(self._errorMessage(error, 'Could not finish signing in.'), window.ConnectorOAuth.isAccountChanged(error) ? -1 : Model().firstFieldStepIndex(self._model));
         },
         onTimeout: function () {
           if (self._oauth !== oauth) return;

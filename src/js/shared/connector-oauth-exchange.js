@@ -70,6 +70,15 @@
     return expected !== '' && typeof data.state === 'string' && data.state === expected;
   }
 
+  /**
+   * The sign-in used a different account than the connection holds (409
+   * CONNECTOR_ACCOUNT_CHANGED). Its message is written for people; the
+   * connection itself is unchanged.
+   */
+  function isAccountChanged(error) {
+    return !!error && error.status === 409 && error.code === 'CONNECTOR_ACCOUNT_CHANGED';
+  }
+
   /** The state parameter of an authorization URL, or ''. */
   function stateFromAuthorizationUrl(url) {
     try {
@@ -211,6 +220,7 @@
     resolveElectronAPI: resolveElectronAPI,
     isCallbackPayload: isCallbackPayload,
     exchangeCode: exchangeCode,
+    isAccountChanged: isAccountChanged,
     stateFromAuthorizationUrl: stateFromAuthorizationUrl,
     callbackMatchesState: callbackMatchesState,
     subscribe: subscribe,

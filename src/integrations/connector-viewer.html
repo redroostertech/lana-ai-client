@@ -6714,6 +6714,12 @@
           notifyConnectionsChanged();
           showPageAlert(`${state.connectorName} authorization completed.`, 'success');
         } catch (error) {
+          // A different account than the connection holds: the server's message as is;
+          // the connection is unchanged, so nothing is refreshed or shown as failed.
+          if (window.ConnectorOAuth.isAccountChanged(error)) {
+            showPageAlert(error.message, 'info');
+            return;
+          }
           console.error('[Connector Viewer] OAuth callback exchange failed', error);
           showPageAlert(error.message || 'Failed to complete OAuth authorization.', 'error');
         }
