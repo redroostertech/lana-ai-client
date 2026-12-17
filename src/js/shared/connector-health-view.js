@@ -208,6 +208,21 @@
     return null;
   }
 
+  /**
+   * The viewer's own flagged connection of a connector, or null. Health lists
+   * only the viewer's own personal connections, so a personal row can take it
+   * even when the row does not carry that connection's id.
+   */
+  function personalAttention(view, connectorId) {
+    if (!view || !Array.isArray(view.items) || !connectorId) return null;
+    var key = String(connectorId).toLowerCase();
+    for (var i = 0; i < view.items.length; i += 1) {
+      var item = view.items[i];
+      if (item.scope === 'personal' && String(item.connectorId).toLowerCase() === key) return item;
+    }
+    return null;
+  }
+
   var FIRST_SYNC_COPY = {
     reason: 'The first sync has not run yet.',
     nextStep: 'Run a sync from the Run tab to bring in the data now.'
@@ -492,6 +507,7 @@
     setupNeeded: setupNeeded,
     rowNeedsAttention: rowNeedsAttention,
     rowAttention: rowAttention,
+    personalAttention: personalAttention,
     nextStepText: nextStepText,
     actionText: actionText,
     viewerNotice: viewerNotice,

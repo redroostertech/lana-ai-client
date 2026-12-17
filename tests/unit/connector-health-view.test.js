@@ -629,3 +629,59 @@ describe('setup needed, inside the connector viewer', () => {
     expect(notice.nextStep).toBe('Run a sync from the Run tab.');
   });
 });
+
+// MacBook Pro demo, 2026-12-17: Michael's own Gmail had syncing turned off
+// (health: personal, sync_disabled) while the firm's shared Gmail was healthy.
+// The table's "Personal" Gmail row said Connected next to a summary card naming
+// it, because the row did not carry the personal connection's id. A personal
+// row now also takes the viewer's own flagged connection of the same connector
+// (health only ever lists the viewer's own personal connections).
+describe('Data Connectors: a personal row and the viewer\'s own flagged connection', () => {
+  const MINE = 'a61c7f74-0000-4000-8000-000000000001';
+  const FIRM = 'a61a8d77-0000-4000-8000-000000000002';
+  const health = (connections) => Promise.resolve({ data: { summary: { needs_attention: 1 }, connections } });
+  const flaggedMine = { id: MINE, connector_id: 'gmail', name: 'Gmail', scope: 'personal', status: 'needs_attention', reasons: ['sync_disabled'] };
+
+  function loadPage(getHealth) {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.ConnectorRegistry = { isConnectorInstalled: () => true };
+    win.Lex.Toast = { error: () => {}, warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.addEventListener = () => {};
+    const doc = { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, { getHealth }, {}, win.Lex, win.console
+    );
+    return win.DataConnectorsTable;
+  }
+
+  test('a personal Gmail row without that id still shows Needs attention and the reason', async () => {
+    const page = loadPage(() => health([flaggedMine]));
+    await page.loadConnectorHealth();
+    const row = { id: 'gmail', connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'user' };
+    expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'needs_attention', needs_attention: 'yes' });
+    expect(page.mapConnectorRow(row, [row], []).attention_reason).toMatch(/Syncing is turned off/);
+  });
+
+  test('control: a firm row is not flagged by the viewer\'s personal connection', async () => {
+    const page = loadPage(() => health([flaggedMine]));
+    await page.loadConnectorHealth();
+    const firm = { id: FIRM, connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'org' };
+    expect(page.mapConnectorRow(firm, [firm], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
+  });
+
+  test('control: a flagged firm connection does not flag the personal row', async () => {
+    const page = loadPage(() => health([{ ...flaggedMine, id: FIRM, scope: 'organization' }]));
+    await page.loadConnectorHealth();
+    const row = { id: 'gmail', connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'user' };
+    expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
+  });
+});
