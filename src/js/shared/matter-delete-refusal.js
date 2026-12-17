@@ -121,7 +121,11 @@
     if (!archive) return true;
 
     try {
-      await options.api.request(String(refusal.archive.method || 'POST').toUpperCase(), refusal.archive.path, {});
+      // The server names the archive call; only a write method is used, so a refusal can never
+      // turn this into a delete.
+      var method = String(refusal.archive.method || 'POST').toUpperCase();
+      if (method !== 'POST' && method !== 'PATCH' && method !== 'PUT') method = 'POST';
+      await options.api.request(method, refusal.archive.path, {});
     } catch (archiveError) {
       if (Lex.Toast) Lex.Toast.error((archiveError && archiveError.message) || 'Failed to archive');
       return true;

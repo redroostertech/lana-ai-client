@@ -586,7 +586,7 @@
       "type": "library",
       "bom-ref": "lana:lana-editor",
       "name": "LANA document editor (lana-editor)",
-      "version": "974d0a2091092be4cdc9f9429b21cbc6280e1dae",
+      "version": "bee60a1c1be0f94891d02e27f5a696d12ce8feb6",
       "licenses": [
         {
           "license": {
