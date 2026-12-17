@@ -59,6 +59,8 @@ const LOCAL_KINDS = new Set(['embedding', 'chat', 'vision', 'docling']);
  * @param {string} [deps.home] - the person's home folder, where other apps keep model files
  * @param {Object} [deps.io] - { readHardware, loadModelCatalog, localModels, reuse, docling, platformKey, now } for tests
  */
+const PROGRESS_EVERY_MS = 250;
+
 function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, localAiEnabled = () => true, io = {} }) {
   const read = io.readHardware || readHardware;
   const loadCatalog = io.loadModelCatalog || loadModelCatalog;
@@ -77,9 +79,28 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   let found = [];
   let useFound = false;
 
+  // Byte counts arrive with every piece of the download (hundreds a second on a fast
+  // connection), and each update goes to every window and redraws Settings. They are sent at
+  // most every PROGRESS_EVERY_MS, latest count first; anything else (phase, file, error) goes
+  // out at once and carries the latest count with it.
+  const nowMs = io.nowMs || (() => Date.now());
+  const timers = { set: io.setTimeout || setTimeout, clear: io.clearTimeout || clearTimeout };
+  let lastSentAt = -Infinity;
+  let pendingSend = null;
+
+  function send() {
+    if (pendingSend) {timers.clear(pendingSend); pendingSend = null;}
+    lastSentAt = nowMs();
+    onStatus(status);
+  }
+
   function publish(changes) {
     status = { ...status, ...changes };
-    onStatus(status);
+    const progressOnly = Object.keys(changes).every((key) => key === 'receivedBytes');
+    if (!progressOnly) {send(); return;}
+    const wait = PROGRESS_EVERY_MS - (nowMs() - lastSentAt);
+    if (wait <= 0) {send(); return;}
+    if (!pendingSend) {pendingSend = timers.set(send, wait);}
   }
 
   /** Every entry the plan can name, by id. */
@@ -291,7 +312,7 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     ];
   }
 
-  return { plan: async () => view(await plan()), modelEntries, modelsDir, choose, switchChat, accept, findExisting, resume, start, pause, speechModels, status: () => status };
+  return { plan: async () => view(await plan()), modelEntries, modelsDir, choose, switchChat, accept, findExisting, resume, start, pause, speechModels, status: () => status, _publishForTests: publish };
 }
 
 module.exports = { createFirstLaunch };

@@ -41,6 +41,7 @@ const MODEL_KINDS = new Set(['chat', 'vision', 'embedding']);
 function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () => {}, modelFiles, now = () => new Date(), log = { info: () => {}, warn: () => {} }, onState = () => {} }) {
   let state = { enabled: persistence.read().enabled, phase: persistence.read().enabled ? 'on' : 'off', error: null, lastDelete: null };
   let busy = false;
+  let resumed = false; // a download this switch did not start is running (setupChanged)
   let waiting = null; // { run, resolvers }: the newest request made while a change runs
 
   function publish(changes) {
@@ -141,6 +142,34 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
         log.warn(`[local-ai] could not turn the local AI ${enabled ? 'on' : 'off'}: ${error.message}`);
         return publish({ phase: 'failed', error: { code: error.code || 'failed', message: error.message } });
       }));
+    },
+
+    /**
+     * First-launch setup's status, for a download this switch did not start: one resumed at
+     * launch after a restart. Without this the switch read "On" while the model was still
+     * downloading. A change in progress (turning on or off) sets its own phases.
+     */
+    setupChanged(status) {
+      // Called for every progress update: the common case returns before anything else.
+      if (!status || busy || (status.phase === 'downloading' && state.phase === 'setting_up')) {return state;}
+      if (!persistence.read().enabled) {return view();}
+      if (status.phase === 'downloading' && Number(status.totalBytes) > 0) {
+        if (state.phase === 'setting_up') {return view();}
+        resumed = true;
+        return publish({ phase: 'setting_up', error: null });
+      }
+      if (!resumed) {return view();}
+      if (status.phase === 'ready') {
+        resumed = false;
+        // Pip starts from setup's onReady; pipReady() then warms it and says on.
+        return publish({ phase: 'starting' });
+      }
+      if (status.phase === 'failed') {
+        resumed = false;
+        const error = status.error || {};
+        return publish({ phase: 'failed', error: { code: error.code || 'failed', message: error.message || 'The local AI could not be set up.' } });
+      }
+      return view();
     },
 
     /** Setup failed (a cut connection, a full disk): try it again. */

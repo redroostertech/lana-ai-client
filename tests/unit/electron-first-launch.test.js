@@ -333,3 +333,50 @@ describe('"Use this computer for AI" off (electron-local-ai-switch.js)', () => {
     expect(list.every((item) => typeof item.entry.filename === 'string')).toBe(true);
   });
 });
+
+describe('progress is sent at most a few times a second (the download must not flood the app)', () => {
+  const { createFirstLaunch: create } = require('../../electron-first-launch');
+
+  function harness() {
+    const sent = [];
+    let clock = 0;
+    const timers = [];
+    const firstLaunch = create({
+      userDataDir: '/user',
+      state: { read: () => ({}), write: () => {} },
+      onStatus: (s) => sent.push({ ...s }),
+      io: {
+        nowMs: () => clock,
+        setTimeout: (fn, ms) => { const t = { fn, at: clock + ms }; timers.push(t); return t; },
+        clearTimeout: (t) => { const i = timers.indexOf(t); if (i !== -1) timers.splice(i, 1); }
+      }
+    });
+    const advance = (ms) => {
+      clock += ms;
+      timers.filter((t) => t.at <= clock).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); });
+    };
+    return { firstLaunch, sent, advance };
+  }
+
+  test('a burst of byte counts becomes one update; the latest count is the one sent', () => {
+    const { firstLaunch, sent, advance } = harness();
+    const publish = firstLaunch._publishForTests;
+    publish({ phase: 'downloading', totalBytes: 1000, receivedBytes: 0 });
+    for (let i = 1; i <= 100; i++) {publish({ receivedBytes: i * 10 });}
+    expect(sent).toHaveLength(1);
+    advance(250);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].receivedBytes).toBe(1000);
+  });
+
+  test('a phase change goes out at once, with the latest count, and drops the pending one', () => {
+    const { firstLaunch, sent, advance } = harness();
+    const publish = firstLaunch._publishForTests;
+    publish({ phase: 'downloading', totalBytes: 1000, receivedBytes: 0 });
+    publish({ receivedBytes: 500 });
+    publish({ phase: 'ready', receivedBytes: 1000 });
+    expect(sent.map((s) => s.phase)).toEqual(['downloading', 'ready']);
+    advance(1000);
+    expect(sent).toHaveLength(2);
+  });
+});

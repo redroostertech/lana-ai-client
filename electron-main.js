@@ -245,6 +245,24 @@ function pushLocalServers() {
     .catch((error) => logError('[electron-main] Local AI engine did not restart for its local servers', error));
 }
 
+// A system notification when the local AI's download finishes or stops
+// (electron-model-download-notice.js); clicking it opens Settings > Capabilities.
+const modelDownloadNotice = require('./electron-model-download-notice').createDownloadNotice({
+  notify: ({ title, body }) => {
+    logInfo(`[local-ai] download notice: ${title}`);
+    if (!Notification.isSupported()) {return;}
+    const notification = new Notification({ title, body, silent: false });
+    notification.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) {return;}
+      if (mainWindow.isMinimized()) {mainWindow.restore();}
+      mainWindow.show();
+      mainWindow.focus();
+      void mainWindow.loadURL(appPageUrl('settings-v2.html#capabilities')).catch(() => {});
+    });
+    notification.show();
+  }
+});
+
 // First-launch local AI setup (first-launch plan, phases B and C): sizes this computer and
 // downloads its model files after the person presses Continue on the setup screen (phase D).
 // Every launch after that runs setup again (files in place are skipped) and starts Pip.
@@ -273,6 +291,9 @@ const firstLaunch = createFirstLaunch({
   onStatus: (status) => {
     if (status.phase === 'failed') {logWarn(`[first-launch] setup stopped: ${status.error && status.error.code}`);}
     broadcastFirstLaunchStatus(BrowserWindow.getAllWindows(), status);
+    // A download resumed at launch: the switch says setting up, not on.
+    if (localAi) {localAi.setupChanged(status);}
+    modelDownloadNotice.observe(status);
   },
   // "Use this computer for AI" off: no chat, image or search model is downloaded or started.
   localAiEnabled: () => localAiPersistence.read().enabled,
