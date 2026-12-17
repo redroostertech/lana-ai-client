@@ -70,7 +70,7 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
       log.info('[local-ai] the local AI is off; chat and search use the organization\'s server');
       if (cutOff) {void firstLaunch.start();}
     }
-    let lastDelete = state.lastDelete;
+    let lastDelete = null;
     if (deleteModels) {
       publish({ phase: 'deleting' });
       lastDelete = await modelFiles.remove();

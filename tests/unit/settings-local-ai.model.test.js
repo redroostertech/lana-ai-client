@@ -69,3 +69,12 @@ test('sizes read in GB with one decimal, and MB below 1 GB', () => {
   expect(M.formatBytes(300 * 1024 * 1024)).toBe('300 MB');
   expect(M.formatBytes(0)).toBe('0 MB');
 });
+
+test('Settings loads every Lex control the switch uses (a missing one renders as nothing)', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '../../src/settings-v2.html'), 'utf8');
+  const block = html.slice(html.indexOf('id="sv2-local-ai"'), html.indexOf('id="sv2-local-ai-retry-row"'));
+  const tags = [...new Set([...block.matchAll(/<(lex-[a-z-]+)/g)].map((m) => m[1]))];
+  for (const tag of tags) {
+    expect({ tag, loaded: new RegExp(`<script src="js/lex/components/[a-z]+/${tag}\\.js"></script>`).test(html) }).toEqual({ tag, loaded: true });
+  }
+});

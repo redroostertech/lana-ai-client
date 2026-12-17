@@ -126,6 +126,15 @@ describe('turning local AI on', () => {
     expect((await h.sw.pipReady({ chat: 'http://127.0.0.1:8081' })).phase).toBe('on');
   });
 
+  test('turning off without deleting does not repeat an earlier delete', async () => {
+    const h = harness();
+    await h.sw.setEnabled(false, { deleteModels: true });
+    expect(h.sw.state().lastDelete).not.toBeNull();
+    await h.sw.setEnabled(true);
+    await h.sw.setEnabled(false);
+    expect(h.sw.state().lastDelete).toBeNull();
+  });
+
   test('every turn on warms again, even after an earlier warm-up', async () => {
     const h = harness({ enabled: false });
     await h.sw.setEnabled(true);
