@@ -2,7 +2,7 @@
  * Settings V2: "AI" card (was "Local AI service") (local-ai-engine plan, phase 6).
  *
  * Shows the main process's engine status (running, port, organization server
- * reachable, data API versions), the "Use local AI engine" setting and a
+ * reachable, data API versions), the "Work offline on this computer" setting and a
  * restart button. All state comes from window.electronAPI.engine; the view
  * model is LanaEngineStatus.settingsView (src/js/engine-status.js).
  *

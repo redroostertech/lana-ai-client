@@ -107,9 +107,13 @@ test('Docling waits for first-launch setup unless it is set up another way', () 
 
 test('electron-main.js starts Docling at launch only when it may, and again when setup finishes', () => {
   const main = require('fs').readFileSync(require('path').join(__dirname, '..', '..', 'electron-main.js'), 'utf8');
-  expect(main).toMatch(/if \(shouldStartDocling\(resolveDocling\(\), \{ setupDone: Boolean\(firstLaunchPersistence\.read\(\)\.completedAt\) \}\)\) \{\s*void docling\.start\(\)/);
+  // mayStart: "Work offline on this computer" off keeps Docling stopped (electron-local-services.js).
+  expect(main).toMatch(/if \(mayStart\('docling'\) && shouldStartDocling\(resolveDocling\(\), \{ setupDone: Boolean\(firstLaunchPersistence\.read\(\)\.completedAt\) \}\)\) \{\s*void docling\.start\(\)/);
   const onReady = main.slice(main.indexOf('  onReady: (result) => {'), main.indexOf('\n  }', main.indexOf('  onReady: (result) => {')));
   expect(onReady).toMatch(/docling\.start\(\)/);
+  expect(onReady).toMatch(/if \(mayStart\('docling'\)\) \{void docling\.start\(\)/);
+  expect(main).toMatch(/if \(mayStart\('redactor'\)\) \{void redactor\.start\(\)/);
+  expect(main).toMatch(/localEngine\.onEnabledChanged\(\(\) => \{ void localServices\.apply\(\); \}\)/);
 });
 
 test('Docling start() twice at once starts one server (whenReady and setup finishing together)', async () => {

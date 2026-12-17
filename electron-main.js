@@ -131,6 +131,10 @@ const { createRedactor, resolveRedactorCommand, redactorEndpoints, REDACTOR_MEMO
 const redactorCommand = process.env.REDACTOR_URL ? null : resolveRedactorCommand({ env: process.env, resourcesPath: process.resourcesPath, isPackaged: app.isPackaged, home: app.getPath('home'), fileExists: (file) => fs.existsSync(file) });
 // "Use this computer for AI" (electron-local-ai-switch.js), made below once setup and Pip exist.
 let localAi = null;
+// "Work offline on this computer" (electron-local-services.js): whether Pip, the redactor and
+// Docling may run. Made below once they exist; asked before each of them starts.
+let localServices = null;
+const mayStart = (name) => !localServices || localServices.allowed()[name];
 const pipBinary = resolvePipBinary({ env: process.env, resourcesPath: process.resourcesPath, isPackaged: app.isPackaged, fileExists: (file) => fs.existsSync(file) });
 const pip = createPip({
   binary: pipBinary,
@@ -261,6 +265,7 @@ const firstLaunch = createFirstLaunch({
     return Boolean(found && found.source !== 'runtime');
   },
   onDoclingReady: () => {
+    if (!mayStart('docling')) {return;}
     logInfo('[first-launch] Docling is in place; starting it');
     void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
   },
@@ -272,7 +277,9 @@ const firstLaunch = createFirstLaunch({
   // "Use this computer for AI" off: no chat, image or search model is downloaded or started.
   localAiEnabled: () => localAiPersistence.read().enabled,
   onReady: (result) => {
-    if (localAiPersistence.read().enabled) {
+    if (localAiPersistence.read().enabled && !mayStart('pip')) {
+      logInfo('[first-launch] setup is done; offline work is off on this computer (Settings), so Pip stays stopped');
+    } else if (localAiPersistence.read().enabled) {
       logInfo('[first-launch] every local model file is in place; starting Pip');
       pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
         .catch((error) => logError('[electron-main] Pip did not start', error));
@@ -280,7 +287,7 @@ const firstLaunch = createFirstLaunch({
       logInfo('[first-launch] setup is done; the local AI is off on this computer (Settings), so Pip stays stopped');
     }
     // Setup is done: a Docling found on this computer may start now (electron-docling.js).
-    void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
+    if (mayStart('docling')) {void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));}
   }
 });
 registerFirstLaunchIpc({
@@ -316,6 +323,24 @@ registerFirstLaunchIpc({
     onState: (state) => broadcastLocalAiState(BrowserWindow.getAllWindows(), state)
   });
   registerLocalAiIpc({ ipcMain: ipc, localAi, modelFiles, log: (error) => logError('[local-ai] the Settings call failed', error) });
+}
+
+// "Work offline on this computer" (Settings, the local engine switch): off stops Pip, the
+// redactor and Docling so they stop using memory; on starts them again (electron-local-services.js).
+{
+  const { createLocalServices } = require('./electron-local-services');
+  localServices = createLocalServices({
+    engineOn: () => localEngine.isEnabled(),
+    localAiOn: () => localAiPersistence.read().enabled,
+    doclingAllowed: () => shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) }),
+    pip,
+    redactor,
+    docling,
+    // Setup skips files in place; its onReady starts Pip.
+    startPip: () => firstLaunch.start(),
+    log: { info: logInfo, warn: logWarn }
+  });
+  localEngine.onEnabledChanged(() => { void localServices.apply(); });
 }
 
 // Settings > General > Appearance: the one Light / Dark / System setting. Applied before
@@ -2368,9 +2393,9 @@ app.whenReady().then(async () => {
   }
 
   // Model downloads cut off last time pick up again in the background.
-  void redactor.start().catch((error) => logError('[electron-main] The redactor did not start', error));
+  if (mayStart('redactor')) {void redactor.start().catch((error) => logError('[electron-main] The redactor did not start', error));}
   // Docling waits for first-launch setup unless it is set up another way (electron-docling.js).
-  if (shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) })) {
+  if (mayStart('docling') && shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) })) {
     void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
   }
   void editorService.start().catch((error) => logError('[electron-main] The LANA document editor did not start', error));
