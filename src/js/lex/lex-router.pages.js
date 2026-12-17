@@ -124,6 +124,7 @@
         'js/components/matter-payments-section.js',
         'js/services/calendar-api.service.js',
         'js/matter-events.js',
+        'js/shared/matter-delete-refusal.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
@@ -328,6 +329,7 @@
         'js/shared/document-library-mapper.js',
         'js/shared/brainchild-promote-builder.js',
         'js/library/brainchild-scope.js',
+        'js/shared/matter-delete-refusal.js',
         // Page controller
         'js/drive.js'
       ],

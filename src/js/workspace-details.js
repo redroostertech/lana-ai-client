@@ -1832,6 +1832,13 @@
           Lex.Toast.success('Matter deleted');
           Lex.Nav.go('workspaces.html');
         } catch (error) {
+          if (window.MatterDeleteRefusal && MatterDeleteRefusal.isRefusal(error)) {
+            MatterDeleteRefusal.show(error, { api, onArchived: async function () {
+              Lex.Toast.success('Matter archived');
+              await refreshCurrentMatter();
+            } });
+            return;
+          }
           Lex.Toast.error(error.message || 'Failed to delete matter');
         }
       }

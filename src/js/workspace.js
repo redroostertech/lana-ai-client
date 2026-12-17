@@ -1633,6 +1633,13 @@
           Lex.Toast.success('Matter deleted');
           loadMatters();
         } catch (error) {
+          if (window.MatterDeleteRefusal && MatterDeleteRefusal.isRefusal(error)) {
+            MatterDeleteRefusal.show(error, { api, onArchived: function () {
+              Lex.Toast.success('Workspace archived');
+              loadMatters();
+            } });
+            return;
+          }
           if (window.analytics) {
             window.analytics.trackError(error, { action: 'matter.delete', matter_id: matterId });
           }
@@ -1797,6 +1804,12 @@
               Lex.Toast.warning(`Deleted ${result.soft_deleted + result.hard_deleted} matters, ${result.errors.length} failed`);
             } else {
               Lex.Toast.success(`Successfully deleted ${result.soft_deleted + result.hard_deleted} matter(s)`);
+            }
+            if (window.MatterDeleteRefusal) {
+              MatterDeleteRefusal.showKept(result, function (id) {
+                var kept = currentMatters.find(function (m) { return m.matter_id === id; });
+                return kept ? (kept.name || kept.matter_name) : null;
+              });
             }
 
             // Clear selection and reload

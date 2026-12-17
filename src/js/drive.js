@@ -2318,6 +2318,14 @@
         loadMatters()
       ]);
     } catch (error) {
+      if (window.MatterDeleteRefusal && MatterDeleteRefusal.isRefusal(error)) {
+        closeDeleteMatterConfirmModal();
+        MatterDeleteRefusal.show(error, { api, onArchived: function () {
+          Lex.Toast.success('Folder "' + matterName + '" archived');
+          return Promise.all([loadPinnedMatters(), loadRecentMatters(), loadMatters()]);
+        } });
+        return;
+      }
       console.error('[Drive] Failed to delete matter:', error);
       Lex.Toast.error(error.message || 'Failed to delete folder');
       if (btn) {
