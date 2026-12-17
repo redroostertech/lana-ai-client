@@ -33,7 +33,7 @@ describe('connector viewer: setup not finished', () => {
     const body = between('function renderRunTab()', "LanaDomActions.on('click', 'runManualSync'");
     expect(body).toMatch(/const ready = signedIn && !setupPending;/);
     expect(body).toMatch(/label: 'Setup is not finished', message: setupPending\.reason/);
-    expect(body).toMatch(/setupPending \? `<button type="button"\$\{LanaDomActions\.on\('click', 'switchTab', \['configuration'\]\)\}[^`]*>Open Configuration<\/button>`/);
+    expect(body).toMatch(/setupPending \? `<button type="button"\$\{LanaDomActions\.on\('click', 'openChooseWhatToSync', \[\]\)\}[^`]*>Open Configuration<\/button>`/);
   });
 
   test('the Sync button itself carries the disabled state', () => {

@@ -97,28 +97,8 @@
                 <form id="configForm" class="space-y-5 rounded-2xl border cv-border p-5"></form>
 
                 <div class="space-y-5">
-                  <div class="rounded-2xl border cv-border p-5">
-                    <div class="connector-label">Sync Settings</div>
-                    <div class="mt-4 space-y-4">
-                      <div>
-                        <label for="syncFrequency" class="mb-2 block text-sm font-medium cv-text-2">Sync Frequency</label>
-                        <lex-select id="syncFrequency" options='[{"value":"manual","label":"Manual"},{"value":"hourly","label":"Hourly"},{"value":"daily","label":"Daily"},{"value":"weekly","label":"Weekly"}]' value="manual"></lex-select>
-                      </div>
-                      <div id="scheduledTimeGroup" class="hidden">
-                        <label for="scheduledSyncTime" class="mb-2 block text-sm font-medium cv-text-2">Scheduled Time</label>
-                        <input id="scheduledSyncTime" type="time" step="1" class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring">
-                      </div>
-                      <div class="flex flex-wrap items-center gap-3 pt-2">
-                        <button type="button" id="saveSyncSettingsBtn" onclick="saveSyncSettings()" class="rounded-xl cv-accent px-4 py-2 text-sm font-semibold cv-text-on-accent cv-hover-accent disabled:cursor-not-allowed disabled:opacity-60">
-                          Update Sync Settings
-                        </button>
-                        <span id="saveSyncSettingsHint" class="text-xs cv-text-3"></span>
-                      </div>
-                    </div>
-                  </div>
-
                   <div class="rounded-2xl border cv-border cv-sunken p-5">
-                    <div class="connector-label">Current Status</div>
+                    <div class="connector-label">Saved settings</div>
                     <div id="configStatusSummary" class="mt-4 space-y-3 text-sm cv-text-2"></div>
                   </div>
                 </div>
@@ -312,6 +292,7 @@
   <script src="js/connector-collection-mappings.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
   <script src="../js/shared/connector-pick-fields.js"></script>
+  <script src="../js/shared/connector-config-sections.js"></script>
 
   <script src="../js/shared/dom-actions.js"></script>
   <script>
@@ -1733,6 +1714,11 @@
       if (selector && selector.value) {
         draft.auth_type = selector.value;
       }
+      // When to sync has ids, not names: kept across a re-render, never sent with /config.
+      const syncFrequency = document.getElementById('syncFrequency');
+      if (syncFrequency && syncFrequency.value) draft.sync_frequency = syncFrequency.value;
+      const scheduledSyncTime = document.getElementById('scheduledSyncTime');
+      if (scheduledSyncTime && scheduledSyncTime.value) draft.scheduled_sync_time = scheduledSyncTime.value;
 
       return draft;
     }
@@ -2451,6 +2437,76 @@
       `;
     }
 
+    const SYNC_FREQUENCIES = [
+      { value: 'manual', label: 'Manual' }, { value: 'hourly', label: 'Hourly' },
+      { value: 'daily', label: 'Daily' }, { value: 'weekly', label: 'Weekly' }
+    ];
+
+    /** One Configuration section (js/shared/connector-config-sections.js); own_app may be collapsed. */
+    function renderConfigSection(section, { mode, values, extras = '' }) {
+      const readonly = mode === 'readonly';
+      const body = `
+        ${section.description ? `<div class="text-sm cv-text-3">${escapeHtml(section.description)}</div>` : ''}
+        ${extras}
+        ${section.fields.map((field) => (readonly ? renderReadonlyField(field, values[field.name]) : renderField(field, values[field.name]))).join('')}
+      `;
+      const id = section.key === 'choose' ? window.LanaConnectorConfigSections.CHOOSE_SECTION_ID : `config-section-${section.key}`;
+      if (section.collapsed) {
+        return `
+          <details id="${id}" class="rounded-xl border cv-border p-4">
+            <summary class="cursor-pointer text-sm font-semibold cv-text">${escapeHtml(section.title)}</summary>
+            <div class="mt-4 space-y-5">${body}</div>
+          </details>
+        `;
+      }
+      return `
+        <section id="${id}" class="space-y-5">
+          <div class="connector-label">${escapeHtml(section.title)}</div>
+          ${body}
+        </section>
+      `;
+    }
+
+    /** When to sync, in the same form as the settings, so one Save keeps both. */
+    function renderSyncScheduleFields() {
+      const saved = state.configResponse && state.configResponse.config ? state.configResponse.config : {};
+      const draft = state.formDraft || {};
+      const value = draft.sync_frequency || saved.sync_frequency || 'manual';
+      const frequency = SYNC_FREQUENCIES.some((option) => option.value === value) ? value : 'manual';
+      const time = draft.scheduled_sync_time || saved.scheduled_sync_time || '';
+      return `
+        <section id="config-section-schedule" class="space-y-4">
+          <div class="connector-label">When to sync</div>
+          <div>
+            <label for="syncFrequency" class="mb-2 block text-sm font-medium cv-text-2">Sync Frequency</label>
+            <lex-select id="syncFrequency" options="${lexSelectOptionsAttr(SYNC_FREQUENCIES)}" value="${escapeHtml(frequency)}"></lex-select>
+          </div>
+          <div id="scheduledTimeGroup" class="${frequency === 'daily' || frequency === 'weekly' ? '' : 'hidden'}">
+            <label for="scheduledSyncTime" class="mb-2 block text-sm font-medium cv-text-2">Scheduled Time</label>
+            <input id="scheduledSyncTime" type="time" step="1" value="${escapeHtml(time)}" class="w-full rounded-xl border cv-border-strong px-3 py-2 text-sm cv-focus-border-focus focus:outline-none focus:ring-2 cv-focus-ring">
+          </div>
+        </section>
+      `;
+    }
+
+    function renderSyncScheduleReadonly(config) {
+      const frequency = (config && config.sync_frequency) || 'manual';
+      const time = config && config.scheduled_sync_time;
+      return `
+        <section id="config-section-schedule" class="space-y-2">
+          <div class="connector-label">When to sync</div>
+          <div class="text-sm cv-text">${escapeHtml(titleCase(frequency))}${(frequency === 'daily' || frequency === 'weekly') && time ? ` at ${escapeHtml(String(time).slice(0, 5))}` : ''}</div>
+        </section>
+      `;
+    }
+
+    /** Configuration, scrolled to "Choose what to sync" (a missing pick is there). */
+    function openChooseWhatToSync() {
+      switchTab('configuration');
+      const target = document.getElementById(window.LanaConnectorConfigSections.CHOOSE_SECTION_ID);
+      if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+
     function renderConfiguration() {
       const connectionPanel = document.getElementById('apiConnectionPanel');
       const configForm = document.getElementById('configForm');
@@ -2477,6 +2533,18 @@
       const setupState = getConnectorSetupState();
       const lanaAvailable = isLanaManagedAvailable();
       const usingLanaManaged = isUsingLanaManagedCredentials();
+      const signedIn = configured && (!isOauthConnector || oauthAuthorized);
+      // One order for every package (js/shared/connector-config-sections.js): picks first.
+      const configSections = window.LanaConnectorConfigSections.configSections({
+        authFields, settingsFields, usingLanaManaged, signedIn
+      });
+      // Signed in with a required pick still empty: open the form on it, no Edit click needed.
+      const pickMissing = signedIn && configSections.some((section) => section.key === 'choose' && section.fields.some((field) => {
+        if (!field.required) return false;
+        const picked = PickFields.pickValue(field, savedConfig[field.name]);
+        return Array.isArray(picked) ? picked.length === 0 : !picked;
+      }));
+      const showForm = state.editingConfig || pickMissing;
       const maskedFields = fields
         .filter((field) => currentConfig[field.name] && field.type === 'password')
         .map((field) => ({
@@ -2549,30 +2617,20 @@
             This connector does not expose configurable fields in the catalog yet.
           </div>
         `;
-      } else if (isConnectorConfigured() && !state.editingConfig) {
+      } else if (isConnectorConfigured() && !showForm) {
         // Read-only view — credentials are saved. Edit to modify, Delete to clear.
         configForm.innerHTML = `
-          ${authFields.length ? `
-            <div>
-              <div class="connector-label">Authentication</div>
-              <div class="mt-2 text-sm cv-text-3">Saved credentials for this connector. Use Edit to change values or Delete to clear and re-authorize.</div>
-            </div>
-            ${authModes.length > 1 ? `
+          ${configSections.map((section) => renderConfigSection(section, {
+            mode: 'readonly',
+            values: currentConfig,
+            extras: section.key === 'own_app' && authModes.length > 1 ? `
               <div class="rounded-xl border cv-border cv-sunken p-3">
                 <div class="text-xs font-semibold uppercase tracking-wide cv-text-3">Authentication Method</div>
                 <div class="mt-1 text-sm cv-text">${escapeHtml(getAuthModeDisplayLabel(selectedAuthMode || { type: selectedAuthType }))}</div>
               </div>
-            ` : ''}
-            ${authFields.map((field) => renderReadonlyField(field, currentConfig[field.name])).join('')}
-          ` : ''}
-
-          ${settingsFields.length ? `
-            <div>
-              <div class="connector-label">Connector Settings</div>
-              <div class="mt-2 text-sm cv-text-3">Saved settings. Use Edit to change.</div>
-            </div>
-            ${settingsFields.filter((field) => !PickFields.hiddenWithLanaSignIn(field, isUsingLanaManagedCredentials())).map((field) => renderReadonlyField(field, currentConfig[field.name])).join('')}
-          ` : ''}
+            ` : ''
+          })).join('')}
+          ${renderSyncScheduleReadonly(currentConfig)}
 
           <div class="flex flex-wrap gap-3 pt-2">
             <button type="button"${LanaDomActions.on('click', 'enterEditConfigMode', [])} class="rounded-xl cv-accent px-4 py-2 text-sm font-semibold cv-text-on-accent cv-hover-accent">
@@ -2617,11 +2675,10 @@
               </div>
             </div>
           ` : ''}
-          ${authFields.length && !usingLanaManaged ? `
-            <div>
-              <div class="connector-label">Authentication</div>
-              <div class="mt-2 text-sm cv-text-3">Provide the credentials required by this connector.</div>
-            </div>
+          ${configSections.map((section) => renderConfigSection(section, {
+            mode: 'edit',
+            values: currentConfig,
+            extras: section.key === 'own_app' ? `
             ${lanaAvailable && state.useOwnOAuthApp ? `
               <div class="rounded-xl border cv-border cv-sunken p-3 text-sm cv-text-2">
                 Prefer zero setup? LANA-managed credentials are available for this connector.
@@ -2640,23 +2697,16 @@
                 <p class="mt-2 text-xs cv-text-3">Save before you test or connect.</p>
               </div>
             ` : ''}
-            ${authFields.map((field) => renderField(field, currentConfig[field.name])).join('')}
-          ` : ''}
-
-          ${settingsFields.length || dynamicFields.length ? `
-            <div>
-              <div class="connector-label">Connector Settings</div>
-              <div class="mt-2 text-sm cv-text-3">The settings this connector needs.</div>
-            </div>
-            ${settingsFields.filter((field) => !PickFields.hiddenWithLanaSignIn(field, usingLanaManaged)).map((field) => renderField(field, currentConfig[field.name])).join('')}
-          ` : ''}
+            ` : ''
+          })).join('')}
 
           ${dynamicFields.map((field) => `<div id="dynamic-field-${escapeHtml(field.name)}"></div>`).join('')}
+          ${renderSyncScheduleFields()}
           <div class="flex flex-wrap gap-3 pt-2">
             <button type="button"${LanaDomActions.on('click', 'saveConfigurationAndExitEdit', [])} class="rounded-xl cv-accent px-4 py-2 text-sm font-semibold cv-text-on-accent cv-hover-accent">
-              Save Configuration
+              Save
             </button>
-            ${isConnectorConfigured() ? `
+            ${isConnectorConfigured() && !pickMissing ? `
               <button type="button"${LanaDomActions.on('click', 'cancelEditConfigMode', [])} class="rounded-xl border cv-border-strong px-4 py-2 text-sm font-semibold cv-text-2 cv-hover-sunken">
                 Cancel
               </button>
@@ -2680,28 +2730,23 @@
       });
 
       const syncFrequency = document.getElementById('syncFrequency');
-      const scheduledSyncTime = document.getElementById('scheduledSyncTime');
-      const syncValue = currentConfig.sync_frequency || 'manual';
-      syncFrequency.value = ['manual', 'hourly', 'daily', 'weekly'].includes(syncValue) ? syncValue : 'manual';
-      scheduledSyncTime.value = currentConfig.scheduled_sync_time || '';
-      if (!syncFrequency.dataset.lexChangeBound) {
+      if (syncFrequency && !syncFrequency.dataset.lexChangeBound) {
         syncFrequency.dataset.lexChangeBound = '1';
         syncFrequency.addEventListener('lex-change', updateSyncSettingsVisibility);
       }
       updateSyncSettingsVisibility();
 
       const configStatusSummary = document.getElementById('configStatusSummary');
-      const configuredFields = Object.keys(currentConfig).filter((key) => !key.endsWith('_configured') && !['sync_frequency', 'scheduled_sync_time', 'sync_interval_minutes'].includes(key));
       const configSummaryFields = Array.isArray(getUiBehavior().configuration?.summary_items)
         ? getUiBehavior().configuration.summary_items
         : [];
       const summaryItems = [
-        `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">Configured fields</span><span class="font-medium cv-text">${configuredFields.length}</span></div>`,
+        ...(state.formDraft ? [`<div class="rounded-lg cv-warning-bg p-2 text-xs cv-warning-text">Unsaved changes. These are the saved settings until you Save.</div>`] : []),
         `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">Scope</span><span class="font-medium cv-text">${escapeHtml(connectorScopeLabel())}</span></div>`,
         ...configSummaryFields.map((field) => `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">${escapeHtml(field.label || 'Value')}</span><span class="font-medium cv-text">${escapeHtml(getBehaviorFieldValue(field))}</span></div>`),
         `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">Auth status</span><span class="font-medium cv-text">${escapeHtml(humanizeStatus(state.configResponse ? state.configResponse.auth_status : 'unknown'))}</span></div>`,
         `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">Sync status</span><span class="font-medium cv-text">${escapeHtml(humanizeStatus(state.configResponse ? state.configResponse.sync_status : 'unknown'))}</span></div>`,
-        `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">Sync frequency</span><span class="font-medium cv-text">${escapeHtml(titleCase(currentConfig.sync_frequency || 'manual'))}</span></div>`
+        `<div class="flex items-start justify-between gap-6"><span class="cv-text-3">Sync frequency</span><span class="font-medium cv-text">${escapeHtml(titleCase(savedConfig.sync_frequency || 'manual'))}</span></div>`
       ];
       configStatusSummary.innerHTML = summaryItems.join('');
 
@@ -2887,7 +2932,7 @@
                   <div class="rounded-2xl border cv-border-warning cv-warning-bg p-4 text-sm cv-warning-text">
                     <div class="font-semibold">${escapeHtml(setupState.label)}</div>
                     <p class="mt-2">${escapeHtml(setupState.message)}</p>
-                    ${setupPending ? `<button type="button"${LanaDomActions.on('click', 'switchTab', ['configuration'])} class="mt-3 rounded-lg cv-accent px-4 py-2 text-sm font-medium cv-text-on-accent cv-hover-accent">Open Configuration</button>` : ''}
+                    ${setupPending ? `<button type="button"${LanaDomActions.on('click', 'openChooseWhatToSync', [])} class="mt-3 rounded-lg cv-accent px-4 py-2 text-sm font-medium cv-text-on-accent cv-hover-accent">Open Configuration</button>` : ''}
                   </div>
                 `}
                 <div class="grid gap-6 md:grid-cols-3">
@@ -6405,16 +6450,20 @@
           showPageAlert('Saving configuration...', 'info');
         }
         const configPayload = serializeConfigForm();
-        const syncFrequency = document.getElementById('syncFrequency').value;
-        const scheduledSyncTime = document.getElementById('scheduledSyncTime').value;
+        const syncFrequencyInput = document.getElementById('syncFrequency');
+        const scheduledSyncTimeInput = document.getElementById('scheduledSyncTime');
 
         await api.patch(connectorApi('/config'), configPayload);
-        await api.patch(connectorApi('/sync-settings'), {
-          sync_frequency: syncFrequency,
-          ...(syncFrequency === 'daily' || syncFrequency === 'weekly'
-            ? { scheduled_sync_time: scheduledSyncTime || '08:00:00' }
-            : {})
-        });
+        // When to sync is part of the same form (one Save); absent outside edit mode.
+        if (syncFrequencyInput) {
+          const syncFrequency = syncFrequencyInput.value;
+          await api.patch(connectorApi('/sync-settings'), {
+            sync_frequency: syncFrequency,
+            ...(syncFrequency === 'daily' || syncFrequency === 'weekly'
+              ? { scheduled_sync_time: (scheduledSyncTimeInput && scheduledSyncTimeInput.value) || '08:00:00' }
+              : {})
+          });
+        }
 
         state.pendingAuthorizationUrl = null;
         state.pendingAuthorizationUrlError = null;
@@ -7603,7 +7652,9 @@
           node.dataset.openTabWired = '1';
           node.addEventListener('click', (event) => {
             const button = event.target.closest('[data-health-open-tab]');
-            if (button) switchTab(button.getAttribute('data-health-open-tab'));
+            if (!button) return;
+            if (state.setupPending) openChooseWhatToSync();
+            else switchTab(button.getAttribute('data-health-open-tab'));
           });
         }
         // A pick still missing after sign-in (setup_needed): Run's Sync waits for it.
@@ -7829,6 +7880,7 @@
       'setDateRange',
       'submitRecordCorrection',
       'switchTab',
+      'openChooseWhatToSync',
       'switchToLanaManagedCredentials',
       'testConnection',
       'updateAssignDialogField',
