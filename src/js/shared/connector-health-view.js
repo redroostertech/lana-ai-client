@@ -269,56 +269,6 @@
     return { label: 'Sign-in needed', authLabel: 'Sign-in needed', badge: 'badge-yellow', message: message, overviewTitle: 'Sign-in needed', overviewText: 'Open Configuration and click Authorize.', connected: false };
   }
 
-  // ── A field picked from a server list (dynamic_source) ──────────────
-
-  /**
-   * How the connector viewer's Configuration shows a field whose choices come
-   * from the provider after sign-in (catalog dynamic_source, e.g. SharePoint
-   * site and library): no typing, a note before authorizing, then a list that
-   * loads by itself.
-   * @param {Object} input
-   * @param {{ name: string, label?: string }} input.field
-   * @param {boolean} input.authorized
-   * @param {Array|null} [input.options] - null until loaded
-   * @param {boolean} [input.loading]
-   * @param {string} [input.error]
-   * @param {string} [input.waitingFor] - label of an earlier pick this list needs
-   * @returns {{ mode: string, note: string, placeholder: string, shouldLoad: boolean, retry: boolean }}
-   */
-  function pickFieldView(input) {
-    var i = input || {};
-    var label = String((i.field && (i.field.label || i.field.name)) || 'option');
-    var out = { mode: 'pick', note: '', placeholder: 'Choose a ' + label, shouldLoad: false, retry: false };
-    if (!i.authorized) {
-      out.mode = 'after_authorize';
-      out.note = 'You choose this from a list after you authorize.';
-      return out;
-    }
-    if (i.waitingFor) {
-      out.mode = 'waiting';
-      out.note = 'Choose a ' + i.waitingFor + ' first.';
-      return out;
-    }
-    if (i.error) {
-      out.mode = 'error';
-      out.note = String(i.error);
-      out.retry = true;
-      return out;
-    }
-    if (i.loading || i.options == null) {
-      out.mode = 'loading';
-      out.note = 'Loading the list.';
-      out.shouldLoad = !i.loading;
-      return out;
-    }
-    if (!i.options.length) {
-      out.mode = 'empty';
-      out.note = 'This account has no ' + label + ' to choose.';
-      out.retry = true;
-    }
-    return out;
-  }
-
   // ── Google write permission (write_access.needs_reauth) ────────────
 
   var CAPABILITY_COPY = {
@@ -536,7 +486,6 @@
     actionText: actionText,
     viewerNotice: viewerNotice,
     connectionState: connectionState,
-    pickFieldView: pickFieldView,
     viewerNoticeMarkup: viewerNoticeMarkup,
     capabilityText: capabilityText,
     reauthNotices: reauthNotices,

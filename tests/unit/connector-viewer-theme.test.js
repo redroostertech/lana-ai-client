@@ -63,6 +63,10 @@ describe('connector viewer uses Lex components (phase 2)', () => {
 
 test('Configuration renders provider-list fields (dynamic_source) as picks, never a text box', () => {
   expect(html).toMatch(/if \(isPickField\(field\)\) return renderPickField\(field, value\);/);
-  expect(html).toMatch(/pickFieldView\(\{/);
+  expect(html).toMatch(/PickFields\.pickFieldView\(\{/);
+  expect(html).toContain('<script src="../js/shared/connector-pick-fields.js"></script>');
+  // No connector is named in the pick code: the package decides.
+  const pickCode = html.slice(html.indexOf('const PickFields = window.LanaConnectorPickFields;'), html.indexOf('    function renderField(field, value) {'));
+  expect(pickCode).not.toMatch(/sharepoint|site_id|drive_id|google|spreadsheet/i);
   expect(html).not.toMatch(/shared viewer renders the selected auth path/);
 });

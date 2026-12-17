@@ -310,6 +310,7 @@
   <script src="js/connector-viewer-tables.js"></script>
   <script src="js/connector-collection-mappings.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
+  <script src="../js/shared/connector-pick-fields.js"></script>
 
   <script src="../js/shared/dom-actions.js"></script>
   <script>
@@ -2661,7 +2662,7 @@
               <div class="connector-label">Connector Settings</div>
               <div class="mt-2 text-sm cv-text-3">The settings this connector needs.</div>
             </div>
-            ${settingsFields.map((field) => renderField(field, currentConfig[field.name])).join('')}
+            ${settingsFields.filter((field) => !PickFields.hiddenWithLanaSignIn(field, usingLanaManaged)).map((field) => renderField(field, currentConfig[field.name])).join('')}
           ` : ''}
 
           ${dynamicFields.map((field) => `<div id="dynamic-field-${escapeHtml(field.name)}"></div>`).join('')}
@@ -3203,83 +3204,89 @@
       };
     }
 
-    // A single pick whose choices come from the provider after sign-in (catalog
-    // dynamic_source, e.g. SharePoint site, then library): no typing. Before
-    // authorizing, a note; after, the list loads by itself (connector-health-view.js
-    // pickFieldView decides which).
+    // Settings picked from a list after sign-in (catalog dynamic_source; several when the
+    // package says multiple). The rules live in js/shared/connector-pick-fields.js and are
+    // the same for every connector: a note before authorizing, then a list that loads by itself.
+    const PickFields = window.LanaConnectorPickFields;
+
     function isPickField(field) {
-      return Boolean(field && field.dynamic_source) && field.type !== 'multiselect_dynamic';
+      return PickFields.pickSpec(field).pick;
     }
 
     function isConnectionAuthorized() {
       return isOAuthConnector() ? isOAuthAuthorized() : isConnectorConfigured();
     }
 
-    function pickFieldValue(name) {
+    function currentConfigValues() {
       const saved = state.configResponse && state.configResponse.config ? state.configResponse.config : {};
-      const merged = { ...saved, ...(state.formDraft || {}) };
-      const value = merged[name];
-      return value == null ? '' : String(value);
+      return { ...saved, ...(state.formDraft || {}) };
     }
 
     function renderPickField(field, value) {
       const safeName = escapeHtml(field.name);
       const safeLabel = escapeHtml(field.label || field.name);
       const requiredMark = field.required ? '<span class="cv-danger">*</span>' : '';
-      const picks = getCatalogFields().filter(isPickField);
-      const earlier = picks.slice(0, picks.findIndex((entry) => entry.name === field.name));
-      const missing = earlier.find((entry) => !pickFieldValue(entry.name));
       const loaded = state.dynamicFieldOptions[field.name];
-      const view = window.LanaConnectorHealthView.pickFieldView({
+      const view = PickFields.pickFieldView({
         field,
         authorized: isConnectionAuthorized(),
         options: Array.isArray(loaded) ? loaded : null,
         loading: Boolean(state.dynamicFieldLoading[field.name]),
         error: state.dynamicFieldErrors[field.name] || '',
-        waitingFor: missing ? (missing.label || missing.name) : ''
+        truncated: Boolean(state.dynamicFieldTruncated && state.dynamicFieldTruncated[field.name]),
+        waitingFor: PickFields.missingDependency(field, getCatalogFields(), currentConfigValues())
       });
       if (view.shouldLoad) {
         state.dynamicFieldLoading[field.name] = true;
         setTimeout(() => { void discoverDynamicFieldOptions(field.name, { quiet: true, queued: true }); }, 0);
       }
-      const currentValue = value == null ? '' : String(value);
+      const current = PickFields.pickValue(field, value);
+      const currentList = Array.isArray(current) ? current : (current ? [current] : []);
       if (view.mode !== 'pick') {
         return `
           <div class="block" data-pick-field="${safeName}">
             <div class="mb-2 text-sm font-medium cv-text">${safeLabel} ${requiredMark}</div>
-            <input type="hidden" name="${safeName}" value="${escapeHtml(currentValue)}" data-required="false">
+            <input type="hidden" name="${safeName}" value="${escapeHtml(view.multiple ? JSON.stringify(currentList) : (currentList[0] || ''))}" data-required="false">
             <p class="text-sm ${view.mode === 'error' ? 'cv-danger' : 'cv-text-3'}">${escapeHtml(view.note)}</p>
             ${view.retry ? `<button type="button"${LanaDomActions.on('click', 'discoverDynamicFieldOptions', [String(field.name)])} class="mt-2 rounded-lg border cv-border-info px-3 py-1.5 text-xs font-semibold cv-link cv-hover-info-bg">Try again</button>` : ''}
           </div>
         `;
       }
-      const options = getSelectableFieldOptions(field, '').concat(
-        currentValue && !loaded.some((option) => String(option?.value ?? option) === currentValue) ? [{ value: currentValue, label: currentValue }] : []
-      );
+      const options = getSelectableFieldOptions(field, '');
+      currentList.forEach((saved) => {
+        if (!options.some((option) => option.value === saved)) options.push({ value: saved, label: saved });
+      });
       return `
         <div class="block" data-pick-field="${safeName}">
           <div class="mb-2 text-sm font-medium cv-text">${safeLabel} ${requiredMark}</div>
           <lex-select
             name="${safeName}"
+            ${view.multiple ? 'multiple' : ''}
             searchable
             placeholder="${escapeHtml(view.placeholder)}"
             data-required="${field.required ? 'true' : 'false'}"
             ${field.required ? 'required' : ''}
             options="${lexSelectOptionsAttr(options)}"
-            value="${escapeHtml(currentValue)}"
+            value="${escapeHtml(view.multiple ? JSON.stringify(currentList) : (currentList[0] || ''))}"
           ></lex-select>
+          ${view.note ? `<p class="mt-2 text-xs cv-text-3">${escapeHtml(view.note)}</p>` : ''}
         </div>
       `;
     }
 
-    // A pick changed: the lists after it depend on it, so they load again.
+    // A pick changed: the lists that need it load again, and their picks are cleared.
     function onPickFieldChange(name) {
       state.formDraft = captureConfigFormDraft();
-      const picks = getCatalogFields().filter(isPickField);
-      picks.slice(picks.findIndex((entry) => entry.name === name) + 1).forEach((entry) => {
+      const fields = getCatalogFields();
+      const picks = fields.filter(isPickField);
+      const at = picks.findIndex((entry) => entry.name === name);
+      picks.forEach((entry, index) => {
+        const spec = PickFields.pickSpec(entry);
+        const needsIt = spec.dependsOn.length ? spec.dependsOn.includes(name) : index > at;
+        if (!needsIt || entry.name === name) return;
         delete state.dynamicFieldOptions[entry.name];
         delete state.dynamicFieldErrors[entry.name];
-        if (state.formDraft) state.formDraft[entry.name] = '';
+        if (state.formDraft) state.formDraft[entry.name] = spec.multiple ? [] : '';
       });
       renderConfiguration();
     }
@@ -6205,6 +6212,12 @@
           .find(Boolean);
         if (!element) return;
 
+        if (isPickField(field)) {
+          const picked = PickFields.pickValue(field, element.value);
+          if ((Array.isArray(picked) ? picked.length : picked) || field.required) payload[field.name] = picked;
+          return;
+        }
+
         if (field.type === 'boolean') {
           payload[field.name] = Boolean(element.checked);
           return;
@@ -6252,6 +6265,7 @@
         return;
       }
       const pick = isPickField(field);
+      state.dynamicFieldTruncated = state.dynamicFieldTruncated || {};
 
       try {
         state.formDraft = captureConfigFormDraft();
@@ -6265,6 +6279,7 @@
         });
 
         state.dynamicFieldOptions[fieldName] = Array.isArray(result?.options) ? result.options : [];
+        state.dynamicFieldTruncated[fieldName] = result?.truncated === true;
         delete state.dynamicFieldErrors[fieldName];
         if (!options.quiet) showPageAlert(`${field.label || titleCase(field.name)} options loaded.`, 'success');
       } catch (error) {
