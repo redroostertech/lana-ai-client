@@ -74,7 +74,7 @@ const { createChefStorage } = require('./electron-chef-storage');
 const chefPin = require('./electron-chef-pin');
 const { decideWindowOpen } = require('./electron-window-open-policy');
 const { createAppLinkRouter, createFirmSignOut, oldSessionNotice, registerAppLinkIpc, createColdStartQueue, deepLinkFromArgv, connectLinkOrgId, createConnectOrgQueue } = require('./electron-app-links');
-const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, locationPersistence, appearancePersistence } = require('./electron-storage');
+const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, localAiPersistence, locationPersistence, appearancePersistence } = require('./electron-storage');
 chefPin.configure({ getSavedServer });
 const { createLocalEngineHost } = require('./electron-local-engine');
 const { createTokenStore, registerTokenIpc, hasLiveSession } = require('./electron-token-store');
@@ -129,6 +129,8 @@ const { pickLoopbackPort } = require('./electron-local-engine');
 // sets its memory aside and the engine is given its address.
 const { createRedactor, resolveRedactorCommand, redactorEndpoints, REDACTOR_MEMORY_BYTES } = require('./electron-redactor');
 const redactorCommand = process.env.REDACTOR_URL ? null : resolveRedactorCommand({ env: process.env, resourcesPath: process.resourcesPath, isPackaged: app.isPackaged, home: app.getPath('home'), fileExists: (file) => fs.existsSync(file) });
+// "Use this computer for AI" (electron-local-ai-switch.js), made below once setup and Pip exist.
+let localAi = null;
 const pipBinary = resolvePipBinary({ env: process.env, resourcesPath: process.resourcesPath, isPackaged: app.isPackaged, fileExists: (file) => fs.existsSync(file) });
 const pip = createPip({
   binary: pipBinary,
@@ -149,6 +151,7 @@ const pip = createPip({
     logInfo(`[pip] addresses: chat ${addresses.chat || 'none'}, embedding ${addresses.embedding || 'none'}`);
     localServers.pip = engineEndpoints(addresses);
     pushLocalServers();
+    if (localAi) {void localAi.pipReady(addresses).catch((error) => logError('[local-ai] Pip answered but could not be finished', error));}
   }
 });
 
@@ -266,10 +269,16 @@ const firstLaunch = createFirstLaunch({
     if (status.phase === 'failed') {logWarn(`[first-launch] setup stopped: ${status.error && status.error.code}`);}
     broadcastFirstLaunchStatus(BrowserWindow.getAllWindows(), status);
   },
+  // "Use this computer for AI" off: no chat, image or search model is downloaded or started.
+  localAiEnabled: () => localAiPersistence.read().enabled,
   onReady: (result) => {
-    logInfo('[first-launch] every local model file is in place; starting Pip');
-    pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
-      .catch((error) => logError('[electron-main] Pip did not start', error));
+    if (localAiPersistence.read().enabled) {
+      logInfo('[first-launch] every local model file is in place; starting Pip');
+      pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
+        .catch((error) => logError('[electron-main] Pip did not start', error));
+    } else {
+      logInfo('[first-launch] setup is done; the local AI is off on this computer (Settings), so Pip stays stopped');
+    }
     // Setup is done: a Docling found on this computer may start now (electron-docling.js).
     void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
   }
@@ -283,6 +292,31 @@ registerFirstLaunchIpc({
   retryServer: (id) => (id === 'docling' ? docling.retry() : null),
   log: (error) => logError('[first-launch] the setup screen call failed', error)
 });
+
+// "Use this computer for AI" (Settings): off stops Pip and frees its memory; the engine then
+// uses the organization's server for chat and search. On downloads what is missing, starts Pip
+// and warms it (electron-local-ai-switch.js).
+{
+  const { createLocalAiSwitch, createModelFiles } = require('./electron-local-ai-switch');
+  const { registerLocalAiIpc, broadcastLocalAiState } = require('./electron-local-ai-ipc');
+  const modelFiles = createModelFiles({ modelsDir: firstLaunch.modelsDir, entries: () => firstLaunch.modelEntries() });
+  const postJson = (url, body, timeoutMs) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
+    .then((response) => { if (!response.ok) {throw new Error(`answered ${response.status}`);} });
+  localAi = createLocalAiSwitch({
+    persistence: localAiPersistence,
+    pip,
+    firstLaunch,
+    modelFiles,
+    // One short request each, so the first real reply does not pay for loading.
+    warm: async (addresses) => {
+      if (addresses.chat) {await postJson(`${addresses.chat}/v1/chat/completions`, { messages: [{ role: 'user', content: 'Hi' }], max_tokens: 1 }, 120000);}
+      if (addresses.embedding) {await postJson(`${addresses.embedding}/v1/embeddings`, { input: 'warm' }, 30000);}
+    },
+    log: { info: logInfo, warn: logWarn },
+    onState: (state) => broadcastLocalAiState(BrowserWindow.getAllWindows(), state)
+  });
+  registerLocalAiIpc({ ipcMain: ipc, localAi, modelFiles, log: (error) => logError('[local-ai] the Settings call failed', error) });
+}
 
 // Settings > General > Appearance: the one Light / Dark / System setting. Applied before
 // any window opens, so nativeTheme (and prefers-color-scheme in every page) agrees from

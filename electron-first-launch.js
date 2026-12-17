@@ -59,7 +59,7 @@ const LOCAL_KINDS = new Set(['embedding', 'chat', 'vision', 'docling']);
  * @param {string} [deps.home] - the person's home folder, where other apps keep model files
  * @param {Object} [deps.io] - { readHardware, loadModelCatalog, localModels, reuse, docling, platformKey, now } for tests
  */
-function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, io = {} }) {
+function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, localAiEnabled = () => true, io = {} }) {
   const read = io.readHardware || readHardware;
   const loadCatalog = io.loadModelCatalog || loadModelCatalog;
   const models = io.localModels || localModels;
@@ -169,7 +169,9 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     controller = new AbortController();
     await placeAgreed();
     const result = await plan();
-    const local = result.download.files.filter((file) => LOCAL_KINDS.has(file.kind));
+    // "Use this computer for AI" off (electron-local-ai-switch.js): no chat, image or search model
+    // is downloaded; Docling still is.
+    const local = result.download.files.filter((file) => LOCAL_KINDS.has(file.kind) && (file.kind === 'docling' || localAiEnabled()));
     // Docling needs more disk than it downloads (its archive unpacks); progress counts downloads.
     const fetched = (file) => file.downloadBytes || file.bytes;
     const totalBytes = local.reduce((sum, file) => sum + fetched(file), 0);
@@ -275,7 +277,21 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     return ids;
   }
 
-  return { plan: async () => view(await plan()), choose, switchChat, accept, findExisting, resume, start, pause, speechModels, status: () => status };
+  /**
+   * Every chat, image and search model LANA could have downloaded, with its kind: what
+   * electron-local-ai-switch.js may delete when the person asks.
+   */
+  async function modelEntries() {
+    const catalog = await loadCatalog({ cacheFile });
+    const embedding = models.embeddingModel();
+    return [
+      { entry: embedding, kind: 'embedding' },
+      ...catalog.chat.map((entry) => ({ entry, kind: 'chat' })),
+      ...catalog.vision.map((entry) => ({ entry, kind: 'vision' }))
+    ];
+  }
+
+  return { plan: async () => view(await plan()), modelEntries, modelsDir, choose, switchChat, accept, findExisting, resume, start, pause, speechModels, status: () => status };
 }
 
 module.exports = { createFirstLaunch };
