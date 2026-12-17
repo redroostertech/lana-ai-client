@@ -339,7 +339,6 @@
     if (isLanaOne) {
       menuItems.push({ id: 'billing', label: 'Plan and billing', icon: 'credit-card', href: prefix + 'settings-v2.html#billing' });
     }
-    menuItems.push({ id: 'profile', label: 'Profile', icon: 'user', href: prefix + 'settings-v2.html#profile' });
     menuItems.push({ id: 'settings', label: 'Settings', icon: 'settings', href: prefix + 'settings-v2.html' });
     menuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle', href: prefix + 'help.html' });
     menuItems.push({ id: 'tour', label: 'Replay the tour', icon: 'play', href: prefix + 'dashboard.html?tour=replay' });
