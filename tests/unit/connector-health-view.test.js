@@ -437,3 +437,85 @@ describe('not signed in, by backend reason code', () => {
     }
   });
 });
+
+// Signed in, but a required after-sign-in picker field is empty: the backend
+// adds the reason setup_incomplete and lists the field in setup_needed. The
+// summary offers that field's button, which opens the wizard's picker.
+describe('setup needed', () => {
+  const SHAREPOINT = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+  const conn = (setupNeeded, reasons) => ({
+    id: SHAREPOINT, connector_id: 'microsoft-sharepoint', name: 'SharePoint', scope: 'organization',
+    status: 'needs_attention', reasons: reasons || ['setup_incomplete'], setup_needed: setupNeeded
+  });
+  const viewOf = (c) => H.healthView({ data: { summary: { needs_attention: 1 }, connections: [c] } });
+
+  test('the button label from setup_needed names the step and opens the picker for that field', () => {
+    const view = viewOf(conn([{ field: 'site_id', label: 'SharePoint Site ID', button_label: 'Choose a site' }]));
+    expect(view.items[0]).toMatchObject({
+      reasons: ['Choose a site to start syncing.'],
+      action: 'Choose a site',
+      setup: { field: 'site_id', label: 'SharePoint Site ID', buttonLabel: 'Choose a site' }
+    });
+    const html = H.attentionMarkup(view);
+    expect(html).toContain('Choose a site to start syncing.');
+    expect(html).toContain(`data-dc-health-open="${SHAREPOINT}" data-dc-health-connector="microsoft-sharepoint" data-dc-health-setup="site_id">Choose a site</lex-btn>`);
+    expect(H.viewerNotice(view, SHAREPOINT).reason).toBe('Choose a site to start syncing.');
+  });
+
+  test('a null button_label falls back to Finish setup', () => {
+    const view = viewOf(conn([{ field: 'site_id', label: 'SharePoint Site ID', button_label: null }]));
+    expect(view.items[0]).toMatchObject({ reasons: ['Finish setup to start syncing.'], action: 'Finish setup' });
+    expect(H.attentionMarkup(view)).toContain('data-dc-health-setup="site_id">Finish setup</lex-btn>');
+  });
+
+  test('control: an empty setup_needed shows nothing new', () => {
+    const view = viewOf(conn([], ['stale_sync']));
+    expect(view.items[0].setup).toBeNull();
+    const html = H.attentionMarkup(view);
+    expect(html).not.toContain('data-dc-health-setup');
+    expect(html).not.toContain('to start syncing');
+    expect(html).toContain('>Open</lex-btn>');
+  });
+
+  test('control: a signed-out reason keeps winning', () => {
+    const view = viewOf(conn([{ field: 'site_id', label: 'Site', button_label: 'Choose a site' }], ['auth_expired', 'setup_incomplete']));
+    expect(view.items[0].setup).toBeNull();
+    expect(view.items[0].action).toBe('Sign in again');
+    expect(H.attentionMarkup(view)).not.toContain('data-dc-health-setup');
+  });
+
+  test('the page opens the wizard on the pick step for the field', async () => {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.LanaConfig = { CONNECT_WIZARD_ENABLED: true };
+    const row = { id: SHAREPOINT, connector_id: 'microsoft-sharepoint', name: 'SharePoint', status: 'connected' };
+    win.ConnectorRegistry = { isConnectorInstalled: () => true, getCatalog: () => Promise.resolve({ connectors: [] }) };
+    win.Lex.Toast = { error: () => {}, warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.Lex.ConnectWizard = { open: jest.fn() };
+    win.addEventListener = () => {};
+    const el = () => ({ classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, removeAttribute: () => {} });
+    const mounts = { connectorsLoading: el(), connectorsContent: el() };
+    const doc = { getElementById: (id) => mounts[id] || null, querySelectorAll: () => [], addEventListener: () => {} };
+    const connectors = { getHealth: () => Promise.resolve({ data: { connections: [] } }), getAll: () => Promise.resolve({ connectors: [row] }) };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, connectors, {}, win.Lex, win.console
+    );
+    await win.DataConnectorsTable.reloadConnectionsOnce();
+    win.DataConnectorsTable.openSetupPicker(SHAREPOINT, 'microsoft-sharepoint', 'site_id');
+    expect(win.Lex.ConnectWizard.open).toHaveBeenCalledTimes(1);
+    expect(win.Lex.ConnectWizard.open.mock.calls[0][0]).toMatchObject({
+      connectorType: 'microsoft-sharepoint', startStep: 'pick', pickField: 'site_id', source: { id: SHAREPOINT }
+    });
+  });
+
+  test('the summary click wiring routes data-dc-health-setup to the picker', () => {
+    expect(read('js/data_connectors.js')).toMatch(/getAttribute\('data-dc-health-setup'\)/);
+  });
+});

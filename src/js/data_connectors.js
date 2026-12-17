@@ -769,6 +769,20 @@
     if (target) openConnectorManage(target);
   }
 
+  /**
+   * Setup needed (health setup_needed): the wizard's pick step for that field.
+   * Without the wizard, the row's own open flow.
+   */
+  function openSetupPicker(sourceId, connectorSlug, field) {
+    var target = findConnectorById(sourceId) ? sourceId : connectorSlug;
+    if (!target) return;
+    if (!isConnectWizardEnabled() || !findConnectorById(target)) {
+      openConnectionById(sourceId, connectorSlug);
+      return;
+    }
+    openConnectWizard(target, { startStep: 'pick', pickField: field });
+  }
+
   function dismissReauthNotice(key) {
     var view = healthModule();
     if (!view || !key) return;
@@ -1036,7 +1050,7 @@
   // Guided Connect (CONNECT_WIZARD_ENABLED). The wizard creates the source
   // row itself, on manual sync, so ensureConnectorIntegrationSource's silent
   // configure is not used on this path.
-  function openConnectWizard(connectorId) {
+  function openConnectWizard(connectorId, startAt) {
     var connector = findConnectorById(connectorId);
     if (!connector) return;
     var normalized = normalizeConnector(connector);
@@ -1055,7 +1069,9 @@
         source: source,
         onDone: loadConnectors,
         onAdvanced: openViewer,
-        onOpenConnector: openViewer
+        onOpenConnector: openViewer,
+        startStep: (startAt && startAt.startStep) || '',
+        pickField: (startAt && startAt.pickField) || ''
       });
     } catch (error) {
       console.error('Failed to open the connect wizard:', error && error.message);
@@ -2105,6 +2121,10 @@
       var el = event.target && event.target.closest ? event.target : null;
       if (!el) return;
       var open = el.closest('[data-dc-health-open]');
+      if (open && open.getAttribute('data-dc-health-setup')) {
+        openSetupPicker(open.getAttribute('data-dc-health-open'), open.getAttribute('data-dc-health-connector'), open.getAttribute('data-dc-health-setup'));
+        return;
+      }
       if (open) {
         openConnectionById(open.getAttribute('data-dc-health-open'), open.getAttribute('data-dc-health-connector'));
         return;
@@ -2291,6 +2311,7 @@
     findInstalledSourceForSlug: findInstalledSourceForSlug,
     isFirmAccountOfPersonalPackage: isFirmAccountOfPersonalPackage,
     loadConnectorHealth: loadConnectorHealth,
+    openSetupPicker: openSetupPicker,
     reloadConnectionsOnce: reloadConnectionsOnce,
     canAddInstance: canAddInstance
   };

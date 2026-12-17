@@ -67,15 +67,22 @@
      * @param {Function} [ctx.onAdvanced] - ({ sourceId }) open the connector viewer
      * @param {Function} [ctx.onOpenConnector] - ({ sourceId }) after done
      * @param {Function} [ctx.onClose] - close the wizard
+     * @param {String} [ctx.startStep] - step id to open on (for example 'pick'
+     *   when health says setup is needed); unknown ids start at the first step
+     * @param {String} [ctx.pickField] - on the pick step, load this field's choices
      */
     start(ctx) {
       this._ctx = ctx || {};
       this._options = Object.assign({}, (ctx && ctx.options) || {});
       this._buildModel();
       this._sourceId = this._model.sourceId || '';
-      this._index = 0;
-      this._furthest = 0;
+      var startIndex = this._ctx.startStep ? Model().stepIndex(this._model, this._ctx.startStep) : -1;
+      this._index = startIndex === -1 ? 0 : startIndex;
+      this._furthest = this._index;
       this._scheduleUpdate();
+      if (startIndex !== -1 && this.currentStep.kind === 'pick' && this._ctx.pickField) {
+        this._discover(String(this._ctx.pickField));
+      }
     }
 
     get model() {
@@ -440,8 +447,11 @@
     }
 
     _onDiscover(event, el) {
+      this._discover(el.getAttribute('data-cw-discover'));
+    }
+
+    _discover(name) {
       var self = this;
-      var name = el.getAttribute('data-cw-discover');
       var request = Model().discoveryRequest(this._model, this._values, name);
       if (!request || this._busy) return;
       if (!this._sourceId) {

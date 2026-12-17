@@ -514,6 +514,35 @@ describe('<lex-connect-wizard> dynamic source pickers', () => {
     expect(wizard.querySelector('lex-select[data-cw-pick="drive_id"]')).toBeNull();
   });
 
+  test('setup needed: starts on the pick step and loads the choices for that field', async () => {
+    const window = boot();
+    const { services, calls } = fakeServices({
+      discover: (sourceId, sourceName, config) => {
+        calls.push(['discover', sourceId, sourceName, config]);
+        return Promise.resolve({ options: [{ value: 'site-a', label: 'Legal' }] });
+      }
+    });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true },
+      source: { id: '11111111-2222-4333-8444-555555555555', connector_id: 'microsoft-sharepoint', status: 'connected' }
+    }, services, { startStep: 'pick', pickField: 'site_id' });
+    await flush(); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    expect(calls).toContainEqual(['discover', '11111111-2222-4333-8444-555555555555', 'list_sites', {}]);
+    expect(calls.filter((c) => c[0] === 'discover')).toHaveLength(1);
+    expect(wizard.querySelector('lex-select[data-cw-pick="site_id"]').options.map((o) => o.value)).toEqual(['site-a']);
+  });
+
+  test('control: no start step begins at the first step without discovery', async () => {
+    const window = boot();
+    const { services, calls } = fakeServices({ discover: (...args) => { calls.push(['discover', ...args]); return Promise.resolve({ options: [] }); } });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    expect(wizard.currentStep.id).toBe(wizard.model.steps[0].id);
+    expect(calls.filter((c) => c[0] === 'discover')).toHaveLength(0);
+  });
+
   test('user scope: no pick step after sign in', async () => {
     const window = boot();
     const { services } = fakeServices();

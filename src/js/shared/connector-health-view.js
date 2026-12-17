@@ -41,7 +41,9 @@
     recent_failures: 'Some syncs failed today.',
     // The last sync skipped data the calendar needs (team members, events)
     // because the sign-in predates the permission it needs.
-    calendar_people_need_reconnect: 'Reconnect to link calendar people.'
+    calendar_people_need_reconnect: 'Reconnect to link calendar people.',
+    // Signed in, but a required after-sign-in pick (setup_needed) is empty.
+    setup_incomplete: 'Finish setup to start syncing.'
   };
   // What to do next, in the words of the connector viewer's tabs. The backend
   // lists reasons in precedence order, so the first one picks the step.
@@ -58,7 +60,8 @@
     sync_error: 'Open Execution Logs to see what failed, then run a sync from Run.',
     stale_sync: 'Run a sync from the Run tab.',
     recent_failures: 'Open Execution Logs to see what failed.',
-    calendar_people_need_reconnect: 'Go to Configuration and sign in again, or use a new key that allows reading users, so the calendar can link its people.'
+    calendar_people_need_reconnect: 'Go to Configuration and sign in again, or use a new key that allows reading users, so the calendar can link its people.',
+    setup_incomplete: 'Finish setup from Needs attention on the Data Connectors page.'
   };
   var NOT_SIGNED_IN = ['auth_expired', 'api_key_invalid', 'credentials_invalid',
     'firm_app_credentials_invalid', 'app_credentials_invalid', 'not_connected'];
@@ -73,6 +76,7 @@
     calendar_people_need_reconnect: 'Reconnect'
   };
   var FALLBACK_REASON = 'Something needs a look.';
+  var SETUP_FALLBACK_LABEL = 'Finish setup';
   var ATTENTION_LIST_MAX = 5;
 
   function reasonText(code) {
@@ -113,6 +117,25 @@
   }
 
   /**
+   * The first setup_needed item as { field, label, buttonLabel, text }, or
+   * null. A not-signed-in reason wins, so it gives null then.
+   */
+  function setupNeeded(connection) {
+    var list = connection && Array.isArray(connection.setup_needed) ? connection.setup_needed : [];
+    var first = list.filter(function (item) { return item && item.field; })[0];
+    if (!first) return null;
+    var reasons = Array.isArray(connection.reasons) ? connection.reasons : [];
+    if (NOT_SIGNED_IN.some(function (code) { return reasons.indexOf(code) !== -1; })) return null;
+    var buttonLabel = first.button_label || SETUP_FALLBACK_LABEL;
+    return {
+      field: String(first.field),
+      label: first.label || String(first.field),
+      buttonLabel: buttonLabel,
+      text: buttonLabel + ' to start syncing.'
+    };
+  }
+
+  /**
    * The health payload ({ success, data } or data) as what the page shows.
    * Only connections the backend marked needs_attention become items.
    */
@@ -124,7 +147,12 @@
       return c && c.id && c.status === 'needs_attention';
     }).map(function (c) {
       var reasons = Array.isArray(c.reasons) ? c.reasons : [];
+      var setup = setupNeeded(c);
       var copy = reasonList(reasons);
+      if (setup) {
+        copy = copy.filter(function (text) { return text !== REASON_COPY.setup_incomplete; });
+        copy.unshift(setup.text);
+      }
       return {
         id: String(c.id),
         connectorId: c.connector_id || '',
@@ -133,7 +161,8 @@
         reasons: copy,
         reasonText: copy.join(' '),
         nextStep: nextStepText(reasons),
-        action: actionText(reasons)
+        action: setup ? setup.buttonLabel : actionText(reasons),
+        setup: setup ? { field: setup.field, label: setup.label, buttonLabel: setup.buttonLabel } : null
       };
     });
     var attention = {};
@@ -356,7 +385,9 @@
         '<div class="dc-attention-text"><strong class="dc-attention-name">' + esc(item.name) + '</strong>' +
         '<span class="dc-attention-reason">' + esc(item.reasons.join(' ')) + '</span></div>' +
         '<lex-btn variant="secondary" size="sm" data-dc-health-open="' + esc(item.id) + '"' +
-        ' data-dc-health-connector="' + esc(item.connectorId) + '">' + esc(item.action) + '</lex-btn>' +
+        ' data-dc-health-connector="' + esc(item.connectorId) + '"' +
+        (item.setup ? ' data-dc-health-setup="' + esc(item.setup.field) + '"' : '') +
+        '>' + esc(item.action) + '</lex-btn>' +
         '</li>';
     }).join('');
     return '<div class="dc-attention-head">' +
@@ -407,6 +438,7 @@
     reasonText: reasonText,
     reasonList: reasonList,
     healthView: healthView,
+    setupNeeded: setupNeeded,
     rowNeedsAttention: rowNeedsAttention,
     rowAttention: rowAttention,
     nextStepText: nextStepText,

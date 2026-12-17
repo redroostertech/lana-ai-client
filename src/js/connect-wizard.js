@@ -6,6 +6,8 @@
  *     connectorName: 'Stripe',          // drawer heading while loading
  *     source: row,                      // GET /connectors item, when known
  *     newInstance: false,               // add another instance (multi instance)
+ *     startStep: 'pick',                // open on this step (health: setup needed)
+ *     pickField: 'site_id',             // with startStep 'pick': load this field's choices
  *     onDone: function () {},           // the drawer closed (refresh lists)
  *     onAdvanced: function ({ sourceId }) {},      // open the connector viewer
  *     onOpenConnector: function ({ sourceId }) {}  // "Open connector" on Done
@@ -253,6 +255,8 @@
           userConnection: loaded.userConnection
         },
         options: { newInstance: opts.newInstance === true },
+        startStep: opts.startStep || '',
+        pickField: opts.pickField || '',
         services: buildServices(opts.connectorType, loaded.flow),
         onAdvanced: advanced,
         onOpenConnector: function (detail) {
