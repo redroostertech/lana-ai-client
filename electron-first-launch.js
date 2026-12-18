@@ -15,6 +15,8 @@
  *                    that match the plan's files and their pins (electron-model-reuse.js).
  *   accept(opts)     the person pressed Continue: notes it and starts. Nothing is downloaded
  *                    before this. { useExisting: true } puts the found files in place first.
+ *   skipLocalAi()    accepts onboarding without downloading or starting local AI. Automatic
+ *                    setup stays deferred until Settings turns local AI on.
  *   resume()         at launch: runs start() whenever setup was accepted. Files in place are
  *                    skipped, so a finished setup goes straight to onReady and Pip starts.
  *   start()          downloads this computer's model files in order (embedding, chat, image
@@ -61,7 +63,7 @@ const LOCAL_KINDS = new Set(['embedding', 'chat', 'vision', 'docling']);
  */
 const PROGRESS_EVERY_MS = 250;
 
-function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, localAiEnabled = () => true, io = {} }) {
+function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, localAiEnabled = () => true, setLocalAiEnabled = () => {}, io = {} }) {
   const read = io.readHardware || readHardware;
   const loadCatalog = io.loadModelCatalog || loadModelCatalog;
   const models = io.localModels || localModels;
@@ -152,7 +154,7 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   function view(result) {
     const { entries: _entries, hardware: _hardware, ...rest } = result;
     const saved = state.read();
-    return { ...rest, status, chosenChatId: saved.chatId, acceptedAt: saved.acceptedAt, completedAt: saved.completedAt };
+    return { ...rest, status, chosenChatId: saved.chatId, acceptedAt: saved.acceptedAt, skippedAt: saved.skippedAt, completedAt: saved.completedAt };
   }
 
   function choose(chatId) {
@@ -246,6 +248,9 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   /** Download what this computer still needs. Calling it while it runs returns the same run. */
   function start() {
     if (!running) {
+      // A direct start comes from an explicit setup action, such as turning local AI on in
+      // Settings. Launch-time resume checks skippedAt before it gets here.
+      if (state.read().skippedAt) {state.write({ skippedAt: null });}
       running = run()
         .catch((error) => {
           const paused = error && error.code === 'cancelled';
@@ -280,17 +285,27 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   /** The person pressed Continue. useExisting: put the files findExisting found in place first. */
   function accept({ useExisting = false } = {}) {
     useFound = Boolean(useExisting);
-    state.write({ acceptedAt: now().toISOString() });
+    state.write({ acceptedAt: now().toISOString(), skippedAt: null });
     return start();
   }
 
+  /** Finish onboarding without downloading or starting any local setup. */
+  async function skipLocalAi() {
+    const skippedAt = now().toISOString();
+    useFound = false;
+    await setLocalAiEnabled(false, skippedAt);
+    return state.write({ acceptedAt: skippedAt, skippedAt, completedAt: null });
+  }
+
   function resume() {
-    return state.read().acceptedAt ? start() : Promise.resolve(null);
+    const saved = state.read();
+    return saved.acceptedAt && !saved.skippedAt ? start() : Promise.resolve(null);
   }
 
   /** The Briefs speech models (ModelService ids) the plan says to install; none before Continue. */
   async function speechModels() {
-    if (!state.read().acceptedAt) {return [];}
+    const saved = state.read();
+    if (!saved.acceptedAt || saved.skippedAt) {return [];}
     const result = await plan();
     const ids = [];
     if (result.plan.speech.install) {ids.push('transcription');}
@@ -312,7 +327,7 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     ];
   }
 
-  return { plan: async () => view(await plan()), modelEntries, modelsDir, choose, switchChat, accept, findExisting, resume, start, pause, speechModels, status: () => status, _publishForTests: publish };
+  return { plan: async () => view(await plan()), modelEntries, modelsDir, choose, switchChat, accept, skipLocalAi, findExisting, resume, start, pause, speechModels, status: () => status, _publishForTests: publish };
 }
 
 module.exports = { createFirstLaunch };

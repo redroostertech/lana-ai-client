@@ -203,6 +203,7 @@ describe('the controller', () => {
       choose: jest.fn(async (chatId) => { current = planView(16, { chosenChatId: chatId }); return { success: true, plan: current }; }),
       findExisting: jest.fn(async () => ({ success: true, found: [] })),
       continue: jest.fn(async () => ({ success: true, status: { phase: 'downloading', current: null, receivedBytes: 0, totalBytes: 100, error: null } })),
+      skipLocalAi: jest.fn(async () => ({ success: true })),
       pause: jest.fn(async () => ({ success: true, status: { phase: 'paused', receivedBytes: 10, totalBytes: 100 } })),
       resume: jest.fn(async () => ({ success: true, status: { phase: 'downloading', receivedBytes: 10, totalBytes: 100 } }))
     };
@@ -255,6 +256,19 @@ describe('the controller', () => {
     expect(last.progress.canResume).toBe(true);
     await controller.resume();
     expect(api.resume).toHaveBeenCalled();
+  });
+
+  test('Skip local AI calls through and reports whether navigation can continue', async () => {
+    const api = fakeApi(planView(24));
+    const controller = fl.createFirstLaunchController({ api, render: () => {} });
+    await controller.load();
+    await expect(controller.skipLocalAi()).resolves.toBe(true);
+    expect(api.skipLocalAi).toHaveBeenCalledTimes(1);
+    expect(api.continue).not.toHaveBeenCalled();
+
+    api.skipLocalAi.mockResolvedValueOnce({ success: false, error: 'could not save' });
+    await expect(controller.skipLocalAi()).resolves.toBe(false);
+    expect(controller.state().error).toBe('could not save');
   });
 
   test('a plan already accepted opens on progress', async () => {

@@ -80,6 +80,7 @@ const IPC_POLICY = Object.freeze({
   'first-launch:choose': invoke(obj()),
   'first-launch:find-existing': none,
   'first-launch:continue': invoke(obj()),
+  'first-launch:skip-local-ai': invoke([], { pages: ['first-launch.html'], gesture: true }),
   'first-launch:pause': none,
   'first-launch:resume': none,
   'first-launch:status': none,

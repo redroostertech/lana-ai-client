@@ -297,6 +297,11 @@ const firstLaunch = createFirstLaunch({
   },
   // "Use this computer for AI" off: no chat, image or search model is downloaded or started.
   localAiEnabled: () => localAiPersistence.read().enabled,
+  // By the time a person can click the onboarding action, the Settings switch below exists.
+  // Use its normal path so its in-memory state, persistence and any running Pip process agree.
+  setLocalAiEnabled: (enabled, changedAt) => localAi
+    ? localAi.setEnabled(enabled)
+    : localAiPersistence.write({ enabled, changedAt }),
   onReady: (result) => {
     if (localAiPersistence.read().enabled && !mayStart('pip')) {
       logInfo('[first-launch] setup is done; offline work is off on this computer (Settings), so Pip stays stopped');

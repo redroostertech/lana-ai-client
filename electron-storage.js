@@ -501,9 +501,11 @@ const localAiPersistence = {
 //   chatId:      the chat model the person chose, or null for LANA's default
 //   acceptedAt:  when the person pressed Continue on the setup screen (ISO), or null. Nothing
 //                is downloaded before this.
+//   skippedAt:   when the person deferred local AI setup (ISO), or null. Automatic setup stays
+//                off until the person turns local AI on later.
 //   completedAt: when every local model file was in place and checked (ISO), or null
 const FIRST_LAUNCH_KEY = 'firstLaunch';
-const FIRST_LAUNCH_DEFAULTS = Object.freeze({ chatId: null, acceptedAt: null, completedAt: null });
+const FIRST_LAUNCH_DEFAULTS = Object.freeze({ chatId: null, acceptedAt: null, skippedAt: null, completedAt: null });
 
 /** Read and write the first-launch state (electron-first-launch.js). */
 const firstLaunchPersistence = {
@@ -521,7 +523,7 @@ const firstLaunchPersistence = {
     if (Object.prototype.hasOwnProperty.call(changes, 'chatId')) {
       next.chatId = typeof changes.chatId === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(changes.chatId) ? changes.chatId : null;
     }
-    for (const key of ['acceptedAt', 'completedAt']) {
+    for (const key of ['acceptedAt', 'skippedAt', 'completedAt']) {
       if (Object.prototype.hasOwnProperty.call(changes, key)) {
         next[key] = typeof changes[key] === 'string' ? changes[key] : null;
       }

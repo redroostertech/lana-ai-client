@@ -170,6 +170,19 @@
   text-align: center;
 }
 
+.fl-skip-local-ai {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.fl-skip-local-ai p {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: 12px;
+}
+
 .fl-bytes {
   color: var(--app-tour-muted);
   font-size: 13px;
