@@ -96,6 +96,13 @@
         if (opts.minMinutes) params += '&min_minutes=' + encodeURIComponent(opts.minMinutes);
         return Promise.resolve(api().get(EVENTS + '/free-time?' + params)).then(unwrap);
       },
+      // LANA events whose title or description matches, latest first. The
+      // server returns only events the viewer may open (the agenda's rule).
+      searchEvents: function (text, input) {
+        var opts = input || {};
+        var params = 'search=' + encodeURIComponent(text) + '&sortBy=start_time&sortOrder=desc&limit=' + encodeURIComponent(opts.limit || 25);
+        return Promise.resolve(api().get(EVENTS + '?' + params)).then(unwrap);
+      },
       // A matter's events (linked to it), soonest first.
       matterEvents: function (matterId, input) {
         var opts = input || {};

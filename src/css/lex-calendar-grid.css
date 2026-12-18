@@ -4,6 +4,21 @@
    --cal-width on timed events; --cal-col-start, --cal-col-span, --cal-lane on
    all-day bars. Colors are semantic tokens so the dark theme applies. */
 
+/* A calendar's color (LanaCalendarSources slot): on :root, so the page's
+   list of calendars uses the same colors as the grid. */
+:root {
+  --cal-src-0: var(--lex-chart-color-3);
+  --cal-src-1: var(--lex-chart-color-8);
+  --cal-src-2: var(--lex-chart-color-2);
+  --cal-src-3: var(--lex-chart-color-7);
+  --cal-src-4: var(--lex-chart-color-4);
+  --cal-src-5: var(--lex-chart-color-5);
+  --cal-src-6: var(--lex-chart-color-1);
+  --cal-src-7: var(--lex-chart-color-9);
+  --cal-src-8: var(--lex-chart-color-10);
+  --cal-src-9: var(--lex-chart-color-6);
+}
+
 lex-calendar-grid {
   display: block;
   min-width: 0;
@@ -20,17 +35,6 @@ lex-calendar-grid {
   --cal-person-4: var(--lex-chart-color-5);
   --cal-person-5: var(--lex-chart-color-6);
   --cal-task: var(--lex-chart-color-8);
-  /* A calendar's color (LanaCalendarSources slot), so the list matches the grid. */
-  --cal-src-0: var(--lex-chart-color-3);
-  --cal-src-1: var(--lex-chart-color-8);
-  --cal-src-2: var(--lex-chart-color-2);
-  --cal-src-3: var(--lex-chart-color-7);
-  --cal-src-4: var(--lex-chart-color-4);
-  --cal-src-5: var(--lex-chart-color-5);
-  --cal-src-6: var(--lex-chart-color-1);
-  --cal-src-7: var(--lex-chart-color-9);
-  --cal-src-8: var(--lex-chart-color-10);
-  --cal-src-9: var(--lex-chart-color-6);
   /* Month rows: one entry line. */
   --cal-month-row: 22px;
 }
@@ -235,15 +239,25 @@ lex-calendar-grid {
 }
 
 /* The calendar's color wins over the person and task colors. */
+.lex-cal-src-0,
 .lex-cal-event.lex-cal-src-0 { --cal-color: var(--cal-src-0); }
+.lex-cal-src-1,
 .lex-cal-event.lex-cal-src-1 { --cal-color: var(--cal-src-1); }
+.lex-cal-src-2,
 .lex-cal-event.lex-cal-src-2 { --cal-color: var(--cal-src-2); }
+.lex-cal-src-3,
 .lex-cal-event.lex-cal-src-3 { --cal-color: var(--cal-src-3); }
+.lex-cal-src-4,
 .lex-cal-event.lex-cal-src-4 { --cal-color: var(--cal-src-4); }
+.lex-cal-src-5,
 .lex-cal-event.lex-cal-src-5 { --cal-color: var(--cal-src-5); }
+.lex-cal-src-6,
 .lex-cal-event.lex-cal-src-6 { --cal-color: var(--cal-src-6); }
+.lex-cal-src-7,
 .lex-cal-event.lex-cal-src-7 { --cal-color: var(--cal-src-7); }
+.lex-cal-src-8,
 .lex-cal-event.lex-cal-src-8 { --cal-color: var(--cal-src-8); }
+.lex-cal-src-9,
 .lex-cal-event.lex-cal-src-9 { --cal-color: var(--cal-src-9); }
 
 .lex-cal-task-mark {

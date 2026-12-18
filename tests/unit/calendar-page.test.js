@@ -21,7 +21,7 @@ afterEach(() => { opened.splice(0).forEach((w) => w.close()); });
 
 const settle = async (w) => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => w.setTimeout(resolve, 0)); };
 
-async function setup({ canManage = false, agendaError = null, editorCalls = null, heldDetails = null } = {}) {
+async function setup({ canManage = false, agendaError = null, editorCalls = null, heldDetails = null, preferences = {}, taskDrawer = null, searchResults = [] } = {}) {
   const page = read('calendar.html');
   const template = page.slice(page.indexOf('<template id="page-content">') + '<template id="page-content">'.length, page.indexOf('</template>'));
   const dom = new JSDOM(`<!doctype html><html><body><div id="lex-main-content">${template}</div></body></html>`, {
@@ -32,9 +32,12 @@ async function setup({ canManage = false, agendaError = null, editorCalls = null
   const calls = [];
   w.eval('window.api = {};');
   w.api.user = { id: VIEWER, timezone: 'America/New_York' };
-  w.api.updatePreferences = () => Promise.resolve({});
+  w.api.updatePreferences = (body) => { calls.push(['prefs', 'prefs', body]); return Promise.resolve({}); };
+  w.api.getPreferences = () => Promise.resolve({ data: { preferences } });
+  if (taskDrawer) w.LanaTaskDrawer = taskDrawer;
   w.api.get = (url) => {
     calls.push(['get', url]);
+    if (url.startsWith('/api/v1/calendar-events?')) return Promise.resolve({ data: searchResults, metadata: { total: searchResults.length } });
     if (url.startsWith('/api/v1/calendars/agenda')) {
       if (agendaError) return Promise.reject(agendaError);
       return Promise.resolve({ data: {
@@ -43,13 +46,19 @@ async function setup({ canManage = false, agendaError = null, editorCalls = null
         events: [
           { busy_only: false, id: 'EVENT-1', title: 'Client call', start: '2026-11-18T14:00:00Z', end: '2026-11-18T15:00:00Z',
             is_all_day: false, source: { kind: 'lana', label: 'LANA' }, editable: true, status: 'confirmed', user_ids: [VIEWER] },
-          { busy_only: true, id: null, title: null, start: '2026-11-18T16:00:00Z', end: '2026-11-18T17:00:00Z', is_all_day: false, user_ids: [COWORKER] }
+          { busy_only: true, id: null, title: null, start: '2026-11-18T16:00:00Z', end: '2026-11-18T17:00:00Z', is_all_day: false, user_ids: [COWORKER] },
+          { busy_only: false, id: 'cd:G-1', title: 'Court date', start: '2026-11-19T14:00:00Z', end: '2026-11-19T15:00:00Z', is_all_day: false,
+            source: { kind: 'connector', connector_id: 'google_calendar', label: 'Google Calendar', integration_source_id: 'IS-1' }, editable: false, user_ids: [VIEWER] }
         ]
       } });
     }
     if (url === '/api/v1/calendars/people') {
       return Promise.resolve({ data: { members: [{ user_id: VIEWER, name: 'Me' }, { user_id: COWORKER, name: 'Sam' }],
-        unlinked: [{ id: 'i1', name: 'Pat Intake', label: 'not linked to a LANA user' }], freebusy_visible: true, can_manage: canManage } });
+        unlinked: [{ id: 'i1', name: 'Pat Intake', label: 'not linked to a LANA user' }], freebusy_visible: true, can_manage: canManage,
+        sources: [
+          { integration_source_id: 'IS-1', connector_id: 'google_calendar', label: 'Google Calendar', scope: 'user' },
+          { integration_source_id: 'IS-2', connector_id: 'microsoft_outlook', label: 'Firm Outlook', scope: 'organization' }
+        ] } });
     }
     // heldDetails: detail calls wait until the test resolves them, by id.
     if (heldDetails && url.startsWith('/api/v1/calendar-events/')) {
@@ -78,12 +87,14 @@ async function setup({ canManage = false, agendaError = null, editorCalls = null
     'js/lex/lex-nav.js',
     'js/lex/components/foundation/lex-btn.js', 'js/lex/components/foundation/lex-banner.js', 'js/lex/components/foundation/lex-badge.js',
     'js/lex/components/foundation/lex-drawer.js', 'js/lex/components/form/lex-select.js', 'js/lex/components/form/lex-segmented.js',
-    'js/lex/components/form/lex-toggle.js', 'js/calendar/calendar-layout.js', 'js/lex/components/data/lex-calendar-grid.js',
-    'js/shared/device-time-zone.js', 'js/services/calendar-api.service.js', 'js/calendar/calendar-page.model.js', 'js/calendar/calendar-event-form.model.js', 'js/calendar/calendar-page.js',
+    'js/lex/components/form/lex-toggle.js', 'js/lex/components/form/lex-checkbox.js', 'js/lex/components/form/lex-dropdown-btn.js',
+    'js/lex/components/form/lex-input.js', 'js/calendar/calendar-layout.js', 'js/lex/components/data/lex-calendar-grid.js',
+    'js/shared/device-time-zone.js', 'js/services/calendar-api.service.js', 'js/calendar/calendar-page.model.js',
+    'js/calendar/calendar-sources.model.js', 'js/calendar/calendar-mini-month.model.js', 'js/calendar/calendar-mini-month.js',
+    'js/calendar/calendar-event-form.model.js', 'js/calendar/calendar-page.js',
     // The shared task drawer, as calendar.html loads it.
-    'js/lex/components/foundation/lex-modal.js', 'js/lex/components/foundation/lex-tabs.js', 'js/lex/components/form/lex-input.js',
-    'js/lex/components/form/lex-textarea.js', 'js/lex/components/form/lex-checkbox.js', 'js/lex/components/form/lex-dropdown-btn.js',
-    'js/shared/task-priority.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
+    'js/lex/components/foundation/lex-modal.js', 'js/lex/components/foundation/lex-tabs.js',
+    'js/lex/components/form/lex-textarea.js', 'js/shared/task-priority.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
   ].forEach((rel) => {
     // Stand in for the event drawer before the page creates its editor.
     if (editorCalls && rel === 'js/calendar/calendar-page.js') {
@@ -103,27 +114,111 @@ describe('calendar page', () => {
       + '&to=' + encodeURIComponent('2026-11-22T05:00:00.000Z'));
     expect(doc.getElementById('calRangeTitle').textContent).toBe('Nov 15 to 21, 2026');
     const titles = [...doc.querySelectorAll('#calGrid .lex-cal-event-title')].map((n) => n.textContent);
-    expect(titles.sort()).toEqual(['Busy', 'Client call']);
+    expect(titles.sort()).toEqual(['Busy', 'Client call', 'Court date']);
     expect(doc.getElementById('calZoneNote').textContent).toBe('Times are shown in your time zone, America/New_York.');
   });
 
-  test('chosen coworkers go in user_ids; unlinked people are listed but never sent', async () => {
+  test('Search for people adds a coworker: their calendar joins Other calendars and their id goes in user_ids', async () => {
     const { w, calls, doc } = await setup();
-    const picker = doc.getElementById('calCoworkers');
+    const picker = doc.getElementById('calPeopleSearch');
     expect(picker.options.map((o) => o.label || (o.divider && '---'))).toEqual(['Sam', '---', 'Pat Intake']);
     expect(picker.options[2].disabled).toBe(true);
-    picker.dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: [COWORKER, 'unlinked:i1'] }, bubbles: true }));
+    picker.dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: COWORKER }, bubbles: true }));
     await settle(w);
     const last = calls.filter((c) => c[1].startsWith('/api/v1/calendars/agenda')).pop();
     expect(last[1]).toContain('&user_ids=' + encodeURIComponent(COWORKER));
-    expect(last[1]).not.toContain('unlinked');
+    expect(picker.value).toBe('');
+    // Sam is shown now, so the search no longer offers him.
+    expect(picker.options.map((o) => o.label || (o.divider && '---'))).toEqual(['---', 'Pat Intake']);
+    const other = [...doc.querySelectorAll('#calSourcesOther [data-source-key]')].map((n) => n.getAttribute('data-source-key'));
+    expect(other).toEqual(['src:IS-2', 'user:' + COWORKER]);
+    // Removing him drops him from the agenda call.
+    doc.querySelector('#calSourcesOther [data-remove-person]').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle(w);
+    expect(calls.filter((c) => c[1].startsWith('/api/v1/calendars/agenda')).pop()[1]).not.toContain('user_ids');
+  });
+
+  test('My calendars and Other calendars list the sources; unchecking one hides its items and saves the choice', async () => {
+    const { w, calls, doc } = await setup({ preferences: { calendar_sources: { colors: { lana: 4 }, hidden: [] } } });
+    const keys = (id) => [...doc.querySelectorAll('#' + id + ' [data-source-key]')].map((n) => n.getAttribute('data-source-key'));
+    expect(keys('calSourcesMine')).toEqual(['lana', 'tasks', 'src:IS-1']);
+    expect(keys('calSourcesOther')).toEqual(['src:IS-2']);
+    // The saved color is kept, and the grid item uses the same color as its row.
+    expect(doc.querySelector('#calSourcesMine li').classList.contains('lex-cal-src-4')).toBe(true);
+    const grid = doc.getElementById('calGrid');
+    expect(grid.items.find((i) => i.title === 'Client call').sourceSlot).toBe(4);
+    const google = doc.querySelector('[data-source-key="src:IS-1"]');
+    const googleSlot = [...google.closest('li').classList].find((c) => c.startsWith('lex-cal-src-'));
+    expect(grid.querySelector('.lex-cal-event.' + googleSlot).textContent).toContain('Court date');
+    google.dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: false }, bubbles: true }));
+    await settle(w);
+    expect(grid.items.map((i) => i.title).sort()).toEqual(['Busy', 'Client call']);
+    const saved = calls.filter((c) => c[0] === 'prefs').pop()[2];
+    expect(saved.calendar_sources.hidden).toEqual(['src:IS-1']);
+    expect(saved.calendar_sources.colors.lana).toBe(4);
+  });
+
+  test('the view menu switches the view and the URL', async () => {
+    const { w, calls, doc } = await setup();
+    w.Lex.Nav.updateParams = jest.fn();
+    const select = doc.getElementById('calViewSelect');
+    expect(select.value).toBe('week');
+    select.dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: 'month' }, bubbles: true }));
+    await settle(w);
+    expect(w.Lex.Nav.updateParams).toHaveBeenCalledWith({ view: 'month', date: '2026-11-18' });
+    expect(doc.getElementById('calGrid').view).toBe('month');
+    expect(doc.getElementById('calRangeTitle').textContent).toBe('November 2026');
+    const last = calls.filter((c) => c[1].startsWith('/api/v1/calendars/agenda')).pop();
+    expect(last[1]).toContain('from=' + encodeURIComponent('2026-11-01T04:00:00.000Z'));
+  });
+
+  test('the mini month circles today, marks the shown week, and a picked day moves the calendar', async () => {
+    const { w, doc } = await setup();
+    const shown = [...doc.querySelectorAll('#calMiniMonth .cal-mini-day--shown')].map((n) => n.getAttribute('data-mini-day'));
+    expect(shown).toEqual(['2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21']);
+    doc.querySelector('#calMiniMonth [data-mini-day="2026-11-26"]').click();
+    await settle(w);
+    expect(doc.getElementById('calRangeTitle').textContent).toBe('Nov 22 to 28, 2026');
+  });
+
+  test('Search calls the events search with the words and lists the matches; a match opens on its day', async () => {
+    const searchResults = [{ calendar_event_id: 'EVENT-9', title: 'Rivera <signing>', start_time: '2026-12-02T15:00:00Z', is_all_day: false }];
+    const { w, calls, doc } = await setup({ searchResults });
+    w.Lex.Nav.updateParams = jest.fn();
+    doc.getElementById('calSearchBtn').click();
+    expect(doc.getElementById('calSearch').classList.contains('hidden')).toBe(false);
+    doc.getElementById('calSearchInput').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: 'rivera sign' }, bubbles: true }));
+    await settle(w);
+    expect(calls.map((c) => c[1])).toContain('/api/v1/calendar-events?search=rivera%20sign&sortBy=start_time&sortOrder=desc&limit=25');
+    const result = doc.querySelector('#calSearchResults [data-search-event]');
+    expect(result.querySelector('.cal-search-title').textContent).toBe('Rivera <signing>');
+    expect(result.querySelector('.cal-search-when').textContent).toContain('Dec 2, 2026');
+    result.click();
+    await settle(w);
+    expect(w.Lex.Nav.updateParams).toHaveBeenCalledWith({ view: 'week', date: '2026-12-02' });
+  });
+
+  test('Create offers Task only with the shared task drawer, and opens it on the shown day', async () => {
+    const without = await setup();
+    expect(without.doc.getElementById('calCreateBtn').options.map((o) => o.value)).toEqual(['event']);
+    const created = [];
+    const { w, doc } = await setup({ taskDrawer: { openCreate: (opts) => created.push(opts) } });
+    w.Lex.Nav.go = jest.fn();
+    const create = doc.getElementById('calCreateBtn');
+    expect(create.options.map((o) => o.value)).toEqual(['event', 'task']);
+    create.dispatchEvent(new w.CustomEvent('lex-select', { detail: { value: 'task' }, bubbles: true }));
+    expect(created).toEqual([{ dueDate: '2026-11-18' }]);
+    expect(w.Lex.Nav.go).not.toHaveBeenCalled();
   });
 
   test('the firm switch shows only to people who can manage it, and saves', async () => {
     const member = await setup({ canManage: false });
     expect(member.doc.getElementById('calFirmSettings').classList.contains('hidden')).toBe(true);
+    expect(member.doc.getElementById('calSettingsBtn').classList.contains('hidden')).toBe(true);
     const admin = await setup({ canManage: true });
     expect(admin.doc.getElementById('calFirmSettings').classList.contains('hidden')).toBe(false);
+    admin.doc.getElementById('calSettingsBtn').click();
+    expect(admin.doc.getElementById('calSettingsDrawer').open).toBe(true);
     const toggle = admin.doc.getElementById('calFreeBusyToggle');
     toggle.dispatchEvent(new admin.w.CustomEvent('lex-change', { detail: { value: false }, bubbles: true }));
     await settle(admin.w);
@@ -133,7 +228,7 @@ describe('calendar page', () => {
   test('a 403 for coworkers explains the firm setting', async () => {
     const err = Object.assign(new Error('Forbidden'), { status: 403 });
     const { w, doc } = await setup({ agendaError: err });
-    doc.getElementById('calCoworkers').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: [COWORKER] }, bubbles: true }));
+    doc.getElementById('calPeopleSearch').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: COWORKER }, bubbles: true }));
     await settle(w);
     expect(doc.getElementById('calNotice').textContent).toBe('Your firm shows each person only their own calendar, so coworkers cannot be added.');
   });
@@ -211,11 +306,11 @@ describe('calendar page', () => {
     expect(doc.getElementById('calDetailLinksRow').classList.contains('hidden')).toBe(true);
   });
 
-  test('a day clicked on the grid opens New event on that day (explicitDay); the New button does not', async () => {
+  test('a day clicked on the grid opens New event on that day (explicitDay); Create > Event does not', async () => {
     const editorCalls = [];
     const { w, doc } = await setup({ editorCalls });
     doc.getElementById('calGrid').dispatchEvent(new w.CustomEvent('lex-calendar-create', { detail: { day: '2026-11-21', minutes: null, allDay: false }, bubbles: true }));
-    doc.getElementById('calNewBtn').click();
+    doc.getElementById('calCreateBtn').dispatchEvent(new w.CustomEvent('lex-select', { detail: { value: 'event' }, bubbles: true }));
     expect(editorCalls[0]).toMatchObject({ day: '2026-11-21', explicitDay: true, minutes: null });
     expect(editorCalls[1].explicitDay).toBeUndefined();
   });

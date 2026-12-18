@@ -11,6 +11,14 @@
    them to the Lex components on the page. Creating, editing, moving and
    deleting LANA events is in js/calendar/calendar-event-drawer.js.
 
+   Left rail: Create (Event, and Task when the shared task drawer is on the
+   page), the mini month (js/calendar/calendar-mini-month.js), Search for
+   people (adds a coworker's calendar) and the calendars with their colors
+   and check boxes (js/calendar/calendar-sources.model.js; colors and hidden
+   calendars are saved in the person's preferences). Header: Today, previous
+   and next, the view menu, Search (LANA events) and, for people who manage
+   the firm's calendar, Settings.
+
    Pattern: IIFE + direct init() call.
 */
 
@@ -22,8 +30,10 @@
   var Layout = window.LanaCalendarLayout;
   var WorkHours = window.LanaCalendarWorkHours;
   var T = window.LanaTime;
+  var Sources = window.LanaCalendarSources;
   var Calendar = window.LanaCalendarApi.create(window.api);
   var editor = null;
+  var mini = null;
 
   var state = {
     view: 'week',
@@ -38,7 +48,12 @@
     openDetail: null,    // GET /calendar-events/:id of the event in the panel
     pendingOpen: '',     // ?event=: open this event once the agenda has it
     pendingNew: null,    // ?new=1&link_matter=: start an event linked to a matter
-    workHours: null      // GET /firm-handbook/work-hours (firm zone)
+    workHours: null,     // GET /firm-handbook/work-hours (firm zone)
+    people: null,        // GET /calendars/people: members, unlinked, sources
+    colors: {},          // calendar key -> color slot (saved in preferences)
+    hidden: [],          // calendar keys whose items are not shown (saved)
+    prefsReady: false,   // the saved colors and hidden calendars have been read
+    miniKey: ''          // the view and day the mini month last followed
   };
 
   // The days the view shows: the work week follows the firm's work hours.
@@ -109,19 +124,165 @@
     }
   }
 
-  function renderLegend(agenda) {
-    var legend = el('calLegend');
-    if (!legend) return;
-    var people = (agenda && agenda.people) || [];
-    if (people.length < 2) { legend.innerHTML = ''; show(legend, false); return; }
-    var slots = Model.peopleIndex(people, state.viewerId);
+  // The rail's calendars: My calendars and Other calendars, each a check
+  // box in its color. A coworker's row can also be removed.
+  function renderSources() {
+    var people = state.people || {};
+    var rail = Sources.build({
+      sources: people.sources || [], members: people.members || [], coworkers: state.coworkers,
+      colors: state.colors, hidden: state.hidden
+    });
+    state.colors = rail.colors;
+    if (rail.changed) savePreferences();
     var esc = window.Lex.Utils.escapeHtml;
-    legend.innerHTML = people.map(function (person) {
-      var label = person.user_id === state.viewerId ? 'You' : (person.name || person.email || 'Coworker');
-      return '<span class="cal-legend-item lex-cal-person-' + (slots[person.user_id] || 0) + '">'
-        + '<span class="cal-legend-swatch" aria-hidden="true"></span>' + esc(label) + '</span>';
-    }).join('');
-    show(legend, true);
+    function rows(list) {
+      return list.map(function (entry) {
+        var remove = entry.kind === 'person'
+          ? '<lex-btn variant="ghost" size="sm" icon leading-icon="x" aria-label="' + esc('Remove ' + entry.label) + '" data-remove-person="' + esc(entry.userId) + '"></lex-btn>'
+          : '';
+        return '<li class="cal-source lex-cal-src-' + entry.slot + '">'
+          + '<lex-checkbox data-source-key="' + esc(entry.key) + '" label="' + esc(entry.label) + '"' + (entry.visible ? ' checked' : '') + '></lex-checkbox>'
+          + remove + '</li>';
+      }).join('');
+    }
+    var mine = el('calSourcesMine');
+    if (mine) mine.innerHTML = rows(rail.mine);
+    var other = el('calSourcesOther');
+    if (other) other.innerHTML = rows(rail.other);
+    show(el('calSourcesOtherSection'), rail.other.length > 0);
+  }
+
+  // Colors and hidden calendars, saved whole under calendar_sources. Nothing
+  // is saved before the saved ones are read, so they are never overwritten.
+  function savePreferences() {
+    if (!state.prefsReady || !window.api || typeof window.api.updatePreferences !== 'function') return;
+    Promise.resolve(window.api.updatePreferences(Sources.toPreferences(state))).catch(function () {
+      // The choice still applies on this page; it is saved next time.
+    });
+  }
+
+  function preferencesFrom(response) {
+    if (!response || typeof response !== 'object') return {};
+    var body = response.data && typeof response.data === 'object' ? response.data : response;
+    return body.preferences && typeof body.preferences === 'object' ? body.preferences : body;
+  }
+
+  function loadPreferences() {
+    var api = window.api;
+    var read = api && typeof api.getPreferences === 'function'
+      ? Promise.resolve(api.getPreferences()).then(preferencesFrom)
+      : Promise.resolve(storedUser().preferences || {});
+    return read.catch(function () { return storedUser().preferences || {}; }).then(function (preferences) {
+      var saved = Sources.fromPreferences(preferences);
+      state.colors = saved.colors;
+      state.hidden = saved.hidden;
+      state.prefsReady = true;
+      renderSources();
+      render(state.agenda);
+    });
+  }
+
+  // Search for people: members not shown yet (people from connected apps who
+  // are not linked to a LANA user are listed but cannot be chosen).
+  function renderPeopleSearch() {
+    var picker = el('calPeopleSearch');
+    if (!picker || !state.people) return;
+    picker.options = Model.coworkerOptions(state.people, state.viewerId).filter(function (option) {
+      return option.divider || option.disabled || state.coworkers.indexOf(option.value) === -1;
+    });
+  }
+
+  function setCoworkers(ids) {
+    state.coworkers = Model.selectedUserIds(ids);
+    renderPeopleSearch();
+    renderSources();
+    load();
+  }
+
+  // The mini month follows the big grid when the view or day changes; in
+  // between it stays on the month the person browsed to.
+  function renderMini(days) {
+    if (!mini) return;
+    var key = state.view + '|' + state.day;
+    var follow = key !== state.miniKey;
+    state.miniKey = key;
+    mini.update({ month: follow ? state.day : mini.month(), today: T.dayInTimeZone(T.nowDate(), currentZone()), shown: days });
+  }
+
+  function setView(view) {
+    state.view = Model.normalizeView(view);
+    var select = el('calViewSelect');
+    if (select && select.value !== state.view) select.value = state.view;
+  }
+
+  // The day a new event or task starts on: the shown day, or today in the month view.
+  function newItemDay() {
+    return state.view === 'month' ? T.dayInTimeZone(T.nowDate(), currentZone()) : state.day;
+  }
+
+  // Search: the viewer's LANA events by title or description (the server
+  // returns only events they may open). Only the latest answer is drawn.
+  var searchTimer = null;
+  var searchSequence = 0;
+
+  function searchWhen(event) {
+    var start = event && event.start_time;
+    if (!start) return '';
+    var zone = currentZone();
+    var options = event.is_all_day
+      ? { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }
+      : { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' };
+    var date = new Date(start);
+    return Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('en-US', options).format(date) : '';
+  }
+
+  function searchNote(text) {
+    setText('calSearchNote', text);
+    show(el('calSearchNote'), !!text);
+  }
+
+  function runSearch(text) {
+    var query = String(text || '').trim();
+    var sequence = ++searchSequence;
+    var list = el('calSearchResults');
+    if (query.length < 2) {
+      if (list) list.innerHTML = '';
+      searchNote('');
+      return Promise.resolve();
+    }
+    return Calendar.searchEvents(query).then(function (events) {
+      if (sequence !== searchSequence) return;
+      var rows = Array.isArray(events) ? events : [];
+      var esc = window.Lex.Utils.escapeHtml;
+      if (list) {
+        list.innerHTML = rows.filter(function (e) { return e && e.calendar_event_id && e.start_time; }).map(function (e) {
+          return '<li><button type="button" class="cal-search-result" data-search-event="' + esc(e.calendar_event_id) + '" data-search-start="' + esc(e.start_time) + '">'
+            + '<span class="cal-search-when">' + esc(searchWhen(e)) + '</span>'
+            + '<span class="cal-search-title">' + esc(e.title || '(No title)') + '</span></button></li>';
+        }).join('');
+      }
+      searchNote(rows.length ? '' : 'No events match "' + query + '".');
+    }).catch(function () {
+      if (sequence !== searchSequence) return;
+      if (list) list.innerHTML = '';
+      searchNote('Search is not available right now. Try again in a moment.');
+    });
+  }
+
+  // A match: the calendar moves to its day and opens it there.
+  function openSearchResult(button) {
+    var id = button.getAttribute('data-search-event');
+    var day = T.dayInTimeZone(new Date(button.getAttribute('data-search-start')), currentZone());
+    if (!id || !day) return;
+    state.day = day;
+    state.pendingOpen = id;
+    writeParams();
+    load();
+  }
+
+  function taskDrawer() {
+    var drawer = window.LanaTaskDrawer;
+    return drawer && typeof drawer.openCreate === 'function' ? drawer : null;
   }
 
   function render(agenda) {
@@ -135,8 +296,10 @@
     var hours = WorkHours && state.view !== 'month' ? WorkHours.segmentsForDays(state.workHours, days, currentZone()) : null;
     grid.workHours = hours;
     grid.scrollMinutes = hours ? WorkHours.scrollMinutes(hours, days, currentZone()) : null;
-    grid.items = agenda ? Model.toGridItems(agenda, state.viewerId).concat(Model.taskGridItems(agenda)) : [];
-    renderLegend(agenda);
+    renderMini(days);
+    // Each item in its calendar's color; hidden calendars are left out.
+    var items = agenda ? Model.toGridItems(agenda, state.viewerId).concat(Model.taskGridItems(agenda)) : [];
+    grid.items = Sources.filter(Sources.decorate(items, state.viewerId, state.colors), state.hidden);
     setText('calZoneNote', agenda ? Model.zoneNote(agenda) : '');
   }
 
@@ -178,16 +341,16 @@
 
   function loadPeople() {
     return Calendar.people().then(function (people) {
-      var picker = el('calCoworkers');
-      state.canManage = people && people.can_manage === true;
-      if (picker) {
-        picker.options = Model.coworkerOptions(people, state.viewerId);
-        show(picker.closest('.cal-people'), people.freebusy_visible !== false || state.canManage);
-      }
+      state.people = people || {};
+      state.canManage = state.people.can_manage === true;
+      renderPeopleSearch();
+      show(el('calPeople'), state.people.freebusy_visible !== false || state.canManage);
+      renderSources();
       return state.canManage ? Calendar.policy() : null;
     }).then(function (policy) {
       var section = el('calFirmSettings');
       show(section, !!policy);
+      show(el('calSettingsBtn'), !!policy);
       var toggle = el('calFreeBusyToggle');
       if (policy && toggle) toggle.checked = policy.freebusy_visible_to_members !== false;
     }).catch(function () {
@@ -375,14 +538,58 @@
       writeParams();
       load();
     });
-    el('calViewToggle').addEventListener('lex-change', function (e) {
-      state.view = Model.normalizeView(e.detail && e.detail.value);
+    el('calViewSelect').addEventListener('lex-change', function (e) {
+      var view = Model.normalizeView(e.detail && e.detail.value);
+      if (view === state.view) return;
+      setView(view);
       writeParams();
       load();
     });
-    el('calCoworkers').addEventListener('lex-change', function (e) {
-      state.coworkers = Model.selectedUserIds(e.detail && e.detail.value);
-      load();
+    el('calPeopleSearch').addEventListener('lex-change', function (e) {
+      var picker = e.currentTarget;
+      var id = e.detail && e.detail.value;
+      if (!id) return;
+      picker.value = '';
+      if (state.coworkers.indexOf(id) === -1) setCoworkers(state.coworkers.concat([id]));
+    });
+    ['calSourcesMine', 'calSourcesOther'].forEach(function (id) {
+      el(id).addEventListener('lex-change', function (e) {
+        var box = e.target && e.target.closest && e.target.closest('[data-source-key]');
+        if (!box) return;
+        state.hidden = Sources.setVisible(state.hidden, box.getAttribute('data-source-key'), !!(e.detail && e.detail.value));
+        savePreferences();
+        render(state.agenda);
+      });
+      el(id).addEventListener('click', function (e) {
+        var remove = e.target && e.target.closest && e.target.closest('[data-remove-person]');
+        if (!remove) return;
+        var userId = remove.getAttribute('data-remove-person');
+        setCoworkers(state.coworkers.filter(function (c) { return c !== userId; }));
+      });
+    });
+    el('calSearchBtn').addEventListener('click', function () {
+      var panel = el('calSearch');
+      var opening = panel.classList.contains('hidden');
+      show(panel, opening);
+      el('calSearchBtn').setAttribute('aria-expanded', opening ? 'true' : 'false');
+      var input = el('calSearchInput');
+      if (opening && input && typeof input.focus === 'function') input.focus();
+    });
+    el('calSearchInput').addEventListener('lex-input', function (e) {
+      var text = e.detail && e.detail.value;
+      if (searchTimer) window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(function () { runSearch(text); }, 300);
+    });
+    el('calSearchInput').addEventListener('lex-change', function (e) {
+      if (searchTimer) window.clearTimeout(searchTimer);
+      runSearch(e.detail && e.detail.value);
+    });
+    el('calSearchResults').addEventListener('click', function (e) {
+      var button = e.target && e.target.closest && e.target.closest('[data-search-event]');
+      if (button) openSearchResult(button);
+    });
+    el('calSettingsBtn').addEventListener('click', function () {
+      el('calSettingsDrawer').open = true;
     });
     el('calGrid').addEventListener('lex-calendar-open', function (e) {
       openEvent(e.detail && e.detail.item);
@@ -405,8 +612,11 @@
         editor.openEdit(item.eventId || item.id, item.recurring ? { start: item.start, end: item.end, occurrenceStart: item.occurrenceStart } : null);
       }
     });
-    el('calNewBtn').addEventListener('click', function () {
-      if (editor) editor.openNew({ day: state.view === 'month' ? T.dayInTimeZone(T.nowDate(), currentZone()) : state.day });
+    el('calCreateBtn').addEventListener('lex-select', function (e) {
+      var choice = e.detail && e.detail.value;
+      if (choice === 'event' && editor) editor.openNew({ day: newItemDay() });
+      // The shared task drawer opens over the calendar; the page stays put.
+      if (choice === 'task' && taskDrawer()) taskDrawer().openCreate({ dueDate: newItemDay() });
     });
     el('calGrid').addEventListener('lex-calendar-create', function (e) {
       // A day the person clicked is kept (the New button may move after hours).
@@ -418,10 +628,8 @@
     });
     el('calGrid').addEventListener('lex-calendar-day', function (e) {
       if (!e.detail || !e.detail.day) return;
-      state.view = 'day';
+      setView('day');
       state.day = e.detail.day;
-      var toggle = el('calViewToggle');
-      if (toggle) toggle.value = 'day';
       writeParams();
       load();
     });
@@ -447,8 +655,22 @@
         }
       });
     }
-    var toggle = el('calViewToggle');
-    if (toggle) toggle.value = state.view;
+    setView(state.view);
+    var create = el('calCreateBtn');
+    if (create) {
+      create.options = [{ value: 'event', label: 'Event', icon: 'calendar' }]
+        .concat(taskDrawer() ? [{ value: 'task', label: 'Task', icon: 'square-check' }] : []);
+    }
+    if (window.LanaCalendarMiniMonth && el('calMiniMonth')) {
+      state.miniKey = '';
+      mini = window.LanaCalendarMiniMonth.create(el('calMiniMonth'), {
+        onPick: function (day) {
+          state.day = day;
+          writeParams();
+          load();
+        }
+      });
+    }
     bind();
     // A person with no time zone of their own gets the computer's, once.
     if (window.LanaDeviceTimeZone && window.api) {
@@ -461,6 +683,9 @@
         }
       });
     }
+    state.people = null;
+    state.prefsReady = false;
+    loadPreferences();
     loadPeople();
     if (state.pendingNew && editor) {
       var start = state.pendingNew;
