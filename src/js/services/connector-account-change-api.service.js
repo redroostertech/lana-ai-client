@@ -42,17 +42,18 @@
       disconnect: function (sourceId, body) {
         return api().post(path(sourceId, '/disconnect'), body).then(unwrap);
       },
-      /** GET archives: the connection's archives, newest first. */
+      /** GET archives: [{ id, account_label, reason, archived_at, records_by_type }], newest first. */
       archives: function (sourceId) {
         return api().get(path(sourceId, '/archives')).then(function (response) {
           var data = unwrap(response);
-          return Array.isArray(data) ? data : (data && Array.isArray(data.archives) ? data.archives : []);
+          return Array.isArray(data) ? data : [];
         });
       },
-      /** GET archives/:archiveId/records?query (built by the model's recordsQuery). */
+      /** GET archives/:archiveId/records?query (the model's recordsQuery): { account_label, records, page, limit }. */
       records: function (sourceId, archiveId, query) {
         return api().get(path(sourceId, '/archives/' + encodeURIComponent(archiveId) + '/records?' + query)).then(function (response) {
-          return { rows: Array.isArray(unwrap(response)) ? unwrap(response) : [], meta: (response && (response.metadata || response.pagination)) || {} };
+          var data = unwrap(response) || {};
+          return { accountLabel: data.account_label || '', records: Array.isArray(data.records) ? data.records : [] };
         });
       }
     };

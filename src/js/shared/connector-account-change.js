@@ -8,6 +8,8 @@
  *
  *   LanaAccountChange.openDecision({ api, sourceId, pending, onDone })
  *   LanaAccountChange.openPending({ api, sourceId, onDone })
+ *   LanaAccountChange.checkAfterSignIn({ api, sourceId, onDone })  after any sign-in
+ *   LanaAccountChange.openFromConflict({ api, sourceId, pending, onDone })  after a 409
  *   LanaAccountChange.openDisconnect({ api, sourceId, name, onDone })
  *   LanaAccountChange.renderArchives(container, { api, sourceId })
  *
@@ -108,9 +110,10 @@
     function decide(decision, confirmed) {
       state.busy = true;
       render();
-      return service.decide(opts.sourceId, M.decisionBody(state.pending, decision, confirmed)).then(function () {
+      return service.decide(opts.sourceId, M.decisionBody(state.pending, decision, confirmed)).then(function (data) {
         close(modal);
-        finish(opts.onDone, { decision: decision, message: M.doneText(decision) });
+        var result = Object.assign({ decision: decision }, data || {});
+        finish(opts.onDone, { decision: result.decision, message: M.doneText(result) });
       }, function (error) {
         var failure = M.decisionFailure(error);
         state.busy = false;
@@ -163,13 +166,39 @@
     });
   }
 
+  /**
+   * After any sign-in: the callback may not carry the 409, so ask the server.
+   * A pending change opens the choice; none (or a failed read) does nothing.
+   */
+  function checkAfterSignIn(opts) {
+    var M = model();
+    return calls(opts.api).get(opts.sourceId).then(function (data) {
+      var pending = M.fromServer(data, opts.sourceId);
+      return pending ? openDecision(Object.assign({}, opts, { pending: pending })) : null;
+    }, function (error) {
+      if (global.console) global.console.warn('[AccountChange] The account change could not be read after sign-in:', error && error.message);
+      return null;
+    });
+  }
+
+  /** After a 409: the server's current choices; if they cannot be read, the 409's own. */
+  function openFromConflict(opts) {
+    var M = model();
+    return calls(opts.api).get(opts.sourceId).then(function (data) {
+      var pending = M.fromServer(data, opts.sourceId);
+      return pending ? openDecision(Object.assign({}, opts, { pending: pending })) : null;
+    }, function () {
+      return openDecision(opts);
+    });
+  }
+
   // ── Disconnect ─────────────────────────────────────────────────────
 
   function openDisconnect(opts) {
     var M = model();
     var service = calls(opts.api);
     var name = opts.name || 'this connection';
-    var state = { choice: 'keep', confirmations: 0, notice: '', keepAllowed: false, busy: false };
+    var state = { choice: M.DEFAULT_RECORDS, confirmations: 0, notice: '', keepAllowed: false, busy: false };
     var modal = openModal('Disconnect ' + name);
 
     function render() {
@@ -195,10 +224,10 @@
       state.busy = true;
       state.asking = false;
       render();
-      return service.disconnect(opts.sourceId, M.disconnectBody(state.choice, state.confirmations)).then(function () {
+      return service.disconnect(opts.sourceId, M.disconnectBody(state.choice, state.confirmations)).then(function (data) {
         close(modal);
-        var choice = M.RECORD_CHOICES.filter(function (c) { return c.value === state.choice; })[0];
-        finish(opts.onDone, { records: state.choice, message: 'Disconnected. ' + choice.help });
+        var result = Object.assign({ records: state.choice }, data || {});
+        finish(opts.onDone, { records: result.records, message: M.disconnectText(result) });
       }, function (error) {
         var failure = M.disconnectFailure(error, state.choice);
         state.busy = false;
@@ -249,38 +278,31 @@
 
   // ── Archives ───────────────────────────────────────────────────────
 
-  function recordTitle(record) {
-    var r = record || {};
-    return r.title || r.name || r.display_name || r.external_id || r.id || 'Record';
-  }
-
   function renderArchives(container, opts) {
     if (!container) return Promise.resolve();
     var M = model();
     var service = calls(opts.api);
     var timeZone = opts.timeZone || zone();
-    var state = { archives: [], open: null, page: 1, entityType: '', rows: [], more: false, error: '' };
+    var state = { archives: [], open: null, page: 1, entityType: '', records: [], error: '', recordsError: '' };
 
     function recordsMarkup() {
       if (!state.open) return '';
-      var archive = state.open;
-      var types = Array.isArray(archive.entity_types) ? archive.entity_types : [];
-      var filter = types.length
-        ? '<lex-select class="acc-archive-type" label="Type" value="' + esc(state.entityType) + '" options="' +
-          esc(JSON.stringify([{ value: '', label: 'All types' }].concat(types.map(function (t) { return { value: t, label: t }; })))) + '"></lex-select>'
-        : '';
-      var rows = state.rows.length
-        ? '<ul class="acc-records-list">' + state.rows.map(function (r) {
-          return '<li class="acc-record"><span class="acc-record-title">' + esc(recordTitle(r)) + '</span>' +
-            (r.entity_type ? '<span class="acc-record-type">' + esc(r.entity_type) + '</span>' : '') + '</li>';
-        }).join('') + '</ul>'
-        : '<p class="acc-empty">No records here.</p>';
-      return '<div class="acc-records-view"><h4 class="acc-records-heading">' + esc(M.archiveRow(archive, { timeZone: timeZone }).title) + '</h4>' +
-        filter + rows +
+      var row = M.archiveRow(state.open, { timeZone: timeZone });
+      var pages = M.pageCount(state.open, state.entityType);
+      var filter = '<lex-select class="acc-archive-type" label="Type" value="' + esc(state.entityType) + '" options="' +
+        esc(JSON.stringify(row.kinds.map(function (k) { return { value: k, label: k }; }))) + '"></lex-select>';
+      var list = state.recordsError
+        ? notice(state.recordsError)
+        : state.records.length
+          ? '<ul class="acc-records-list">' + state.records.map(function (r) {
+            return '<li class="acc-record"><span class="acc-record-title">' + esc(M.recordTitle(r)) + '</span></li>';
+          }).join('') + '</ul>'
+          : '<p class="acc-empty">No records here.</p>';
+      return '<div class="acc-records-view"><h4 class="acc-records-heading">' + esc(row.title) + '</h4>' + filter + list +
         '<div class="acc-pager">' +
         '<lex-btn variant="secondary" size="sm" data-acc-page="prev"' + (state.page > 1 ? '' : ' disabled') + '>Previous</lex-btn>' +
-        '<span class="acc-page">Page ' + state.page + '</span>' +
-        '<lex-btn variant="secondary" size="sm" data-acc-page="next"' + (state.more ? '' : ' disabled') + '>Next</lex-btn>' +
+        '<span class="acc-page">Page ' + state.page + ' of ' + pages + '</span>' +
+        '<lex-btn variant="secondary" size="sm" data-acc-page="next"' + (state.page < pages ? '' : ' disabled') + '>Next</lex-btn>' +
         '</div></div>';
     }
 
@@ -294,23 +316,21 @@
       container.innerHTML = '<ul class="acc-archives">' + state.archives.map(function (a) {
         var row = M.archiveRow(a, { timeZone: timeZone });
         return '<li class="acc-archive"><div class="acc-archive-text"><span class="acc-archive-title">' + esc(row.title) + '</span>' +
-          '<span class="acc-archive-meta">' + esc([row.when, row.count].filter(Boolean).join(' · ')) + '</span></div>' +
-          '<lex-btn variant="secondary" size="sm" data-acc-archive="' + esc(row.id) + '">View records</lex-btn></li>';
+          '<span class="acc-archive-meta">' + esc([row.why, row.when, row.count].filter(Boolean).join(' · ')) + '</span></div>' +
+          (row.kinds.length ? '<lex-btn variant="secondary" size="sm" data-acc-archive="' + esc(row.id) + '">View records</lex-btn>' : '') + '</li>';
       }).join('') + '</ul>' + recordsMarkup();
     }
 
     function loadRecords() {
       var query = M.recordsQuery({ entityType: state.entityType, page: state.page });
       return service.records(opts.sourceId, state.open.id, query).then(function (result) {
-        state.rows = result.rows;
-        var total = Number(result.meta && result.meta.total);
-        state.more = Number.isFinite(total) ? state.page * M.RECORDS_LIMIT < total : result.rows.length === M.RECORDS_LIMIT;
+        state.records = result.records;
+        state.recordsError = '';
         render();
       }, function (error) {
-        state.rows = [];
-        state.more = false;
+        state.records = [];
+        state.recordsError = M.failureText(error);
         render();
-        container.insertAdjacentHTML('beforeend', notice(M.decisionFailure(error).message));
       });
     }
 
@@ -323,20 +343,24 @@
         if (open) {
           var id = open.getAttribute('data-acc-archive');
           state.open = state.archives.filter(function (a) { return String(a.id) === id; })[0] || null;
+          if (!state.open) return;
           state.page = 1;
-          state.entityType = '';
-          if (state.open) loadRecords();
+          state.entityType = M.archiveRow(state.open).kinds[0] || '';
+          if (state.entityType) loadRecords();
           return;
         }
         var page = target.closest('[data-acc-page]');
-        if (page && !page.hasAttribute('disabled')) {
-          state.page = Math.max(1, state.page + (page.getAttribute('data-acc-page') === 'next' ? 1 : -1));
+        if (page && !page.hasAttribute('disabled') && state.open) {
+          var last = M.pageCount(state.open, state.entityType);
+          state.page = Math.min(last, Math.max(1, state.page + (page.getAttribute('data-acc-page') === 'next' ? 1 : -1)));
           loadRecords();
         }
       });
       container.addEventListener('lex-change', function (event) {
         if (!event.target || !event.target.closest || !event.target.closest('.acc-archive-type')) return;
-        state.entityType = String(event.detail && event.detail.value || '');
+        var value = String(event.detail && event.detail.value || '');
+        if (!value || value === state.entityType) return;
+        state.entityType = value;
         state.page = 1;
         loadRecords();
       });
@@ -346,14 +370,15 @@
     return service.archives(opts.sourceId).then(function (list) {
       state.archives = list;
       render();
-    }, function () {
-      state.error = 'Archives could not be loaded. Try again in a moment.';
+    }, function (error) {
+      state.error = error && error.status === 403 ? M.failureText(error) : 'Archives could not be loaded. Try again in a moment.';
       render();
     });
   }
 
   var exported = {
-    openDecision: openDecision, openPending: openPending, openDisconnect: openDisconnect, renderArchives: renderArchives
+    openDecision: openDecision, openPending: openPending, checkAfterSignIn: checkAfterSignIn, openFromConflict: openFromConflict,
+    openDisconnect: openDisconnect, renderArchives: renderArchives
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (global) global.LanaAccountChange = exported;

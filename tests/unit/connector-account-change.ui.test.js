@@ -54,7 +54,7 @@ const PENDING = {
 
 describe('the choice after a different account signs in', () => {
   test('names both accounts and shows only the server\'s choices; archive is sent and the page is told', async () => {
-    const { w, calls, doc } = page({ ['POST ' + BASE + '/account-change/decision']: { data: { ok: true } } });
+    const { w, calls, doc } = page({ ['POST ' + BASE + '/account-change/decision']: { data: { decision: 'archive', archive_id: 'a1', records: 120, archived: 120, copies_removed: 0, copies_kept: 0 } } });
     const done = [];
     w.LanaAccountChange.openDecision({ api: w.api, sourceId: 'src-1', pending: PENDING, onDone: (r) => done.push(r) });
     const m = modal(doc);
@@ -65,7 +65,7 @@ describe('the choice after a different account signs in', () => {
     click(doc, '[data-acc-decision="archive"]');
     await settle(w);
     expect(calls).toEqual([['POST', BASE + '/account-change/decision', { account_change_id: 'chg-1', decision: 'archive' }]]);
-    expect(done).toEqual([{ decision: 'archive', message: "The old account's records are archived. This connection now syncs the new account." }]);
+    expect(done).toEqual([{ decision: 'archive', message: "120 of the old account's records moved to an archive. A full sync of the new account has started." }]);
   });
 
   test('delete asks again before anything is sent, then sends confirm_delete; Back sends nothing', async () => {
@@ -80,6 +80,44 @@ describe('the choice after a different account signs in', () => {
     click(doc, '[data-acc-confirm]');
     await settle(w);
     expect(calls).toEqual([['POST', BASE + '/account-change/decision', { account_change_id: 'chg-1', decision: 'replace', confirm_delete: true }]]);
+  });
+
+  test('a 403 says who may do it, and nothing is read again', async () => {
+    const denied = refusal(403, 'Forbidden');
+    const { w, calls, doc } = page({ ['POST ' + BASE + '/account-change/decision']: denied });
+    w.LanaAccountChange.openDecision({ api: w.api, sourceId: 'src-1', pending: PENDING });
+    click(doc, '[data-acc-decision="archive"]');
+    await settle(w);
+    expect(calls).toHaveLength(1);
+    expect(modal(doc).querySelector('.acc-notice').textContent).toBe('Only the person who connected it, or a connector admin for a firm connection, can do this.');
+  });
+
+  test('after any sign-in: a pending change opens the choice; none opens nothing and says nothing', async () => {
+    const pending = page({ ['GET ' + BASE + '/account-change']: { data: { id: 'chg-5', current_account_label: 'old@firm.test', new_account_label: 'new@firm.test',
+      current_account_known: true, choices: ['cancel', 'archive', 'replace'] } } });
+    const shown = await pending.w.LanaAccountChange.checkAfterSignIn({ api: pending.w.api, sourceId: 'src-1' });
+    expect(shown).not.toBeNull();
+    expect(modal(pending.doc).textContent).toContain('This connection syncs old@firm.test.');
+
+    const none = page({ ['GET ' + BASE + '/account-change']: { data: null } });
+    const done = [];
+    expect(await none.w.LanaAccountChange.checkAfterSignIn({ api: none.w.api, sourceId: 'src-1', onDone: (r) => done.push(r) })).toBeNull();
+    expect(modal(none.doc)).toBeNull();
+    expect(done).toEqual([]);
+
+    const broken = page({ ['GET ' + BASE + '/account-change']: refusal(500, 'boom') });
+    expect(await broken.w.LanaAccountChange.checkAfterSignIn({ api: broken.w.api, sourceId: 'src-1' })).toBeNull();
+  });
+
+  test('from a 409 sign-in: the server\'s current choices are used; if they cannot be read, the 409\'s own', async () => {
+    const live = page({ ['GET ' + BASE + '/account-change']: { data: { id: 'chg-1', current_account_known: true, current_account_label: 'old@firm.test',
+      choices: ['cancel'], unavailable_reason: 'This connection brought in matters or files.' } } });
+    await live.w.LanaAccountChange.openFromConflict({ api: live.w.api, sourceId: 'src-1', pending: PENDING });
+    expect([...modal(live.doc).querySelectorAll('[data-acc-decision]')].map((b) => b.getAttribute('data-acc-decision'))).toEqual(['cancel']);
+
+    const offline = page({ ['GET ' + BASE + '/account-change']: refusal(500, 'boom') });
+    await offline.w.LanaAccountChange.openFromConflict({ api: offline.w.api, sourceId: 'src-1', pending: PENDING });
+    expect([...modal(offline.doc).querySelectorAll('[data-acc-decision]')].map((b) => b.getAttribute('data-acc-decision'))).toEqual(['archive', 'replace', 'cancel']);
   });
 
   test('a 409 on the decision shows the server\'s words and reads the change again', async () => {
@@ -120,7 +158,7 @@ describe('Disconnect', () => {
   };
 
   test('the three record choices; keep disconnects at once', async () => {
-    const { w, calls, doc } = page({ ['POST ' + BASE + '/disconnect']: { data: {} } });
+    const { w, calls, doc } = page({ ['POST ' + BASE + '/disconnect']: { data: { archive_id: null, records: 'keep', archived: 0, copies_removed: 0, copies_kept: 30 } } });
     const done = [];
     w.LanaAccountChange.openDisconnect({ api: w.api, sourceId: 'src-1', name: 'Google Drive', onDone: (r) => done.push(r) });
     expect(modal(doc).heading).toBe('Disconnect Google Drive');
@@ -129,7 +167,7 @@ describe('Disconnect', () => {
     click(doc, '[data-acc-disconnect]');
     await settle(w);
     expect(calls).toEqual([['POST', BASE + '/disconnect', { records: 'keep' }]]);
-    expect(done[0].records).toBe('keep');
+    expect(done).toEqual([{ records: 'keep', message: 'Disconnected. Its 30 records stay where they are.' }]);
   });
 
   test('delete asks twice before it is sent', async () => {
@@ -162,30 +200,48 @@ describe('Disconnect', () => {
 });
 
 describe('Archives', () => {
-  test('lists the archives, opens one, and pages its records 100 at a time with a type filter', async () => {
+  const ARCHIVE = { id: 'a1', account_label: 'old@firm.test', reason: 'account_archive', archived_at: '2026-12-01T15:00:00Z',
+    records_by_type: { contact: 150, matter: 2 } };
+
+  test('lists the archives; a type is always chosen (the first by default) and pages follow its count', async () => {
     const records = (url) => {
-      const page = Number(new URL('http://x' + url).searchParams.get('page'));
-      return { data: [{ id: 'r' + page, title: 'Record on page ' + page, entity_type: 'contact' }], metadata: { total: 150 } };
+      const q = new URL('http://x' + url).searchParams;
+      return { data: { account_label: 'old@firm.test', page: Number(q.get('page')), limit: 100,
+        records: [{ external_id: q.get('entity_type') + '-' + q.get('page'), data: {} }] } };
     };
-    const { w, calls, doc } = page({
-      ['GET ' + BASE + '/archives']: { data: [{ id: 'a1', account_label: 'old@firm.test', created_at: '2026-12-01T15:00:00Z', record_count: 150, entity_types: ['contact', 'matter'] }] },
-      ['GET ' + BASE + '/archives/a1/records']: records
-    });
+    const { w, calls, doc } = page({ ['GET ' + BASE + '/archives']: { data: [ARCHIVE] }, ['GET ' + BASE + '/archives/a1/records']: records });
     const box = doc.getElementById('archives');
     await w.LanaAccountChange.renderArchives(box, { api: w.api, sourceId: 'src-1' });
     expect(box.querySelector('.acc-archive-title').textContent).toBe('old@firm.test');
-    expect(box.querySelector('.acc-archive-meta').textContent).toBe('Archived Tue, Dec 1, 2026 · 150 records');
+    expect(box.querySelector('.acc-archive-meta').textContent).toBe('Switched accounts, archived · Tue, Dec 1, 2026 · 152 records');
     box.querySelector('[data-acc-archive="a1"]').click();
     await settle(w);
-    expect(calls.pop()[1]).toBe(BASE + '/archives/a1/records?page=1&limit=100');
-    expect(box.querySelector('.acc-record-title').textContent).toBe('Record on page 1');
+    expect(calls.pop()[1]).toBe(BASE + '/archives/a1/records?entity_type=contact&page=1&limit=100');
+    expect(box.querySelector('.acc-archive-type').options.map((o) => o.value)).toEqual(['contact', 'matter']);
+    expect(box.querySelector('.acc-record-title').textContent).toBe('contact-1');
+    expect(box.querySelector('.acc-page').textContent).toBe('Page 1 of 2');
     box.querySelector('[data-acc-page="next"]').click();
     await settle(w);
-    expect(calls.pop()[1]).toBe(BASE + '/archives/a1/records?page=2&limit=100');
+    expect(calls.pop()[1]).toBe(BASE + '/archives/a1/records?entity_type=contact&page=2&limit=100');
     expect(box.querySelector('[data-acc-page="next"]').hasAttribute('disabled')).toBe(true);
-    box.querySelector('.acc-archive-type').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: 'contact' }, bubbles: true }));
+    box.querySelector('.acc-archive-type').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: 'matter' }, bubbles: true }));
     await settle(w);
-    expect(calls.pop()[1]).toBe(BASE + '/archives/a1/records?entity_type=contact&page=1&limit=100');
+    expect(calls.pop()[1]).toBe(BASE + '/archives/a1/records?entity_type=matter&page=1&limit=100');
+    expect(box.querySelector('.acc-page').textContent).toBe('Page 1 of 1');
+  });
+
+  test('a 404 on the records says the archive is gone; a 403 says who may see it', async () => {
+    const gone = page({ ['GET ' + BASE + '/archives']: { data: [ARCHIVE] }, ['GET ' + BASE + '/archives/a1/records']: refusal(404, 'Not found') });
+    const box = gone.doc.getElementById('archives');
+    await gone.w.LanaAccountChange.renderArchives(box, { api: gone.w.api, sourceId: 'src-1' });
+    box.querySelector('[data-acc-archive="a1"]').click();
+    await settle(gone.w);
+    expect(box.querySelector('.acc-notice').textContent).toBe('This archive is no longer available.');
+
+    const denied = page({ ['GET ' + BASE + '/archives']: refusal(403, 'Forbidden') });
+    const box2 = denied.doc.getElementById('archives');
+    await denied.w.LanaAccountChange.renderArchives(box2, { api: denied.w.api, sourceId: 'src-1' });
+    expect(box2.textContent).toBe('Only the person who connected it, or a connector admin for a firm connection, can do this.');
   });
 
   test('no archives: says what would appear here', async () => {
