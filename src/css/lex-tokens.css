@@ -559,6 +559,11 @@
   --lex-paper-border:    #E8E5E1;
   --lex-qr-bg:           #FFFFFF;
   --lex-qr-fg:           #000000;
+  /* Text on a filled color (calendar bars): pure black or pure white,
+     whichever reads better. With these two, one always reaches WCAG AA
+     (4.5:1) on any color. */
+  --lex-ink-on-color-dark:  #000000;
+  --lex-ink-on-color-light: #FFFFFF;
   --lex-hero-bg:         #0D0807;  /* brand-950 */
   --lex-hero-text:       #F2EEEB;  /* brand-100 */
   --lex-hero-heading:    #F7F5F3;  /* brand-50 */

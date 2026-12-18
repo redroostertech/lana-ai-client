@@ -60,7 +60,7 @@ function isColor(name, seen = new Set()) {
   const value = rootTokens[name];
   if (!value || seen.has(name)) return false;
   seen.add(name);
-  if (/^(--lex-sidebar-|--lex-paper-|--lex-qr-|--lex-hero-|--lex-tooltip-|--lex-fill-|--lex-hud-)/.test(name)) return false; // fixed on purpose
+  if (/^(--lex-sidebar-|--lex-paper-|--lex-qr-|--lex-hero-|--lex-tooltip-|--lex-fill-|--lex-hud-|--lex-ink-on-color-)/.test(name)) return false; // fixed on purpose
   if (COLORISH.test(value)) return true;
   return [...value.matchAll(/var\((--lex-[a-zA-Z0-9-]+)/g)].some((m) => isColor(m[1], seen));
 }

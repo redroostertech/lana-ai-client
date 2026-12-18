@@ -198,6 +198,37 @@ describe('calendar page', () => {
     expect(w.Lex.Nav.updateParams).toHaveBeenCalledWith({ view: 'week', date: '2026-12-02' });
   });
 
+  test('a search match on a hidden calendar still opens, says its calendar is hidden, and Show calendar shows it', async () => {
+    const searchResults = [{ calendar_event_id: 'EVENT-1', title: 'Client call', start_time: '2026-11-18T14:00:00Z', is_all_day: false }];
+    const { w, calls, doc } = await setup({ searchResults, preferences: { calendar_sources: { colors: {}, hidden: ['lana'] } } });
+    const grid = doc.getElementById('calGrid');
+    expect(grid.items.map((i) => i.title)).not.toContain('Client call');
+    doc.getElementById('calSearchBtn').click();
+    doc.getElementById('calSearchInput').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: 'client' }, bubbles: true }));
+    await settle(w);
+    doc.querySelector('#calSearchResults [data-search-event]').click();
+    await settle(w);
+    const drawer = doc.getElementById('calEventDrawer');
+    expect(drawer.open).toBe(true);
+    expect(drawer.heading).toBe('Client call');
+    const note = doc.getElementById('calDetailHidden');
+    expect(note.classList.contains('hidden')).toBe(false);
+    expect(note.textContent).toContain('LANA events is hidden');
+    doc.getElementById('calShowCalendarBtn').click();
+    await settle(w);
+    expect(grid.items.map((i) => i.title)).toContain('Client call');
+    expect(note.classList.contains('hidden')).toBe(true);
+    expect(doc.querySelector('[data-source-key="lana"]').checked).toBe(true);
+    expect(calls.filter((c) => c[0] === 'prefs').pop()[2].calendar_sources.hidden).toEqual([]);
+  });
+
+  test('an item on a shown calendar opens with no hidden note', async () => {
+    const { doc } = await setup();
+    doc.getElementById('calGrid').dispatchEvent(new doc.defaultView.CustomEvent('lex-calendar-open', {
+      detail: { item: doc.getElementById('calGrid').items.find((i) => i.title === 'Client call') }, bubbles: true }));
+    expect(doc.getElementById('calDetailHidden').classList.contains('hidden')).toBe(true);
+  });
+
   test('Create offers Task only with the shared task drawer, and opens it on the shown day', async () => {
     const without = await setup();
     expect(without.doc.getElementById('calCreateBtn').options.map((o) => o.value)).toEqual(['event']);

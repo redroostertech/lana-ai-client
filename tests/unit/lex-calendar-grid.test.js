@@ -21,7 +21,7 @@ async function mount(props) {
   });
   const w = dom.window;
   opened.push(w);
-  ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/calendar/calendar-layout.js', 'js/lex/components/data/lex-calendar-grid.js']
+  ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/calendar/calendar-layout.js', 'js/calendar/calendar-contrast.js', 'js/lex/components/data/lex-calendar-grid.js']
     .forEach((rel) => w.eval(read(rel)));
   const grid = w.document.getElementById('g');
   Object.assign(grid, props);
@@ -320,6 +320,32 @@ describe('month view drawn like a wall calendar', () => {
     expect(row.querySelector('.lex-cal-event-title').textContent).toBe('Client call');
     // The row sits under the bar, on the second lane.
     expect(row.style.getPropertyValue('--cal-lane')).toBe('2');
+  });
+
+  test('the text on a bar is dark or light from its actual color, and again when the theme changes', async () => {
+    const { w, grid } = await mountMonth([
+      { id: 'amber', title: 'Filing', is_all_day: true, start_date: '2026-11-19', end_date: '2026-11-20', variant: 'mine', sourceSlot: 4 },
+      { id: 'violet', title: 'Trial', is_all_day: true, start_date: '2026-11-23', end_date: '2026-11-24', variant: 'mine', sourceSlot: 3 }
+    ]);
+    // The browser's computed colors (jsdom does not resolve custom properties).
+    let fills = { 4: 'rgb(247, 144, 9)', 3: 'color(srgb 0.486 0.227 0.929)' };
+    const real = w.getComputedStyle.bind(w);
+    w.getComputedStyle = (node) => {
+      const slot = [...node.classList].map((c) => /^lex-cal-src-(\d)$/.exec(c)).filter(Boolean)[0];
+      if (slot) return { backgroundColor: fills[slot[1]], getPropertyValue: () => '' };
+      if (node === grid) return { getPropertyValue: (name) => ({ '--cal-ink-dark': ' #000000', '--cal-ink-light': ' #FFFFFF' })[name] || '' };
+      return real(node);
+    };
+    grid.items = grid.items.slice();
+    await new Promise((resolve) => w.setTimeout(resolve, 0));
+    const ink = (slot) => grid.querySelector('.lex-cal-month-item--bar.lex-cal-src-' + slot).getAttribute('data-ink');
+    expect(ink(4)).toBe('dark');
+    expect(ink(3)).toBe('light');
+    // Dark mode swaps the palette; the grid reads the colors again.
+    fills = { 4: 'rgb(30, 33, 30)', 3: 'rgb(253, 176, 34)' };
+    w.document.dispatchEvent(new w.CustomEvent('lex-theme-change', { detail: { theme: 'dark' } }));
+    expect(ink(4)).toBe('light');
+    expect(ink(3)).toBe('dark');
   });
 
   test('today is marked; past days and ended items are faded', async () => {
