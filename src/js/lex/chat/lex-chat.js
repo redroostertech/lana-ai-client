@@ -2878,7 +2878,11 @@
       const explicitDocId = detail && (detail.documentId || citation.document_id || citation.documentId || citation.doc_id);
       const docId = explicitDocId || (sourceType === 'document' || sourceType === 'chunk' ? citation.sourceRef : null);
 
-      if (!docId || sourceType === 'domain_pack' || source === 'domain_pack') {
+      // A law citation opens its source, never the document viewer (Oracle authority ids
+      // are not document ids: GET /documents/<them> is a 404).
+      const lawSource = Evidence && typeof Evidence.opensAsSourceDetails === 'function'
+        && Evidence.opensAsSourceDetails(citation, docId);
+      if (!docId || lawSource || sourceType === 'domain_pack' || source === 'domain_pack') {
         await this._showCitationSourceDetails(detail);
         return;
       }
@@ -3147,10 +3151,15 @@
         ['Date Published', citation.date_published || '']
       ].filter((row) => row[1] !== undefined && row[1] !== null && String(row[1]).trim() !== '');
 
+      // The authority's own page: https only, as a target="_blank" link, which the app's
+      // external-link path (js/shared/external-links.js) opens in the system browser.
+      const valueHtml = (row) => (row[0] === 'URL' && /^https:\/\/\S+$/i.test(String(row[1]).trim())
+        ? `<a class="lex-chat-source-url" href="${h(String(row[1]).trim())}" target="_blank" rel="noopener">${h(row[1])}</a>`
+        : h(row[1]));
       const rowHtml = rows.map((row) => `
         <div style="display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--lex-border-subtle,#eee)">
           <div style="font-size:11px;font-weight:600;color:var(--lex-chat-text-dim,#777)">${h(row[0])}</div>
-          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${h(row[1])}</div>
+          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${valueHtml(row)}</div>
         </div>
       `).join('');
 
