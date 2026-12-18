@@ -31,6 +31,7 @@ test('local AI can be skipped from either choice page and enabled later in Setti
   const chat = pages({ choice: local }).find((p) => p.id === 'chat');
   for (const page of [found, chat]) {
     expect(page.content).toMatch(/id="fl-skip-local-ai"/);
+    expect(page.content).toMatch(/variant="secondary" size="md" leading-icon="cloud"/);
     expect(page.content).toMatch(/Skip local AI for now/);
     expect(page.content).toMatch(/turn this on later in Settings/);
   }

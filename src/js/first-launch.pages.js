@@ -20,7 +20,7 @@
 
   function skipLocalAiAction() {
     return `<div class="fl-skip-local-ai">
-        <lex-btn id="fl-skip-local-ai" variant="ghost" size="sm">Skip local AI for now</lex-btn>
+        <lex-btn id="fl-skip-local-ai" variant="secondary" size="md" leading-icon="cloud">Skip local AI for now</lex-btn>
         <p>LANA will use your organization's AI instead. You can turn this on later in Settings.</p>
       </div>`;
   }
