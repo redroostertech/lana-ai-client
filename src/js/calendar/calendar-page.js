@@ -209,54 +209,20 @@
     return T.formatMoment(start, { timeZone: zone }) + ' to ' + (sameDay ? timeFmt.format(end) : T.formatMoment(end, { timeZone: zone }));
   }
 
-  function openTask(drawer, item, task) {
-    var esc = window.Lex.Utils.escapeHtml;
-    drawer.heading = item.title;
-    setText('calDetailWhen', item.start_date ? 'Due ' + dayLabel(item.start_date) : '');
-    setText('calDetailSource', 'Task');
-    show(el('calDetailRepeatRow'), false);
-    setText('calDetailStatus', task.status);
-    show(el('calDetailStatusRow'), !!task.status);
-    show(el('calDetailOrganizerRow'), false);
-    show(el('calDetailLocationRow'), false);
-    show(el('calDetailPeopleRow'), false);
-    show(el('calRsvp'), false);
-    var list = el('calDetailLinks');
-    if (list) {
-      list.innerHTML = task.links.map(function (link) {
-        return '<li><a href="' + esc(link.href) + '" data-nav-href="' + esc(link.href) + '">' + esc(link.text) + '</a></li>';
-      }).join('');
-    }
-    show(el('calDetailLinksRow'), task.links.length > 0);
-    setText('calDetailReadOnly', '');
-    show(el('calDetailReadOnly'), false);
-    state.openDetail = null;
-    state.openTarget = null;
-    state.openItem = item;
-    state.detailSequence += 1;
-    show(el('calOpenSourceBtn'), false);
-    show(el('calEditBtn'), false);
-    drawer.open = true;
-  }
-
-  /** "Sun, Dec 13" for a YYYY-MM-DD due day (no time zone shift). */
-  function dayLabel(day) {
-    var parts = String(day).split('-').map(Number);
-    if (parts.length !== 3 || parts.some(isNaN)) return String(day);
-    return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
-      .format(new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])));
-  }
-
   var STATUS_LABELS = { scheduled: 'Scheduled', confirmed: 'Confirmed', no_show: 'No show', completed: 'Completed' };
 
   function openEvent(item) {
     var drawer = el('calEventDrawer');
     if (!drawer || !item) return;
-    // A task opens here too, so the calendar keeps its view, dates and coworkers;
-    // only its links (Open task, Open in matter) leave the page.
-    var task = Model.taskPanel(item);
+    // A task opens in the shared task drawer with its full details, and the
+    // calendar keeps its view, dates and coworkers. A change there reloads the
+    // agenda so the task's day and title match.
+    var task = Model.taskOpenRequest(item);
     if (task) {
-      openTask(drawer, item, task);
+      drawer.open = false;
+      if (window.LanaTaskDrawer) {
+        window.LanaTaskDrawer.open(task.taskId, { matterId: task.matterId, onChanged: function () { load(); } });
+      }
       return;
     }
     drawer.heading = item.title;

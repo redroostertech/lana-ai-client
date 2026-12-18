@@ -155,33 +155,13 @@
     });
   }
 
-  /** Where a task item opens: the task itself (my-tasks.html opens it by id, scoped to its matter). */
-  function taskHref(item) {
-    if (!item || item.kind !== 'task' || !item.taskId) return null;
-    var matterCode = item.matter && item.matter.matter_id;
-    return 'my-tasks.html?task=' + encodeURIComponent(item.taskId)
-      + (matterCode ? '&matter_id=' + encodeURIComponent(matterCode) : '');
-  }
-
-  var TASK_STATUS = { pending: 'Pending', in_progress: 'In progress', in_review: 'In review', complete: 'Complete', completed: 'Complete', cancelled: 'Cancelled' };
-
   /**
-   * A task in the calendar's details panel (it opens in place; the calendar
-   * stays put): its status in words and the only ways out, explicit links to
-   * the task and its matter. null for anything that is not a task.
+   * How a task item opens: the shared task drawer, by the task's id, scoped to
+   * its matter. null for anything that is not a task.
    */
-  function taskPanel(item) {
-    var href = taskHref(item);
-    if (!href) return null;
-    var raw = String(item.taskStatus || '');
-    var status = TASK_STATUS[raw] || (raw ? raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, ' ') : '');
-    var links = [{ text: 'Open task', href: href }];
-    var matter = item.matter;
-    if (matter && matter.matter_id) {
-      links.push({ text: 'Open in matter: ' + (matter.name || matter.matter_id),
-        href: 'workspace-details.html?matter_id=' + encodeURIComponent(matter.matter_id) });
-    }
-    return { status: status, links: links };
+  function taskOpenRequest(item) {
+    if (!item || item.kind !== 'task' || !item.taskId) return null;
+    return { taskId: String(item.taskId), matterId: (item.matter && item.matter.matter_id) || '' };
   }
 
   /**
@@ -271,8 +251,7 @@
     peopleIndex: peopleIndex,
     toGridItems: toGridItems,
     taskGridItems: taskGridItems,
-    taskHref: taskHref,
-    taskPanel: taskPanel,
+    taskOpenRequest: taskOpenRequest,
     openTargetFor: openTargetFor,
     coworkerOptions: coworkerOptions,
     selectedUserIds: selectedUserIds,

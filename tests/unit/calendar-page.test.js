@@ -65,6 +65,11 @@ async function setup({ canManage = false, agendaError = null, editorCalls = null
         ] } });
     }
     if (url === '/api/v1/calendars/policy') return Promise.resolve({ data: { freebusy_visible_to_members: true } });
+    if (url === '/api/v1/tasks/T-1?matter_id=MATT-00025') {
+      return Promise.resolve({ data: { id: 'T-1', title: 'E2E SCRUM-261 Analytics: confirm the quarterly numbers with the client before filing',
+        status: 'in_progress', priority: 'high', matter_id: 'MATT-00025', matter_name: 'Ellis estate', due_date: '2026-11-15T17:00:00.000Z',
+        description: 'Numbers are in the shared folder.', assigned_to_name: 'Dana Ruiz', created_by_name: 'Sam Ortiz', created_at: '2026-11-01T15:00:00.000Z' } });
+    }
     return Promise.reject(new Error('unexpected ' + url));
   };
   w.api.patch = (url, body) => { calls.push(['patch', url, body]); return Promise.resolve({ data: body }); };
@@ -74,7 +79,11 @@ async function setup({ canManage = false, agendaError = null, editorCalls = null
     'js/lex/components/foundation/lex-btn.js', 'js/lex/components/foundation/lex-banner.js', 'js/lex/components/foundation/lex-badge.js',
     'js/lex/components/foundation/lex-drawer.js', 'js/lex/components/form/lex-select.js', 'js/lex/components/form/lex-segmented.js',
     'js/lex/components/form/lex-toggle.js', 'js/calendar/calendar-layout.js', 'js/lex/components/data/lex-calendar-grid.js',
-    'js/shared/device-time-zone.js', 'js/services/calendar-api.service.js', 'js/calendar/calendar-page.model.js', 'js/calendar/calendar-event-form.model.js', 'js/calendar/calendar-page.js'
+    'js/shared/device-time-zone.js', 'js/services/calendar-api.service.js', 'js/calendar/calendar-page.model.js', 'js/calendar/calendar-event-form.model.js', 'js/calendar/calendar-page.js',
+    // The shared task drawer, as calendar.html loads it.
+    'js/lex/components/foundation/lex-modal.js', 'js/lex/components/foundation/lex-tabs.js', 'js/lex/components/form/lex-input.js',
+    'js/lex/components/form/lex-textarea.js', 'js/lex/components/form/lex-checkbox.js', 'js/lex/components/form/lex-dropdown-btn.js',
+    'js/shared/task-priority.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
   ].forEach((rel) => {
     // Stand in for the event drawer before the page creates its editor.
     if (editorCalls && rel === 'js/calendar/calendar-page.js') {
@@ -129,7 +138,10 @@ describe('calendar page', () => {
     expect(doc.getElementById('calNotice').textContent).toBe('Your firm shows each person only their own calendar, so coworkers cannot be added.');
   });
 
-  test('a task opens in the calendar\'s panel and the calendar stays put; only its links navigate', async () => {
+  // Michael, 2026-12-18: "shouldn't we see more details?" A task on the
+  // calendar opens the shared task drawer with everything My Tasks shows,
+  // and the calendar stays put.
+  test('a task opens the shared task drawer in full, by id and matter, and the calendar stays put', async () => {
     const { w, calls, doc } = await setup();
     w.Lex.Nav.go = jest.fn();
     const before = calls.length;
@@ -141,18 +153,40 @@ describe('calendar page', () => {
     grid.dispatchEvent(new w.CustomEvent('lex-calendar-open', { detail: { item: task }, bubbles: true }));
     await settle(w);
     expect(w.Lex.Nav.go).not.toHaveBeenCalled();
-    const drawer = doc.getElementById('calEventDrawer');
-    expect(drawer.open).toBe(true);
-    expect(drawer.heading).toBe('E2E SCRUM-261 Analytics');
-    expect(doc.getElementById('calDetailSource').textContent).toBe('Task');
-    expect(doc.getElementById('calDetailStatus').textContent).toBe('Pending');
-    expect(doc.getElementById('calEditBtn').classList.contains('hidden')).toBe(true);
-    expect(doc.getElementById('calOpenSourceBtn').classList.contains('hidden')).toBe(true);
+    expect(w.location.pathname).toBe('/calendar.html');
+    // Not the calendar's event panel: the shared drawer, read from the server by id.
+    expect(doc.getElementById('calEventDrawer').open).toBeFalsy();
+    expect(calls.slice(before).map((c) => c[1])).toContain('/api/v1/tasks/T-1?matter_id=MATT-00025');
     expect(calls.slice(before).some((c) => c[1].startsWith('/api/v1/calendar-events/'))).toBe(false);
-    const links = [...doc.querySelectorAll('#calDetailLinks a[data-nav-href]')];
-    expect(links.map((a) => a.textContent)).toEqual(['Open task', 'Open in matter: Ellis estate']);
-    links[1].dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
-    expect(w.Lex.Nav.go).toHaveBeenCalledWith('workspace-details.html?matter_id=MATT-00025');
+    const drawer = doc.getElementById('taskDrawer');
+    expect(drawer.open).toBe(true);
+    const content = doc.getElementById('taskDrawerContent');
+    expect(content.querySelector('.task-drawer__title').textContent)
+      .toBe('E2E SCRUM-261 Analytics: confirm the quarterly numbers with the client before filing');
+    expect(content.querySelector('[data-task-status-badge]').getAttribute('label')).toBe('In Progress');
+    expect(content.textContent).toContain('Numbers are in the shared folder.');
+    expect(content.textContent).toContain('Dana Ruiz');
+    expect(content.textContent).toContain('Sam Ortiz');
+    expect(content.querySelectorAll('.my-task-issue-section').length).toBeGreaterThanOrEqual(5);
+    expect(drawer.querySelector('[data-task-actions-menu]')).not.toBeNull();
+    // Its one way out is explicit.
+    content.querySelector('[data-task-open-matter]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(w.Lex.Nav.go).toHaveBeenCalledWith('workspace-details.html', { params: { id: 'MATT-00025', tab: 'tasks' } });
+  });
+
+  test('a change in the task drawer reloads the agenda', async () => {
+    const { w, calls, doc } = await setup();
+    w.api.updateTask = (id, body) => { calls.push(['updateTask', id, body]); return Promise.resolve({ data: {} }); };
+    const grid = doc.getElementById('calGrid');
+    grid.dispatchEvent(new w.CustomEvent('lex-calendar-open', { detail: { item: { id: 'task-T-1', kind: 'task', taskId: 'T-1',
+      matter: { matter_id: 'MATT-00025' }, title: 'x', start: '2026-11-15T05:00:00.000Z', end: '2026-11-16T05:00:00.000Z' } }, bubbles: true }));
+    await settle(w);
+    const agendaCalls = () => calls.filter((c) => c[1].startsWith('/api/v1/calendars/agenda')).length;
+    const before = agendaCalls();
+    doc.querySelector('#taskDrawerContent [data-task-status-select]').dispatchEvent(new w.CustomEvent('lex-change', { detail: { value: 'in_review' }, bubbles: true }));
+    await settle(w);
+    expect(calls.find((c) => c[0] === 'updateTask')).toEqual(['updateTask', 'T-1', { status: 'in_review' }]);
+    expect(agendaCalls()).toBe(before + 1);
   });
 
   test('the details panel reads a LANA event in full and shows its location; a busy block shows none', async () => {

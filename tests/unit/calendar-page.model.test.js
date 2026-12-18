@@ -134,34 +134,6 @@ describe('navigation and labels', () => {
 });
 
 
-// Michael on the demo, 2026-12-17: clicking a task in the Week view navigated
-// away. A task now opens in the calendar's own panel; navigation is only an
-// explicit link inside it ("Open task", "Open in matter").
-describe('a task in the details panel', () => {
-  const task = (over) => ({ kind: 'task', taskId: 'T-1', title: 'Draft the Pour-Over Will', taskStatus: 'in_progress',
-    matter: { id: 'm-1', matter_id: 'MATT-00025', name: 'Ellis estate' }, ...over });
-
-  test('status in words, and the two explicit links', () => {
-    expect(M.taskPanel(task())).toEqual({
-      status: 'In progress',
-      links: [
-        { text: 'Open task', href: 'my-tasks.html?task=T-1&matter_id=MATT-00025' },
-        { text: 'Open in matter: Ellis estate', href: 'workspace-details.html?matter_id=MATT-00025' }
-      ]
-    });
-  });
-
-  test('a task without a matter has only Open task', () => {
-    expect(M.taskPanel(task({ matter: null, taskStatus: 'complete' }))).toEqual({
-      status: 'Complete', links: [{ text: 'Open task', href: 'my-tasks.html?task=T-1' }]
-    });
-  });
-
-  test('control: an event is not a task', () => {
-    expect(M.taskPanel({ kind: 'event', id: 'EVENT-1' })).toBeNull();
-  });
-});
-
 describe('tasks on the calendar', () => {
   const withTasks = {
     time_zone: 'America/Indiana/Indianapolis',
@@ -185,11 +157,16 @@ describe('tasks on the calendar', () => {
     expect(M.toGridItems(withTasks, VIEWER)).toEqual([]);
   });
 
-  test('a task opens the task, scoped to its matter; an event never takes the task path', () => {
+  // Michael on the demo, 2026-12-17 and 12-18: a task opened from the calendar
+  // must not leave the page, and should show its full details. It opens the
+  // shared task drawer by id, scoped to its matter.
+  test('a task opens in the task drawer by id, scoped to its matter; an event never takes the task path', () => {
     const [draft, deed] = M.taskGridItems(withTasks);
-    expect(M.taskHref(draft)).toBe('my-tasks.html?task=T-1&matter_id=MATT-00025');
-    expect(M.taskHref(deed)).toBe('my-tasks.html?task=T-2');
-    expect(M.taskHref(M.toGridItems(agenda, VIEWER)[0])).toBeNull();
+    expect(M.taskOpenRequest(draft)).toEqual({ taskId: 'T-1', matterId: 'MATT-00025' });
+    expect(M.taskOpenRequest(deed)).toEqual({ taskId: 'T-2', matterId: '' });
+    expect(M.taskOpenRequest(M.toGridItems(agenda, VIEWER)[0])).toBeNull();
+    expect(M.taskPanel).toBeUndefined();
+    expect(M.taskHref).toBeUndefined();
   });
 
   test('an agenda from a server without tasks maps to no task items', () => {
