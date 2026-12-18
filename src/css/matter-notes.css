@@ -615,40 +615,6 @@
   }
 }
 
-/* Toast Notifications */
-.note-toast {
-  position: fixed;
-  bottom: 2rem;
-  right: 2rem;
-  background: var(--lex-tooltip-bg);
-  color: var(--lex-tooltip-fg);
-  padding: 0.75rem 1.25rem;
-  border-radius: 0.5rem;
-  box-shadow: var(--lex-shadow-md);
-  font-size: 0.875rem;
-  z-index: 1000;
-  animation: slideUp 0.3s ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(1rem);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.note-toast.success {
-  background: var(--lex-status-success);
-}
-
-.note-toast.error {
-  background: var(--lex-status-danger);
-}
-
 /* Fact label and unlinked filters above the notes list */
 .notes-filters {
   display: flex;

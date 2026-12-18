@@ -566,6 +566,7 @@
       // Listen for notification count updates from the notification panel
       this._notifCountHandler = (e) => {
         var count = (e.detail && e.detail.count) || 0;
+        window.DesktopNotifications?.handleUnreadCount?.(count);
         var topbar = this.$('lex-topbar');
         if (topbar) topbar.notificationCount = count;
       };

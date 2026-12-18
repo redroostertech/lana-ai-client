@@ -1,50 +1,16 @@
 // components.js - Reusable UI Components
 
-// Toast Notifications
+// Legacy callers use the same Lex tray and timers as the app shell.
 const Toast = {
-  container: null,
-
-  init() {
-    if (!this.container) {
-      this.container = document.createElement('div');
-      this.container.id = 'toast-container';
-      this.container.className = 'fixed top-4 right-4 z-50 flex flex-col gap-2';
-      document.body.appendChild(this.container);
-    }
-  },
-
   show(message, type = 'info', duration = 3000) {
-    this.init();
-    const toast = document.createElement('div');
-    const colors = {
-      success: 'bg-green-500',
-      error: 'bg-red-500',
-      warning: 'bg-yellow-500',
-      info: 'bg-blue-500'
-    };
-    const icons = {
-      success: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>',
-      error: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>',
-      warning: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>',
-      info: '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>'
-    };
-
-    toast.className = `${colors[type]} text-white px-4 py-3 rounded-lg shadow-lg flex items-center gap-3 transform transition-all duration-300 translate-x-full`;
-    toast.innerHTML = `${icons[type]}<span>${message}</span>`;
-    this.container.appendChild(toast);
-
-    requestAnimationFrame(() => toast.classList.remove('translate-x-full'));
-
-    setTimeout(() => {
-      toast.classList.add('translate-x-full', 'opacity-0');
-      setTimeout(() => toast.remove(), 300);
-    }, duration);
+    if (window.Lex?.Toast) return window.Lex.Toast.show(message, type, duration);
+    // Some standalone forms run in the head, before Lex is registered.
+    customElements.whenDefined('lex-toast').then(() => window.Lex.Toast.show(message, type, duration));
   },
-
-  success(message) { this.show(message, 'success'); },
-  error(message) { this.show(message, 'error', 5000); },
-  warning(message) { this.show(message, 'warning'); },
-  info(message) { this.show(message, 'info'); }
+  success(message) { return this.show(message, 'success'); },
+  error(message) { return this.show(message, 'error', 5000); },
+  warning(message) { return this.show(message, 'warning'); },
+  info(message) { return this.show(message, 'info'); }
 };
 
 // Modal Component

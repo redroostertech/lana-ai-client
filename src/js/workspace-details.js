@@ -3035,7 +3035,9 @@
           uploaded[fileIndex] = result;
           return result;
         }).catch(function (error) {
-          Lex.Toast.error('Failed to upload ' + file.name + ': ' + error.message);
+          Lex.Toast.error(file.name + ': ' + error.message, {
+            title: 'Upload failed', groupKey: 'document-upload:' + matterId
+          });
         });
       });
       await Promise.all(batchPromises);

@@ -65,6 +65,190 @@ window.LanaDisplay = window.LanaDisplay || (function() {
   };
 })();
 
+// Server results are newest first. A stack is a presentation of the loaded
+// records only. IDs, offsets, destinations and unread counts remain per record.
+window.LanaNotifications = (function () {
+  const categories = [
+    [/failed$|^error$|^security$|^system_alert$/, 'error', 'alert-circle'],
+    [/^storage_warning$|^warning$|^role_changed$|^login_new_device$|^password_reset_request$/, 'warning', 'alert-triangle'],
+    [/succeeded$|^success$|^password_changed$|^document_processed$/, 'success', 'check'],
+    [/^comment/, 'info', 'message-square'],
+    [/^document/, 'info', 'file-text'],
+    [/^matter/, 'info', 'folder'],
+    [/^(approval|task)/, 'info', 'clipboard-check'],
+    [/^(calendar|event)/, 'info', 'calendar'],
+    [/^automation/, 'info', 'workflow'],
+    [/^agent/, 'info', 'bot']
+  ];
+
+  function key(n) {
+    const type = n.type || 'info';
+    const generic = ['info', 'warning', 'error', 'success', 'system_alert', 'security'].includes(type);
+    const subject = generic ? (n.display_title || n.title || n.body || n.message || n.id) : '';
+    const matter = n.matter_id || n.matterId || n.data?.matter_id || n.metadata?.matter_id
+      || (n.resource_type === 'matter' && n.resource_id) || /^\/matters\/([^/?#]+)/.exec(n.action_url)?.[1]
+      || (/^\/?workspace-details\.html\?/.test(n.action_url) && new URLSearchParams(n.action_url.split('?')[1]).get('id'));
+    return JSON.stringify([type, matter || '', n.group_key || subject]);
+  }
+
+  function groups(items) {
+    const result = new Map();
+    for (const item of items) {
+      const id = key(item);
+      if (!result.has(id)) result.set(id, []);
+      result.get(id).push(item);
+    }
+    return result;
+  }
+
+  function describe(n) {
+    const [, type, symbol] = categories.find(([pattern]) => pattern.test(n.type)) || [null, 'info', 'bell'];
+    const icons = window.Lex?.Icons;
+    const date = window.Lex?.Utils?.parseApiUtcDate?.(n.created_at) || n.created_at;
+    const time = window.LanaTime && date
+      ? LanaTime.timeAgo(date, { maxDays: 7 }) || LanaTime.formatDay(date) : '';
+    return {
+      type, time,
+      icon: icons?.has?.(symbol) ? String(icons[symbol]) : null,
+      title: LanaDisplay.formatText(n.display_title || n.title || 'Notification'),
+      message: LanaDisplay.formatText(n.display_message || n.body || n.message || ''),
+      unread: !n.read && !n.is_read
+    };
+  }
+
+  function render(list, items, onOpen, loadMore) {
+    const expanded = new Set(Array.from(list.querySelectorAll('.lana-stack.is-open'), el => el.groupKey));
+    const fragment = document.createDocumentFragment();
+    list.classList.add('lana-notice-list');
+    for (const [id, members] of groups(items)) {
+      const cards = members.map(n => {
+        const el = Lex.NoticeStack.card({ ...describe(n), onOpen: () => onOpen(n) });
+        el.dataset.notificationId = n.id;
+        return el;
+      });
+      const el = Lex.NoticeStack.stack(cards, {
+        expanded: expanded.has(id),
+        unread: members.filter(n => !n.read && !n.is_read).length
+      });
+      el.groupKey = id;
+      fragment.append(el);
+    }
+    // Collapsing a whole page into one stack can leave no scrollbar.
+    if (loadMore) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'lana-notice-more';
+      more.dataset.testid = 'notice.more';
+      more.textContent = 'Load more';
+      more.addEventListener('click', loadMore);
+      fragment.append(more);
+    }
+    list.replaceChildren(fragment);
+  }
+  function readPath(object, path) {
+    let current = object;
+    for (let i = 0; i < path.length; i++) {
+      if (!current || typeof current !== 'object') return '';
+      current = current[path[i]];
+    }
+    return current || '';
+  }
+
+  function firstValue(values) {
+    for (let i = 0; i < values.length; i++) {
+      if (values[i]) return values[i];
+    }
+    return '';
+  }
+
+  function idFromPath(url, prefix) {
+    if (!url || url.indexOf(prefix) !== 0) return '';
+    const rest = url.substring(prefix.length);
+    return rest.split('?')[0].split('/')[0] || '';
+  }
+
+  function approvalIdFromNotification(notification) {
+    return firstValue([
+      notification.approval_id,
+      notification.approvalId,
+      readPath(notification, ['approval', 'id']),
+      readPath(notification, ['data', 'approval_id']),
+      readPath(notification, ['data', 'approvalId']),
+      readPath(notification, ['data', 'approval', 'id']),
+      readPath(notification, ['details', 'approval_id']),
+      readPath(notification, ['details', 'approvalId']),
+      readPath(notification, ['metadata', 'approval_id']),
+      readPath(notification, ['metadata', 'approvalId'])
+    ]);
+  }
+
+  /**
+   * Map a notification to a client destination. Producers write action_url
+   * in three shapes: a real client page ("dashboard.html",
+   * "/agentic-task-detail.html?id=.."), an API-style resource path
+   * ("/matters/{id}", "/matters/{id}/documents/{docId}", "/alerts",
+   * "/tasks"), or nothing (fall back to resource_type/resource_id).
+   * Returns an href string or null when there is nowhere to go.
+   */
+  function resolveTarget(n) {
+    if (!n) return null;
+    var url = String(n.action_url || '').trim();
+    var rtype = n.resource_type || '';
+    var rid = n.resource_id || '';
+    var approvalId = approvalIdFromNotification(n);
+
+    // Only navigate to local app destinations.
+    if (/^\/?\s*[a-z][a-z0-9+.-]*:|^[/\\]{2}|[\r\n\t]/i.test(url)) return null;
+
+    // Already a client page URL
+    if (url.indexOf('.html') !== -1) {
+      return url.charAt(0) === '/' ? url.substring(1) : url;
+    }
+
+    approvalId = approvalId
+      || idFromPath(url, '/api/v1/approvals/')
+      || idFromPath(url, '/api/approvals/')
+      || idFromPath(url, '/approvals/');
+
+    if (!approvalId && (rtype === 'approval_request' || rtype === 'approval')) {
+      approvalId = rid;
+    }
+
+    if (approvalId) {
+      return 'approval-detail.html?id=' + encodeURIComponent(approvalId);
+    }
+
+    // "/matters/{matterId}[/documents/{docId}]"
+    if (url.indexOf('/matters/') === 0) {
+      var parts = url.substring(1).split('/');
+      var matterId = parts[1] || '';
+      if (!matterId) return null;
+      if (parts[2] === 'documents' && parts[3]) {
+        return 'workspace-details.html?id=' + encodeURIComponent(matterId) +
+          '&tab=documents&open_file=' + encodeURIComponent(parts[3]);
+      }
+      if (rtype === 'task' && rid) {
+        return 'workspace-details.html?id=' + encodeURIComponent(matterId) +
+          '&task=' + encodeURIComponent(rid);
+      }
+      return 'workspace-details.html?id=' + encodeURIComponent(matterId);
+    }
+
+    if (url === '/alerts' || url === '/alerts/') return 'alerts.html';
+    if (url === '/tasks') return 'my-tasks.html';
+
+    // No usable action_url: fall back to the resource reference
+    if (rtype === 'task' && rid) return 'my-tasks.html?task=' + encodeURIComponent(rid);
+    // Run alerts open the run in its app.
+    if (rtype === 'automation_run' && rid) return 'automation/index.html#run/' + encodeURIComponent(rid);
+    if (rtype === 'agent_run' && rid) return 'agents/index.html#run/' + encodeURIComponent(rid);
+    if (rtype === 'alert_instance') return 'alerts.html';
+    return url.replace(/^\//, '') || null;
+  }
+
+  return { key, groups, describe, render, resolveTarget };
+})();
+
 window.DesktopNotifications = window.DesktopNotifications || (function() {
   const ENABLED_KEY = 'lana.desktopNotifications.enabled';
   const SEEN_KEY = 'lana.desktopNotifications.seenIds';
@@ -205,68 +389,6 @@ window.DesktopNotifications = window.DesktopNotifications || (function() {
     return true;
   }
 
-  function formatDisplayText(value) {
-    return window.LanaDisplay && typeof window.LanaDisplay.formatText === 'function'
-      ? window.LanaDisplay.formatText(value)
-      : String(value || '');
-  }
-
-  function readPath(object, path) {
-    let current = object;
-    for (let i = 0; i < path.length; i++) {
-      if (!current || typeof current !== 'object') return '';
-      current = current[path[i]];
-    }
-    return current || '';
-  }
-
-  function firstValue(values) {
-    for (let i = 0; i < values.length; i++) {
-      if (values[i]) return values[i];
-    }
-    return '';
-  }
-
-  function idFromPath(url, prefix) {
-    if (!url || url.indexOf(prefix) !== 0) return '';
-    const rest = url.substring(prefix.length);
-    return rest.split('?')[0].split('/')[0] || '';
-  }
-
-  function approvalIdFromNotification(notification) {
-    return firstValue([
-      notification.approval_id,
-      notification.approvalId,
-      readPath(notification, ['approval', 'id']),
-      readPath(notification, ['data', 'approval_id']),
-      readPath(notification, ['data', 'approvalId']),
-      readPath(notification, ['data', 'approval', 'id']),
-      readPath(notification, ['details', 'approval_id']),
-      readPath(notification, ['details', 'approvalId']),
-      readPath(notification, ['metadata', 'approval_id']),
-      readPath(notification, ['metadata', 'approvalId'])
-    ]);
-  }
-
-  function resolveNotificationTarget(notification) {
-    if (!notification) return '';
-    const actionUrl = notification.action_url || '';
-    let approvalId = approvalIdFromNotification(notification)
-      || idFromPath(actionUrl, '/api/v1/approvals/')
-      || idFromPath(actionUrl, '/api/approvals/')
-      || idFromPath(actionUrl, '/approvals/');
-
-    if (!approvalId && (notification.resource_type === 'approval_request' || notification.resource_type === 'approval')) {
-      approvalId = notification.resource_id || '';
-    }
-
-    if (approvalId) {
-      return 'approval-detail.html?id=' + encodeURIComponent(approvalId);
-    }
-
-    return actionUrl;
-  }
-
   async function requestPermissionAndTest() {
     const granted = await enableFromUserGesture();
     if (granted) {
@@ -282,60 +404,38 @@ window.DesktopNotifications = window.DesktopNotifications || (function() {
   }
 
   function openNotificationTarget(notification) {
-    const actionUrl = resolveNotificationTarget(notification);
-    if (!actionUrl) return;
-    if (/^\s*javascript:/i.test(actionUrl)) return;
+    const actionUrl = LanaNotifications.resolveTarget(notification) || 'notifications.html';
     window.focus();
-    window.location.href = actionUrl;
+    if (window.Lex?.Nav?.go) window.Lex.Nav.go(actionUrl);
+    else window.location.href = actionUrl;
   }
 
-  function show(notification) {
-    if (!isEnabled() || Notification.permission !== 'granted' || !notification) return false;
-
-    const id = notification.id || '';
-    if (id && getSeenIds().has(id)) return false;
-
-    const title = formatDisplayText(notification.display_title || notification.title || 'LANA AI notification');
-    const body = formatDisplayText(notification.display_message || notification.body || notification.message || '');
-    const desktopNotification = new Notification(title, {
-      body,
-      tag: id || undefined,
-      renotify: false,
-      data: {
-        id,
-        action_url: notification.action_url || ''
+  function showGroup(members, foreground) {
+    const latest = members[0];
+    if (foreground) {
+      // The tray prepends new cards. Reverse each newest-first batch once.
+      for (const n of members.slice().reverse()) {
+        const detail = LanaNotifications.describe(n);
+        Lex.Toast.show(detail.message, detail.type, {
+          ...detail, duration: 6500, groupKey: LanaNotifications.key(n),
+          onOpen: () => openNotificationTarget(n)
+        });
       }
+      return;
+    }
+
+    // The OS draws background banners. Submit one per related batch and
+    // take grouped clicks to history so every item remains reachable.
+    const detail = LanaNotifications.describe(latest);
+    const many = members.length > 1;
+    const banner = new Notification(detail.title, {
+      body: many ? [detail.message, '+' + (members.length - 1) + ' more'].filter(Boolean).join(' · ') : detail.message,
+      tag: latest.id || undefined, renotify: false,
+      data: { id: latest.id, action_url: many ? 'notifications.html' : latest.action_url || '' }
     });
-
-    desktopNotification.onclick = function() {
-      desktopNotification.close();
-      openNotificationTarget(notification);
-    };
-
-    if (id) rememberSeenId(id);
-    return true;
-  }
-
-  function showSummary(extraCount) {
-    if (!isEnabled() || Notification.permission !== 'granted' || extraCount <= 0) return;
-
-    const id = 'lana-notification-summary-' + nowMs();
-    const desktopNotification = new Notification('LANA AI notifications', {
-      body: extraCount === 1
-        ? 'You have 1 more unread notification.'
-        : 'You have ' + extraCount + ' more unread notifications.',
-      tag: id,
-      renotify: false
-    });
-
-    desktopNotification.onclick = function() {
-      desktopNotification.close();
-      window.focus();
-      if (window.Lex && window.Lex.Nav) {
-        window.Lex.Nav.go('notifications.html');
-      } else {
-        window.location.href = 'notifications.html';
-      }
+    banner.onclick = () => {
+      banner.close();
+      openNotificationTarget(many ? { action_url: 'notifications.html' } : latest);
     };
   }
 
@@ -347,20 +447,24 @@ window.DesktopNotifications = window.DesktopNotifications || (function() {
       const preferences = await getServerPreferences().catch(function() { return null; });
       if (preferences && preferences.push_enabled === false) return;
 
-      const limit = Math.min(Math.max(delta || 1, 1), MAX_NOTIFICATIONS_PER_POLL);
+      const limit = Math.min(delta, 50);
       const result = await window.api.getNotifications(true, limit, 0);
-      const notifications = result.notifications || [];
-
-      notifications.forEach(function(notification) {
-        if (allowsPush(preferences, notification)) show(notification);
+      const seen = getSeenIds();
+      const items = (result.notifications || []).filter(n => {
+        if (!allowsPush(preferences, n) || (n.id && seen.has(n.id))) return false;
+        if (n.id) seen.add(n.id);
+        return true;
       });
-
-      const shownCount = notifications.filter(function(notification) {
-        return allowsPush(preferences, notification);
-      }).length;
-      if (delta > shownCount) {
-        showSummary(delta - shownCount);
+      const foreground = document.hasFocus?.() && !document.hidden && window.Lex?.Toast;
+      const batches = Array.from(LanaNotifications.groups(items).values());
+      const shown = batches.slice(0, MAX_NOTIFICATIONS_PER_POLL);
+      const extra = batches.slice(MAX_NOTIFICATIONS_PER_POLL).flat().length;
+      if (extra) {
+        showGroup([{ title: 'LANA AI notifications', message: extra + ' more unread notification' +
+          (extra === 1 ? '' : 's'), action_url: 'notifications.html' }], foreground);
       }
+      for (const batch of shown.reverse()) showGroup(batch, foreground);
+      for (const item of items) rememberSeenId(item.id);
     } catch (error) {
       console.warn('[DesktopNotifications] Failed to show local notification:', error);
     } finally {
@@ -390,7 +494,8 @@ window.DesktopNotifications = window.DesktopNotifications || (function() {
     handleUnreadCount,
     isEnabled,
     isSupported,
-    showTestNotification
+    showTestNotification,
+    openNotificationTarget
   };
 })();
 
@@ -828,118 +933,13 @@ window.NotificationPanel = (function() {
       return;
     }
 
-    let html = state.notifications.map(notification => {
-      const isUnread = !notification.read && !notification.is_read;
-      const iconHtml = getNotificationIcon(notification.type);
-      
-      return `
-        <div class="notification-item p-4 border-b border-gray-100 ${isUnread ? 'bg-indigo-50/50' : ''}"
-             data-id="${notification.id}"
-             data-read="${!isUnread}">
-          <div class="flex gap-3">
-            <div class="flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center ${getNotificationBgColor(notification.type)}">
-              ${iconHtml}
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="flex items-start justify-between gap-2">
-                <p class="text-sm font-medium text-gray-900 ${isUnread ? 'font-semibold' : ''}">${escapeHtml(notification.title)}</p>
-                ${isUnread ? '<span class="w-2 h-2 bg-indigo-600 rounded-full flex-shrink-0 mt-1.5"></span>' : ''}
-              </div>
-              <p class="text-sm text-gray-600 mt-0.5">${escapeHtml(notification.body || notification.message || '')}</p>
-              <p class="text-xs text-gray-400 mt-1" title="${escapeHtml(formatDateTime(notification.created_at))}">${timeAgo(notification.created_at)}</p>
-            </div>
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    // Add end of list indicator if no more items
-    if (!state.hasMore && state.notifications.length > 0) {
-      html += `
-        <div class="p-4 text-center text-gray-400 text-sm">
-          No more notifications
-        </div>
-      `;
-    }
-
-    elements.list.innerHTML = html;
-
-    // Add click handlers
-    document.querySelectorAll('.notification-item').forEach(item => {
-      item.addEventListener('click', async () => {
-        const notificationId = item.dataset.id;
-        const notification = state.notifications.find(n => n.id === notificationId);
-
-        await markAsRead(notificationId);
-
-        if (notification && notification.action_url) {
-          close();
-          openNotificationTarget(notification);
-        }
-      });
-    });
-  }
-
-  /**
-   * Get notification icon SVG based on type
-   */
-  function getNotificationIcon(type) {
-    const icons = {
-      'success': '<svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>',
-      'info': '<svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>',
-      'warning': '<svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>',
-      'error': '<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>',
-      'comment': '<svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>',
-      'comment_mention': '<svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 12a4 4 0 10-8 0 4 4 0 008 0zm0 0v1.5a2.5 2.5 0 005 0V12a9 9 0 10-9 9m4.5-1.206a8.959 8.959 0 01-4.5 1.207"></path></svg>',
-      'comment_reply': '<svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>',
-      'share': '<svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>',
-      'document_shared': '<svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>',
-      'matter_shared': '<svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>',
-      'matter_assigned': '<svg class="w-5 h-5 text-teal-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"></path></svg>',
-      'document': '<svg class="w-5 h-5 text-cyan-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>',
-      'document_processed': '<svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>',
-      'processing_failed': '<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>',
-      'approval_resume_failed': '<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>',
-      'role_changed': '<svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>',
-      'system_alert': '<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>',
-      'storage_warning': '<svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>',
-      'security': '<svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>',
-      'password_reset_request': '<svg class="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>',
-      'password_changed': '<svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>',
-      'login_new_device': '<svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>'
-    };
-    return icons[type] || icons['info'];
-  }
-
-  /**
-   * Get notification background color based on type
-   */
-  function getNotificationBgColor(type) {
-    const colors = {
-      'success': 'bg-green-100',
-      'info': 'bg-blue-100',
-      'warning': 'bg-amber-100',
-      'error': 'bg-red-100',
-      'comment': 'bg-indigo-100',
-      'comment_mention': 'bg-indigo-100',
-      'comment_reply': 'bg-indigo-100',
-      'share': 'bg-purple-100',
-      'document_shared': 'bg-purple-100',
-      'matter_shared': 'bg-purple-100',
-      'matter_assigned': 'bg-teal-100',
-      'document': 'bg-cyan-100',
-      'document_processed': 'bg-green-100',
-      'processing_failed': 'bg-red-100',
-      'approval_resume_failed': 'bg-red-100',
-      'role_changed': 'bg-amber-100',
-      'system_alert': 'bg-red-100',
-      'storage_warning': 'bg-amber-100',
-      'security': 'bg-red-100',
-      'password_reset_request': 'bg-orange-100',
-      'password_changed': 'bg-green-100',
-      'login_new_device': 'bg-amber-100'
-    };
-    return colors[type] || 'bg-gray-100';
+    LanaNotifications.render(elements.list, state.notifications, async notification => {
+      await markAsRead(notification.id);
+      if (LanaNotifications.resolveTarget(notification)) {
+        close();
+        window.DesktopNotifications.openNotificationTarget(notification);
+      }
+    }, state.hasMore ? () => loadNotifications(false) : null);
   }
 
   /**
@@ -962,23 +962,11 @@ window.NotificationPanel = (function() {
           updateBadge(state.unreadCount);
         }
         
-        // If filtering by unread, remove the notification from the list
         if (state.filter === 'unread') {
           state.notifications = state.notifications.filter(n => n.id !== notificationId);
-          // Re-render to update the list
-          render();
-        } else {
-          // Otherwise, just update the UI styling
-          const item = document.querySelector(`.notification-item[data-id="${notificationId}"]`);
-          if (item) {
-            item.classList.remove('bg-indigo-50/50');
-            item.dataset.read = 'true';
-            const dot = item.querySelector('.bg-indigo-600.rounded-full');
-            if (dot) dot.remove();
-            const title = item.querySelector('.font-semibold');
-            if (title) title.classList.remove('font-semibold');
-          }
+          state.offset = state.notifications.length;
         }
+        render();
 
         // Hide mark all read if no more unread
         if (state.unreadCount === 0 && elements.markAllReadBtn) {
@@ -1001,6 +989,11 @@ window.NotificationPanel = (function() {
         n.read = true;
         n.is_read = true;
       });
+      if (state.filter === 'unread') {
+        state.notifications = [];
+        state.hasMore = false;
+        state.offset = 0;
+      }
       updateBadge(0);
       if (elements.markAllReadBtn) {
         elements.markAllReadBtn.classList.add('hidden');
@@ -1015,6 +1008,7 @@ window.NotificationPanel = (function() {
    * Update the notification badge
    */
   function updateBadge(count) {
+    window.DesktopNotifications?.handleUnreadCount?.(count);
     if (!elements.badge) return;
     
     if (count > 0) {
@@ -1038,9 +1032,6 @@ window.NotificationPanel = (function() {
       const result = await api.getNotifications(false, 1, 0); // Just get count, limit to 1
       state.unreadCount = result.unread_count || 0;
       updateBadge(state.unreadCount);
-      if (window.DesktopNotifications) {
-        window.DesktopNotifications.handleUnreadCount(state.unreadCount);
-      }
       
       // Log for debugging
       if (state.unreadCount > 0) {
@@ -1050,25 +1041,6 @@ window.NotificationPanel = (function() {
       console.error('[NotificationPanel] Failed to load notification count:', error);
       // Don't show error to user, just log it
     }
-  }
-
-  /**
-   * Escape HTML to prevent XSS
-   */
-  function escapeHtml(text) {
-    if (!text) return '';
-    return window.Lex.escapeHtml(text);
-  }
-
-  /**
-   * Format time ago (uses global timeAgo if available)
-   */
-  function timeAgo(dateString) {
-    // Canonical relative time with an absolute date past a week. Calling
-    // LanaTime directly (not the window.timeAgo global) keeps this file's
-    // stated policy in effect; parseApiUtcDate handles legacy zone-less
-    // API values.
-    return LanaTime.timeAgo(Lex.Utils.parseApiUtcDate(dateString), { maxDays: 7 }) || formatDate(dateString);
   }
 
   /**
