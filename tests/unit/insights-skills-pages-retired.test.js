@@ -307,7 +307,7 @@ describe('electron-main deep links', () => {
 // Lex.Nav does from a standalone page: app.html?page=<fragment> starts the
 // router on it (Lex.Nav.shellStartPath).
 describe('lana-ai:// links to a shell fragment open it inside app.html', () => {
-  function loadNavigator() {
+  function loadNavigator(server = { url: 'https://firm.example' }) {
     const main = read('electron-main.js');
     const loaded = [];
     const mainWindow = { isDestroyed: () => false, isMinimized: () => false, restore() {}, show() {}, focus() {}, loadURL: async (u) => { loaded.push(u); } };
@@ -334,10 +334,18 @@ describe('lana-ai:// links to a shell fragment open it inside app.html', () => {
     const code = blocks.map(([start, end]) => mainBlock(main, start, end)).join('\n') + '\nnavigateClientDeepLink;';
     const navigate = vm.runInNewContext(code, {
       mainWindow, createWindow() {}, URL, URLSearchParams,
+      getSavedServer: () => server,
+      openAppLinkSignIn: async () => { loaded.push('login.html'); },
       appPageUrl: require('../../electron-app-protocol').appPageUrl
     });
     return { navigate, loaded };
   }
+
+  test('a deep link cannot open the shell without a saved firm', async () => {
+    const { navigate, loaded } = loadNavigator(null);
+    await navigate(new URL('lana-ai://open?route=model-pricing.html'));
+    expect(loaded).toEqual(['login.html']);
+  });
 
   test.each([
     ['lana-ai://open?route=model-pricing.html', 'lana-app://app/public_html/app.html?page=model-pricing.html'],

@@ -38,6 +38,12 @@ function fakeIpc() {
 describe('electron-storage: a hardware box Chef pin', () => {
   beforeEach(() => storage.clearAllData());
 
+  test.each([undefined, ' ', 'file:///login.html', 'invalid'])('rejects an unusable server address %p without replacing the firm', (url) => {
+    storage.saveServerConnection({ url: CHEF, orgId: 'firm' });
+    expect(storage.saveServerConnection({ url, orgId: 'other' })).toBe(false);
+    expect(storage.getSavedServer()).toMatchObject({ url: CHEF, orgId: 'firm' });
+  });
+
   test('the control plane pin is saved and the address is https', () => {
     storage.saveServerConnection({ url: 'http://10.0.0.5:8080', host: '10.0.0.5', port: 8080, orgId: 'smithlaw', chefCertSha256: 'AB'.repeat(32) });
     expect(storage.getSavedServer()).toMatchObject({ url: 'https://10.0.0.5:8080', chefCertSha256: 'ab'.repeat(32) });

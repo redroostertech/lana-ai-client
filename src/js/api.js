@@ -158,19 +158,21 @@ class ApiClient {
     // Initialize baseUrl - will be updated if running in Electron
     // For Electron: empty string means auto-discovery (server URL comes from electron-storage)
     // For browser: empty string means use current origin
-    this.baseUrl = this.config.API_BASE_URL || '';
+    // Desktop sign-in owns discovery. Until it confirms the saved firm,
+    // neither a cached address nor a pending refresh can be trusted.
+    const desktopLogin = window.isElectron && window.location?.pathname?.endsWith('/login.html');
+    this.baseUrl = desktopLogin ? '' : this.config.API_BASE_URL || '';
     this._ready = false;
     this._streamingActive = false; // Guard: prevents page navigation during SSE streaming
 
     // Override baseUrl with the user's saved server from localStorage. This
-    // runs unconditionally (not gated on window.electronAPI) because iframes
-    // in this app don't get the preload-exposed electronAPI but DO share
+    // also runs in iframes, which lack the preload bridge but share
     // localStorage with the parent. Without this override an iframe's
     // api.js stays on the config default (e.g. http://localhost:8080) while
     // the parent uses the real backend, and every iframe request 401s with
     // a token signed by a different server.
     try {
-      const savedServer = localStorage.getItem('lana_saved_server');
+      const savedServer = !desktopLogin && localStorage.getItem('lana_saved_server');
       if (savedServer) {
         const serverInfo = JSON.parse(savedServer);
         if (serverInfo && serverInfo.url) {
@@ -192,7 +194,11 @@ class ApiClient {
       window.electronAPI.engine.onState((status) => this._applyApiBase(status && status.apiBase));
     }
 
-    if (window.electronAPI) {
+    if (desktopLogin) {
+      // login.html reads getSavedServer once and sets the direct Chef URL.
+      this._ready = true;
+      this._readyPromise = Promise.resolve(this.baseUrl);
+    } else if (window.electronAPI) {
       // Async confirm/update from Electron storage (source of truth in the parent)
       this._readyPromise = window.electronAPI.getSavedServer().then(result => {
         if (result && result.success && result.server && result.server.url) {
@@ -259,7 +265,7 @@ class ApiClient {
 
         // Start automatic token refresh if we have a valid token. A user who
         // must enroll in MFA first gets them once enrollment is done.
-        if (this.token && !LanaSessionGate.holdsSession(this.user)) {
+        if (this.token && !desktopLogin && !LanaSessionGate.holdsSession(this.user)) {
           this.startSessionServices();
           // A user stored by an older sign in has no roles yet.
           Promise.resolve(this._readyPromise).then(() => this.ensureUserRoles());
