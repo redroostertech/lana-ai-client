@@ -335,45 +335,143 @@
   }
 
   /**
-   * Month grid: the 42 days in weeks of seven, each day with the events that
-   * touch it (all-day first, then by start), as many as fit shown and the
-   * rest counted in `more`. A multi-day event is listed on every day it
-   * covers, marked continuesBefore / continuesAfter.
+   * A short start time for a month row: "8am", "8:30am", "12pm".
+   */
+  function shortTime(value, timeZone) {
+    var wall = time().wallClockInTimeZone(value, timeZone);
+    if (!wall) return '';
+    var hour = Math.floor(wall.minutes / 60);
+    var minute = wall.minutes % 60;
+    var h12 = hour % 12 === 0 ? 12 : hour % 12;
+    return h12 + (minute ? ':' + (minute < 10 ? '0' : '') + minute : '') + (hour < 12 ? 'am' : 'pm');
+  }
+
+  // Order of bars in a week: first day, a "+N tasks" after the day's tasks,
+  // longer first, all-day before timed, then by start.
+  function barOrder(a, b) {
+    if (a.first !== b.first) return a.first - b.first;
+    return moreLast(a.event, b.event) || (b.last - b.first) - (a.last - a.first)
+      || (b.event.is_all_day ? 1 : 0) - (a.event.is_all_day ? 1 : 0)
+      || a.startMs - b.startMs || String(a.event.id || '').localeCompare(String(b.event.id || ''));
+  }
+
+  /**
+   * Month grid: the 42 days in weeks of seven, drawn like a wall calendar.
+   *   - All-day events and events that cover more than one day are bars that
+   *     span the days they cover in each week (wrapping onto the next week).
+   *   - Other timed events are one-line rows (dot, short time, title).
+   *   - In each week every entry gets a lane (row): bars first, packed into
+   *     the fewest lanes, then each day's timed rows in the free lanes.
+   *   - A cell shows the lanes that fit (`capacity`); when its entries need
+   *     more, one lane gives way to a "+N more" line, so "1 more" never sits
+   *     beside room for that one entry. A bar is drawn only on the days its
+   *     lane is shown.
+   *   - Days before today and entries that have ended are marked past.
    *
-   * @param {{ days: string[], month: string, timeZone: string, events: Array<Object>, capacity?: number }} input
+   * @param {{ days: string[], month: string, timeZone: string, events: Array<Object>, capacity?: number, now?: Date }} input
    *   month is any day of the month shown ('YYYY-MM-DD'); days outside it are
-   *   marked outside. capacity is how many event rows fit in a cell with no
-   *   "more" line (monthCapacity measures it); a day with more events shows
-   *   one row fewer and the "more" line, so "1 more" never sits beside room
-   *   for that one event.
-   * @returns {{ weeks: Array<Array<{ day, outside, items: Array<{ event, continuesBefore, continuesAfter }>, more }>> }}
+   *   marked outside. capacity is how many rows fit in a cell with no "more"
+   *   line (monthCapacity measures it).
+   * @returns {{ weeks: Array<Array<{ day, outside, past, today, limit, more,
+   *   items: Array<{ event, lane, bar, past, continuesBefore, continuesAfter,
+   *     segment: { span, continuesBefore, continuesAfter }|null }> }>> }}
+   *   items are the cell's shown entries by lane. A bar is listed on every day
+   *   it covers; `segment` is set on the day a drawn piece of it starts.
    */
   function monthLayout(input) {
+    var T = time();
     var days = (input && input.days) || [];
-    var timeZone = (input && input.timeZone) || time().SYSTEM_TIME_ZONE;
+    var timeZone = (input && input.timeZone) || T.SYSTEM_TIME_ZONE;
     var monthKey = String((input && input.month) || days[Math.min(days.length - 1, 7)] || '').slice(0, 7);
     var capacity = input && Number.isFinite(input.capacity) ? Math.max(1, Math.floor(input.capacity)) : 4;
+    var now = input && input.now ? new Date(input.now) : T.nowDate();
+    var nowMs = now.getTime();
+    var today = T.dayInTimeZone(now, timeZone);
     var spans = ((input && input.events) || []).map(function (event) {
       var span = event.is_all_day ? allDaySpan(event, timeZone) : timedDays(event, timeZone);
-      return span ? { event: event, startDay: span.startDay, endDay: span.endDay, startMs: ms(event.start) } : null;
-    }).filter(Boolean).sort(function (a, b) {
-      var allDayFirst = (b.event.is_all_day ? 1 : 0) - (a.event.is_all_day ? 1 : 0);
-      return allDayFirst || moreLast(a.event, b.event) || a.startMs - b.startMs || String(a.event.id || '').localeCompare(String(b.event.id || ''));
-    });
-    var cells = days.map(function (day) {
-      var touching = spans.filter(function (span) { return span.startDay <= day && span.endDay > day; });
-      var shown = touching.length <= capacity ? touching.length : Math.max(0, capacity - 1);
-      return {
-        day: day,
-        outside: day.slice(0, 7) !== monthKey,
-        items: touching.slice(0, shown).map(function (span) {
-          return { event: span.event, continuesBefore: span.startDay < day, continuesAfter: time().addPlainDays(day, 1) < span.endDay };
-        }),
-        more: touching.length - shown
-      };
-    });
+      if (!span) return null;
+      var endMs = ms(event.end);
+      var past = event.is_all_day || !Number.isFinite(endMs) ? span.endDay <= today : endMs <= nowMs;
+      var bar = !!event.is_all_day || T.addPlainDays(span.startDay, 1) < span.endDay;
+      return { event: event, startDay: span.startDay, endDay: span.endDay, startMs: ms(event.start), past: past, bar: bar };
+    }).filter(Boolean);
+
     var weeks = [];
-    for (var i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    for (var w = 0; w * 7 < days.length; w += 1) {
+      var weekDays = days.slice(w * 7, w * 7 + 7);
+      var lastDay = weekDays[weekDays.length - 1];
+      var taken = weekDays.map(function () { return {}; });
+      var entries = [];
+      var free = function (first, last) {
+        for (var lane = 0; ; lane += 1) {
+          var ok = true;
+          for (var c = first; c <= last; c += 1) if (taken[c][lane]) { ok = false; break; }
+          if (ok) {
+            for (var k = first; k <= last; k += 1) taken[k][lane] = true;
+            return lane;
+          }
+        }
+      };
+      spans.filter(function (s) { return s.bar && s.startDay <= lastDay && s.endDay > weekDays[0]; }).map(function (s) {
+        var first = 0;
+        while (first < weekDays.length && weekDays[first] < s.startDay) first += 1;
+        var last = weekDays.length - 1;
+        while (last > first && weekDays[last] >= s.endDay) last -= 1;
+        return { span: s, event: s.event, first: first, last: last, startMs: s.startMs };
+      }).sort(barOrder).forEach(function (b) {
+        b.lane = free(b.first, b.last);
+        entries.push(b);
+      });
+      weekDays.forEach(function (day, c) {
+        spans.filter(function (s) { return !s.bar && s.startDay === day; }).sort(function (a, b) {
+          return moreLast(a.event, b.event) || a.startMs - b.startMs || String(a.event.id || '').localeCompare(String(b.event.id || ''));
+        }).forEach(function (s) {
+          entries.push({ span: s, event: s.event, first: c, last: c, lane: free(c, c), startMs: s.startMs });
+        });
+      });
+
+      // Lanes shown per day: all of them when they fit, else one fewer and "more".
+      var limits = weekDays.map(function (day, c) {
+        var needed = 0;
+        entries.forEach(function (e) { if (e.first <= c && e.last >= c) needed = Math.max(needed, e.lane + 1); });
+        return needed <= capacity ? capacity : Math.max(0, capacity - 1);
+      });
+
+      weeks.push(weekDays.map(function (day, c) {
+        var here = entries.filter(function (e) { return e.first <= c && e.last >= c; });
+        var shown = here.filter(function (e) { return e.lane < limits[c]; }).sort(function (a, b) { return a.lane - b.lane; });
+        return {
+          day: day,
+          outside: day.slice(0, 7) !== monthKey,
+          past: day < today,
+          today: day === today,
+          limit: limits[c],
+          more: here.length - shown.length,
+          items: shown.map(function (e) {
+            var s = e.span;
+            var segment = null;
+            if (s.bar && (c === e.first || limits[c - 1] <= e.lane)) {
+              var end = c;
+              while (end < e.last && limits[end + 1] > e.lane) end += 1;
+              segment = {
+                span: end - c + 1,
+                continuesBefore: s.startDay < day,
+                continuesAfter: T.addPlainDays(weekDays[end], 1) < s.endDay
+              };
+            }
+            return {
+              event: s.event,
+              lane: e.lane,
+              bar: s.bar,
+              past: s.past,
+              continuesBefore: s.startDay < day,
+              continuesAfter: T.addPlainDays(day, 1) < s.endDay,
+              segment: segment
+            };
+          })
+        };
+      }));
+    }
     return { weeks: weeks };
   }
 
@@ -500,6 +598,7 @@
     viewDays: viewDays,
     monthStart: monthStart,
     monthLayout: monthLayout,
+    shortTime: shortTime,
     limitDayTasks: limitDayTasks,
     DAY_TASK_LIMIT: DAY_TASK_LIMIT,
     monthCapacity: monthCapacity,
