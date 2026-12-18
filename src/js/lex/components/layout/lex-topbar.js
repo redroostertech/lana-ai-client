@@ -1,6 +1,6 @@
 /* Lex UI — Topbar Component
    Top navigation bar with hamburger toggle, page title,
-   notification bell, and settings dropdown menu.
+   theme toggle, notification bell, and settings dropdown menu.
 
    Usage:
      <lex-topbar heading="Dashboard" notification-count="3"></lex-topbar>
@@ -475,6 +475,7 @@
     constructor() {
       super();
       this._dropdownOpen = false;
+      this._themeUnsubscribe = null;
       this._onOutsideClick = (e) => {
         if (this._dropdownOpen && !e.target.closest('.lex-topbar-dropdown-anchor')) {
           this._closeDropdown();
@@ -544,6 +545,55 @@
       }
     }
 
+    /** The quick theme action is only useful on pages that opt into both themes. */
+    _themeToggleState() {
+      const themes = window.LexTheme;
+      const available = Boolean(
+        themes &&
+        typeof themes.current === 'function' &&
+        typeof themes.setPreference === 'function' &&
+        (typeof themes.rootThemed !== 'function' || themes.rootThemed())
+      );
+      if (!available) return null;
+      const current = themes.current() === 'dark' ? 'dark' : 'light';
+      const next = current === 'dark' ? 'light' : 'dark';
+      return {
+        current: current,
+        next: next,
+        icon: current === 'dark' ? 'sun' : 'moon',
+        label: `Switch to ${next} mode`
+      };
+    }
+
+    _themeToggleHtml() {
+      const state = this._themeToggleState();
+      if (!state) return '';
+      return `<button type="button" class="lex-topbar-action" data-action="theme-toggle" data-theme="${state.current}" title="${state.label}" aria-label="${state.label}">${icon(state.icon, 'normal')}</button>`;
+    }
+
+    /** Keep the icon and accessible name aligned with changes from any window. */
+    _syncThemeToggle(root) {
+      const right = root.querySelector('.lex-topbar-right');
+      if (!right) return;
+      const current = right.querySelector('[data-action="theme-toggle"]');
+      const state = this._themeToggleState();
+      if (!state) {
+        if (current) current.remove();
+        return;
+      }
+      if (current) {
+        current.dataset.theme = state.current;
+        current.title = state.label;
+        current.setAttribute('aria-label', state.label);
+        current.innerHTML = icon(state.icon, 'normal');
+        return;
+      }
+      const holder = document.createElement('div');
+      holder.innerHTML = this._themeToggleHtml();
+      const refresh = right.querySelector('[data-action="refresh"]');
+      right.insertBefore(holder.firstElementChild, refresh || right.firstChild);
+    }
+
     render() {
       injectStyles();
 
@@ -577,6 +627,7 @@
         }
 
         this._syncStatus(root);
+        this._syncThemeToggle(root);
         return null; // preserve injected DOM (e.g. sticky toggle)
       }
 
@@ -613,6 +664,9 @@
 
       html += this._statusHtml();
 
+      // Light/dark is one click away on pages that opt into the shared theme.
+      html += this._themeToggleHtml();
+
       // Refresh: an icon button like the bell and the gear (always present)
       html += `<button type="button" class="lex-topbar-action" data-action="refresh" title="Refresh" aria-label="Refresh">
           ${icon('refresh-cw', 'normal')}
@@ -642,6 +696,16 @@
       html += `</div>`;
 
       return html;
+    }
+
+    connected() {
+      const themes = window.LexTheme;
+      if (!this._themeUnsubscribe && themes && typeof themes.subscribe === 'function') {
+        this._themeUnsubscribe = themes.subscribe(() => {
+          const root = this.querySelector('.lex-topbar-root');
+          if (root) this._syncThemeToggle(root);
+        });
+      }
     }
 
     updated() {
@@ -674,6 +738,12 @@
 
       this.delegate('click', '[data-action="refresh"]', () => {
         this.emit('topbar-refresh-click');
+      });
+
+      this.delegate('click', '[data-action="theme-toggle"]', () => {
+        const themes = window.LexTheme;
+        if (!themes || typeof themes.current !== 'function' || typeof themes.setPreference !== 'function') return;
+        themes.setPreference(themes.current() === 'dark' ? 'light' : 'dark');
       });
 
       this.delegate('click', '[data-action="notifications"]', () => {
@@ -747,6 +817,10 @@
 
     disconnected() {
       document.removeEventListener('click', this._onOutsideClick);
+      if (this._themeUnsubscribe) {
+        this._themeUnsubscribe();
+        this._themeUnsubscribe = null;
+      }
     }
   }
 

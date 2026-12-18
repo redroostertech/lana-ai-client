@@ -231,6 +231,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     choose: (chatId) => ipcRenderer.invoke('first-launch:choose', { chatId: typeof chatId === 'string' ? chatId : null }),
     findExisting: () => ipcRenderer.invoke('first-launch:find-existing'),
     continue: (options) => ipcRenderer.invoke('first-launch:continue', { useExisting: Boolean(options && options.useExisting) }),
+    skipLocalAi: () => ipcRenderer.invoke('first-launch:skip-local-ai'),
     pause: () => ipcRenderer.invoke('first-launch:pause'),
     resume: () => ipcRenderer.invoke('first-launch:resume'),
     getStatus: () => ipcRenderer.invoke('first-launch:status'),

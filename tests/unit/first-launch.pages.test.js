@@ -26,12 +26,23 @@ test('the cloud chat page says chat runs in the cloud and still offers Continue,
   expect(chat.content).not.toMatch(/fl-choice-list/);
 });
 
+test('local AI can be skipped from either choice page and enabled later in Settings', () => {
+  const found = pages({ choice: local, found: { text: 'x' } }).find((p) => p.id === 'found');
+  const chat = pages({ choice: local }).find((p) => p.id === 'chat');
+  for (const page of [found, chat]) {
+    expect(page.content).toMatch(/id="fl-skip-local-ai"/);
+    expect(page.content).toMatch(/variant="secondary" size="md" leading-icon="cloud"/);
+    expect(page.content).toMatch(/Skip local AI for now/);
+    expect(page.content).toMatch(/turn this on later in Settings/);
+  }
+});
+
 test('copy is platform neutral, with no dashes', () => {
   const all = JSON.stringify([pages({ choice: local, found: { text: 'x' } }), pages({ choice: cloud })]);
   expect(all).not.toMatch(/\bMac\b|iPhone|Windows|\u2013|\u2014/);
 });
 
-test('the setup tour cannot be skipped and uses the app walkthrough look', () => {
+test('the tour uses the explicit local AI action instead of a generic walkthrough skip', () => {
   expect(TOUR).toEqual({
     className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false,
     logo: 'img/logo-dark.png', logoDark: 'img/logo-light.png', logoAlt: 'LANA AI'

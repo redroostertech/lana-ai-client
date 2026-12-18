@@ -332,6 +332,23 @@
       });
     }
 
+    function skipLocalAi() {
+      if (state.busy) {return Promise.resolve(false);}
+      state.busy = true;
+      state.error = null;
+      draw();
+      return api.skipLocalAi().then(unwrap).then(function () {
+        state.busy = false;
+        draw();
+        return true;
+      }).catch(function (error) {
+        state.busy = false;
+        state.error = error.message;
+        draw();
+        return false;
+      });
+    }
+
     function simple(call) {
       return function () {
         return call().then(unwrap).then(function (result) {
@@ -350,6 +367,7 @@
       setUseExisting: setUseExisting,
       pick: pick,
       proceed: proceed,
+      skipLocalAi: skipLocalAi,
       pause: simple(function () { return api.pause(); }),
       resume: simple(function () { return api.resume(); }),
       onStatus: onStatus,

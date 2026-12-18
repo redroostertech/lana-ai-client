@@ -12,14 +12,14 @@ const { DownloadError } = require('../../electron-model-download');
 const GB = 1024 ** 3;
 
 function memoryState(initial = {}) {
-  let value = { chatId: null, acceptedAt: null, completedAt: null, ...initial };
+  let value = { chatId: null, acceptedAt: null, skippedAt: null, completedAt: null, ...initial };
   return { read: () => ({ ...value }), write: (changes) => { value = { ...value, ...changes }; return { ...value }; } };
 }
 
 // Docling's sizes are the pinned archive's and models' (electron-docling-install.js).
 const DOCLING_SIZES = require('../../electron-docling-install').sizes('macos-arm64');
 
-function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, state = memoryState(), reuse = undefined, doclingKey = null, doclingProvided = false, doclingMemoryBytes = 0, localAiEnabled = undefined } = {}) {
+function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, state = memoryState(), reuse = undefined, doclingKey = null, doclingProvided = false, doclingMemoryBytes = 0, localAiEnabled = undefined, setLocalAiEnabled = undefined } = {}) {
   const have = new Set(installed);
   const doclingReady = jest.fn();
   const downloads = [];
@@ -62,6 +62,7 @@ function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, sta
     onStatus: (s) => statuses.push(s),
     onReady: ready,
     ...(localAiEnabled === undefined ? {} : { localAiEnabled }),
+    ...(setLocalAiEnabled === undefined ? {} : { setLocalAiEnabled }),
     io: {
       readHardware: () => ({ totalMemoryBytes: memoryGb * GB, accelerator: { backend: 'metal' }, freeDiskBytes: diskGb * GB, chip: 'Test' }),
       loadModelCatalog: async () => ({ ...parseCatalog(BUILT_IN), source: 'built_in' }),
@@ -181,6 +182,37 @@ test('Continue notes the acceptance and starts; resume runs setup on every launc
   const missing = setup({ state: memoryState({ acceptedAt: '2026-11-08T00:00:00Z', completedAt: '2026-11-08T01:00:00Z' }), installed: ['nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4'] });
   await missing.firstLaunch.resume();
   expect(missing.downloads).toEqual(['mmproj-qwen3.5-9b']);
+});
+
+test('Skip local AI accepts onboarding without downloads and automatic resume stays deferred', async () => {
+  let enabled = true;
+  const setLocalAiEnabled = jest.fn((value) => { enabled = value; });
+  const run = setup({
+    localAiEnabled: () => enabled,
+    setLocalAiEnabled,
+    doclingKey: 'macos-arm64',
+    doclingMemoryBytes: 1
+  });
+
+  await run.firstLaunch.skipLocalAi();
+
+  expect(setLocalAiEnabled).toHaveBeenCalledWith(false, '2026-11-09T12:00:00.000Z');
+  expect(run.state.read()).toMatchObject({
+    acceptedAt: '2026-11-09T12:00:00.000Z',
+    skippedAt: '2026-11-09T12:00:00.000Z',
+    completedAt: null
+  });
+  expect(run.downloads).toEqual([]);
+  expect(run.ready).not.toHaveBeenCalled();
+
+  await run.firstLaunch.resume();
+  expect(run.downloads).toEqual([]);
+  expect(await run.firstLaunch.speechModels()).toEqual([]);
+
+  enabled = true;
+  await run.firstLaunch.start();
+  expect(run.state.read().skippedAt).toBeNull();
+  expect(run.downloads).toEqual(['nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b', 'docling']);
 });
 
 test('speech models for Briefs follow the plan, and none before Continue', async () => {
