@@ -410,8 +410,8 @@ describe('menus inside clipping containers use floating', () => {
     expect(src('js/components/matter-documents-view.js')).toContain('<lex-dropdown-btn class="mdv-kebab-menu" icon="more-vertical" icon-only variant="ghost" align="end" floating');
     const dash = src('js/dashboard/dashboard.js');
     expect(dash).toMatch(/cc-task-status-pill[\s\S]{0,300}variant="ghost" align="end" floating/);
-    expect(dash).toContain('data-task-actions-menu button-label="Actions" align="end" floating');
-    expect(src('js/pages/my-tasks.js')).toContain('data-task-actions-menu button-label="Actions" align="end" floating');
+    // My Tasks, the dashboard and the calendar share the task drawer's Actions menu.
+    expect(src('js/tasks/task-drawer.js')).toContain('data-task-actions-menu button-label="Actions" align="end" floating');
   });
 
   test('the drive.css clipping workaround is gone', () => {
