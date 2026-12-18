@@ -265,6 +265,17 @@
           if (typeof opts.onOpenConnector === 'function') opts.onOpenConnector(detail);
           else advanced(detail);
         },
+        // A sign-in with a different account: the choice replaces the wizard.
+        onAccountChanged: function (detail) {
+          closeDrawer();
+          if (!window.LanaAccountChange || !detail || !detail.pending) return;
+          window.LanaAccountChange.openDecision({ api: window.api, sourceId: detail.pending.integrationSourceId, pending: detail.pending,
+            onDone: function (result) {
+              if (result && result.message && window.Lex.Toast) window.Lex.Toast.success(result.message);
+              if (typeof opts.onAccountChanged === 'function') opts.onAccountChanged(result);
+            }
+          });
+        },
         onClose: closeDrawer
       });
       if (wizard.model && drawer) drawer.heading = 'Connect ' + wizard.model.connectorName;

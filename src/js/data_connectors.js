@@ -1097,6 +1097,7 @@
         connectorName: normalized.name,
         source: source,
         onDone: loadConnectors,
+        onAccountChanged: loadConnectors,
         onAdvanced: openViewer,
         onOpenConnector: openViewer,
         startStep: (startAt && startAt.startStep) || '',
