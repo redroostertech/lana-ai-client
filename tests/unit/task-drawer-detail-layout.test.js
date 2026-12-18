@@ -4,15 +4,16 @@ const fs = require('fs');
 const path = require('path');
 
 const css = fs.readFileSync(
-  path.join(__dirname, '../../src/css/my-tasks.css'),
+  path.join(__dirname, '../../src/css/task-drawer.css'),
   'utf8'
 );
 const pageJs = fs.readFileSync(
-  path.join(__dirname, '../../src/js/pages/my-tasks.js'),
+  path.join(__dirname, '../../src/js/tasks/task-drawer.js'),
   'utf8'
 );
 
-describe('my tasks detail layout', () => {
+// The task detail layout now lives in the shared task drawer.
+describe('task drawer detail layout', () => {
   test('uses matching card shells for main sections and aside detail cards', () => {
     expect(pageJs).toContain('<section class="my-task-issue-section">');
     expect(pageJs).toContain('<section class="my-task-aside-card">');
