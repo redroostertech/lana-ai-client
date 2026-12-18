@@ -2,24 +2,33 @@
  * Connector account switching: the words and rules behind the screens
  * (js/shared/connector-account-change.js draws them). No DOM.
  *
- * Server contract (LANA-AI, connector account identity):
+ * Server contract (LANA-AI, connector account identity). Errors are
+ * { error: { message, code, details? } }; a 403 on any of these means the
+ * person may not do it (no retry).
  * - A sign-in with a different account than the connection holds answers
- *   409 CONNECTOR_ACCOUNT_CHANGED with details { integration_source_id,
+ *   409 CONNECTOR_ACCOUNT_CHANGED with error.details { integration_source_id,
  *   account_change_id, current_account_label, new_account_label (nullable),
- *   current_account_known, expires_at }. The connection is unchanged.
+ *   current_account_known, expires_at }. The connection is unchanged. The
+ *   callback may not arrive as JSON, so after every sign-in the client also
+ *   reads the account change.
  * - Health reason account_change_pending while the choice is open; syncing
- *   waits for it.
+ *   is paused until a choice, or until it expires on its own (24 hours).
  * - GET  /api/v1/integrations/connectors/:id/account-change: null or
  *   { id, new_account_label, current_account_label, current_account_known,
- *   expires_at, choices, unavailable_reason }.
- * - POST /api/v1/integrations/connectors/:id/account-change/decision
- *   { account_change_id, decision, confirm_delete (replace only) }. A 409
- *   means the choice closed or a sync is running: show the server's words
- *   and read the change again.
- * - POST /api/v1/integrations/connectors/:id/disconnect { records:
- *   keep|archive|delete, confirm_delete }. Delete asks twice; a 409 (sync
- *   running, or the connection brought in matters or files) still allows keep.
- * - GET .../archives and .../archives/:archiveId/records?entity_type&page&limit (100 at most).
+ *   expires_at, choices, unavailable_reason }. choices always has cancel;
+ *   same_account only when the old account is not known; archive and
+ *   replace are left out when the connection brought in matters or files.
+ * - POST .../account-change/decision { account_change_id, decision,
+ *   confirm_delete (replace) } answers { decision, archive_id, records,
+ *   archived, copies_removed, copies_kept } ({ decision } for cancel and
+ *   same_account). A 409 means read the change again.
+ * - POST .../disconnect { records: keep (default) | archive | delete,
+ *   confirm_delete } answers { archive_id, records, archived,
+ *   copies_removed, copies_kept }. A 409 still allows keep.
+ * - GET .../archives: [{ id, account_label, reason, archived_at,
+ *   records_by_type }], newest first. GET .../archives/:id/records?
+ *   entity_type (required)&page&limit (100 at most): { account_label,
+ *   records: [{ external_id, data }], page, limit }; 404 when it is gone.
  *
  * Loaded as a browser global (window.LanaAccountChangeModel) and as CommonJS for Jest.
  */
@@ -30,6 +39,15 @@
   var CODE = 'CONNECTOR_ACCOUNT_CHANGED';
   var RECORDS_LIMIT = 100;
   var TRY_AGAIN = "That didn't work. Try again in a moment.";
+  var NOT_ALLOWED = 'Only the person who connected it, or a connector admin for a firm connection, can do this.';
+  var GONE = 'This archive is no longer available.';
+  var DEFAULT_RECORDS = 'keep';
+  var REASONS = {
+    account_archive: 'Switched accounts, archived',
+    account_replace: 'Switched accounts, deleted',
+    disconnect_archive: 'Disconnected, archived',
+    disconnect_delete: 'Disconnected, deleted'
+  };
 
   // The choices the person may see, in the order shown. Cancel is the footer.
   var CHOICES = {
@@ -56,10 +74,10 @@
 
   function text(value) { return value == null ? '' : String(value).trim(); }
 
+  // Only error.details of the server's { error: { message, code, details } }.
   function detailsOf(error) {
     var data = error && error.data;
-    if (!data || typeof data !== 'object') return (error && error.details) || null;
-    return (data.error && typeof data.error === 'object' && data.error.details) || data.details || (error && error.details) || null;
+    return data && data.error && typeof data.error === 'object' ? data.error.details || null : null;
   }
 
   function normalize(raw, sourceId) {
@@ -123,10 +141,10 @@
     if (!expiresAt) return '';
     var ms = Date.parse(expiresAt);
     if (!Number.isFinite(ms)) return '';
-    if (ms <= nowOf(options)) return 'This choice has expired. Sign in again to start over.';
+    if (ms <= nowOf(options)) return 'This choice has expired, so nothing changed. Sign in again to switch accounts.';
     var p = parts(expiresAt, options, true, false);
-    return 'Choose by ' + p.weekday + ', ' + p.month + ' ' + p.day + ' at ' + p.hour + ':' + p.minute + ' ' +
-      String(p.dayPeriod || '').toUpperCase() + '. After that, sign in again to start over.';
+    return "Syncing is paused until you choose. If you don't choose by " + p.weekday + ', ' + p.month + ' ' + p.day + ' at ' +
+      p.hour + ':' + p.minute + ' ' + String(p.dayPeriod || '').toUpperCase() + ', the change is dropped on its own and nothing changes.';
   }
 
   /** What the decision modal shows. */
@@ -178,22 +196,53 @@
     return text(nested || (error && error.message));
   }
 
-  /** A failed decision: the server's words; a 409 reads the change again. */
-  function decisionFailure(error) {
-    if (error && error.status === 409) return { reload: true, message: serverMessage(error) || TRY_AGAIN };
-    return { reload: false, message: (error && error.status && error.status < 500 && serverMessage(error)) || TRY_AGAIN };
+  /** Any failed call in one sentence: 403 who may, 404 gone, else the server's words. */
+  function failureText(error) {
+    var status = error && error.status;
+    if (status === 403) return NOT_ALLOWED;
+    if (status === 404) return GONE;
+    return (status && status < 500 && serverMessage(error)) || TRY_AGAIN;
   }
 
-  var DONE = {
-    same_account: 'Got it. This connection keeps syncing.',
-    archive: "The old account's records are archived. This connection now syncs the new account.",
-    replace: "The old account's records are deleted. This connection now syncs the new account.",
-    cancel: 'Nothing changed. This connection keeps the account it had.'
-  };
+  /** A failed decision: the server's words; a 409 reads the change again; a 403 stops. */
+  function decisionFailure(error) {
+    if (error && error.status === 409) return { reload: true, message: serverMessage(error) || TRY_AGAIN };
+    return { reload: false, message: failureText(error) };
+  }
 
-  function doneText(decision) { return DONE[decision] || DONE.cancel; }
+  var FULL_SYNC = 'A full sync of the new account has started.';
+
+  function count(n, one, many) {
+    var value = Number(n) || 0;
+    return value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many);
+  }
+
+  /** What a decision did, from the server's answer ({ decision, archived, copies_removed, ... }). */
+  function doneText(result) {
+    var r = result || {};
+    if (r.decision === 'same_account') return 'Got it. This connection keeps syncing.';
+    if (r.decision === 'archive' || r.decision === 'replace') {
+      var n = Number(r.decision === 'archive' ? r.archived : r.copies_removed) || Number(r.records) || 0;
+      if (!n) return FULL_SYNC;
+      var verb = r.decision === 'archive' ? (n === 1 ? 'was moved to an archive' : 'moved to an archive') : (n === 1 ? 'was deleted' : 'were deleted');
+      return n.toLocaleString('en-US') + " of the old account's records " + verb + '. ' + FULL_SYNC;
+    }
+    return 'Nothing changed. This connection keeps the account it had.';
+  }
 
   // ── Disconnect ─────────────────────────────────────────────────────
+
+  /** What a disconnect did, from the server's answer. */
+  function disconnectText(result) {
+    var r = result || {};
+    if (r.records === 'archive') {
+      var archived = Number(r.archived) || 0;
+      return archived ? 'Disconnected. ' + count(archived, 'record', 'records') + ' moved to an archive.' : 'Disconnected. There were no records to archive.';
+    }
+    if (r.records === 'delete') return 'Disconnected. ' + count(r.copies_removed, 'record', 'records') + ' deleted.';
+    if (r.records === 'keep' && Number(r.copies_kept) > 0) return 'Disconnected. Its ' + count(r.copies_kept, 'record stays where it is.', 'records stay where they are.');
+    return 'Disconnected.';
+  }
 
   function choiceOf(value) {
     return RECORD_CHOICES.filter(function (c) { return c.value === value; })[0] || null;
@@ -221,7 +270,7 @@
   function disconnectFailure(error, value) {
     var refused = error && error.status === 409;
     return {
-      message: (refused || (error && error.status && error.status < 500) ? serverMessage(error) : '') || TRY_AGAIN,
+      message: refused ? (serverMessage(error) || TRY_AGAIN) : failureText(error),
       keepAllowed: refused && value !== 'keep'
     };
   }
@@ -230,35 +279,50 @@
 
   function recordsQuery(input) {
     var i = input || {};
-    var params = [];
-    if (i.entityType) params.push('entity_type=' + encodeURIComponent(i.entityType));
+    if (!i.entityType) throw new Error('Records are read one type at a time.');
+    var params = ['entity_type=' + encodeURIComponent(i.entityType)];
     params.push('page=' + Math.max(1, Math.floor(Number(i.page) || 1)));
     params.push('limit=' + Math.min(RECORDS_LIMIT, Math.max(1, Math.floor(Number(i.limit) || RECORDS_LIMIT))));
     return params.join('&');
   }
 
-  function count(n, one, many) {
-    var value = Number(n) || 0;
-    return value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many);
+  function byType(archive) {
+    var map = archive && archive.records_by_type;
+    return map && typeof map === 'object' ? map : {};
   }
 
   function archiveRow(archive, options) {
     var a = archive || {};
-    var p = a.created_at ? parts(a.created_at, options, false, true) : null;
+    var p = a.archived_at ? parts(a.archived_at, options, false, true) : null;
+    var types = byType(a);
+    var total = Object.keys(types).reduce(function (sum, key) { return sum + (Number(types[key]) || 0); }, 0);
     return {
       id: text(a.id),
       title: text(a.account_label) || 'Earlier account',
-      when: p ? 'Archived ' + p.weekday + ', ' + p.month + ' ' + p.day + ', ' + p.year : '',
-      count: count(a.record_count, 'record', 'records')
+      why: REASONS[a.reason] || 'Archived',
+      when: p ? p.weekday + ', ' + p.month + ' ' + p.day + ', ' + p.year : '',
+      count: count(total, 'record', 'records'),
+      kinds: Object.keys(types)
     };
   }
 
+  /** Pages of one type, from its count (the records call has no total). */
+  function pageCount(archive, entityType) {
+    return Math.max(1, Math.ceil((Number(byType(archive)[entityType]) || 0) / RECORDS_LIMIT));
+  }
+
+  function recordTitle(record) {
+    return text(record && record.external_id) || 'Record';
+  }
+
   function syncBlockedText() {
-    return 'Syncing waits until you choose what to do about the account change.';
+    return 'Syncing is paused until you choose what to do about the account change, or until it expires 24 hours after the sign-in.';
   }
 
   var api = {
     REASON: REASON, CODE: CODE, RECORDS_LIMIT: RECORDS_LIMIT, RECORD_CHOICES: RECORD_CHOICES, DELETE_CONFIRMS: DELETE_CONFIRMS,
+    DEFAULT_RECORDS: DEFAULT_RECORDS, REASONS: REASONS, NOT_ALLOWED: NOT_ALLOWED,
+    failureText: failureText, disconnectText: disconnectText, pageCount: pageCount, recordTitle: recordTitle,
     fromConflict: fromConflict, fromServer: fromServer, view: view, expiryText: expiryText,
     confirmStep: confirmStep, decisionBody: decisionBody, decisionFailure: decisionFailure, doneText: doneText,
     disconnectSteps: disconnectSteps, disconnectBody: disconnectBody, disconnectFailure: disconnectFailure,

@@ -32,9 +32,15 @@ describe('a sign-in with a different account (409)', () => {
       integrationSourceId: 'src-1', id: 'chg-1', currentLabel: 'old@firm.test', newLabel: 'new@firm.test',
       currentKnown: true, expiresAt: '2026-12-18T20:00:00Z', choices: null, unavailableReason: ''
     });
+  });
+
+  test('details are read only from error.details (the server answers { error: { message, code, details } })', () => {
     const flat = conflict(null);
     flat.data = { code: 'CONNECTOR_ACCOUNT_CHANGED', details: DETAILS };
-    expect(M.fromConflict(flat).id).toBe('chg-1');
+    expect(M.fromConflict(flat)).toBeNull();
+    const loose = conflict(null);
+    loose.details = DETAILS;
+    expect(M.fromConflict(loose)).toBeNull();
   });
 
   test('anything else is not a pending change', () => {
@@ -100,10 +106,10 @@ describe('what the modal shows', () => {
   });
 
   test('the deadline in plain words, in the person\'s zone; past it, start over', () => {
-    expect(M.expiryText('2026-12-18T20:00:00Z', opts)).toBe('Choose by Fri, Dec 18 at 3:00 PM. After that, sign in again to start over.');
-    expect(M.expiryText('2026-12-18T14:00:00Z', opts)).toBe('This choice has expired. Sign in again to start over.');
+    expect(M.expiryText('2026-12-18T20:00:00Z', opts)).toBe('Syncing is paused until you choose. If you don\'t choose by Fri, Dec 18 at 3:00 PM, the change is dropped on its own and nothing changes.');
+    expect(M.expiryText('2026-12-18T14:00:00Z', opts)).toBe('This choice has expired, so nothing changed. Sign in again to switch accounts.');
     expect(M.expiryText(null, opts)).toBe('');
-    expect(M.view(M.fromConflict(conflict(DETAILS)), opts).expires).toContain('Choose by');
+    expect(M.view(M.fromConflict(conflict(DETAILS)), opts).expires).toContain('Syncing is paused until you choose.');
   });
 });
 
@@ -130,11 +136,24 @@ describe('the decision', () => {
     expect(M.decisionFailure(broke)).toEqual({ reload: false, message: "That didn't work. Try again in a moment." });
   });
 
-  test('what happened, in one sentence for the page', () => {
-    expect(M.doneText('same_account')).toBe('Got it. This connection keeps syncing.');
-    expect(M.doneText('archive')).toBe("The old account's records are archived. This connection now syncs the new account.");
-    expect(M.doneText('replace')).toBe("The old account's records are deleted. This connection now syncs the new account.");
-    expect(M.doneText('cancel')).toBe('Nothing changed. This connection keeps the account it had.');
+  test('a 403 anywhere: who may do this, and no retry or reload', () => {
+    const denied = new Error('Forbidden');
+    denied.status = 403;
+    const who = 'Only the person who connected it, or a connector admin for a firm connection, can do this.';
+    expect(M.decisionFailure(denied)).toEqual({ reload: false, message: who });
+    expect(M.disconnectFailure(denied, 'delete')).toEqual({ message: who, keepAllowed: false });
+    expect(M.failureText(denied)).toBe(who);
+  });
+
+  test('what happened, in plain words, from the server\'s answer; a full sync of the new account has started', () => {
+    expect(M.doneText({ decision: 'same_account' })).toBe('Got it. This connection keeps syncing.');
+    expect(M.doneText({ decision: 'cancel' })).toBe('Nothing changed. This connection keeps the account it had.');
+    expect(M.doneText({ decision: 'archive', archive_id: 'a1', records: 120, archived: 120, copies_removed: 0, copies_kept: 0 }))
+      .toBe("120 of the old account's records moved to an archive. A full sync of the new account has started.");
+    expect(M.doneText({ decision: 'replace', records: 1, archived: 0, copies_removed: 1, copies_kept: 0 }))
+      .toBe("1 of the old account's records was deleted. A full sync of the new account has started.");
+    expect(M.doneText({ decision: 'replace', records: 0 })).toBe('A full sync of the new account has started.');
+    expect(M.doneText(null)).toBe('Nothing changed. This connection keeps the account it had.');
   });
 });
 
@@ -155,6 +174,15 @@ describe('disconnect', () => {
     expect(() => M.disconnectBody('shred')).toThrow();
   });
 
+  test('records default to keep; what happened, in plain words, from the server\'s answer', () => {
+    expect(M.DEFAULT_RECORDS).toBe('keep');
+    expect(M.disconnectText({ records: 'archive', archived: 120, archive_id: 'a1' })).toBe('Disconnected. 120 records moved to an archive.');
+    expect(M.disconnectText({ records: 'delete', copies_removed: 1 })).toBe('Disconnected. 1 record deleted.');
+    expect(M.disconnectText({ records: 'keep', copies_kept: 30 })).toBe('Disconnected. Its 30 records stay where they are.');
+    expect(M.disconnectText({ records: 'archive', archived: 0 })).toBe('Disconnected. There were no records to archive.');
+    expect(M.disconnectText(null)).toBe('Disconnected.');
+  });
+
   test('a refusal (409): the server\'s words, and keeping the records is still allowed', () => {
     const busy = new Error('A sync is running. Try again when it finishes.');
     busy.status = 409;
@@ -164,22 +192,46 @@ describe('disconnect', () => {
 });
 
 describe('archives', () => {
-  test('records are read 100 at a time at most, filtered by type', () => {
+  const ARCHIVE = { id: 'a1', account_label: 'old@firm.test', reason: 'account_archive', archived_at: '2026-12-01T15:00:00Z',
+    records_by_type: { contact: 1200, matter: 34 } };
+
+  test('records are read 100 at a time at most, for one type (required)', () => {
     expect(M.recordsQuery({ entityType: 'contact', page: 2 })).toBe('entity_type=contact&page=2&limit=100');
-    expect(M.recordsQuery({ page: 0, limit: 500 })).toBe('page=1&limit=100');
+    expect(M.recordsQuery({ entityType: 'matter', page: 0, limit: 500 })).toBe('entity_type=matter&page=1&limit=100');
+    expect(() => M.recordsQuery({ page: 1 })).toThrow(/type/);
   });
 
-  test('an archive row in plain words', () => {
-    expect(M.archiveRow({ id: 'a1', account_label: 'old@firm.test', created_at: '2026-12-01T15:00:00Z', record_count: 1234,
-      reason: 'account_change' }, opts)).toEqual({ id: 'a1', title: 'old@firm.test', when: 'Archived Tue, Dec 1, 2026', count: '1,234 records' });
-    expect(M.archiveRow({ id: 'a2', created_at: '2026-12-01T15:00:00Z', record_count: 1 }, opts).title).toBe('Earlier account');
-    expect(M.archiveRow({ id: 'a2', record_count: 1 }, opts).count).toBe('1 record');
+  test('an archive row in plain words: why, when, how many, which kinds', () => {
+    expect(M.archiveRow(ARCHIVE, opts)).toEqual({ id: 'a1', title: 'old@firm.test', why: 'Switched accounts, archived',
+      when: 'Tue, Dec 1, 2026', count: '1,234 records', kinds: ['contact', 'matter'] });
+    expect(M.archiveRow({ id: 'a2', reason: 'disconnect_delete', records_by_type: { contact: 1 } }, opts))
+      .toMatchObject({ title: 'Earlier account', why: 'Disconnected, deleted', when: '', count: '1 record' });
+    expect(M.REASONS).toEqual({ account_archive: 'Switched accounts, archived', account_replace: 'Switched accounts, deleted',
+      disconnect_archive: 'Disconnected, archived', disconnect_delete: 'Disconnected, deleted' });
+    expect(M.archiveRow({ id: 'a3', reason: 'something_new', records_by_type: {} }, opts).why).toBe('Archived');
+  });
+
+  test('pages come from the count of the chosen type (there is no total)', () => {
+    expect(M.pageCount(ARCHIVE, 'contact')).toBe(12);
+    expect(M.pageCount(ARCHIVE, 'matter')).toBe(1);
+    expect(M.pageCount(ARCHIVE, 'nothing')).toBe(1);
+  });
+
+  test('a record shows its external id', () => {
+    expect(M.recordTitle({ external_id: 'C-17', data: { name: 'Ann' } })).toBe('C-17');
+    expect(M.recordTitle({ data: {} })).toBe('Record');
+  });
+
+  test('a 404 means the archive is gone', () => {
+    const gone = new Error('Not found');
+    gone.status = 404;
+    expect(M.failureText(gone)).toBe('This archive is no longer available.');
   });
 });
 
 describe('health', () => {
   test('the pending reason is recognized and stops syncing', () => {
     expect(M.REASON).toBe('account_change_pending');
-    expect(M.syncBlockedText()).toBe('Syncing waits until you choose what to do about the account change.');
+    expect(M.syncBlockedText()).toBe('Syncing is paused until you choose what to do about the account change, or until it expires 24 hours after the sign-in.');
   });
 });
