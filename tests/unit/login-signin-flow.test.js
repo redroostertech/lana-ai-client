@@ -68,7 +68,7 @@ function discoveryThroughMain(fetch) {
   };
 }
 
-function loadLogin({ fetch, electronAPI = undefined, reachability = null, isElectron = false, authenticated = false }) {
+function loadLogin({ fetch, electronAPI = undefined, reachability = null, isElectron = false, authenticated = false, cachedFirm }) {
   electronAPI = {
     getConfig: async () => ({}),
     saveSettings: async () => ({ success: true }),
@@ -135,6 +135,7 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null, isElec
   };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
+  if (cachedFirm) sandbox.localStorage.setItem('lana_saved_server', JSON.stringify(cachedFirm));
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/js/shared/org-discovery.js'), 'utf8'), sandbox);
   vm.runInContext(mainScript, sandbox, { filename: 'login-inline.js' });
@@ -145,6 +146,8 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null, isElec
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('an existing Electron session', () => {
+  const cachedFirm = { url: 'https://old.example', orgId: 'old', domain: 'old.example' };
+
   test('a token with a saved firm can open the app', async () => {
     const page = loadLogin({
       fetch: async () => { throw new Error('no fetch'); },
@@ -157,18 +160,41 @@ describe('an existing Electron session', () => {
     expect(page.navigations).toEqual(['dashboard.html']);
   });
 
-  test('a token without a saved firm is cleared and cannot open the app', async () => {
+  test.each([
+    ['missing firm', async () => ({ success: true, server: null })],
+    ['missing URL', async () => ({ success: true, server: {} })],
+    ['unsuccessful read', async () => ({ success: false })],
+    ['rejected read', async () => { throw new Error('unavailable'); }]
+  ])('%s cannot resume a cached firm or open the dashboard', async (_, getSavedServer) => {
     const page = loadLogin({
-      fetch: async () => { throw new Error('no fetch'); },
+      fetch: jest.fn(), cachedFirm,
       isElectron: true,
       authenticated: true,
-      electronAPI: { getSavedServer: async () => ({ success: true, server: null }) }
+      electronAPI: { getSavedServer }
     });
     await flush();
     expect(page.authClears).toEqual(['clear']);
     expect(page.sandbox.api.token).toBeNull();
     expect(page.sandbox.api.user).toBeNull();
     expect(page.navigations).toEqual([]);
+    expect(page.el('step2').classList.contains('hidden')).toBe(true);
+    expect(page.sandbox.fetch).not.toHaveBeenCalled();
+    expect(page.sandbox.localStorage.getItem('lana_saved_server')).toBeNull();
+  });
+
+  test('signing back in uses the saved firm’s direct URL even when the cache is stale', async () => {
+    const server = { url: 'http://127.0.0.1:46180', chefUrl: 'https://firm.example', orgId: 'firm', localEngine: true };
+    const page = loadLogin({
+      fetch: jest.fn(), cachedFirm, isElectron: true,
+      electronAPI: { getSavedServer: async () => ({ success: true, server }) }
+    });
+    await flush();
+    expect(page.el('connectedOrgName').textContent).toBe('firm');
+    expect(page.sandbox.api.baseUrl).toBe(server.chefUrl);
+    expect(page.el('step2').classList.contains('hidden')).toBe(false);
+    page.el('changeOrgBtn')._handlers.click[0]();
+    expect(page.authClears).toEqual(['clear']);
+    expect(page.sandbox.localStorage.getItem('lana_saved_server')).toBeNull();
   });
 });
 
@@ -269,6 +295,7 @@ describe('Step 1: the organization cannot be found or reached', () => {
     expect(page.el('discoveryError').classList.contains('hidden')).toBe(false);
     expect(page.el('step2').classList.contains('hidden')).toBe(true);
     expect(page.sandbox.localStorage.getItem('lana_saved_server')).toBeNull();
+    expect(page.sandbox.api.baseUrl).toBeNull();
   });
 });
 

@@ -963,8 +963,13 @@ function addSafeDeepLinkParams(target, sourceParams, allowedKeys) {
 }
 
 async function navigateClientDeepLink(urlObj) {
+  const savedServer = getSavedServer();
+  if (!savedServer) {
+    await openAppLinkSignIn();
+    return false;
+  }
   if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow();
+    createWindow(savedServer.url);
   }
 
   let route = urlObj.searchParams.get('route');

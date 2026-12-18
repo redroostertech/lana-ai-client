@@ -238,34 +238,35 @@
       }
     }
 
+    function clearSession() {
+      api.stopTokenRefresh?.();
+      api.cleanupActivityListener?.();
+      window.lanaAuthToken?.clear();
+      localStorage.removeItem('user');
+      localStorage.removeItem('lana_saved_server');
+      api.token = null;
+      api.user = null;
+    }
+
     // Check if already logged in with a valid (non-expired) token
     async function checkExistingAuth() {
-      // In Electron mode, verify there's a saved server before auto-redirecting
-      // This prevents stale localStorage tokens from bypassing the login flow
-      if (window.isElectron && window.electronAPI) {
+      // Only Electron's saved connection can put the firm in the dashboard's
+      // network policy. Never resume from a stale renderer cache while IPC runs.
+      let server = null;
+      if (window.isElectron) {
+        let savedServer;
         try {
-          const savedServerResult = await window.electronAPI.getSavedServer();
-          const savedServer = savedServerResult && savedServerResult.success === true
-            ? savedServerResult.server
-            : null;
-          if (!savedServer) {
-            console.log('[Login] No saved server in Electron storage, clearing stale auth data');
-            window.lanaAuthToken?.clear();
-            localStorage.removeItem('user');
-            localStorage.removeItem('lana_saved_server');
-            api.token = null;
-            api.user = null;
-            return; // Stay on login page
-          }
+          savedServer = await window.electronAPI.getSavedServer();
         } catch (err) {
           console.error('[Login] Failed to check saved server:', err);
-          window.lanaAuthToken?.clear();
-          localStorage.removeItem('user');
-          localStorage.removeItem('lana_saved_server');
-          api.token = null;
-          api.user = null;
-          return; // A token without a verified firm must not open the app.
         }
+        if (savedServer?.success !== true || !savedServer.server?.url) {
+          clearSession();
+          api.baseUrl = '';
+          showStep1();
+          return;
+        }
+        server = savedServer.server;
       }
 
       if (api.isAuthenticated() && !api.isTokenExpired()) {
@@ -275,18 +276,12 @@
           return;
         }
         goToDashboardAfterLogin();
-      } else if (api.isAuthenticated() && api.isTokenExpired()) {
-        // Token exists but is expired - clear stale auth data and stay on login
-        console.log('[Login] Token expired, clearing stale auth data');
-        window.lanaAuthToken?.clear();
-        localStorage.removeItem('user');
-        localStorage.removeItem('lana_saved_server');
-        api.token = null;
-        api.user = null;
+        return;
+      } else if (api.isAuthenticated()) {
+        clearSession();
       }
+      if (server) resumeFirm(server);
     }
-
-    checkExistingAuth();
 
     // Signed out by the server for inactivity (api.js, 401 SESSION_IDLE_TIMEOUT): say so once.
     const signOutNote = LanaSessionGate.takeSignOutNote(window.sessionStorage);
@@ -402,7 +397,8 @@
 
     // Change organization button - clears saved server and shows Step 1
     changeOrgBtn.addEventListener('click', () => {
-      localStorage.removeItem('lana_saved_server');
+      // Never carry a previous session into another firm’s login request.
+      clearSession();
       showStep1();
     });
 
@@ -427,31 +423,21 @@
       updateServerUrl(); // Generate default URL from org ID
     }
 
-    // Check if we have a saved server connection - if so, skip to Step 2
-    const savedServerJson = localStorage.getItem('lana_saved_server');
-    if (savedServerJson) {
+    function resumeFirm(savedServer) {
+      if (!savedServer?.url || !savedServer.orgId) return;
+      // Sign-in goes directly to Chef, even when the app uses the local engine.
+      const { chefUrl, localEngine, ...server } = savedServer;
+      server.url = chefUrl || server.url;
+      server.enabledApps = normalizeEnabledApps(server.enabledApps);
+      localStorage.setItem('lana_saved_server', JSON.stringify(server));
+      api.baseUrl = server.url;
+      showStep2(server);
+      refreshOrgFromDiscovery(server);
+    }
+
+    if (!window.isElectron) {
       try {
-        const savedServer = JSON.parse(savedServerJson);
-        if (savedServer && savedServer.url && savedServer.orgId) {
-          // Sign-in talks to the organization's server directly. When the
-          // app last ran through the local AI engine, url is the engine's
-          // address and chefUrl is the server's.
-          if (savedServer.chefUrl) {
-            savedServer.url = savedServer.chefUrl;
-            delete savedServer.chefUrl;
-            delete savedServer.localEngine;
-          }
-          savedServer.enabledApps = normalizeEnabledApps(savedServer.enabledApps);
-          localStorage.setItem('lana_saved_server', JSON.stringify(savedServer));
-          console.log('[Login] Found saved server, skipping to Step 2:', savedServer.orgName || savedServer.orgId);
-          // Set the API base URL
-          api.baseUrl = savedServer.url;
-          // Show Step 2 directly
-          showStep2(savedServer);
-          // Fire-and-forget: refresh org metadata so admin-side changes
-          // (enabled_apps, tier, etc.) propagate between sessions.
-          refreshOrgFromDiscovery(savedServer);
-        }
+        resumeFirm(JSON.parse(localStorage.getItem('lana_saved_server')));
       } catch (e) {
         console.warn('[Login] Failed to parse saved server:', e);
         localStorage.removeItem('lana_saved_server');
@@ -507,28 +493,27 @@
         return;
       }
 
-      // The link's firm is already connected: sign in to it.
-      try {
-        const result = await window.electronAPI.getSavedServer();
-        const server = result && result.server ? { ...result.server } : null;
-        if (server && server.url) {
-          if (server.chefUrl) {
-            server.url = server.chefUrl;
-            delete server.chefUrl;
-            delete server.localEngine;
-          }
-          server.enabledApps = normalizeEnabledApps(server.enabledApps);
-          localStorage.setItem('lana_saved_server', JSON.stringify(server));
-          api.baseUrl = server.url;
-          showStep2(server);
+      // checkExistingAuth already restored the connected firm. A link
+      // arriving during discovery may have connected it more recently.
+      if (!resolvedServerInfo) {
+        try {
+          const result = await window.electronAPI.getSavedServer();
+          if (result?.success === true) resumeFirm(result.server);
+        } catch (e) {
+          console.warn('[Login] Could not read the connected firm:', e && e.message);
         }
-      } catch (e) {
-        console.warn('[Login] Could not read the connected firm:', e && e.message);
       }
       showAppLinkNote('Sign in to open the link from your email.');
     }
 
-    applyAppLinkContext();
+    // Do not let a late read of the previous firm overwrite a new selection.
+    if (window.isElectron) connectBtn.disabled = true;
+    checkExistingAuth().then(applyAppLinkContext).catch((error) => {
+      console.error('[Login] Failed to restore sign-in:', error);
+      showStep1();
+    }).finally(() => {
+      if (window.isElectron) connectBtn.disabled = false;
+    });
 
     // Toggle password visibility
     togglePassword.addEventListener('click', () => {
@@ -565,6 +550,8 @@
         const data = answer.body;
         if (!data || data.status !== 'healthy' || !data.server) return;
 
+        // The user may have switched firms while discovery was in flight.
+        if (resolvedServerInfo !== savedServer) return;
         const freshPin = OrgDiscovery.chefCertPin(data);
         const merged = {
           ...savedServer,
@@ -581,10 +568,11 @@
           enabledApps: normalizeEnabledApps(data.enabled_apps)
         };
 
-        localStorage.setItem('lana_saved_server', JSON.stringify(merged));
         if (window.electronAPI) {
-          await window.electronAPI.saveSettings(merged);
+          const result = await window.electronAPI.saveSettings(merged);
+          if (result?.success !== true || resolvedServerInfo !== savedServer) return;
         }
+        localStorage.setItem('lana_saved_server', JSON.stringify(merged));
         if (typeof connectedOrgName !== 'undefined' && connectedOrgName) {
           connectedOrgName.textContent = merged.orgName || merged.orgId;
         }
@@ -739,10 +727,6 @@
         throw new Error(ServerReachability.buildUnreachableMessage(serverInfo));
       }
 
-      // Set the API base URL
-      api.baseUrl = serverInfo.url;
-      console.log('[Login] Connected to server:', serverInfo.url);
-
       // Save server info for Electron (if running in Electron)
       if (window.electronAPI) {
         const saved = await window.electronAPI.saveSettings({
@@ -770,6 +754,7 @@
       }
 
       // Mirror the firm for renderer pages only after Electron's secure copy succeeds.
+      api.baseUrl = serverInfo.url;
       localStorage.setItem('lana_saved_server', JSON.stringify(serverInfo));
       console.log('[Login] Server connection saved to localStorage');
 

@@ -12,6 +12,7 @@ const os = require('os');
 const { logInfo, logError } = require('./electron-logger');
 const { openSettingsStore, stableKey } = require('./electron-settings-file');
 const { normalizeHexPin, chefUrlFor } = require('./electron-chef-pin');
+const { originOf } = require('./electron-api-base');
 
 // Config version - increment this when making breaking changes to storage format
 const CONFIG_VERSION = 2;
@@ -137,6 +138,7 @@ function saveServerConnection(server) {
       lastVerified: new Date().toISOString()
     };
 
+    if (!originOf(connectionData.url)) return false;
     store.set('server', connectionData);
     store.set('lastConnected', new Date().toISOString());
 
@@ -156,7 +158,7 @@ function getSavedServer() {
   try {
     const server = store.get('server');
     
-    if (!server) {
+    if (!originOf(server?.url)) {
       logInfo('[electron-storage] No saved server found');
       return null;
     }

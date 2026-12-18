@@ -6,10 +6,48 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const { startPage, pageAfterSetup, signInPage } = require('../../electron-start-page');
 
 const SERVER = { url: 'https://firm.example', orgId: 'org-1' };
 const ACCEPTED = '2026-11-09T11:00:00Z';
+
+test.each([true, false])('a failed health check keeps the firm for the next launch (live session %s)', async (liveSession) => {
+  // Exercise the actual startup branch, including its writes to storage.
+  const main = fs.readFileSync(path.join(__dirname, '../../electron-main.js'), 'utf8');
+  const start = main.indexOf('  // Check for saved server', main.indexOf('registerDockReopen(app'));
+  const end = main.indexOf('\n});', start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  let saved = SERVER;
+  let reachable = false;
+  const context = {
+    startPage, pageAfterSetup, logInfo: jest.fn(),
+    getSavedServer: () => saved, clearSavedServer: () => { saved = null; },
+    verifyServer: async () => reachable, refreshHostedDiscovery: async () => null,
+    hasLiveSession: () => liveSession, authTokenStore: { get: () => liveSession ? 'token' : null },
+    firstLaunchPersistence: { read: () => ({ acceptedAt: ACCEPTED }) },
+    localEngine: { sync: async () => {}, untilReady: async () => {} },
+    syncScreenVoiceEntitlement: jest.fn(), syncBriefs: jest.fn(), updateLastVerified: jest.fn(),
+    createWindow: jest.fn(), createLoginWindow: jest.fn()
+  };
+  const launch = () => vm.runInNewContext(`(async () => { ${main.slice(start, end)} })()`, context);
+  await launch();
+  if (liveSession) {
+    expect(context.createWindow).toHaveBeenCalledWith(SERVER.url);
+    expect(context.createLoginWindow).not.toHaveBeenCalled();
+  } else {
+    expect(context.createLoginWindow).toHaveBeenCalledTimes(1);
+    expect(context.createWindow).not.toHaveBeenCalled();
+  }
+  expect(context.updateLastVerified).not.toHaveBeenCalled();
+  expect(saved).toEqual(SERVER);
+  context.createWindow.mockClear();
+  reachable = true;
+  await launch();
+  expect(context.createWindow).toHaveBeenCalledWith(SERVER.url);
+  expect(context.updateLastVerified).toHaveBeenCalledTimes(1);
+});
 
 describe('startPage', () => {
   test('a saved, reachable, signed-in server that never pressed Continue gets the setup screen', () => {
