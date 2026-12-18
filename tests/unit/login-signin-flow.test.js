@@ -68,7 +68,7 @@ function discoveryThroughMain(fetch) {
   };
 }
 
-function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
+function loadLogin({ fetch, electronAPI = undefined, reachability = null, isElectron = false, authenticated = false }) {
   electronAPI = {
     getConfig: async () => ({}),
     saveSettings: async () => ({ success: true }),
@@ -81,6 +81,8 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
 
   const toasts = [];
   const logins = [];
+  const authClears = [];
+  const navigations = [];
   const elements = new Map();
   const doc = {
     getElementById(id) {
@@ -104,6 +106,8 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
     URLSearchParams,
     Event: function Event(type) { this.type = type; },
     navigator: { platform: 'MacIntel' },
+    isElectron,
+    lanaAuthToken: { clear: () => authClears.push('clear') },
     ServerReachability: reachability || { buildUnreachableMessage: () => 'Server did not answer.', buildCertificateMessage: () => '' },
     electronAPI,
     AccountStatus: { classifyLoginFailure: () => 'unknown' },
@@ -117,14 +121,14 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
       baseUrl: null,
       token: null,
       user: null,
-      isAuthenticated: () => false,
-      isTokenExpired: () => true,
+      isAuthenticated: () => authenticated,
+      isTokenExpired: () => !authenticated,
       login: async (email, password) => {
         logins.push({ email, password });
         return { token: 't', user: { id: 'u1', email } };
       },
     },
-    location: { href: '', search: '', replace() {} },
+    location: { href: '', search: '', replace: (page) => navigations.push(page) },
     Date,
     JSON,
     Promise,
@@ -135,10 +139,38 @@ function loadLogin({ fetch, electronAPI = undefined, reachability = null }) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/js/shared/org-discovery.js'), 'utf8'), sandbox);
   vm.runInContext(mainScript, sandbox, { filename: 'login-inline.js' });
 
-  return { sandbox, elements, el: (id) => doc.getElementById(id), toasts, logins };
+  return { sandbox, elements, el: (id) => doc.getElementById(id), toasts, logins, authClears, navigations };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('an existing Electron session', () => {
+  test('a token with a saved firm can open the app', async () => {
+    const page = loadLogin({
+      fetch: async () => { throw new Error('no fetch'); },
+      isElectron: true,
+      authenticated: true,
+      electronAPI: { getSavedServer: async () => ({ success: true, server: { url: 'https://firm.example.test' } }) }
+    });
+    await flush();
+    expect(page.authClears).toEqual([]);
+    expect(page.navigations).toEqual(['dashboard.html']);
+  });
+
+  test('a token without a saved firm is cleared and cannot open the app', async () => {
+    const page = loadLogin({
+      fetch: async () => { throw new Error('no fetch'); },
+      isElectron: true,
+      authenticated: true,
+      electronAPI: { getSavedServer: async () => ({ success: true, server: null }) }
+    });
+    await flush();
+    expect(page.authClears).toEqual(['clear']);
+    expect(page.sandbox.api.token).toBeNull();
+    expect(page.sandbox.api.user).toBeNull();
+    expect(page.navigations).toEqual([]);
+  });
+});
 
 describe('a connect link (lana-ai://connect/<org-id>)', () => {
   test('an invalid link shows "Invalid connection link." in the page\'s error box, no modal', async () => {
@@ -212,6 +244,31 @@ describe('Step 1: the organization cannot be found or reached', () => {
     await flush();
     expect(page.el('discoveryError').classList.contains('hidden')).toBe(true);
     expect(page.sandbox.api.baseUrl).toBe('http://10.0.0.5:8080');
+  });
+
+  test('a firm is not treated as connected when Electron could not save it', async () => {
+    const fetch = async (url) => {
+      if (String(url).includes('/api/health/discovery')) return { ok: true, status: 200, json: async () => ({ status: 'healthy' }) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: 'healthy',
+          discovery: { static_ip: '10.0.0.5', port: 8080 },
+          server: { org_id: 'smithlaw', org_name: 'Smith Law' },
+        }),
+      };
+    };
+    const page = loadLogin({ fetch, electronAPI: { saveSettings: async () => ({ success: false }) } });
+    page.el('orgId').value = 'smithlaw';
+    page.el('serverUrl').value = 'smithlaw.lanaai.io';
+
+    await page.el('discoveryForm')._handlers.submit[0]({ preventDefault() {} });
+    await flush();
+
+    expect(page.el('discoveryError').classList.contains('hidden')).toBe(false);
+    expect(page.el('step2').classList.contains('hidden')).toBe(true);
+    expect(page.sandbox.localStorage.getItem('lana_saved_server')).toBeNull();
   });
 });
 

@@ -208,7 +208,13 @@
     if (value === 0) return '0';
     if (k === 'currency' || k === 'currency_breakdown') {
       try {
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: firmCurrency(), notation: 'compact', maximumFractionDigits: 1 }).format(value);
+        return new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: firmCurrency(),
+          notation: 'compact',
+          maximumFractionDigits: 1,
+          trailingZeroDisplay: 'stripIfInteger'
+        }).format(value);
       } catch (_) {
         return firmCurrency() + ' ' + value;
       }
