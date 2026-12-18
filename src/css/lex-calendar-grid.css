@@ -4,6 +4,21 @@
    --cal-width on timed events; --cal-col-start, --cal-col-span, --cal-lane on
    all-day bars. Colors are semantic tokens so the dark theme applies. */
 
+/* A calendar's color (LanaCalendarSources slot): on :root, so the page's
+   list of calendars uses the same colors as the grid. */
+:root {
+  --cal-src-0: var(--lex-chart-color-3);
+  --cal-src-1: var(--lex-chart-color-8);
+  --cal-src-2: var(--lex-chart-color-2);
+  --cal-src-3: var(--lex-chart-color-7);
+  --cal-src-4: var(--lex-chart-color-4);
+  --cal-src-5: var(--lex-chart-color-5);
+  --cal-src-6: var(--lex-chart-color-1);
+  --cal-src-7: var(--lex-chart-color-9);
+  --cal-src-8: var(--lex-chart-color-10);
+  --cal-src-9: var(--lex-chart-color-6);
+}
+
 lex-calendar-grid {
   display: block;
   min-width: 0;
@@ -20,6 +35,8 @@ lex-calendar-grid {
   --cal-person-4: var(--lex-chart-color-5);
   --cal-person-5: var(--lex-chart-color-6);
   --cal-task: var(--lex-chart-color-8);
+  /* Month rows: one entry line. */
+  --cal-month-row: 22px;
 }
 
 .lex-cal-grid {
@@ -220,6 +237,28 @@ lex-calendar-grid {
 .lex-cal-event--task:hover {
   background: color-mix(in srgb, var(--cal-color) 10%, var(--lex-bg-elevated));
 }
+
+/* The calendar's color wins over the person and task colors. */
+.lex-cal-src-0,
+.lex-cal-event.lex-cal-src-0 { --cal-color: var(--cal-src-0); }
+.lex-cal-src-1,
+.lex-cal-event.lex-cal-src-1 { --cal-color: var(--cal-src-1); }
+.lex-cal-src-2,
+.lex-cal-event.lex-cal-src-2 { --cal-color: var(--cal-src-2); }
+.lex-cal-src-3,
+.lex-cal-event.lex-cal-src-3 { --cal-color: var(--cal-src-3); }
+.lex-cal-src-4,
+.lex-cal-event.lex-cal-src-4 { --cal-color: var(--cal-src-4); }
+.lex-cal-src-5,
+.lex-cal-event.lex-cal-src-5 { --cal-color: var(--cal-src-5); }
+.lex-cal-src-6,
+.lex-cal-event.lex-cal-src-6 { --cal-color: var(--cal-src-6); }
+.lex-cal-src-7,
+.lex-cal-event.lex-cal-src-7 { --cal-color: var(--cal-src-7); }
+.lex-cal-src-8,
+.lex-cal-event.lex-cal-src-8 { --cal-color: var(--cal-src-8); }
+.lex-cal-src-9,
+.lex-cal-event.lex-cal-src-9 { --cal-color: var(--cal-src-9); }
 
 .lex-cal-task-mark {
   display: inline-flex;
@@ -510,10 +549,9 @@ lex-calendar-grid {
 .lex-cal-month-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
   min-height: 104px;
-  padding: 4px;
+  padding: 4px 0;
 }
 
 .lex-cal-month-cell + .lex-cal-month-cell {
@@ -530,16 +568,19 @@ lex-calendar-grid {
   color: var(--lex-text-tertiary);
 }
 
+/* The day number, top center; it opens that day. */
 .lex-cal-month-date {
-  align-self: flex-start;
+  align-self: center;
   min-width: 24px;
+  height: 24px;
+  margin-bottom: 2px;
   padding: 0 6px;
   border: 0;
   border-radius: var(--lex-radius-full);
   background: transparent;
   color: var(--lex-text-primary);
   font: inherit;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -548,54 +589,110 @@ lex-calendar-grid {
   background: var(--lex-bg-tertiary);
 }
 
-.lex-cal-month-cell--today .lex-cal-month-date {
-  background: var(--lex-bg-accent-muted);
-  color: var(--lex-text-accent);
+/* Today: a filled circle. */
+.lex-cal-month-cell--today .lex-cal-month-date,
+.lex-cal-month-cell--today .lex-cal-month-date:hover {
+  background: var(--lex-bg-accent);
+  color: var(--lex-text-on-accent);
 }
 
+/* Entries sit on lanes shared by the week, so a bar lines up across days. */
 .lex-cal-month-items {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: var(--cal-month-row);
+  row-gap: 2px;
+  flex: 1;
   min-width: 0;
+  cursor: pointer;
+}
+
+.lex-cal-month-items > * {
+  grid-row: var(--cal-lane, auto);
+  grid-column: 1;
 }
 
 .lex-cal-month-item {
   flex-direction: row;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
-  padding: 1px 4px;
+  min-width: 0;
+  margin: 0 4px;
+  padding: 0 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: var(--cal-month-row);
 }
 
-.lex-cal-month-item:not(.lex-cal-month-item--bar) {
+.lex-cal-month-item .lex-cal-event-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A bar across days: filled in the calendar's color, wider than its cell. */
+.lex-cal-month-item--bar {
+  position: relative;
+  z-index: 1;
+  width: calc(var(--cal-col-span, 1) * 100% + (var(--cal-col-span, 1) - 1) * 1px - 8px);
+  border-left-width: 0;
+  background: var(--cal-color);
+  color: var(--lex-text-on-accent);
+}
+
+.lex-cal-month-item--bar:hover {
+  background: color-mix(in srgb, var(--cal-color) 85%, var(--lex-text-primary));
+}
+
+.lex-cal-month-item--bar .lex-cal-continues {
+  color: inherit;
+}
+
+/* A timed row: dot, short time, title; no block. */
+.lex-cal-month-item--row {
   border-left-width: 0;
   background: transparent;
 }
 
-.lex-cal-month-item:not(.lex-cal-month-item--bar)::before {
-  content: '';
+.lex-cal-month-item--row:hover {
+  background: var(--lex-bg-tertiary);
+}
+
+.lex-cal-month-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--lex-radius-full);
   background: var(--cal-color);
-  align-self: center;
+}
+
+.lex-cal-month-item--row .lex-cal-event-time {
+  flex: none;
+  color: var(--lex-text-secondary);
+}
+
+/* Past days and items that have ended are faded. */
+.lex-cal-month-cell--past .lex-cal-month-date,
+.lex-cal-month-item--past {
+  opacity: 0.55;
 }
 
 .lex-cal-month-more {
-  align-self: flex-start;
-  padding: 0 4px;
+  justify-self: start;
+  margin: 0 4px;
+  padding: 0 6px;
   border: 0;
+  border-radius: var(--lex-radius-sm);
   background: transparent;
   color: var(--lex-text-secondary);
   font: inherit;
   font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
 .lex-cal-month-more:hover {
+  background: var(--lex-bg-tertiary);
   color: var(--lex-text-primary);
-  text-decoration: underline;
 }
 
 /* Narrow column: shorter gutter, hide the time line inside short blocks. */
@@ -604,7 +701,7 @@ lex-calendar-grid {
   .lex-cal-day-date { font-size: 16px; }
   .lex-cal-event-time,
   .lex-cal-badge { display: none; }
-  .lex-cal-month-cell { min-height: 72px; padding: 2px; }
+  .lex-cal-month-cell { min-height: 72px; padding: 2px 0; }
   .lex-cal-month-item .lex-cal-event-title { font-weight: 500; }
 }
 

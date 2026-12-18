@@ -292,3 +292,65 @@ describe('lex-calendar-grid tasks', () => {
     expect(cell.querySelector('.lex-cal-task-more').getAttribute('data-cal-more')).toBe('2026-11-18');
   });
 });
+
+describe('month view drawn like a wall calendar', () => {
+  const monthDays = Array.from({ length: 42 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10));
+
+  async function mountMonth(items, now) {
+    const result = await mount({ timeZone: 'UTC', days: [] });
+    result.w.LanaTime.nowDate = () => new Date(now || '2026-11-18T12:00:00Z');
+    Object.assign(result.grid, { view: 'month', days: monthDays, items, monthCapacity: 4 });
+    await new Promise((resolve) => result.w.setTimeout(resolve, 0));
+    return result;
+  }
+
+  test('a multi-day item is one bar spanning its days; a timed item is a dot, a short time and the title', async () => {
+    const { grid } = await mountMonth([
+      { id: 'trial', title: 'Trial', is_all_day: true, start_date: '2026-11-19', end_date: '2026-11-22', variant: 'mine', sourceSlot: 3 },
+      { id: 'call', title: 'Client call', start: '2026-11-20T08:00:00Z', end: '2026-11-20T08:30:00Z', variant: 'mine', sourceSlot: 0 }
+    ]);
+    const bars = grid.querySelectorAll('.lex-cal-month-item--bar');
+    expect(bars).toHaveLength(1);
+    expect(bars[0].closest('[data-day]').getAttribute('data-day')).toBe('2026-11-19');
+    expect(bars[0].style.getPropertyValue('--cal-col-span')).toBe('3');
+    expect(bars[0].classList.contains('lex-cal-src-3')).toBe(true);
+    const row = grid.querySelector('.lex-cal-month-item--row');
+    expect(row.querySelector('.lex-cal-month-dot')).not.toBeNull();
+    expect(row.querySelector('.lex-cal-event-time').textContent).toBe('8am');
+    expect(row.querySelector('.lex-cal-event-title').textContent).toBe('Client call');
+    // The row sits under the bar, on the second lane.
+    expect(row.style.getPropertyValue('--cal-lane')).toBe('2');
+  });
+
+  test('today is marked; past days and ended items are faded', async () => {
+    const { grid } = await mountMonth([
+      { id: 'old', title: 'Done', start: '2026-11-17T09:00:00Z', end: '2026-11-17T10:00:00Z', variant: 'mine' },
+      { id: 'new', title: 'Later', start: '2026-11-18T15:00:00Z', end: '2026-11-18T16:00:00Z', variant: 'mine' }
+    ]);
+    const today = grid.querySelector('.lex-cal-month-cell--today');
+    expect(today.getAttribute('data-day')).toBe('2026-11-18');
+    expect(today.querySelector('.lex-cal-month-date').getAttribute('aria-current')).toBe('date');
+    expect(grid.querySelector('[data-day="2026-11-17"]').classList.contains('lex-cal-month-cell--past')).toBe(true);
+    const titles = (sel) => Array.from(grid.querySelectorAll(sel)).map((n) => n.querySelector('.lex-cal-event-title').textContent);
+    expect(titles('.lex-cal-month-item--past')).toEqual(['Done']);
+  });
+
+  test('a day number opens that day, empty space asks for a new event, an item opens itself', async () => {
+    const { w, grid } = await mountMonth([{ id: 'call', title: 'Call', start: '2026-11-20T08:00:00Z', end: '2026-11-20T09:00:00Z', variant: 'mine' }]);
+    const seen = [];
+    ['lex-calendar-day', 'lex-calendar-create', 'lex-calendar-open'].forEach((type) => grid.addEventListener(type, (e) => seen.push([type, e.detail.day || e.detail.item.id])));
+    const cell = grid.querySelector('[data-day="2026-11-20"]');
+    cell.querySelector('.lex-cal-month-date').click();
+    cell.querySelector('.lex-cal-month-items').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    cell.querySelector('.lex-cal-month-item').click();
+    expect(seen).toEqual([['lex-calendar-day', '2026-11-20'], ['lex-calendar-create', '2026-11-20'], ['lex-calendar-open', 'call']]);
+  });
+
+  test('a full day shows "+N more"', async () => {
+    const items = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => ({ id, title: id, start: `2026-11-20T1${i}:00:00Z`, end: `2026-11-20T1${i}:30:00Z`, variant: 'mine' }));
+    const { grid } = await mountMonth(items);
+    const cell = grid.querySelector('[data-day="2026-11-20"]');
+    expect(cell.querySelectorAll('.lex-cal-month-item')).toHaveLength(3);
+    expect(cell.querySelector('.lex-cal-month-more').textContent).toBe('+3 more');
+  });
+});

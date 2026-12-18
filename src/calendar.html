@@ -43,46 +43,67 @@
         lana-context-type="full_chat"
       ></lex-banner>
 
-      <div class="cal-toolbar" role="toolbar" aria-label="Calendar view">
-        <div class="cal-toolbar-nav">
-          <lex-btn id="calNewBtn" variant="primary" size="sm" leading-icon="plus">New event</lex-btn>
-          <lex-btn id="calTodayBtn" variant="secondary" size="sm">Today</lex-btn>
-          <lex-btn id="calPrevBtn" variant="ghost" size="sm" icon leading-icon="chevron-left" aria-label="Previous"></lex-btn>
-          <lex-btn id="calNextBtn" variant="ghost" size="sm" icon leading-icon="chevron-right" aria-label="Next"></lex-btn>
-          <h2 id="calRangeTitle" class="cal-range-title" aria-live="polite"></h2>
-        </div>
-        <div class="cal-toolbar-controls">
-          <div class="cal-people">
-            <lex-select
-              id="calCoworkers"
-              multiple
-              searchable
-              clearable
-              placeholder="Add coworkers"
-              aria-label="Show coworkers' busy time"
-            ></lex-select>
+      <div class="cal-shell">
+        <aside class="cal-rail" aria-label="Calendars">
+          <lex-dropdown-btn id="calCreateBtn" class="cal-create" button-label="Create" icon="plus" variant="primary"
+            options='[{"value":"event","label":"Event","icon":"calendar"}]'></lex-dropdown-btn>
+          <div id="calMiniMonth" class="cal-mini"></div>
+          <div id="calPeople" class="cal-people">
+            <lex-select id="calPeopleSearch" searchable placeholder="Search for people" aria-label="Search for people to show their calendar"></lex-select>
           </div>
-          <lex-segmented
-            id="calViewToggle"
-            value="week"
-            options='[{"value":"day","label":"Day"},{"value":"workweek","label":"Work week"},{"value":"week","label":"Week"},{"value":"month","label":"Month"}]'
-          ></lex-segmented>
+          <section class="cal-sources" aria-labelledby="calSourcesMineTitle">
+            <h3 id="calSourcesMineTitle" class="cal-rail-title">My calendars</h3>
+            <ul id="calSourcesMine" class="cal-source-list"></ul>
+          </section>
+          <section id="calSourcesOtherSection" class="cal-sources hidden" aria-labelledby="calSourcesOtherTitle">
+            <h3 id="calSourcesOtherTitle" class="cal-rail-title">Other calendars</h3>
+            <ul id="calSourcesOther" class="cal-source-list"></ul>
+          </section>
+        </aside>
+
+        <div class="cal-main">
+          <div class="cal-toolbar" role="toolbar" aria-label="Calendar view">
+            <div class="cal-toolbar-nav">
+              <lex-btn id="calTodayBtn" variant="secondary" size="sm">Today</lex-btn>
+              <lex-btn id="calPrevBtn" variant="ghost" size="sm" icon leading-icon="chevron-left" aria-label="Previous"></lex-btn>
+              <lex-btn id="calNextBtn" variant="ghost" size="sm" icon leading-icon="chevron-right" aria-label="Next"></lex-btn>
+              <h2 id="calRangeTitle" class="cal-range-title" aria-live="polite"></h2>
+            </div>
+            <div class="cal-toolbar-controls">
+              <lex-select
+                id="calViewSelect"
+                class="cal-view-select"
+                variant="outlined"
+                value="week"
+                aria-label="Calendar view"
+                options='[{"value":"day","label":"Day"},{"value":"workweek","label":"Work week"},{"value":"week","label":"Week"},{"value":"month","label":"Month"}]'
+              ></lex-select>
+              <lex-btn id="calSearchBtn" variant="ghost" size="sm" icon leading-icon="search" aria-label="Search events" aria-controls="calSearch" aria-expanded="false"></lex-btn>
+              <lex-btn id="calSettingsBtn" class="hidden" variant="ghost" size="sm" icon leading-icon="settings" aria-label="Calendar settings"></lex-btn>
+            </div>
+          </div>
+
+          <section id="calSearch" class="cal-search hidden" aria-label="Search events">
+            <lex-input id="calSearchInput" type="search" clearable leading-icon="search" placeholder="Search your LANA events" aria-label="Search your LANA events"></lex-input>
+            <p id="calSearchNote" class="cal-help hidden" role="status"></p>
+            <ul id="calSearchResults" class="cal-search-results"></ul>
+          </section>
+
+          <p id="calNotice" class="cal-notice hidden" role="status"></p>
+
+          <lex-calendar-grid id="calGrid" empty-text="Nothing scheduled in this range."></lex-calendar-grid>
+
+          <p id="calZoneNote" class="cal-zone-note"></p>
         </div>
       </div>
 
-      <p id="calNotice" class="cal-notice hidden" role="status"></p>
-
-      <div id="calLegend" class="cal-legend hidden" aria-label="People shown"></div>
-
-      <lex-calendar-grid id="calGrid" empty-text="Nothing scheduled in this range."></lex-calendar-grid>
-
-      <p id="calZoneNote" class="cal-zone-note"></p>
-
-      <section id="calFirmSettings" class="cal-firm-settings hidden" aria-labelledby="calFirmSettingsTitle">
-        <h2 id="calFirmSettingsTitle" class="cal-section-title">Firm calendar settings</h2>
-        <lex-toggle id="calFreeBusyToggle" name="freebusy_visible_to_members" label="Coworkers can see each other's free/busy"></lex-toggle>
-        <p class="cal-help">When this is off, each person sees only their own calendar. Event titles are never shown to someone who could not open the event; they see Busy.</p>
-      </section>
+      <lex-drawer id="calSettingsDrawer" heading="Calendar settings" width="sm" data-hoist>
+        <section id="calFirmSettings" class="cal-firm-settings hidden" aria-labelledby="calFirmSettingsTitle">
+          <h2 id="calFirmSettingsTitle" class="cal-section-title">Firm calendar settings</h2>
+          <lex-toggle id="calFreeBusyToggle" name="freebusy_visible_to_members" label="Coworkers can see each other's free/busy"></lex-toggle>
+          <p class="cal-help">When this is off, each person sees only their own calendar. Event titles are never shown to someone who could not open the event; they see Busy.</p>
+        </section>
+      </lex-drawer>
 
       <lex-drawer id="calEventDrawer" heading="Event" width="md" data-hoist>
         <div class="cal-detail">
@@ -212,6 +233,7 @@
   <script src="js/lex/components/foundation/lex-btn.js"></script>
   <script src="js/lex/components/foundation/lex-empty.js"></script>
   <script src="js/lex/components/form/lex-segmented.js"></script>
+  <script src="js/lex/components/form/lex-dropdown-btn.js"></script>
   <script src="js/lex/components/layout/lex-sidebar.js"></script>
   <script src="js/lex/components/layout/lex-topbar.js"></script>
   <script src="js/lex/components/layout/lex-conversation-item.js"></script>
@@ -229,6 +251,7 @@
   <script src="js/lex/components/form/lex-textarea.js"></script>
   <script src="js/lex/components/form/lex-form.js"></script>
   <script src="js/lex/components/form/lex-radio.js"></script>
+  <script src="js/lex/components/form/lex-checkbox.js"></script>
   <script src="js/calendar/calendar-layout.js"></script>
   <script src="js/calendar/calendar-work-hours.js"></script>
   <script src="js/lex/components/data/lex-calendar-grid.js"></script>
@@ -238,14 +261,15 @@
   <script src="js/services/calendar-api.service.js"></script>
   <script src="js/calendar/calendar-repeat.model.js"></script>
   <script src="js/calendar/calendar-page.model.js"></script>
+  <script src="js/calendar/calendar-sources.model.js"></script>
+  <script src="js/calendar/calendar-mini-month.model.js"></script>
+  <script src="js/calendar/calendar-mini-month.js"></script>
   <script src="js/calendar/calendar-event-form.model.js"></script>
   <script src="js/calendar/calendar-event-drawer.js"></script>
   <script src="js/calendar/calendar-page.js"></script>
 
   <!-- The shared task drawer: a task on the calendar opens here, and Create > Task -->
-  <script src="js/lex/components/form/lex-dropdown-btn.js"></script>
   <script src="js/lex/components/foundation/lex-tabs.js"></script>
-  <script src="js/lex/components/form/lex-checkbox.js"></script>
   <script src="js/shared/task-priority.js"></script>
   <script src="js/shared/dom-actions.js"></script>
   <script src="js/matter-picker-modal.js"></script>
