@@ -80,7 +80,7 @@ describe('task workspace in the sidebar', () => {
   });
 
   test('the drawer, My Tasks and the dashboard use the shared rule and no longer parse titles', () => {
-    for (const rel of ['src/js/components/task-detail-drawer.js', 'src/js/pages/my-tasks.js', 'src/js/dashboard/dashboard.js',
+    for (const rel of ['src/js/tasks/task-drawer.js', 'src/js/pages/my-tasks.js', 'src/js/dashboard/dashboard.js',
       'src/js/lex/components/layout/lex-sidebar.js']) {
       const source = read(rel);
       expect(source).toContain('Lex.Utils.taskWorkspaceName(task)');
@@ -93,7 +93,7 @@ describe('task drawer without Lex.Utils', () => {
   // The drawer guards every other Lex call (esc, icons); a page that loads it
   // before Lex.Utils must still render the task as organization-level.
   test('taskMatterName answers empty instead of throwing', () => {
-    const source = read('src/js/components/task-detail-drawer.js');
+    const source = read('src/js/tasks/task-drawer.js');
     const start = source.indexOf('function taskMatterName(task) {');
     const end = source.indexOf('function currentUserName()');
     expect(start).toBeGreaterThan(-1);

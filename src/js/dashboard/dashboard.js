@@ -941,65 +941,13 @@
     return 'gray';
   }
 
-  function dashboardTaskPriorityLabel(priority) {
-    var value = String(priority || 'normal').toLowerCase();
-    if (value === 'urgent') return 'Urgent';
-    if (value === 'critical') return 'Critical';
-    if (value === 'high') return 'High';
-    if (value === 'medium') return 'Medium';
-    if (value === 'low') return 'Low';
-    return 'Normal';
-  }
-
-  function dashboardTaskScope(task) {
-    return task && task.matter_id ? 'Workspace' : 'Org';
-  }
-
   function dashboardTaskMatterName(task) {
     return Lex.Utils.taskWorkspaceName(task);
-  }
-
-  function renderDashboardTaskMatterKv(task, matterName) {
-    if (!matterName) return '';
-    var matterId = task && task.matter_id ? String(task.matter_id) : '';
-    if (!matterId) {
-      return [
-        '<div class="cc-task-detail__row">',
-        '  <dt>Workspace</dt>',
-        '  <dd>' + escHtml(matterName) + '</dd>',
-        '</div>'
-      ].join('');
-    }
-    return [
-      '<div class="cc-task-detail__row">',
-      '  <dt>Workspace</dt>',
-      '  <dd>',
-      '    <button type="button" class="cc-task-matter-link" data-task-matter-link="' + escHtml(matterId) + '">',
-      escHtml(matterName),
-      '    </button>',
-      '  </dd>',
-      '</div>'
-    ].join('');
   }
 
   function dashboardTaskPlanLabel(task) {
     if (!task) return '';
     return task.task_plan_title || (task.task_plan_id ? 'Task group' : '');
-  }
-
-  function dashboardTaskMetadata(task) {
-    if (!task || !task.metadata) return {};
-    if (typeof task.metadata === 'object') return task.metadata;
-    try {
-      return JSON.parse(task.metadata);
-    } catch (err) {
-      return {};
-    }
-  }
-
-  function dashboardTaskChecklistItems(task) {
-    var metadata = dashboardTaskMetadata(task);
-    return Array.isArray(metadata.checklist_items) ? metadata.checklist_items : [];
   }
 
   function isTaskDueToday(task) {
@@ -1025,7 +973,7 @@
     return taskDaysPastDue(task) >= 7;
   }
 
-  // ---- Task status / date helpers (used by row + drawer) ------------------
+  // ---- Task status / date helpers (used by the rows) ----------------------
 
   var TASK_STATUSES = ['pending', 'in_progress', 'in_review', 'complete', 'cancelled'];
 
@@ -1080,19 +1028,6 @@
       ' data-status-color="' + taskStatusColor(status) + '" variant="ghost" align="end" floating' +
       ' button-label="' + escHtml(label) + '" aria-label="' + escHtml('Change status: ' + label) + '"' +
       ' options="' + jsonAttr(items) + '"></lex-dropdown-btn>';
-  }
-
-  function renderTaskStatusSelect(task) {
-    var current = task.status || 'pending';
-    var options = TASK_STATUSES.map(function (status) {
-      return { value: status, label: taskStatusLabel(status) };
-    });
-    return [
-      '<span class="cc-task-status-control">',
-      '  <lex-select class="cc-task-status-select" data-task-status-select size="sm" aria-label="Update status"',
-      '    options="' + escHtml(JSON.stringify(options)) + '" value="' + escHtml(current) + '"></lex-select>',
-      '</span>'
-    ].join('');
   }
 
   function renderDashboardTaskRow(task) {
@@ -1304,10 +1239,7 @@
     if (!taskId || !newStatus) return;
     try {
       await api.updateTask(taskId, { status: newStatus });
-      // Easiest correctness: re-render Zone D so the row, drawer (if open),
-      // and the today/outstanding split all reflect the new state.
-      var openDrawer = document.querySelector('[data-task-detail-drawer]');
-      if (openDrawer) openDrawer.remove();
+      // Re-render Zone D so the row and the today/outstanding split match.
       await renderZoneD();
     } catch (err) {
       console.error('[Dashboard Zone D] Failed to update task status:', err);
@@ -1317,381 +1249,14 @@
     }
   }
 
-  // ---- Task detail drawer -------------------------------------------------
-
-  // Build a human label for a user object.
-  // Fallback chain (most specific → least):
-  //   1. "First Last"  — if both first_name and last_name are present
-  //   2. "First"       — if only first_name is present
-  //   3. email         — if neither name field is present
-  //   4. raw id        — absolute last resort
-  function userPickerLabel(u) {
-    if (!u) return '';
-    var first = (u.first_name || u.firstName || '').trim();
-    var last  = (u.last_name  || u.lastName  || '').trim();
-    if (first && last) return first + ' ' + last;
-    if (first) return first;
-    if (u.email) return u.email;
-    return String(u.id || '');
-  }
-
-  // Org users cached for the assignee picker; populated lazily on first
-  // edit-mode entry so we don't fetch the directory on every dashboard load.
-  var _orgUsersCache = null;
-  async function loadOrgUsersForPicker() {
-    if (_orgUsersCache) return _orgUsersCache;
-    try {
-      var result = await api.getUsers(1, 200);
-      var users = (result && result.data && result.data.users)
-        || (result && result.users)
-        || [];
-      _orgUsersCache = users.map(function (u) {
-        return { value: u.id, label: userPickerLabel(u) };
-      });
-    } catch (err) {
-      console.warn('[Dashboard Zone D] Could not load users for assignee picker:', err);
-      _orgUsersCache = [];
-    }
-    return _orgUsersCache;
-  }
-
-  function priorityOptions() {
-    return [
-      { value: '',       label: 'No priority' },
-      { value: 'low',    label: 'Low' },
-      { value: 'normal', label: 'Normal' },
-      { value: 'medium', label: 'Medium' },
-      { value: 'high',   label: 'High' }
-    ];
-  }
-
-  function dueDateInputValue(dateStr) {
-    // YYYY-MM-DD for <input type="date"> ('' when empty/invalid)
-    return dateStr ? LanaTime.toLocalDateInputValue(dateStr) : '';
-  }
-
-  function renderTaskViewBody(task) {
-    var description = task.description || task.notes || '';
-    var matterName = dashboardTaskMatterName(task);
-    var createdLabel = task.created_at ? formatDateTime(task.created_at) : '';
-    var updatedLabel = task.updated_at ? formatDateTime(task.updated_at) : '';
-    var dueLabel = task.due_date ? formatDashboardTaskDate(task.due_date) : '';
-    var priority = task.priority || '';
-    var scopeLabel = dashboardTaskScope(task);
-    var createdBy = task.created_by_name || task.created_by_email || '';
-    var planLabel = dashboardTaskPlanLabel(task);
-    var checklist = dashboardTaskChecklistItems(task);
-
-    return [
-      '<div class="cc-task-detail" data-task-body="view">',
-      '  <div class="cc-task-detail__badges">',
-      '    <lex-badge label="' + escHtml(scopeLabel) + '" color="' + (task.matter_id ? 'blue' : 'green') + '"></lex-badge>',
-      '    <lex-badge label="' + escHtml(taskStatusLabel(task.status || 'pending')) + '" color="' + escHtml(taskStatusColor(task.status || 'pending')) + '"></lex-badge>',
-      priority ? '    <lex-badge label="' + escHtml(dashboardTaskPriorityLabel(priority)) + '" color="' + escHtml(dashboardTaskPriorityColor(priority)) + '"></lex-badge>' : '',
-      '  </div>',
-      '  <dl class="cc-task-detail__meta">',
-      '    <div class="cc-task-detail__row"><dt>Status</dt><dd>' + renderTaskStatusSelect(task) + '</dd></div>',
-      priority ? '    <div class="cc-task-detail__row"><dt>Priority</dt><dd>' + escHtml(dashboardTaskPriorityLabel(priority)) + '</dd></div>' : '',
-      matterName ? renderDashboardTaskMatterKv(task, matterName) : '    <div class="cc-task-detail__row"><dt>Level</dt><dd>Organization-level</dd></div>',
-      createdBy ? '    <div class="cc-task-detail__row"><dt>Created By</dt><dd>' + escHtml(createdBy) + '</dd></div>' : '',
-      createdLabel ? '    <div class="cc-task-detail__row"><dt>Created</dt><dd>' + escHtml(createdLabel) + '</dd></div>' : '',
-      updatedLabel ? '    <div class="cc-task-detail__row"><dt>Updated</dt><dd>' + escHtml(updatedLabel) + '</dd></div>' : '',
-      dueLabel ? '    <div class="cc-task-detail__row"><dt>Due</dt><dd>' + escHtml(dueLabel) + '</dd></div>' : '',
-      planLabel ? '    <div class="cc-task-detail__row"><dt>Task Group</dt><dd>' + escHtml(planLabel) + '</dd></div>' : '',
-      '  </dl>',
-      description ? '  <section class="cc-task-detail__section"><h3>Description</h3><p>' + escHtml(description) + '</p></section>' : '',
-      '  <section class="cc-task-detail__section">',
-      '    <h3>Checklist</h3>',
-      checklist.length ? '    <ul class="cc-task-detail__checklist">' + checklist.map(function (item) {
-        var label = typeof item === 'string' ? item : (item.title || item.label || item.description || 'Checklist item');
-        return '<li>' + escHtml(label) + '</li>';
-      }).join('') + '</ul>' : '    <p class="cc-task-detail__muted">No checklist items attached.</p>',
-      '  </section>',
-      '</div>'
-    ].join('');
-  }
-
-  function renderTaskEditBody(task, users) {
-    var taskId = getTaskId(task);
-    var title = task.title || '';
-    var description = task.description || task.notes || '';
-    var dueValue = dueDateInputValue(task.due_date);
-    var priority = task.priority || '';
-    var assigneeId = task.assigned_to_user_id
-      || task.assigned_to_id
-      || task.assigneeId
-      || '';
-    var matterName = dashboardTaskMatterName(task);
-    var createdLabel = formatDashboardTaskDate(task.created_at) || '—';
-    var scopeLabel = dashboardTaskScope(task);
-
-    // Make sure the currently-assigned user always has a labeled option, even
-    // if they aren't in the loaded users list (e.g. an inactive user, or a
-    // system user the admin endpoint doesn't return). Without this fallback,
-    // lex-select would render the raw UUID since it can't find a match.
-    var optionUsers = (users || []).slice();
-    if (assigneeId && !optionUsers.some(function (u) { return u.value === assigneeId; })) {
-      optionUsers.unshift({
-        value: assigneeId,
-        label: task.assigned_to_name
-          || task.assignee_name
-          || task.assigned_to_email
-          || assigneeId
-      });
-    }
-    var assigneeOptions = [{ value: '', label: 'Unassigned' }].concat(optionUsers);
-
-    return [
-      '<lex-stack direction="vertical" gap="4" style="padding:16px;" data-task-body="edit">',
-      '  <lex-input label="Title" data-task-field="title" value="' + escHtml(title) + '"></lex-input>',
-      '  <lex-textarea label="Description" rows="4" data-task-field="description" value="' + escHtml(description) + '"></lex-textarea>',
-      '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">',
-      '    <lex-input label="Due date" type="date" data-task-field="due_date" value="' + escHtml(dueValue) + '"></lex-input>',
-      "    <lex-select label='Priority' data-task-field='priority' value='" + escAttr(priority) + "' options='" + escAttr(JSON.stringify(priorityOptions())) + "'></lex-select>",
-      '  </div>',
-      "  <lex-select label='Assignee' data-task-field='assigned_to_user_id' value='" + escAttr(assigneeId) + "' options='" + escAttr(JSON.stringify(assigneeOptions)) + "'></lex-select>",
-      '  <lex-divider></lex-divider>',
-      '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">',
-      '    <lex-kv label="Scope" value="' + escHtml(scopeLabel) + '"></lex-kv>',
-      matterName ? '    <lex-kv label="Workspace" value="' + escHtml(matterName) + '"></lex-kv>' : '',
-      '    <lex-kv label="Created" value="' + escHtml(createdLabel) + '"></lex-kv>',
-      '  </div>',
-      '  <lex-divider></lex-divider>',
-      '  <div style="display:flex;gap:8px;flex-wrap:wrap;">',
-      '    <lex-btn variant="primary" size="sm" data-task-action="save" data-task-id="' + escHtml(taskId) + '">Save changes</lex-btn>',
-      '    <lex-btn variant="secondary" size="sm" data-task-action="cancel-edit" data-task-id="' + escHtml(taskId) + '">Revert changes</lex-btn>',
-      '  </div>',
-      '</lex-stack>'
-    ].join('');
-  }
-
-  // Lightweight attribute-safe escape for embedding JSON in HTML attributes.
-  function escAttr(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/'/g, '&#39;')
-      .replace(/"/g, '&quot;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-  }
+  // ---- Task drawer ----------------------------------------------------------
+  // A task opens in the shared task drawer (js/tasks/task-drawer.js); after a
+  // change there, Zone D re-renders so the row and the today/outstanding
+  // split match.
 
   function openTaskDetailDrawer(task) {
-    // Replace any existing drawer so reopening doesn't stack them.
-    var existing = document.querySelector('[data-task-detail-drawer]');
-    if (existing) existing.remove();
-
-    var taskId = getTaskId(task);
-    var title = task.title || 'Untitled task';
-
-    var drawer = document.createElement('div');
-    drawer.innerHTML = [
-      '<lex-drawer heading="' + escHtml(title) + '" side="right" width="md" open data-task-detail-drawer="1" data-task-id="' + escHtml(taskId) + '">',
-      renderTaskViewBody(task),
-      '</lex-drawer>'
-    ].join('');
-
-    var drawerEl = drawer.firstElementChild;
-    drawerEl._task = task; // attach for handlers
-    document.body.appendChild(drawerEl);
-    renderDashboardTaskHeaderActions(drawerEl, task);
-    wireTaskDrawerHandlers(drawerEl);
-  }
-
-  function renderDashboardTaskHeaderActions(drawerEl, task) {
-    if (typeof drawerEl.setHeaderActions !== 'function') return;
-
-    var isComplete = (task.status === 'complete' || task.status === 'completed');
-    var completeLabel = isComplete ? 'Reopen' : 'Mark Complete';
-    var completeAction = isComplete ? 'reopen' : 'complete';
-    var items = [
-      { value: 'edit', label: 'Edit', icon: 'edit' },
-      { value: completeAction, label: completeLabel, icon: isComplete ? 'rotate-ccw' : 'check' },
-      { divider: true },
-      { value: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
-    ];
-
-    drawerEl.setHeaderActions([{ html:
-      '<lex-dropdown-btn class="cc-task-header-actions" data-task-actions-menu button-label="Actions" align="end" floating' +
-      ' options="' + jsonAttr(items) + '"></lex-dropdown-btn>'
-    }]);
-  }
-
-  function wireTaskDrawerHandlers(drawerEl) {
-    var task = drawerEl._task || {};
-    var taskId = getTaskId(task);
-
-    // Header "Actions" menu (lex-dropdown-btn): Edit / Mark Complete or
-    // Reopen / Delete. The menu is re-rendered with the header, so each
-    // element is wired once.
-    var actionsMenu = drawerEl.querySelector('[data-task-actions-menu]');
-    if (actionsMenu && !actionsMenu.__ccWired) {
-      actionsMenu.__ccWired = true;
-      actionsMenu.addEventListener('lex-select', function (event) {
-        var action = event.detail && event.detail.value;
-        if (action === 'complete') completeTask();
-        else if (action === 'reopen') updateTaskStatusFromDrawer(drawerEl, taskId, 'pending');
-        else if (action === 'delete') deleteTask();
-        else if (action === 'edit') editTask();
-      });
-    }
-
-    var statusSelect = drawerEl.querySelector('[data-task-status-select]');
-    if (statusSelect) {
-      statusSelect.addEventListener('lex-change', async function (event) {
-        await updateTaskStatusFromDrawer(drawerEl, taskId, event.detail.value);
-      });
-    }
-
-    // Mark Complete (view mode).
-    async function completeTask() {
-      try {
-        if (typeof api.completeTask === 'function') {
-          await api.completeTask(taskId);
-        } else {
-          await api.updateTask(taskId, { status: 'complete' });
-        }
-        drawerEl.remove();
-        await renderZoneD();
-      } catch (err) {
-        console.error('[Dashboard Zone D] Failed to complete task:', err);
-        if (window.Lex && Lex.Toast && Lex.Toast.error) {
-          Lex.Toast.error('Could not complete task: ' + (err && err.message || 'unknown error'));
-        }
-      }
-    }
-
-    async function deleteTask() {
-      var confirmed = await Lex.Modal.confirmAsync('Delete task', 'Delete this task?', {
-        confirmText: 'Delete',
-        variant: 'danger'
-      });
-      if (!confirmed) return;
-      try {
-        await api.deleteTask(taskId);
-        drawerEl.remove();
-        await renderZoneD();
-      } catch (err) {
-        console.error('[Dashboard Zone D] Failed to delete task:', err);
-        if (window.Lex && Lex.Toast && Lex.Toast.error) {
-          Lex.Toast.error('Could not delete task: ' + (err && err.message || 'unknown error'));
-        }
-      }
-    }
-
-    var matterLink = drawerEl.querySelector('[data-task-matter-link]');
-    if (matterLink) {
-      matterLink.addEventListener('click', function () {
-        var matterId = matterLink.getAttribute('data-task-matter-link');
-        if (!matterId) return;
-        if (window.Lex && Lex.Nav && typeof Lex.Nav.go === 'function') {
-          Lex.Nav.go('workspace-details.html', {
-            params: { id: matterId, tab: 'summary' },
-            context: { matterId: matterId, tab: 'summary' }
-          });
-        } else {
-          window.location.href = 'workspace-details.html?id=' + encodeURIComponent(matterId) + '&tab=summary';
-        }
-      });
-    }
-
-    // Edit (view mode → edit mode). Lazy-load org users for the assignee
-    // picker, then swap the drawer body and re-wire handlers.
-    async function editTask() {
-      if (actionsMenu) actionsMenu.disabled = true;
-      var users = await loadOrgUsersForPicker();
-      var bodyEl = drawerEl.querySelector('[data-task-body]');
-      if (bodyEl) {
-        bodyEl.outerHTML = renderTaskEditBody(drawerEl._task || task, users);
-      }
-      if (typeof drawerEl.setHeaderActions === 'function') drawerEl.setHeaderActions([]);
-      wireTaskDrawerHandlers(drawerEl);
-    }
-
-    // Cancel (edit mode → view mode).
-    var cancelBtn = drawerEl.querySelector('[data-task-action="cancel-edit"]');
-    if (cancelBtn) {
-      cancelBtn.addEventListener('click', function () {
-        var bodyEl = drawerEl.querySelector('[data-task-body]');
-        if (bodyEl) {
-          bodyEl.outerHTML = renderTaskViewBody(drawerEl._task || task);
-        }
-        renderDashboardTaskHeaderActions(drawerEl, drawerEl._task || task);
-        wireTaskDrawerHandlers(drawerEl);
-      });
-    }
-
-    // Save (edit mode). Read values from the lex form components by their
-    // `value` properties — set when the user types/selects.
-    var saveBtn = drawerEl.querySelector('[data-task-action="save"]');
-    if (saveBtn) {
-      saveBtn.addEventListener('click', async function () {
-        saveBtn.setAttribute('disabled', 'true');
-        try {
-          var fields = {};
-          drawerEl.querySelectorAll('[data-task-field]').forEach(function (el) {
-            var key = el.getAttribute('data-task-field');
-            // .value reads through lex form components' property accessor;
-            // for native fallbacks, the property is also defined.
-            var raw = el.value != null ? el.value : '';
-            if (key === 'due_date') {
-              // Date-only input: anchor at local noon and send a UTC instant,
-              // matching my-tasks.js and task-plans.js. A bare YYYY-MM-DD is
-              // parsed as midnight and shifts a day per server timezone.
-              fields[key] = raw ? LanaTime.toIsoInstant(raw + 'T12:00:00') : null;
-            } else if (key === 'priority' || key === 'assigned_to_user_id') {
-              fields[key] = raw === '' ? null : raw;
-            } else {
-              fields[key] = raw;
-            }
-          });
-
-          var updated = await api.updateTask(taskId, fields);
-          // Merge the response (or our local fields) back onto the drawer's
-          // task so a subsequent re-edit sees fresh values.
-          var nextTask = (updated && updated.data) || updated || {};
-          drawerEl._task = Object.assign({}, drawerEl._task || task, nextTask, fields);
-
-          if (window.Lex && Lex.Toast && Lex.Toast.success) {
-            Lex.Toast.success('Task updated');
-          }
-
-          drawerEl.remove();
-          await renderZoneD();
-        } catch (err) {
-          console.error('[Dashboard Zone D] Failed to save task:', err);
-          saveBtn.removeAttribute('disabled');
-          if (window.Lex && Lex.Toast && Lex.Toast.error) {
-            Lex.Toast.error('Could not save task: ' + (err && err.message || 'unknown error'));
-          }
-        }
-      });
-    }
-  }
-
-  async function updateTaskStatusFromDrawer(drawerEl, taskId, newStatus) {
-    if (!drawerEl || !taskId || !newStatus) return;
-    var task = drawerEl._task || {};
-    if (newStatus === task.status) return;
-    try {
-      if (newStatus === 'complete' && typeof api.completeTask === 'function') {
-        await api.completeTask(taskId);
-      } else {
-        await api.updateTask(taskId, { status: newStatus });
-      }
-      drawerEl._task = Object.assign({}, task, { status: newStatus });
-      var bodyEl = drawerEl.querySelector('[data-task-body]');
-      if (bodyEl) {
-        bodyEl.outerHTML = renderTaskViewBody(drawerEl._task);
-      }
-      renderDashboardTaskHeaderActions(drawerEl, drawerEl._task);
-      wireTaskDrawerHandlers(drawerEl);
-      await renderZoneD();
-    } catch (err) {
-      console.error('[Dashboard Zone D] Failed to update task status:', err);
-      if (window.Lex && Lex.Toast && Lex.Toast.error) {
-        Lex.Toast.error('Could not update task: ' + (err && err.message || 'unknown error'));
-      }
-    }
+    if (!task || !window.LanaTaskDrawer) return;
+    window.LanaTaskDrawer.open(task, { onChanged: function () { renderZoneD(); } });
   }
 
   // =========================================================================

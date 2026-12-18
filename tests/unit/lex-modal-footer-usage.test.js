@@ -37,8 +37,6 @@ describe('lex-modal footers are in footer-content, not the body', () => {
   const cases = [
     ['data-connectors.html', 'connectorDetailsModal', ['detailsActionBtn']],
     ['data-connectors.html', 'importConnectorModal', ['importConnectorBtn', 'importConnectorBtnLabel']],
-    ['my-tasks.html', 'myTaskCloseoutModal', ['myTaskCloseoutSkipBtn', 'myTaskCloseoutSaveBtn']],
-    ['my-tasks.html', 'myTaskCreateModal', ['myTaskCancelBtn', 'myTaskSaveBtn']],
     ['my-tasks.html', 'myTaskPlanCreateModal', ['myTaskPlanCancelBtn', 'myTaskPlanSaveBtn']],
     ['admin/user-details.html', 'userModal', ['userModalCancelBtn', 'userModalSaveBtn']],
     ['admin/user-details.html', 'resetPasswordModal', ['resetPasswordCancelBtn', 'resetPasswordSubmitBtn']],
@@ -68,18 +66,16 @@ describe('lex-modal footers are in footer-content, not the body', () => {
     });
   });
 
-  test('task details actions render through header-actions, not header DOM pokes', () => {
-    const modal = modalFrom('my-tasks.html', 'myTaskDetailsModal');
-    const holder = document.createElement('div');
-    holder.innerHTML = modal.getAttribute('header-actions') || '';
-    expect(holder.querySelector('[data-task-actions-wrap]')).toBeTruthy();
-    const js = read('js/pages/my-tasks.js');
-    expect(js).not.toMatch(/\.lex-modal-(header|close|title)/);
+  test('task drawer actions render through setHeaderActions, not header DOM pokes', () => {
+    const js = read('js/tasks/task-drawer.js');
+    expect(js).toMatch(/drawer\.setHeaderActions\(actions \|\| \[\]\)/);
+    expect(js).not.toMatch(/\.lex-(modal|drawer)-(header|close|title)/);
+    // The completion notes modal keeps its buttons in footer-content.
+    expect(js).toMatch(/modal\.setAttribute\('footer-content',/);
   });
 
   test('footer Save buttons submit their forms through validate()', () => {
     const tasks = read('js/pages/my-tasks.js');
-    expect(tasks).toContain("bindFooterSubmit(el('myTaskSaveBtn'), createForm, submitNewTask)");
     expect(tasks).toContain("bindFooterSubmit(el('myTaskPlanSaveBtn'), planForm, submitNewTaskPlan)");
     const users = read('js/admin/admin-user-details.js');
     expect(users).not.toContain('_bindFooterSubmit');
@@ -130,9 +126,9 @@ describe('no pokes into lex-modal / lex-drawer internals', () => {
   });
 });
 
-describe('my tasks delete confirms through Lex.Modal.confirmAsync', () => {
+describe('task drawer delete confirms through Lex.Modal.confirmAsync', () => {
   test('no native confirm; cancel returns before deleting', () => {
-    const js = read('js/pages/my-tasks.js');
+    const js = read('js/tasks/task-drawer.js');
     expect(js).not.toMatch(/window\.confirm\(/);
     const at = js.indexOf("Lex.Modal.confirmAsync('Delete Task'");
     expect(at).toBeGreaterThan(-1);

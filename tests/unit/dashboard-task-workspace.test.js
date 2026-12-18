@@ -16,7 +16,7 @@ function loadDashboardTaskMatterName() {
     'utf8'
   );
   const start = source.indexOf('function dashboardTaskMatterName(task)');
-  const end = source.indexOf('function renderDashboardTaskMatterKv(');
+  const end = source.indexOf('function dashboardTaskPlanLabel(');
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
   // eslint-disable-next-line no-new-func

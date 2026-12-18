@@ -92,7 +92,8 @@
         'js/components/note-list.component.js',
         'js/components/note-editor.component.js',
         'js/shared/safe-url.js',
-        'js/components/task-detail-drawer.js',
+        'js/tasks/task-drawer.model.js',
+        'js/tasks/task-drawer.js',
         'js/components/workspace-artifacts-view.js',
         'js/matter-notes.js',
         'js/vendor/pdf.min.js',
@@ -128,6 +129,7 @@
         'js/workspace-details.js'
       ],
       stylesheets: [
+        'css/task-drawer.css',
         'css/components/engagement-letters.css',
         'css/components/client-share.css',
         'css/components/matter-assignee.css',
