@@ -123,6 +123,10 @@
               options='[{"value":"accepted","label":"Going"},{"value":"tentative","label":"Maybe"},{"value":"declined","label":"Not going"}]'></lex-segmented>
           </div>
           <p id="calDetailReadOnly" class="cal-help hidden"></p>
+          <div id="calDetailHidden" class="cal-detail-hidden hidden">
+            <p id="calDetailHiddenText" class="cal-help"></p>
+            <lex-btn id="calShowCalendarBtn" variant="secondary" size="sm">Show calendar</lex-btn>
+          </div>
           <div class="cal-detail-actions">
             <lex-btn id="calEditBtn" class="hidden" variant="primary" leading-icon="pencil">Edit</lex-btn>
             <lex-btn id="calOpenSourceBtn" class="hidden" variant="secondary" leading-icon="external-link">Open in source app</lex-btn>
@@ -253,6 +257,7 @@
   <script src="js/lex/components/form/lex-radio.js"></script>
   <script src="js/lex/components/form/lex-checkbox.js"></script>
   <script src="js/calendar/calendar-layout.js"></script>
+  <script src="js/calendar/calendar-contrast.js"></script>
   <script src="js/calendar/calendar-work-hours.js"></script>
   <script src="js/lex/components/data/lex-calendar-grid.js"></script>
 

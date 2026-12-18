@@ -113,8 +113,9 @@
     if (!state.pendingOpen || !state.agenda) return;
     var id = state.pendingOpen;
     state.pendingOpen = '';
-    var items = el('calGrid') ? el('calGrid').items || [] : [];
-    var item = items.filter(function (i) { return Form.detailId(i) === id; })[0];
+    // Every item, hidden calendars included: a search match opens even when
+    // its calendar is unchecked (the panel says so and offers to show it).
+    var item = (state.allItems || []).filter(function (i) { return Form.detailId(i) === id; })[0];
     if (item) openEvent(item);
   }
 
@@ -133,6 +134,7 @@
       colors: state.colors, hidden: state.hidden
     });
     state.colors = rail.colors;
+    state.rail = rail;
     if (rail.changed) savePreferences();
     var esc = window.Lex.Utils.escapeHtml;
     function rows(list) {
@@ -280,6 +282,27 @@
     load();
   }
 
+  // An open item whose calendar is unchecked: say so, with Show calendar.
+  function showHiddenNote(item) {
+    var key = item ? Sources.keyFor(item, state.viewerId) : '';
+    var hidden = !!key && state.hidden.indexOf(key) !== -1;
+    state.hiddenKey = hidden ? key : '';
+    var rail = state.rail || { mine: [], other: [] };
+    var entry = rail.mine.concat(rail.other).filter(function (e) { return e.key === key; })[0];
+    setText('calDetailHiddenText', hidden ? (entry ? entry.label : 'Its calendar') + ' is hidden, so this event is not on the calendar.' : '');
+    show(el('calDetailHidden'), hidden);
+  }
+
+  function showHiddenCalendar() {
+    if (!state.hiddenKey) return;
+    state.hidden = Sources.setVisible(state.hidden, state.hiddenKey, true);
+    state.hiddenKey = '';
+    savePreferences();
+    renderSources();
+    render(state.agenda);
+    show(el('calDetailHidden'), false);
+  }
+
   function taskDrawer() {
     var drawer = window.LanaTaskDrawer;
     return drawer && typeof drawer.openCreate === 'function' ? drawer : null;
@@ -299,7 +322,8 @@
     renderMini(days);
     // Each item in its calendar's color; hidden calendars are left out.
     var items = agenda ? Model.toGridItems(agenda, state.viewerId).concat(Model.taskGridItems(agenda)) : [];
-    grid.items = Sources.filter(Sources.decorate(items, state.viewerId, state.colors), state.hidden);
+    state.allItems = Sources.decorate(items, state.viewerId, state.colors);
+    grid.items = Sources.filter(state.allItems, state.hidden);
     setText('calZoneNote', agenda ? Model.zoneNote(agenda) : '');
   }
 
@@ -414,6 +438,7 @@
       setText('calDetailReadOnly', '');
     }
     show(readOnlyNote, !!(readOnlyNote && readOnlyNote.textContent));
+    showHiddenNote(item);
     state.openTarget = target;
     state.openItem = item;
     show(el('calOpenSourceBtn'), !!target);
@@ -595,6 +620,7 @@
       openEvent(e.detail && e.detail.item);
     });
     el('calOpenSourceBtn').addEventListener('click', openSource);
+    el('calShowCalendarBtn').addEventListener('click', showHiddenCalendar);
     el('calRsvpChoice').addEventListener('lex-change', function (e) {
       answer(e.detail && e.detail.value);
     });

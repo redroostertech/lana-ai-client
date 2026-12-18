@@ -509,3 +509,15 @@
 #calScopeModal {
   --lex-z-modal: 41;
 }
+
+/* A search match on an unchecked calendar: the note and Show calendar. */
+.cal-detail-hidden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--lex-space-sm);
+}
+
+.cal-detail-hidden.hidden {
+  display: none;
+}

@@ -315,6 +315,7 @@
           node.style.setProperty('--cal-lane', String(Number(node.getAttribute('data-lane')) + 1));
           if (node.hasAttribute('data-span')) node.style.setProperty('--cal-col-span', String(Number(node.getAttribute('data-span')) || 1));
         });
+        this._applyInk();
         this._measureMonth();
         return;
       }
@@ -350,6 +351,30 @@
         node.style.setProperty('--cal-lane', String(Number(node.getAttribute('data-lane')) + 1));
       });
       this._scrollToMorning();
+    }
+
+    connected() {
+      this._onThemeChange = () => this._applyInk();
+      document.addEventListener('lex-theme-change', this._onThemeChange);
+    }
+
+    disconnected() {
+      if (this._onThemeChange) document.removeEventListener('lex-theme-change', this._onThemeChange);
+    }
+
+    // A filled bar's text: dark or light ink, whichever reads better on the
+    // bar's actual color (js/calendar/calendar-contrast.js). Read from the
+    // browser, so past fading and the dark theme are included.
+    _applyInk() {
+      const Contrast = window.LanaCalendarContrast;
+      if (!Contrast) return;
+      const own = window.getComputedStyle(this);
+      const inks = { dark: own.getPropertyValue('--cal-ink-dark').trim(), light: own.getPropertyValue('--cal-ink-light').trim() };
+      this.querySelectorAll('.lex-cal-month-item--bar').forEach((node) => {
+        const choice = Contrast.ink(window.getComputedStyle(node).backgroundColor, inks);
+        if (choice) node.setAttribute('data-ink', choice);
+        else node.removeAttribute('data-ink');
+      });
     }
 
     // How many event rows a month cell really holds; a change draws again so

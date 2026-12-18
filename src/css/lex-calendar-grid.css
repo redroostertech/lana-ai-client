@@ -17,6 +17,10 @@
   --cal-src-7: var(--lex-chart-color-9);
   --cal-src-8: var(--lex-chart-color-10);
   --cal-src-9: var(--lex-chart-color-6);
+  /* Text on a filled bar: the grid picks whichever reads better on the bar
+     (js/calendar/calendar-contrast.js). Both stay the same in dark mode. */
+  --cal-ink-dark: var(--lex-ink-on-color-dark);
+  --cal-ink-light: var(--lex-ink-on-color-light);
 }
 
 lex-calendar-grid {
@@ -636,11 +640,24 @@ lex-calendar-grid {
   width: calc(var(--cal-col-span, 1) * 100% + (var(--cal-col-span, 1) - 1) * 1px - 8px);
   border-left-width: 0;
   background: var(--cal-color);
-  color: var(--lex-text-on-accent);
+  color: var(--cal-ink-light);
 }
 
+/* The grid picks the ink that reads better on the bar (data-ink). */
+.lex-cal-month-item--bar[data-ink="dark"] {
+  color: var(--cal-ink-dark);
+}
+
+/* Hover rings the bar and keeps its fill, so the text keeps its contrast. */
 .lex-cal-month-item--bar:hover {
-  background: color-mix(in srgb, var(--cal-color) 85%, var(--lex-text-primary));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cal-color) 45%, transparent);
+}
+
+/* A past bar: its color faded toward the page (calendar-contrast.js
+   PAST_MIX), not made see-through, so its text stays readable. */
+.lex-cal-month-item--bar.lex-cal-month-item--past {
+  background: color-mix(in srgb, var(--cal-color) 55%, var(--lex-bg-elevated));
+  opacity: 1;
 }
 
 .lex-cal-month-item--bar .lex-cal-continues {
