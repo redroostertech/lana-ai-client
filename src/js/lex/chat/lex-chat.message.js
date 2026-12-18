@@ -80,6 +80,19 @@
     return 'other';
   }
 
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  /**
+   * True when a citation opens its source details, never the document viewer:
+   * a law citation (citationKind 'authority'), or, as the backstop, an id that
+   * is not a document's uuid (an Oracle authority id such as "ca-civ-3318").
+   */
+  function opensAsSourceDetails(citation, documentId) {
+    if (citationKind(citation) === 'authority') return true;
+    const id = String(documentId || '').trim();
+    return Boolean(id) && !UUID_RE.test(id);
+  }
+
   /**
    * The passage the answer relied on. An explicit quote from the server
    * (`quote`, or `quoted_text`) wins; without one this keeps the long-standing
@@ -787,7 +800,7 @@
         // snapshot document 404s there), so resolve it to its citation.
         const num = parseInt(target.dataset.citationNum, 10);
         const numbered = !citation && Number.isFinite(num) && Array.isArray(this.citations) ? this.citations[num - 1] : null;
-        if (numbered && isFirmHandbookCitation(numbered)) citation = numbered;
+        if (numbered && (isFirmHandbookCitation(numbered) || citationKind(numbered) === 'authority')) citation = numbered;
         this.emit('lex-citation-click', {
           documentId: target.dataset.documentId,
           filename: target.dataset.filename,
@@ -1618,6 +1631,7 @@
   global.Lex.Chat.documentCitationDisplayName = documentCitationDisplayName;
   global.Lex.Chat.Evidence = {
     citationKind,
+    opensAsSourceDetails,
     isFirmHandbookCitation,
     firmHandbookCitationLabel,
     citationPassage,
