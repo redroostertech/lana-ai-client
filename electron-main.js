@@ -2636,8 +2636,7 @@ app.whenReady().then(async () => {
     const startFacts = {
       savedServer: effectiveServer,
       reachable: isReachable,
-      liveSession: hasLiveSession(authTokenStore.get(), Date.now()),
-      offlineReady: localEngine.canOpenOffline()
+      liveSession: hasLiveSession(authTokenStore.get(), Date.now())
     };
     const firstPage = startPage({ ...startFacts, acceptedAt: firstLaunchPersistence.read().acceptedAt });
     if (pageAfterSetup(startFacts) === 'app') {
@@ -2645,10 +2644,9 @@ app.whenReady().then(async () => {
         logInfo('[electron-main] Saved server is reachable, loading main app...');
         updateLastVerified();
       } else {
-        // Phase 10: offline. Keep the saved server and open with the local
-        // engine, which answers the person's own chats and documents from the
-        // offline copy until the server is back.
-        logInfo('[electron-main] Saved server is not reachable; opening with the local engine and its offline copy');
+        // Keep the firm connection while Chef restarts. The renderer opens in
+        // its offline state and its normal health checks retry the saved Chef.
+        logInfo('[electron-main] Saved server is not reachable; keeping it and opening the app while it retries');
       }
       await localEngine.sync().catch((error) => logError('[electron-main] Local AI engine did not start', error));
       await localEngine.untilReady();
@@ -2663,16 +2661,15 @@ app.whenReady().then(async () => {
       syncBriefs(effectiveServer);
       return;
     } else {
-      logInfo('[electron-main] Saved server is not reachable, clearing saved server and showing login...');
-      clearSavedServer();
+      logInfo('[electron-main] Saved server is not reachable and there is no live session; keeping the firm and showing login...');
       syncScreenVoiceEntitlement();
-      syncBriefs(null);
+      syncBriefs(effectiveServer);
     }
   } else {
     logInfo('[electron-main] No saved server found, showing login...');
   }
 
-  // No saved server or unreachable - show login page
+  // No saved server, or an unreachable saved server without a live session: show sign in.
   startupDone = true;
   createLoginWindow();
 

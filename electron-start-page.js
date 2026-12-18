@@ -14,15 +14,15 @@
  *                          in ?next=app to go into the app when it is done (first-launch.pages.js
  *                          exitFor reads it)
  *
- * facts: { savedServer, reachable, liveSession, offlineReady, acceptedAt }
- *   offlineReady: the local engine can open without the server (electron-local-engine.js
- *   canOpenOffline), which it does only with a live session.
+ * facts: { savedServer, reachable, liveSession, acceptedAt }
+ *   A live session may open its saved firm while Chef is restarting. The app keeps retrying and
+ *   shows its offline state; local-engine readiness is not the source of the firm connection.
  */
 
-function pageAfterSetup({ savedServer, reachable, liveSession, offlineReady } = {}) {
+function pageAfterSetup({ savedServer, reachable, liveSession } = {}) {
   if (!savedServer) {return 'login';}
   if (reachable) {return 'app';}
-  return offlineReady && liveSession ? 'app' : 'login';
+  return liveSession ? 'app' : 'login';
 }
 
 function startPage(facts = {}) {
