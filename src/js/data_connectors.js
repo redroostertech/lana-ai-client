@@ -768,6 +768,30 @@
     });
   }
 
+  /**
+   * A pending account change (health reason account_change_pending): read
+   * it and open the choice (js/shared/connector-account-change.js). After a
+   * choice, say what happened and read health again.
+   */
+  function openAccountChange(sourceId) {
+    var screens = window.LanaAccountChange;
+    if (!screens || !sourceId) return Promise.resolve(null);
+    return Promise.resolve().then(function () {
+      return screens.openPending({
+        api: api,
+        sourceId: sourceId,
+        onDone: function (result) {
+          if (result && result.message) Lex.Toast.success(result.message);
+          loadConnectorHealth();
+        }
+      });
+    }).catch(function (error) {
+      console.warn('Account change could not be loaded:', error && error.message);
+      Lex.Toast.error("The account change couldn't be loaded. Try again in a moment.");
+      return null;
+    });
+  }
+
   /** Reconnect / Open from the summary or a notice: the row's own open flow. */
   function openConnectionById(sourceId, connectorSlug) {
     var target = findConnectorById(sourceId) ? sourceId : connectorSlug;
@@ -2125,6 +2149,11 @@
     trackDocListener('click', function (event) {
       var el = event.target && event.target.closest ? event.target : null;
       if (!el) return;
+      var accountChange = el.closest('[data-dc-health-account-change]');
+      if (accountChange) {
+        openAccountChange(accountChange.getAttribute('data-dc-health-account-change'));
+        return;
+      }
       var open = el.closest('[data-dc-health-open]');
       if (open && open.getAttribute('data-dc-health-setup')) {
         openSetupPicker(open.getAttribute('data-dc-health-open'), open.getAttribute('data-dc-health-connector'), open.getAttribute('data-dc-health-setup'));
@@ -2317,6 +2346,7 @@
     isFirmAccountOfPersonalPackage: isFirmAccountOfPersonalPackage,
     loadConnectorHealth: loadConnectorHealth,
     openSetupPicker: openSetupPicker,
+    openAccountChange: openAccountChange,
     reloadConnectionsOnce: reloadConnectionsOnce,
     canAddInstance: canAddInstance
   };
