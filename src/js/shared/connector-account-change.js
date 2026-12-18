@@ -37,7 +37,32 @@
     return text ? '<p class="acc-notice" role="alert">' + esc(text) + '</p>' : '';
   }
 
+  // Pages that load these screens on demand (the chat setup card) have not
+  // linked the stylesheet: add it, next to this script's own folder.
+  var STYLESHEET = 'connector-account-change.css';
+  var SCRIPT = 'js/shared/connector-account-change.js';
+  function ensureStylesheet() {
+    var doc = global.document;
+    if (!doc) return;
+    var links = doc.querySelectorAll('link[rel="stylesheet"]');
+    for (var i = 0; i < links.length; i += 1) {
+      if ((links[i].getAttribute('href') || '').slice(-STYLESHEET.length) === STYLESHEET) return;
+    }
+    var scripts = doc.querySelectorAll('script[src]');
+    for (var j = 0; j < scripts.length; j += 1) {
+      var src = scripts[j].getAttribute('src') || '';
+      var at = src.lastIndexOf(SCRIPT);
+      if (at === -1) continue;
+      var link = doc.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = src.slice(0, at) + 'css/' + STYLESHEET;
+      doc.head.appendChild(link);
+      return;
+    }
+  }
+
   function openModal(heading) {
+    ensureStylesheet();
     var modal = global.Lex.Modal.open({ heading: heading, content: '<div class="acc-body"></div>', hideActions: true, size: 'md', closeOnOverlay: false });
     modal.classList.add('acc-modal');
     return modal;

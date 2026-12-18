@@ -26,13 +26,16 @@ function boot({ rows = [], admin = true, wizard = true } = {}) {
     window.eval(read(rel));
   }
   // The wizard's scripts are already on the page, so the card loads none.
-  ['lex-spinner', 'lex-drawer', 'lex-stepper', 'lex-input', 'lex-select', 'lex-toggle', 'lex-radio', 'lex-connect-wizard'].forEach((tag) => {
+  ['lex-spinner', 'lex-drawer', 'lex-stepper', 'lex-input', 'lex-select', 'lex-toggle', 'lex-radio', 'lex-modal', 'lex-connect-wizard'].forEach((tag) => {
     if (!window.customElements.get(tag)) window.customElements.define(tag, class extends window.HTMLElement {});
   });
   const state = { rows };
   window.Connectors = { getAll: jest.fn(async () => ({ connectors: state.rows })) };
   window.ConnectorOAuth = {};
   window.ConnectWizardModel = {};
+  window.LanaAccountChangeModel = {};
+  window.LanaAccountChangeApi = {};
+  window.LanaAccountChange = {};
   window.LanaConfig = { CONNECT_WIZARD_ENABLED: wizard };
   window.Lex.Auth = { canAccessAdminPages: () => admin };
   window.Lex.Nav = { go: jest.fn() };
@@ -128,4 +131,18 @@ describe('logo', () => {
     const el2 = await render(unsafe);
     expect(el2.querySelector('img')).toBeNull();
   });
+});
+
+// A sign-in from the chat card can come back with a different account: the
+// card loads the account choice screens with the setup guide, so the guide's
+// host can ask the server and open the choice.
+test('the chat card loads the account choice screens with the setup guide', () => {
+  const js = require('fs').readFileSync(require('path').join(__dirname, '../../src/js/lex/chat/lex-connector-setup-card.js'), 'utf8');
+  const list = js.slice(js.indexOf('const WIZARD_SCRIPTS = ['), js.indexOf('];', js.indexOf('const WIZARD_SCRIPTS = [')));
+  ["{ tag: 'lex-modal', src: 'lex/components/foundation/lex-modal.js' }",
+    "{ global: 'LanaAccountChangeModel', src: 'shared/connector-account-change.model.js' }",
+    "{ global: 'LanaAccountChangeApi', src: 'services/connector-account-change-api.service.js' }",
+    "{ global: 'LanaAccountChange', src: 'shared/connector-account-change.js' }"].forEach((entry) => expect(list).toContain(entry));
+  // Before the guide's host, which uses them.
+  expect(list.indexOf("'LanaAccountChange'")).toBeLessThan(list.indexOf("src: 'connect-wizard.js'"));
 });

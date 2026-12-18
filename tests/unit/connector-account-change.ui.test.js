@@ -251,3 +251,20 @@ describe('Archives', () => {
     expect(box.textContent).toContain('No archives yet.');
   });
 });
+
+test('the screens bring their own stylesheet where a page has not linked it (the chat setup card)', () => {
+  const dom = new JSDOM('<!doctype html><html><head><script src="http://localhost/app/js/shared/connector-account-change.js"></script></head><body></body></html>', {
+    url: 'http://localhost/app/chat.html', runScripts: 'outside-only', virtualConsole: new VirtualConsole()
+  });
+  const w = dom.window;
+  opened.push(w);
+  ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/lex/components/foundation/lex-btn.js', 'js/lex/components/foundation/lex-modal.js',
+    'js/shared/connector-account-change.model.js', 'js/services/connector-account-change-api.service.js', 'js/shared/connector-account-change.js']
+    .forEach((rel) => w.eval(read(rel)));
+  w.eval('window.api = {};');
+  w.LanaAccountChange.openDecision({ api: w.api, sourceId: 'src-1', pending: PENDING });
+  const links = [...w.document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.getAttribute('href'));
+  expect(links).toEqual(['http://localhost/app/css/connector-account-change.css']);
+  w.LanaAccountChange.openDecision({ api: w.api, sourceId: 'src-1', pending: PENDING });
+  expect(w.document.querySelectorAll('link[rel="stylesheet"]')).toHaveLength(1);
+});

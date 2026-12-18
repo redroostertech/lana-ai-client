@@ -68,6 +68,7 @@
      * @param {Function} [ctx.onOpenConnector] - ({ sourceId }) after done
      * @param {Function} [ctx.onClose] - close the wizard
      * @param {Function} [ctx.onAccountChanged] - a sign-in used a different account and a choice is waiting ({ pending, message })
+     * @param {Function} [ctx.onSignedIn] - a sign-in finished ({ sourceId })
      * @param {String} [ctx.startStep] - step id to open on (for example 'pick'
      *   when health says setup is needed); unknown ids start at the first step
      * @param {String} [ctx.pickField] - on the pick step, load this field's choices
@@ -860,6 +861,8 @@
     _oauthConnected(sourceId) {
       this._stopOAuth();
       if (sourceId) this._sourceId = sourceId;
+      // The host asks the server whether a different account is waiting on a choice.
+      this._call('onSignedIn', { sourceId: this._sourceId || '' });
       this._succeed({ outcome: 'connected', message: '', identity: null });
     }
 
