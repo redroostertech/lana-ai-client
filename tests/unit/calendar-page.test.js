@@ -129,6 +129,32 @@ describe('calendar page', () => {
     expect(doc.getElementById('calNotice').textContent).toBe('Your firm shows each person only their own calendar, so coworkers cannot be added.');
   });
 
+  test('a task opens in the calendar\'s panel and the calendar stays put; only its links navigate', async () => {
+    const { w, calls, doc } = await setup();
+    w.Lex.Nav.go = jest.fn();
+    const before = calls.length;
+    const grid = doc.getElementById('calGrid');
+    const task = { id: 'task-T-1', kind: 'task', taskId: 'T-1', eventId: null, title: 'E2E SCRUM-261 Analytics',
+      start: '2026-11-15T05:00:00.000Z', end: '2026-11-16T05:00:00.000Z', is_all_day: true, start_date: '2026-11-15', end_date: '2026-11-16',
+      readOnly: true, busy: false, source: null, badge: { label: 'Task', kind: 'task' }, taskStatus: 'pending',
+      matter: { id: 'm-1', matter_id: 'MATT-00025', name: 'Ellis estate' } };
+    grid.dispatchEvent(new w.CustomEvent('lex-calendar-open', { detail: { item: task }, bubbles: true }));
+    await settle(w);
+    expect(w.Lex.Nav.go).not.toHaveBeenCalled();
+    const drawer = doc.getElementById('calEventDrawer');
+    expect(drawer.open).toBe(true);
+    expect(drawer.heading).toBe('E2E SCRUM-261 Analytics');
+    expect(doc.getElementById('calDetailSource').textContent).toBe('Task');
+    expect(doc.getElementById('calDetailStatus').textContent).toBe('Pending');
+    expect(doc.getElementById('calEditBtn').classList.contains('hidden')).toBe(true);
+    expect(doc.getElementById('calOpenSourceBtn').classList.contains('hidden')).toBe(true);
+    expect(calls.slice(before).some((c) => c[1].startsWith('/api/v1/calendar-events/'))).toBe(false);
+    const links = [...doc.querySelectorAll('#calDetailLinks a[data-nav-href]')];
+    expect(links.map((a) => a.textContent)).toEqual(['Open task', 'Open in matter: Ellis estate']);
+    links[1].dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(w.Lex.Nav.go).toHaveBeenCalledWith('workspace-details.html?matter_id=MATT-00025');
+  });
+
   test('the details panel reads a LANA event in full and shows its location; a busy block shows none', async () => {
     const { w, calls, doc } = await setup();
     const grid = doc.getElementById('calGrid');

@@ -133,6 +133,35 @@ describe('navigation and labels', () => {
   });
 });
 
+
+// Michael on the demo, 2026-12-17: clicking a task in the Week view navigated
+// away. A task now opens in the calendar's own panel; navigation is only an
+// explicit link inside it ("Open task", "Open in matter").
+describe('a task in the details panel', () => {
+  const task = (over) => ({ kind: 'task', taskId: 'T-1', title: 'Draft the Pour-Over Will', taskStatus: 'in_progress',
+    matter: { id: 'm-1', matter_id: 'MATT-00025', name: 'Ellis estate' }, ...over });
+
+  test('status in words, and the two explicit links', () => {
+    expect(M.taskPanel(task())).toEqual({
+      status: 'In progress',
+      links: [
+        { text: 'Open task', href: 'my-tasks.html?task=T-1&matter_id=MATT-00025' },
+        { text: 'Open in matter: Ellis estate', href: 'workspace-details.html?matter_id=MATT-00025' }
+      ]
+    });
+  });
+
+  test('a task without a matter has only Open task', () => {
+    expect(M.taskPanel(task({ matter: null, taskStatus: 'complete' }))).toEqual({
+      status: 'Complete', links: [{ text: 'Open task', href: 'my-tasks.html?task=T-1' }]
+    });
+  });
+
+  test('control: an event is not a task', () => {
+    expect(M.taskPanel({ kind: 'event', id: 'EVENT-1' })).toBeNull();
+  });
+});
+
 describe('tasks on the calendar', () => {
   const withTasks = {
     time_zone: 'America/Indiana/Indianapolis',
