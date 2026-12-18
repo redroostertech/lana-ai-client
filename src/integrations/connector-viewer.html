@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="../css/connector-health-notice.css">
   <link rel="stylesheet" href="../css/connector-collection-mappings.css">
   <link rel="stylesheet" href="../css/connector-viewer.css">
+  <link rel="stylesheet" href="../css/connector-account-change.css">
   <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
   <script src="../js/shared/external-links.js"></script>
 </head>
@@ -211,6 +212,11 @@
               </div>
               <lex-drawer id="recordDetailPanel" heading="Record detail" subtitle="Inspect the source payload, review annotations, and shortlist corrections without overwriting the synced snapshot." width="xl" flush></lex-drawer>
               <lex-modal id="assignMatterModal" heading="Assign to matter" size="lg" width="672px"></lex-modal>
+              <div id="archivesPanel" class="rounded-2xl border cv-border p-5">
+                <div class="connector-label">Archived records</div>
+                <div class="mt-2 mb-4 text-sm cv-text-3">Records from an earlier account, or from a disconnect that moved them to an archive. They no longer sync.</div>
+                <div id="archivesList"></div>
+              </div>
             </section>
 
             <section id="tab-logs" class="connector-tabpane space-y-6">
@@ -272,6 +278,7 @@
   <script src="../js/lex/components/foundation/lex-drawer.js"></script>
   <script src="../js/lex/components/foundation/lex-empty.js"></script>
   <script src="../js/lex/components/form/lex-select.js"></script>
+  <script src="../js/lex/components/form/lex-radio.js"></script>
   <script src="../js/lex/components/form/lex-dropdown-btn.js"></script>
   <script src="../js/lex/components/form/lex-input.js"></script>
   <script src="../js/lex/components/foundation/lex-badge.js"></script>
@@ -293,6 +300,9 @@
   <script src="../js/shared/connector-health-view.js"></script>
   <script src="../js/shared/connector-pick-fields.js"></script>
   <script src="../js/shared/connector-config-sections.js"></script>
+  <script src="../js/shared/connector-account-change.model.js"></script>
+  <script src="../js/services/connector-account-change-api.service.js"></script>
+  <script src="../js/shared/connector-account-change.js"></script>
 
   <script src="../js/shared/dom-actions.js"></script>
   <script>
@@ -300,6 +310,9 @@
     const state = {
       // The health notice when a pick is still missing after sign-in (setup_needed), else null.
       setupPending: null,
+      // A sign-in with a different account is waiting on a choice (health
+      // reason account_change_pending): Sync waits for it.
+      accountChangePending: null,
       sourceId: urlParams.get('sourceId') || '',
       connectorType: urlParams.get('connectorType') || '',
       connectorId: urlParams.get('connectorId') || '',
@@ -2569,7 +2582,7 @@
               </button>
             ` : ''}
             ${configured || oauthAuthorized ? `
-              <button type="button" id="disconnectConnectorBtn"${LanaDomActions.on('click', 'disconnectConnector', [])} class="rounded-xl border cv-border-danger px-4 py-2 text-sm font-semibold cv-danger cv-hover-danger-bg">
+              <button type="button" id="disconnectConnectorBtn"${LanaDomActions.on('click', 'openDisconnectChoice', [])} class="rounded-xl border cv-border-danger px-4 py-2 text-sm font-semibold cv-danger cv-hover-danger-bg">
                 Disconnect
               </button>
             ` : ''}
@@ -2905,11 +2918,15 @@
       const lastSyncDisplay = getLastSyncHeadline();
       const syncFrequency = getConfigValue('sync_frequency', 'manual');
       const signedIn = isConnectorReady();
-      const setupPending = signedIn ? state.setupPending : null;
-      const ready = signedIn && !setupPending;
-      const setupState = setupPending
-        ? { label: 'Setup is not finished', message: setupPending.reason }
-        : getConnectorSetupState();
+      // A pending account change comes first: nothing syncs until it is decided.
+      const accountChange = signedIn ? state.accountChangePending : null;
+      const setupPending = signedIn && !accountChange ? state.setupPending : null;
+      const ready = signedIn && !setupPending && !accountChange;
+      const setupState = accountChange
+        ? { label: 'An account change is waiting', message: window.LanaAccountChangeModel.syncBlockedText() }
+        : setupPending
+          ? { label: 'Setup is not finished', message: setupPending.reason }
+          : getConnectorSetupState();
       const docsUrl = getDocumentationLink();
       const disabledAttr = ready ? '' : 'disabled aria-disabled="true"';
       const buttonDisabledClass = ready ? '' : ' opacity-60 cursor-not-allowed';
@@ -2933,6 +2950,7 @@
                     <div class="font-semibold">${escapeHtml(setupState.label)}</div>
                     <p class="mt-2">${escapeHtml(setupState.message)}</p>
                     ${setupPending ? `<button type="button"${LanaDomActions.on('click', 'openChooseWhatToSync', [])} class="mt-3 rounded-lg cv-accent px-4 py-2 text-sm font-medium cv-text-on-accent cv-hover-accent">Open Configuration</button>` : ''}
+                    ${accountChange ? `<button type="button"${LanaDomActions.on('click', 'openAccountChangeChoice', [])} class="mt-3 rounded-lg cv-accent px-4 py-2 text-sm font-medium cv-text-on-accent cv-hover-accent">Choose what to do</button>` : ''}
                   </div>
                 `}
                 <div class="grid gap-6 md:grid-cols-3">
@@ -6195,6 +6213,9 @@
       if (tabName === 'docs') {
         loadConnectorDocs();
       }
+      if (tabName === 'data') {
+        loadArchives();
+      }
     }
 
     // The tab list for lex-tabs#connectorTabs: Webhooks only when the connector has one,
@@ -6781,7 +6802,13 @@
           // A different account than the connection holds: the server's message as is;
           // the connection is unchanged, so nothing is refreshed or shown as failed.
           if (window.ConnectorOAuth.isAccountChanged(error)) {
-            showPageAlert(error.message, 'info');
+            const pending = window.LanaAccountChangeModel && window.LanaAccountChangeModel.fromConflict(error);
+            if (pending && window.LanaAccountChange) {
+              showPageAlert(error.message, 'info');
+              openAccountChangeChoice(pending);
+            } else {
+              showPageAlert(error.message, 'info');
+            }
             return;
           }
           console.error('[Connector Viewer] OAuth callback exchange failed', error);
@@ -6790,6 +6817,23 @@
       });
 
       state.oauthCallbackRegistered = true;
+    }
+
+    // Disconnect: what happens to the records it brought in (keep, archive or
+    // delete; delete asks twice). js/shared/connector-account-change.js.
+    function openDisconnectChoice() {
+      if (!state.sourceId || !window.LanaAccountChange) return;
+      window.LanaAccountChange.openDisconnect({
+        api,
+        sourceId: state.sourceId,
+        name: state.connectorName,
+        onDone: async (result) => {
+          await refreshBaseData(false);
+          loadHealthNotice();
+          notifyConnectionsChanged();
+          showPageAlert(result && result.message ? result.message : 'Disconnected.', 'success');
+        }
+      });
     }
 
     async function copyWebhookEndpointUrl() {
@@ -6902,6 +6946,9 @@
       try {
         if (!isConnectorReady()) {
           throw new Error(getConnectorSetupState().message);
+        }
+        if (state.accountChangePending) {
+          throw new Error(window.LanaAccountChangeModel.syncBlockedText());
         }
         if (state.setupPending) {
           throw new Error(state.setupPending.reason);
@@ -7638,6 +7685,38 @@
       window.history.replaceState({}, '', nextUrl);
     }
 
+    // The connection's archives, on the Output tab (an earlier account's
+    // records, or a disconnect that archived them).
+    function loadArchives() {
+      if (!state.sourceId || !window.LanaAccountChange) return;
+      window.LanaAccountChange.renderArchives(document.getElementById('archivesList'), { api, sourceId: state.sourceId });
+    }
+
+    // A sign-in with a different account: the choice for this connection,
+    // from the 409 (pending) or read from the server (the health notice).
+    function openAccountChangeChoice(pending) {
+      const screens = window.LanaAccountChange;
+      if (!state.sourceId || !screens) return;
+      const onDone = async (result) => {
+        if (result && result.decision === 'none') {
+          state.accountChangePending = null;
+          renderRunTab();
+        }
+        await refreshBaseData(false);
+        loadHealthNotice();
+        notifyConnectionsChanged();
+        if (result && result.message) showPageAlert(result.message, 'success');
+      };
+      if (pending && pending.id) {
+        screens.openDecision({ api, sourceId: state.sourceId, pending, onDone });
+        return;
+      }
+      screens.openPending({ api, sourceId: state.sourceId, onDone }).catch((error) => {
+        console.warn('[Connector Viewer] Account change could not be loaded', error && error.message);
+        showPageAlert("The account change couldn't be loaded. Try again in a moment.", 'error');
+      });
+    }
+
     // Why the health check flagged this source (GET /connectors/health), if it
     // did. js/shared/connector-health-view.js holds the copy; a failure shows nothing.
     async function loadHealthNotice() {
@@ -7651,11 +7730,21 @@
         if (!node.dataset.openTabWired) {
           node.dataset.openTabWired = '1';
           node.addEventListener('click', (event) => {
+            if (event.target.closest('[data-health-account-change]')) {
+              openAccountChangeChoice();
+              return;
+            }
             const button = event.target.closest('[data-health-open-tab]');
             if (!button) return;
             if (state.setupPending) openChooseWhatToSync();
             else switchTab(button.getAttribute('data-health-open-tab'));
           });
+        }
+        // A sign-in with a different account waiting on a choice: Run's Sync waits for it.
+        const accountChange = notice && notice.accountChange ? notice : null;
+        if (Boolean(accountChange) !== Boolean(state.accountChangePending)) {
+          state.accountChangePending = accountChange;
+          renderRunTab();
         }
         // A pick still missing after sign-in (setup_needed): Run's Sync waits for it.
         const pending = notice && notice.setup ? notice : null;
@@ -7749,6 +7838,8 @@
     window.testConnection = testConnection;
     window.triggerSync = triggerSync;
     window.disconnectConnector = disconnectConnector;
+    window.openAccountChangeChoice = openAccountChangeChoice;
+    window.openDisconnectChoice = openDisconnectChoice;
     window.setDateRange = setDateRange;
     window.runManualSync = runManualSync;
     window.executeCustomApiRequest = executeCustomApiRequest;
@@ -7857,6 +7948,8 @@
       'copyWebhookEndpointUrl',
       'deleteRecordAnnotation',
       'disconnectConnector',
+      'openAccountChangeChoice',
+      'openDisconnectChoice',
       'discoverDynamicFieldOptions',
       'enterEditConfigMode',
       'executeCustomApiRequest',

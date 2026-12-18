@@ -21,8 +21,13 @@ test('isAccountChanged spots only that refusal', () => {
 
 test('the connector page shows it as a notice, not an error, and refreshes nothing', () => {
   const html = fs.readFileSync(path.join(__dirname, '../../src/integrations/connector-viewer.html'), 'utf8');
-  const exchangeCatch = html.slice(html.indexOf("console.error('[Connector Viewer] OAuth callback exchange failed', error);") - 200, html.indexOf("console.error('[Connector Viewer] OAuth callback exchange failed', error);") + 400);
-  expect(exchangeCatch).toMatch(/if \(window\.ConnectorOAuth\.isAccountChanged\(error\)\) \{\s*showPageAlert\(error\.message, 'info'\);\s*return;\s*\}/);
+  const exchangeCatch = html.slice(html.indexOf("console.error('[Connector Viewer] OAuth callback exchange failed', error);") - 800, html.indexOf("console.error('[Connector Viewer] OAuth callback exchange failed', error);") + 400);
+  // The server's words as a notice, then the choice (connector-account-change.js); nothing
+  // is refreshed until a choice is made.
+  const branch = exchangeCatch.slice(exchangeCatch.indexOf('if (window.ConnectorOAuth.isAccountChanged(error)) {'), exchangeCatch.indexOf("console.error('[Connector Viewer] OAuth callback exchange failed'"));
+  expect(branch).toMatch(/showPageAlert\(error\.message, 'info'\);\s*openAccountChangeChoice\(pending\);/);
+  expect(branch).toMatch(/return;\s*\}\s*$/);
+  expect(branch).not.toMatch(/refreshBaseData|showPageAlert\([^)]*'error'\)/);
 });
 
 test('the connect wizard keeps the person where they are (no jump back to the first step)', () => {
