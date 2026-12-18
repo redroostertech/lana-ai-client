@@ -46,7 +46,7 @@
     setup_incomplete: 'Finish setup to start syncing.',
     // A sign-in used a different account than the connection holds; the
     // choice (js/shared/connector-account-change.js) comes before any sync.
-    account_change_pending: 'A different account signed in. Syncing waits until you choose what to do.'
+    account_change_pending: 'A different account signed in. Syncing is paused until you choose what to do, or until the change expires on its own 24 hours after the sign-in.'
   };
   var ACCOUNT_CHANGE = 'account_change_pending';
   var ACCOUNT_CHANGE_ACTION = 'Choose what to do';

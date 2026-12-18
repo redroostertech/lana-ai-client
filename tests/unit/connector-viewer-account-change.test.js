@@ -27,14 +27,26 @@ describe('connector viewer: account switching', () => {
     expect(handler).toMatch(/openAccountChangeChoice\(pending\)/);
   });
 
+  test('every completed sign-in asks the server for a pending change (the callback may not carry the 409)', () => {
+    const success = between("showPageAlert(`Completing ${state.connectorName} authorization...`, 'info');", '} catch (error) {');
+    expect(success).toMatch(/checkAccountChangeAfterSignIn\(\);/);
+    const redirect = between("if (oauthSuccess === 'true') {", '} else if (oauthError) {');
+    expect(redirect).toMatch(/checkAccountChangeAfterSignIn\(\);/);
+    const fn = between('function checkAccountChangeAfterSignIn()', 'async function loadHealthNotice()');
+    expect(fn).toMatch(/LanaAccountChange\.checkAfterSignIn\(\{ api, sourceId: state\.sourceId, onDone: accountChangeDone \}\)/);
+  });
+
   test('the choice is for this connection, and afterwards the page reloads what it shows', () => {
     const fn = between('function openAccountChangeChoice(', 'async function loadHealthNotice()');
     expect(fn).toMatch(/sourceId: state\.sourceId/);
-    expect(fn).toMatch(/openDecision\(/);
+    expect(fn).toMatch(/openFromConflict\(/);
+    expect(fn).toMatch(/LanaAccountChangeModel\.failureText\(error\)/);
     expect(fn).toMatch(/openPending\(/);
-    expect(fn).toMatch(/refreshBaseData\(false\)/);
-    expect(fn).toMatch(/loadHealthNotice\(\)/);
-    expect(fn).toMatch(/notifyConnectionsChanged\(\)/);
+    expect(fn).toMatch(/onDone: accountChangeDone/);
+    const done = between('async function accountChangeDone(result)', 'function openAccountChangeChoice(');
+    expect(done).toMatch(/refreshBaseData\(false\)/);
+    expect(done).toMatch(/loadHealthNotice\(\)/);
+    expect(done).toMatch(/notifyConnectionsChanged\(\)/);
   });
 
   test('the health notice button opens the choice, and tells Run to wait', () => {

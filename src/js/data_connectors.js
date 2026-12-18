@@ -787,7 +787,8 @@
       });
     }).catch(function (error) {
       console.warn('Account change could not be loaded:', error && error.message);
-      Lex.Toast.error("The account change couldn't be loaded. Try again in a moment.");
+      var model = window.LanaAccountChangeModel;
+      Lex.Toast.error(error && error.status === 403 && model ? model.failureText(error) : "The account change couldn't be loaded. Try again in a moment.");
       return null;
     });
   }

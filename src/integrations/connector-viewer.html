@@ -6798,6 +6798,7 @@
           loadHealthNotice();
           notifyConnectionsChanged();
           showPageAlert(`${state.connectorName} authorization completed.`, 'success');
+          checkAccountChangeAfterSignIn();
         } catch (error) {
           // A different account than the connection holds: the server's message as is;
           // the connection is unchanged, so nothing is refreshed or shown as failed.
@@ -7671,6 +7672,7 @@
 
       if (oauthSuccess === 'true') {
         showPageAlert(`${state.connectorName} authorization completed.`, 'success');
+        checkAccountChangeAfterSignIn();
       } else if (oauthError) {
         showPageAlert(oauthError, 'error');
       } else {
@@ -7694,27 +7696,36 @@
 
     // A sign-in with a different account: the choice for this connection,
     // from the 409 (pending) or read from the server (the health notice).
+    async function accountChangeDone(result) {
+      if (result && result.decision === 'none') {
+        state.accountChangePending = null;
+        renderRunTab();
+      }
+      await refreshBaseData(false);
+      loadHealthNotice();
+      notifyConnectionsChanged();
+      if (result && result.message) showPageAlert(result.message, 'success');
+    }
+
     function openAccountChangeChoice(pending) {
       const screens = window.LanaAccountChange;
       if (!state.sourceId || !screens) return;
-      const onDone = async (result) => {
-        if (result && result.decision === 'none') {
-          state.accountChangePending = null;
-          renderRunTab();
-        }
-        await refreshBaseData(false);
-        loadHealthNotice();
-        notifyConnectionsChanged();
-        if (result && result.message) showPageAlert(result.message, 'success');
-      };
       if (pending && pending.id) {
-        screens.openDecision({ api, sourceId: state.sourceId, pending, onDone });
+        // After a 409: the server's current choices, else the 409's own.
+        screens.openFromConflict({ api, sourceId: state.sourceId, pending, onDone: accountChangeDone });
         return;
       }
-      screens.openPending({ api, sourceId: state.sourceId, onDone }).catch((error) => {
+      screens.openPending({ api, sourceId: state.sourceId, onDone: accountChangeDone }).catch((error) => {
         console.warn('[Connector Viewer] Account change could not be loaded', error && error.message);
-        showPageAlert("The account change couldn't be loaded. Try again in a moment.", 'error');
+        showPageAlert(error && error.status === 403 ? window.LanaAccountChangeModel.failureText(error) : "The account change couldn't be loaded. Try again in a moment.", 'error');
       });
+    }
+
+    // After any sign-in: the callback may not carry the 409, so ask the
+    // server whether a choice is waiting; one opens, none does nothing.
+    function checkAccountChangeAfterSignIn() {
+      if (!state.sourceId || !window.LanaAccountChange) return;
+      window.LanaAccountChange.checkAfterSignIn({ api, sourceId: state.sourceId, onDone: accountChangeDone });
     }
 
     // Why the health check flagged this source (GET /connectors/health), if it

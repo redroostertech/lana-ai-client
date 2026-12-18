@@ -697,7 +697,7 @@ describe('a pending account change', () => {
     const view = H.healthView(PENDING_HEALTH);
     const item = view.byId[SOURCE_A];
     expect(item.accountChange).toBe(true);
-    expect(item.reasons[0]).toBe('A different account signed in. Syncing waits until you choose what to do.');
+    expect(item.reasons[0]).toBe('A different account signed in. Syncing is paused until you choose what to do, or until the change expires on its own 24 hours after the sign-in.');
     expect(item.action).toBe('Choose what to do');
     const html = H.attentionMarkup(view);
     expect(html).toContain('data-dc-health-account-change="' + SOURCE_A + '"');
@@ -764,6 +764,11 @@ describe('Data Connectors: Choose what to do on a pending account change', () =>
     win.LanaAccountChange = { openPending: () => Promise.reject(new Error('offline')) };
     await win.DataConnectorsTable.openAccountChange(SOURCE_A);
     expect(win.Lex.Toast.error).toHaveBeenCalledWith("The account change couldn't be loaded. Try again in a moment.");
+    const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+    win.LanaAccountChangeModel = require('../../src/js/shared/connector-account-change.model.js');
+    win.LanaAccountChange = { openPending: () => Promise.reject(denied) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(win.Lex.Toast.error).toHaveBeenLastCalledWith('Only the person who connected it, or a connector admin for a firm connection, can do this.');
   });
 
   test('the summary click wiring routes data-dc-health-account-change to it, and the page loads the screens', () => {
