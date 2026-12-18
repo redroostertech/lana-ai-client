@@ -244,7 +244,10 @@
       // This prevents stale localStorage tokens from bypassing the login flow
       if (window.isElectron && window.electronAPI) {
         try {
-          const savedServer = await window.electronAPI.getSavedServer();
+          const savedServerResult = await window.electronAPI.getSavedServer();
+          const savedServer = savedServerResult && savedServerResult.success === true
+            ? savedServerResult.server
+            : null;
           if (!savedServer) {
             console.log('[Login] No saved server in Electron storage, clearing stale auth data');
             window.lanaAuthToken?.clear();
@@ -256,6 +259,12 @@
           }
         } catch (err) {
           console.error('[Login] Failed to check saved server:', err);
+          window.lanaAuthToken?.clear();
+          localStorage.removeItem('user');
+          localStorage.removeItem('lana_saved_server');
+          api.token = null;
+          api.user = null;
+          return; // A token without a verified firm must not open the app.
         }
       }
 
@@ -734,13 +743,9 @@
       api.baseUrl = serverInfo.url;
       console.log('[Login] Connected to server:', serverInfo.url);
 
-      // Save server connection to localStorage (persists across sessions)
-      localStorage.setItem('lana_saved_server', JSON.stringify(serverInfo));
-      console.log('[Login] Server connection saved to localStorage');
-
       // Save server info for Electron (if running in Electron)
       if (window.electronAPI) {
-        await window.electronAPI.saveSettings({
+        const saved = await window.electronAPI.saveSettings({
           url: serverInfo.url,
           orgId: serverInfo.orgId,
           orgName: serverInfo.orgName,
@@ -759,7 +764,14 @@
           rateLimit: serverInfo.rateLimit,
           enabledApps: serverInfo.enabledApps
         });
+        if (!saved || saved.success !== true) {
+          throw new Error('LANA could not save this firm on this computer. Try again.');
+        }
       }
+
+      // Mirror the firm for renderer pages only after Electron's secure copy succeeds.
+      localStorage.setItem('lana_saved_server', JSON.stringify(serverInfo));
+      console.log('[Login] Server connection saved to localStorage');
 
       return serverInfo;
     }
