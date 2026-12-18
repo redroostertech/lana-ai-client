@@ -163,6 +163,27 @@
       + (matterCode ? '&matter_id=' + encodeURIComponent(matterCode) : '');
   }
 
+  var TASK_STATUS = { pending: 'Pending', in_progress: 'In progress', in_review: 'In review', complete: 'Complete', completed: 'Complete', cancelled: 'Cancelled' };
+
+  /**
+   * A task in the calendar's details panel (it opens in place; the calendar
+   * stays put): its status in words and the only ways out, explicit links to
+   * the task and its matter. null for anything that is not a task.
+   */
+  function taskPanel(item) {
+    var href = taskHref(item);
+    if (!href) return null;
+    var raw = String(item.taskStatus || '');
+    var status = TASK_STATUS[raw] || (raw ? raw.charAt(0).toUpperCase() + raw.slice(1).replace(/_/g, ' ') : '');
+    var links = [{ text: 'Open task', href: href }];
+    var matter = item.matter;
+    if (matter && matter.matter_id) {
+      links.push({ text: 'Open in matter: ' + (matter.name || matter.matter_id),
+        href: 'workspace-details.html?matter_id=' + encodeURIComponent(matter.matter_id) });
+    }
+    return { status: status, links: links };
+  }
+
   /**
    * Options for the coworker picker (lex-select multiple): members other
    * than the viewer, then people from connected apps who are not linked to a
@@ -251,6 +272,7 @@
     toGridItems: toGridItems,
     taskGridItems: taskGridItems,
     taskHref: taskHref,
+    taskPanel: taskPanel,
     openTargetFor: openTargetFor,
     coworkerOptions: coworkerOptions,
     selectedUserIds: selectedUserIds,
