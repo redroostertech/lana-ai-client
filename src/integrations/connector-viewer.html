@@ -299,6 +299,7 @@
   <script src="js/connector-auth-modes.js"></script>
   <script src="js/connector-collection-mappings.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
+  <script src="../js/shared/sync-log-notes.model.js"></script>
   <script src="../js/shared/connector-pick-fields.js"></script>
   <script src="../js/shared/connector-config-sections.js"></script>
   <script src="../js/shared/connector-account-change.model.js"></script>
@@ -5982,6 +5983,8 @@
       const errorText = log.error_message || (log.error_details ? 'The sync stopped with an error. Raw JSON below has the technical details.' : '');
 
       const consoleOutputHtml = renderConsoleOutput(metadata);
+      // Skipped files and record details, in plain words (sync-log-notes.model).
+      const notes = window.LanaSyncLogNotes.lines(metadata);
 
       panel.innerHTML = `
         <div class="cv-surface">
@@ -6059,6 +6062,15 @@
                 </div>
               </div>
             </div>
+
+            ${notes.length ? `
+              <div class="rounded-xl border cv-border cv-surface p-4">
+                <div class="text-sm font-semibold cv-text">Notes</div>
+                <ul class="mt-2 list-disc space-y-1 pl-5 text-sm cv-text-2">
+                  ${notes.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}
+                </ul>
+              </div>
+            ` : ''}
 
             ${errorText ? `
               <div class="rounded-xl border cv-border-danger cv-danger-bg p-4">
