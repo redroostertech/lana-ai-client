@@ -70,7 +70,8 @@
         record_count: 0,
         sync_frequency: 'manual',
         supports_sync: item.supports_sync !== false,
-        tool_capabilities: item.tool_capabilities || {}
+        tool_capabilities: item.tool_capabilities || {},
+        icon: iconOf(item.icon)
       };
       byConnector[id] = row;
       out.push(row);
@@ -96,11 +97,50 @@
       row.last_synced_at = row.last_synced_at || connection.last_sync_at || '';
       row.connected_at = connection.created_at || '';
       row.record_count = connection.data_record_count || 0;
+      row.sync_status = connection.sync_status || '';
+      row.last_sync_status = connection.last_sync_status || '';
+      row.last_records_synced = Number(connection.last_records_synced) || 0;
+      row.last_sync_message = connection.last_sync_message || '';
+      if (connection.last_sync_at && (!row.last_synced_at || connection.last_sync_at > row.last_synced_at)) {
+        row.last_synced_at = connection.last_sync_at;
+      }
       row.sync_frequency = scheduleOf(connection.sync_settings);
       if (connection.tool_capabilities) row.tool_capabilities = connection.tool_capabilities;
     });
 
     return out.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+  }
+
+  // The package's own logo, sent inline by the server. Only an inline PNG or
+  // SVG image is used (shown through <img>, so an SVG cannot run anything);
+  // anything else falls back to the connector's first letter.
+  var ICON_PATTERN = /^data:image\/(png|svg\+xml);base64,[A-Za-z0-9+\/=]+$/;
+  function iconOf(value) {
+    var icon = typeof value === 'string' ? value : '';
+    return icon.length <= 200000 && ICON_PATTERN.test(icon) ? icon : '';
+  }
+
+  var RUNNING = { running: true, syncing: true, queued: true, started: true };
+
+  function isSyncing(row) { return !!(row && RUNNING[row.sync_status]); }
+
+  /** How the last sync went, in words: { tone, text, detail }, or null. */
+  function syncResult(row) {
+    if (!row || (row.status !== 'connected' && row.status !== 'reauthorization_required')) return null;
+    if (isSyncing(row)) return { tone: 'info', text: 'Syncing now...', detail: '' };
+    var n = row.last_records_synced || 0;
+    var count = n + (n === 1 ? ' record' : ' records');
+    var detail = row.last_sync_message || '';
+    if (row.last_sync_status === 'completed' || row.last_sync_status === 'success') {
+      return { tone: 'success', text: 'Last sync finished · ' + count, detail: '' };
+    }
+    if (row.last_sync_status === 'completed_with_warnings') {
+      return { tone: 'warning', text: 'Last sync finished with problems · ' + count, detail: detail };
+    }
+    if (row.last_sync_status === 'failed' || row.last_sync_status === 'needs_reconfiguration') {
+      return { tone: 'danger', text: 'Last sync failed', detail: detail };
+    }
+    return null;
   }
 
   function statusOf(row) {
@@ -125,7 +165,7 @@
   function rowView(row, options) {
     var now = options && options.now;
     var account = row.account ? 'Connected as ' + row.account : 'Connected';
-    var view = { id: row.connector_id, name: row.name, initial: String(row.name || '?').charAt(0).toUpperCase(),
+    var view = { id: row.connector_id, name: row.name, initial: String(row.name || '?').charAt(0).toUpperCase(), icon: row.icon || '',
       description: row.description, status: statusOf(row), meta: '', action: null };
     if (row.status === 'connected') {
       view.meta = account + ' · ' + syncedPhrase(row, now);
@@ -172,6 +212,9 @@
     }
     return {
       title: row.name + ' connector',
+      icon: row.icon || '',
+      syncResult: syncResult(row),
+      syncing: isSyncing(row),
       // The one line under the name: which account, and when it last synced.
       meta: rowView(row, options).meta,
       description: row.description,
@@ -188,7 +231,7 @@
     };
   }
 
-  var api = { rows: rows, rowView: rowView, details: details, scheduleOf: scheduleOf };
+  var api = { rows: rows, rowView: rowView, details: details, scheduleOf: scheduleOf, iconOf: iconOf, syncResult: syncResult, isSyncing: isSyncing };
   root.LanaSettingsConnectors = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

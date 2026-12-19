@@ -127,3 +127,49 @@ describe('drawer details', () => {
     expect(details.schedule.options.map((option) => option.value)).toEqual(['manual', 'hourly', 'daily', 'weekly']);
   });
 });
+
+describe('connector logos', () => {
+  const svg = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+
+  test('the package logo sent inline reaches the list row and the panel', () => {
+    const rows = M.rows({ available: [{ connector_id: 'gmail', name: 'Gmail', status: 'available', icon: svg }], connections: [] });
+    expect(M.rowView(rows[0], { now: Date.now() }).icon).toBe(svg);
+    expect(M.details(rows[0], { now: Date.now() }).icon).toBe(svg);
+  });
+
+  test('anything but an inline PNG or SVG falls back to the letter', () => {
+    expect(M.iconOf('https://cdn.example.test/gmail.svg')).toBe('');
+    expect(M.iconOf('ui/assets/gmail-icon.svg')).toBe('');
+    expect(M.iconOf('data:text/html;base64,PHNjcmlwdD4=')).toBe('');
+    expect(M.iconOf('data:image/svg+xml;base64,PHN2Zz4="onload=x')).toBe('');
+    expect(M.iconOf(null)).toBe('');
+  });
+});
+
+describe('last sync result', () => {
+  const base = { connector_id: 'gmail', name: 'Gmail', status: 'connected', source_id: 's-1' };
+  const withSync = (fields) => M.rows({ available: [base], connections: [Object.assign({ id: 's-1', connector_id: 'gmail' }, fields)] })[0];
+
+  test('a sync that saved nothing because data types failed says so, with the reason', () => {
+    const row = withSync({ sync_status: 'idle', last_sync_status: 'completed_with_warnings', last_records_synced: 0,
+      last_sync_message: '3 data type(s) did not sync completely: email (failed: ...)' });
+    expect(M.syncResult(row)).toEqual({ tone: 'warning', text: 'Last sync finished with problems · 0 records',
+      detail: '3 data type(s) did not sync completely: email (failed: ...)' });
+    expect(M.details(row, { now: Date.now() }).syncResult.tone).toBe('warning');
+  });
+
+  test('running, finished and failed syncs', () => {
+    expect(M.syncResult(withSync({ sync_status: 'running' })).text).toBe('Syncing now...');
+    expect(M.isSyncing(withSync({ sync_status: 'running' }))).toBe(true);
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 1 })).text)
+      .toBe('Last sync finished · 1 record');
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'failed', last_sync_message: 'Sign in again.' })))
+      .toEqual({ tone: 'danger', text: 'Last sync failed', detail: 'Sign in again.' });
+  });
+
+  test('the newer of the two sync times is shown', () => {
+    const row = M.rows({ available: [Object.assign({ last_synced_at: '2026-12-13T10:00:00Z' }, base)],
+      connections: [{ id: 's-1', connector_id: 'gmail', last_sync_at: '2026-12-19T14:42:46Z' }] })[0];
+    expect(row.last_synced_at).toBe('2026-12-19T14:42:46Z');
+  });
+});

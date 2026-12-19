@@ -54,6 +54,13 @@
 
   // ── List ────────────────────────────────────────────────────────────────
 
+  // The connector's logo when its package has one, else its first letter.
+  function avatarMarkup(icon, initial, large) {
+    var cls = 'sv2-conn-avatar' + (large ? ' sv2-conn-avatar--lg' : '') + (icon ? ' sv2-conn-avatar--logo' : '');
+    return '<span class="' + cls + '" aria-hidden="true">' +
+      (icon ? '<img src="' + esc(icon) + '" alt="">' : esc(initial)) + '</span>';
+  }
+
   function rowMarkup(view) {
     var button = view.action
       ? '<lex-btn size="sm" variant="' + (view.action.kind === 'manage' ? 'secondary' : 'primary') + '"' +
@@ -61,7 +68,7 @@
       : '';
     return '<li class="sv2-conn-row" data-connector-id="' + esc(view.id) + '">' +
       '<button type="button" class="sv2-conn-open" data-action="open" data-connector-id="' + esc(view.id) + '" aria-label="' + esc(view.name) + ' details">' +
-        '<span class="sv2-conn-avatar" aria-hidden="true">' + esc(view.initial) + '</span>' +
+        avatarMarkup(view.icon, view.initial, false) +
         '<span class="sv2-conn-main">' +
           '<span class="sv2-conn-title">' +
             '<span class="sv2-conn-name">' + esc(view.name) + '</span>' +
@@ -182,7 +189,7 @@
   function detailsMarkup(row, d) {
     var html = '<div class="sv2-conn-drawer">' +
       '<header class="sv2-conn-hero">' +
-        '<span class="sv2-conn-avatar sv2-conn-avatar--lg" aria-hidden="true">' + esc(row.name.charAt(0).toUpperCase()) + '</span>' +
+        avatarMarkup(d.icon, row.name.charAt(0).toUpperCase(), true) +
         '<div class="sv2-conn-hero-text">' +
           '<div class="sv2-conn-drawer-title">' +
             '<span class="sv2-conn-name">' + esc(row.name) + '</span>' +
@@ -197,9 +204,16 @@
       html += '<section class="sv2-conn-card"><div class="sv2-conn-facts">' + d.facts.map(function (fact) {
         return '<lex-kv label="' + esc(fact.label) + '" value="' + esc(fact.value) + '"></lex-kv>';
       }).join('') + '</div>';
+      if (d.syncResult) {
+        html += '<div class="sv2-conn-result sv2-conn-result--' + esc(d.syncResult.tone) + '" role="status">' +
+          '<span class="sv2-conn-result-dot" aria-hidden="true"></span>' +
+          '<span class="sv2-conn-result-text">' + esc(d.syncResult.text) +
+          (d.syncResult.detail ? '<span class="sv2-conn-result-detail">' + esc(d.syncResult.detail) + '</span>' : '') +
+          '</span></div>';
+      }
       if (d.canSync) {
         html += '<div class="sv2-conn-sync">' +
-          '<lex-btn size="sm" variant="secondary" icon="refresh-cw" data-action="sync">Sync now</lex-btn>' +
+          '<lex-btn size="sm" variant="secondary" leading-icon="refresh-cw" data-action="sync"' + (d.syncing ? ' loading="true"' : '') + '>Sync now</lex-btn>' +
           '<label class="sv2-conn-sync-label">Sync schedule ' + scheduleMarkup(d.schedule) + '</label>' +
         '</div>';
       }
@@ -230,8 +244,8 @@
 
     html += '<div class="sv2-conn-drawer-actions">';
     if (d.hasData) {
-      html += '<lex-btn size="sm" variant="secondary" icon="database" data-action="view-data">View data</lex-btn>' +
-        '<lex-btn size="sm" variant="danger" icon="unlink" data-action="disconnect">Disconnect</lex-btn>';
+      html += '<lex-btn size="sm" variant="secondary" leading-icon="database" data-action="view-data">View data</lex-btn>' +
+        '<lex-btn size="sm" variant="danger" leading-icon="unlink" data-action="disconnect">Disconnect</lex-btn>';
     } else if (row.status === 'available' || row.status === 'reauthorization_required') {
       html += '<lex-btn size="sm" variant="primary" data-action="connect" data-connector-id="' + esc(row.connector_id) + '">' +
         (row.status === 'available' ? 'Connect' : 'Reconnect') + '</lex-btn>';
@@ -265,16 +279,39 @@
     renderDetails();
   }
 
+  // After Sync now, the panel checks back every few seconds until the sync
+  // ends, then says how it went (for up to two minutes).
+  var SYNC_POLL_MS = 3000;
+  var SYNC_POLL_LIMIT = 40;
+  var syncPoll = null;
+
+  function watchSync(connectorId, tries) {
+    clearTimeout(syncPoll);
+    syncPoll = setTimeout(function () {
+      load().then(function () {
+        var row = rowsById[connectorId];
+        if (!row) return;
+        if (M.isSyncing(row) && tries + 1 < SYNC_POLL_LIMIT) { watchSync(connectorId, tries + 1); return; }
+        var result = M.syncResult(row);
+        if (!result || M.isSyncing(row)) return;
+        var toast = result.tone === 'success' ? 'success' : (result.tone === 'danger' ? 'error' : 'warning');
+        (window.Lex.Toast[toast] || window.Lex.Toast.info).call(window.Lex.Toast, row.name + ': ' + result.text + '.');
+      });
+    }, SYNC_POLL_MS);
+  }
+
   function sync(btn, row) {
     if (btn) btn.loading = true;
     api().syncUserConnection(row.source_id).then(function () {
-      window.Lex.Toast.success('Sync started.');
-      return load();
+      row.sync_status = 'running';
+      if (drawer && drawerConnectorId === row.connector_id && !dataState) renderDetails();
+      watchSync(row.connector_id, 0);
     }).catch(function (error) {
       window.Lex.Toast.error((error && error.message) || 'LANA could not start the sync. Try again.');
       if (btn) btn.loading = false;
     });
   }
+
 
   function changeSchedule(select, row) {
     var frequency = select.value;
@@ -340,7 +377,7 @@
       : '<lex-empty icon="database" message="Nothing synced yet." description="Run Sync now to pull your ' + esc(row.name) + ' data."></lex-empty>';
     drawer.heading = row.name + ' data';
     body.innerHTML = '<div class="sv2-conn-drawer sv2-conn-data">' +
-      '<lex-btn size="sm" variant="ghost" icon="arrow-left" data-action="back">Back to ' + esc(row.name) + '</lex-btn>' +
+      '<lex-btn size="sm" variant="secondary" leading-icon="arrow-left" data-action="back">Back to ' + esc(row.name) + '</lex-btn>' +
       '<div class="sv2-conn-data-filters">' +
         '<lex-select size="sm" class="sv2-conn-data-type" aria-label="Type" options="' +
           esc(JSON.stringify(entityOptions(payload.entity_counts))) + '" value="' + esc(dataState.entityType) + '"></lex-select>' +
@@ -352,7 +389,7 @@
       (total > limit ? '<lex-pagination class="sv2-conn-data-pager" page="' + dataState.page + '" total-pages="' +
         Math.max(1, Math.ceil(total / limit)) + '" total="' + total + '"></lex-pagination>' : '') +
       '<div class="sv2-conn-drawer-actions sv2-conn-drawer-actions--end">' +
-        '<lex-btn size="sm" variant="danger" icon="trash-2" data-action="delete-data"' + (total ? '' : ' disabled') + '>Delete synced data</lex-btn>' +
+        '<lex-btn size="sm" variant="danger" leading-icon="trash-2" data-action="delete-data"' + (total ? '' : ' disabled') + '>Delete synced data</lex-btn>' +
       '</div>' +
     '</div>';
 
@@ -373,7 +410,7 @@
       page: dataState.page, limit: dataState.limit, entity_type: dataState.entityType, q: dataState.query
     }).then(function (payload) { renderData(payload || {}); }).catch(function (error) {
       body.innerHTML = '<div class="sv2-conn-drawer">' +
-        '<lex-btn size="sm" variant="ghost" icon="arrow-left" data-action="back">Back to ' + esc(row.name) + '</lex-btn>' +
+        '<lex-btn size="sm" variant="secondary" leading-icon="arrow-left" data-action="back">Back to ' + esc(row.name) + '</lex-btn>' +
         '<lex-empty icon="database" message="Data could not be loaded." description="' + esc((error && error.message) || 'Try again.') + '"></lex-empty></div>';
     });
   }
