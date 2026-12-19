@@ -1644,7 +1644,6 @@ class ApiClient {
       });
       return {
         files: items,
-        documents: items,
         pagination: result.pagination
       };
     }

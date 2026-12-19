@@ -1785,7 +1785,7 @@
       // Accepts the workspace's code or UUID.
       if (workspaceId) params.set('workspaces', workspaceId);
       const data = await global.api.get('/api/v1/storage/library/files?' + params.toString());
-      const rows = (data && (data.files || data.documents || (data.data && (data.data.files || data.data.documents)))) || [];
+      const rows = (data && data.files) || [];
       return rows.map(toDocumentResult);
     }
 

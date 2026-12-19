@@ -1081,7 +1081,7 @@
       var params = builder.libraryFilesParams(query, { search: search });
       var response = await api.get('/api/v1/storage/library/files?' + params.toString());
       if (sequence !== filesLoadSequence) return;
-      var files = (response && (response.files || response.documents)) || [];
+      var files = (response && response.files) || [];
       files = Array.isArray(files) ? files : [];
       var source = (response && response.pagination) || {};
       var total = Number(source.total !== undefined ? source.total : (response && response.total));
