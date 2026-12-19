@@ -173,3 +173,25 @@ describe('last sync result', () => {
     expect(row.last_synced_at).toBe('2026-12-19T14:42:46Z');
   });
 });
+
+describe('files the last sync skipped', () => {
+  const base = { connector_id: 'onedrive', name: 'OneDrive', status: 'connected', source_id: 's-2' };
+  const withSync = (fields) => M.rows({ available: [base], connections: [Object.assign({ id: 's-2', connector_id: 'onedrive' }, fields)] })[0];
+
+  test('skips are said in plain words; unchanged files are not called skipped', () => {
+    const row = withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 3,
+      last_sync_skipped: { unsupported_type: 2, unchanged: 5, too_large: 1 } });
+    const result = M.syncResult(row);
+    expect(result.tone).toBe('success');
+    expect(result.detail).toMatch(/2 files skipped: /);
+    expect(result.detail).toMatch(/1 file skipped: /);
+    expect(result.detail).not.toMatch(/unchanged/i);
+  });
+
+  test('a problem message and the skips both show; no skips adds nothing', () => {
+    const row = withSync({ sync_status: 'idle', last_sync_status: 'completed_with_warnings',
+      last_sync_message: 'One folder could not be read', last_sync_skipped: { unsupported_type: 1 } });
+    expect(M.syncResult(row).detail).toMatch(/^One folder could not be read\. 1 file skipped: /);
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_sync_skipped: null })).detail).toBe('');
+  });
+});

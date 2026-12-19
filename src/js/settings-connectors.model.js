@@ -101,6 +101,8 @@
       row.last_sync_status = connection.last_sync_status || '';
       row.last_records_synced = Number(connection.last_records_synced) || 0;
       row.last_sync_message = connection.last_sync_message || '';
+      row.last_sync_skipped = connection.last_sync_skipped && typeof connection.last_sync_skipped === 'object'
+        ? connection.last_sync_skipped : null;
       if (connection.last_sync_at && (!row.last_synced_at || connection.last_sync_at > row.last_synced_at)) {
         row.last_synced_at = connection.last_sync_at;
       }
@@ -124,6 +126,20 @@
 
   function isSyncing(row) { return !!(row && RUNNING[row.sync_status]); }
 
+  function syncNotes() {
+    if (root.LanaSyncLogNotes) return root.LanaSyncLogNotes;
+    if (typeof require === 'function') return require('./shared/sync-log-notes.model.js');
+    return null;
+  }
+
+  // Files the last sync skipped, in the same words as the sync log.
+  function skippedText(row) {
+    var notes = syncNotes();
+    return notes ? notes.skippedLines(row.last_sync_skipped).join('. ') : '';
+  }
+
+  function joinDetail(a, b) { return [a, b].filter(Boolean).join('. '); }
+
   /** How the last sync went, in words: { tone, text, detail }, or null. */
   function syncResult(row) {
     if (!row || (row.status !== 'connected' && row.status !== 'reauthorization_required')) return null;
@@ -132,10 +148,10 @@
     var count = n + (n === 1 ? ' record' : ' records');
     var detail = row.last_sync_message || '';
     if (row.last_sync_status === 'completed' || row.last_sync_status === 'success') {
-      return { tone: 'success', text: 'Last sync finished · ' + count, detail: '' };
+      return { tone: 'success', text: 'Last sync finished · ' + count, detail: skippedText(row) };
     }
     if (row.last_sync_status === 'completed_with_warnings') {
-      return { tone: 'warning', text: 'Last sync finished with problems · ' + count, detail: detail };
+      return { tone: 'warning', text: 'Last sync finished with problems · ' + count, detail: joinDetail(detail, skippedText(row)) };
     }
     if (row.last_sync_status === 'failed' || row.last_sync_status === 'needs_reconfiguration') {
       return { tone: 'danger', text: 'Last sync failed', detail: detail };
