@@ -43,8 +43,9 @@
   var GONE = 'This archive is no longer available.';
   var DEFAULT_RECORDS = 'keep';
   var REASONS = {
-    account_archive: 'Switched accounts, archived',
-    account_replace: 'Switched accounts, deleted',
+    // An account switch stores its mode as the reason (retireRecords reason = mode).
+    archive: 'Switched accounts, archived',
+    replace: 'Switched accounts, deleted',
     disconnect_archive: 'Disconnected, archived',
     disconnect_delete: 'Disconnected, deleted'
   };
@@ -222,7 +223,8 @@
     var r = result || {};
     if (r.decision === 'same_account') return 'Got it. This connection keeps syncing.';
     if (r.decision === 'archive' || r.decision === 'replace') {
-      var n = Number(r.decision === 'archive' ? r.archived : r.copies_removed) || Number(r.records) || 0;
+      // records counts every record taken out; archived ones were kept. Deleted = records - archived.
+      var n = r.decision === 'archive' ? Number(r.archived) || 0 : Math.max(0, (Number(r.records) || 0) - (Number(r.archived) || 0));
       if (!n) return FULL_SYNC;
       var verb = r.decision === 'archive' ? (n === 1 ? 'was moved to an archive' : 'moved to an archive') : (n === 1 ? 'was deleted' : 'were deleted');
       return n.toLocaleString('en-US') + " of the old account's records " + verb + '. ' + FULL_SYNC;
@@ -232,15 +234,19 @@
 
   // ── Disconnect ─────────────────────────────────────────────────────
 
-  /** What a disconnect did, from the server's answer. */
-  function disconnectText(result) {
+  /**
+   * What a disconnect did. mode is the person's choice (keep, archive, delete);
+   * result is the server's answer, where records is a count, not the mode.
+   */
+  function disconnectText(mode, result) {
     var r = result || {};
-    if (r.records === 'archive') {
+    var kept = Array.isArray(r.copies_kept) ? r.copies_kept.length : Number(r.copies_kept) || 0;
+    if (mode === 'archive') {
       var archived = Number(r.archived) || 0;
       return archived ? 'Disconnected. ' + count(archived, 'record', 'records') + ' moved to an archive.' : 'Disconnected. There were no records to archive.';
     }
-    if (r.records === 'delete') return 'Disconnected. ' + count(r.copies_removed, 'record', 'records') + ' deleted.';
-    if (r.records === 'keep' && Number(r.copies_kept) > 0) return 'Disconnected. Its ' + count(r.copies_kept, 'record stays where it is.', 'records stay where they are.');
+    if (mode === 'delete') return 'Disconnected. ' + count(Math.max(0, (Number(r.records) || 0) - (Number(r.archived) || 0)), 'record', 'records') + ' deleted.';
+    if (mode === 'keep' && kept > 0) return 'Disconnected. Its ' + count(kept, 'record stays where it is.', 'records stay where they are.');
     return 'Disconnected.';
   }
 

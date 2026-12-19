@@ -251,8 +251,7 @@
       render();
       return service.disconnect(opts.sourceId, M.disconnectBody(state.choice, state.confirmations)).then(function (data) {
         close(modal);
-        var result = Object.assign({ records: state.choice }, data || {});
-        finish(opts.onDone, { records: result.records, message: M.disconnectText(result) });
+        finish(opts.onDone, { records: state.choice, message: M.disconnectText(state.choice, data) });
       }, function (error) {
         var failure = M.disconnectFailure(error, state.choice);
         state.busy = false;

@@ -150,8 +150,8 @@ describe('the decision', () => {
     expect(M.doneText({ decision: 'cancel' })).toBe('Nothing changed. This connection keeps the account it had.');
     expect(M.doneText({ decision: 'archive', archive_id: 'a1', records: 120, archived: 120, copies_removed: 0, copies_kept: 0 }))
       .toBe("120 of the old account's records moved to an archive. A full sync of the new account has started.");
-    expect(M.doneText({ decision: 'replace', records: 1, archived: 0, copies_removed: 1, copies_kept: 0 }))
-      .toBe("1 of the old account's records was deleted. A full sync of the new account has started.");
+    expect(M.doneText({ decision: 'replace', records: 500, archived: 0, copies_removed: 2, copies_kept: [] }))
+      .toBe("500 of the old account's records were deleted. A full sync of the new account has started.");
     expect(M.doneText({ decision: 'replace', records: 0 })).toBe('A full sync of the new account has started.');
     expect(M.doneText(null)).toBe('Nothing changed. This connection keeps the account it had.');
   });
@@ -176,11 +176,11 @@ describe('disconnect', () => {
 
   test('records default to keep; what happened, in plain words, from the server\'s answer', () => {
     expect(M.DEFAULT_RECORDS).toBe('keep');
-    expect(M.disconnectText({ records: 'archive', archived: 120, archive_id: 'a1' })).toBe('Disconnected. 120 records moved to an archive.');
-    expect(M.disconnectText({ records: 'delete', copies_removed: 1 })).toBe('Disconnected. 1 record deleted.');
-    expect(M.disconnectText({ records: 'keep', copies_kept: 30 })).toBe('Disconnected. Its 30 records stay where they are.');
-    expect(M.disconnectText({ records: 'archive', archived: 0 })).toBe('Disconnected. There were no records to archive.');
-    expect(M.disconnectText(null)).toBe('Disconnected.');
+    expect(M.disconnectText('archive', { records: 120, archived: 120, archive_id: 'a1' })).toBe('Disconnected. 120 records moved to an archive.');
+    expect(M.disconnectText('delete', { records: 500, archived: 0, copies_removed: 2, copies_kept: [] })).toBe('Disconnected. 500 records deleted.');
+    expect(M.disconnectText('keep', { copies_kept: Array(30).fill({ table: 't', id: 'x' }) })).toBe('Disconnected. Its 30 records stay where they are.');
+    expect(M.disconnectText('archive', { records: 0, archived: 0 })).toBe('Disconnected. There were no records to archive.');
+    expect(M.disconnectText('keep', null)).toBe('Disconnected.');
   });
 
   test('a refusal (409): the server\'s words, and keeping the records is still allowed', () => {
@@ -192,7 +192,7 @@ describe('disconnect', () => {
 });
 
 describe('archives', () => {
-  const ARCHIVE = { id: 'a1', account_label: 'old@firm.test', reason: 'account_archive', archived_at: '2026-12-01T15:00:00Z',
+  const ARCHIVE = { id: 'a1', account_label: 'old@firm.test', reason: 'archive', archived_at: '2026-12-01T15:00:00Z',
     records_by_type: { contact: 1200, matter: 34 } };
 
   test('records are read 100 at a time at most, for one type (required)', () => {
@@ -206,7 +206,7 @@ describe('archives', () => {
       when: 'Tue, Dec 1, 2026', count: '1,234 records', kinds: ['contact', 'matter'] });
     expect(M.archiveRow({ id: 'a2', reason: 'disconnect_delete', records_by_type: { contact: 1 } }, opts))
       .toMatchObject({ title: 'Earlier account', why: 'Disconnected, deleted', when: '', count: '1 record' });
-    expect(M.REASONS).toEqual({ account_archive: 'Switched accounts, archived', account_replace: 'Switched accounts, deleted',
+    expect(M.REASONS).toEqual({ archive: 'Switched accounts, archived', replace: 'Switched accounts, deleted',
       disconnect_archive: 'Disconnected, archived', disconnect_delete: 'Disconnected, deleted' });
     expect(M.archiveRow({ id: 'a3', reason: 'something_new', records_by_type: {} }, opts).why).toBe('Archived');
   });

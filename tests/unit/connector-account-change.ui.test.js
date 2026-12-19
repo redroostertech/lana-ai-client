@@ -158,7 +158,7 @@ describe('Disconnect', () => {
   };
 
   test('the three record choices; keep disconnects at once', async () => {
-    const { w, calls, doc } = page({ ['POST ' + BASE + '/disconnect']: { data: { archive_id: null, records: 'keep', archived: 0, copies_removed: 0, copies_kept: 30 } } });
+    const { w, calls, doc } = page({ ['POST ' + BASE + '/disconnect']: { data: { archive_id: null, records: 30, archived: 0, copies_removed: 0, copies_kept: Array(30).fill({ table: 't', id: 'x' }) } } });
     const done = [];
     w.LanaAccountChange.openDisconnect({ api: w.api, sourceId: 'src-1', name: 'Google Drive', onDone: (r) => done.push(r) });
     expect(modal(doc).heading).toBe('Disconnect Google Drive');
@@ -200,7 +200,7 @@ describe('Disconnect', () => {
 });
 
 describe('Archives', () => {
-  const ARCHIVE = { id: 'a1', account_label: 'old@firm.test', reason: 'account_archive', archived_at: '2026-12-01T15:00:00Z',
+  const ARCHIVE = { id: 'a1', account_label: 'old@firm.test', reason: 'archive', archived_at: '2026-12-01T15:00:00Z',
     records_by_type: { contact: 150, matter: 2 } };
 
   test('lists the archives; a type is always chosen (the first by default) and pages follow its count', async () => {
