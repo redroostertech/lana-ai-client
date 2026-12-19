@@ -88,7 +88,14 @@ window.LanaNotifications = (function () {
     const matter = n.matter_id || n.matterId || n.data?.matter_id || n.metadata?.matter_id
       || (n.resource_type === 'matter' && n.resource_id) || /^\/matters\/([^/?#]+)/.exec(n.action_url)?.[1]
       || (/^\/?workspace-details\.html\?/.test(n.action_url) && new URLSearchParams(n.action_url.split('?')[1]).get('id'));
-    return JSON.stringify([type, matter || '', n.group_key || subject]);
+    return JSON.stringify([type, matter || linkMatter(n.action_url) || '', n.group_key || subject]);
+  }
+
+  // Links such as file-editor.html?id=..&matter=.. name their matter in the
+  // query; read it so two matters' records never share a stack.
+  function linkMatter(url) {
+    const match = typeof url === 'string' && /[?&](?:matter_id|matterId|matter)=([^&#]+)/.exec(url);
+    return match ? decodeURIComponent(match[1]) : '';
   }
 
   function groups(items) {
@@ -243,7 +250,8 @@ window.LanaNotifications = (function () {
     if (rtype === 'automation_run' && rid) return 'automation/index.html#run/' + encodeURIComponent(rid);
     if (rtype === 'agent_run' && rid) return 'agents/index.html#run/' + encodeURIComponent(rid);
     if (rtype === 'alert_instance') return 'alerts.html';
-    return url.replace(/^\//, '') || null;
+    // A link this list cannot map opens nothing, rather than a page that may not exist.
+    return /\.html(?:[?#]|$)/.test(url) ? url.replace(/^\//, '') : null;
   }
 
   return { key, groups, describe, render, resolveTarget };
@@ -424,8 +432,10 @@ window.DesktopNotifications = window.DesktopNotifications || (function() {
       return;
     }
 
-    // The OS draws background banners. Submit one per related batch and
-    // take grouped clicks to history so every item remains reachable.
+    // The OS draws background banners, only with the computer's permission.
+    // Submit one per related batch and take grouped clicks to history so
+    // every item remains reachable.
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const detail = LanaNotifications.describe(latest);
     const many = members.length > 1;
     const banner = new Notification(detail.title, {
@@ -440,7 +450,8 @@ window.DesktopNotifications = window.DesktopNotifications || (function() {
   }
 
   async function notifyLatest(delta) {
-    if (!isEnabled() || Notification.permission !== 'granted' || isFetching || !window.api) return;
+    // In-app popups need no OS permission; showGroup checks it for OS banners.
+    if (!isEnabled() || isFetching || !window.api) return;
 
     isFetching = true;
     try {

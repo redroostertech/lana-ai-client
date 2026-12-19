@@ -83,6 +83,34 @@ test.each([true, false])('respects muted types and deduplicates grouped delivery
   }
 });
 
+test.each([true, false])('without OS permission, in-app popups still show and no OS banner is made (focused=%s)', async focused => {
+  const result = await page.evaluate(async active => {
+    const native = [];
+    window.Notification = class {
+      static permission = 'denied';
+      constructor(title, options) { native.push(options); }
+    };
+    document.hasFocus = () => active;
+    api.getNotificationPreferences = async () => ({ preferences: {} });
+    api.getNotifications = async () => ({notifications: samples.slice(0, 1)});
+    DesktopNotifications.handleUnreadCount(0);
+    DesktopNotifications.handleUnreadCount(1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const titles = [...document.querySelectorAll('.lex-toast .lana-notice-title')].map(t => t.textContent);
+    return { native, titles };
+  }, focused);
+  expect(result.native).toEqual([]);
+  expect(result.titles).toEqual(focused ? ['Maya Chen mentioned you'] : []);
+});
+
+test('a bell link that maps to no page opens nothing', async () => {
+  const targets = await page.evaluate(() => [
+    LanaNotifications.resolveTarget({ action_url: '/approvals' }),
+    LanaNotifications.resolveTarget({ action_url: '/approval-detail.html?id=7' })
+  ]);
+  expect(targets).toEqual([null, 'approval-detail.html?id=7']);
+});
+
 test('transient messages preserve individual actions, pause on focus and expire independently', async () => {
   await page.clock.install();
   await page.evaluate(() => {
@@ -118,4 +146,14 @@ test('history removes only the selected unread member and preserves the remainin
   expect(await page.locator('#notificationsList .lana-notice-unread').count()).toBe(3);
   await page.evaluate(() => document.querySelector('[data-notifications-mark-all]').click());
   expect(await page.locator('#notificationsList .lana-stack').count()).toBe(0);
+});
+
+test('records whose links name different matters never share a stack', async () => {
+  const keys = await page.evaluate(() => [
+    { type: 'document_shared', action_url: 'file-editor.html?id=d1&matter_id=m1' },
+    { type: 'document_shared', action_url: 'file-editor.html?id=d2&matter_id=m2' },
+    { type: 'document_shared', action_url: 'file-editor.html?id=d3&matter_id=m1' }
+  ].map(n => LanaNotifications.key(n)));
+  expect(keys[0]).not.toBe(keys[1]);
+  expect(keys[0]).toBe(keys[2]);
 });
