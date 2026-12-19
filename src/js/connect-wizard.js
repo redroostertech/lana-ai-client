@@ -222,6 +222,11 @@
       if (drawer && !closed) drawer.dispatchEvent(new CustomEvent('lex-close', { bubbles: true }));
     }
 
+    function accountChoiceDone(result) {
+      if (result && result.message && window.Lex.Toast) window.Lex.Toast.success(result.message);
+      if (typeof opts.onAccountChanged === 'function') opts.onAccountChanged(result);
+    }
+
     function advanced(detail) {
       closeDrawer();
       if (typeof opts.onAdvanced === 'function') {
@@ -264,6 +269,20 @@
           closeDrawer();
           if (typeof opts.onOpenConnector === 'function') opts.onOpenConnector(detail);
           else advanced(detail);
+        },
+        // A sign-in with a different account (409): the choice replaces the wizard.
+        onAccountChanged: function (detail) {
+          closeDrawer();
+          if (!window.LanaAccountChange || !detail || !detail.pending) return;
+          window.LanaAccountChange.openFromConflict({ api: window.api, sourceId: detail.pending.integrationSourceId, pending: detail.pending, onDone: accountChoiceDone });
+        },
+        // Any finished sign-in: the callback may not carry the 409, so ask the
+        // server; a pending change swaps the guide for the choice.
+        onSignedIn: function (detail) {
+          if (!window.LanaAccountChange || !detail || !detail.sourceId) return;
+          window.LanaAccountChange.checkAfterSignIn({ api: window.api, sourceId: detail.sourceId, onDone: accountChoiceDone }).then(function (modal) {
+            if (modal) closeDrawer();
+          });
         },
         onClose: closeDrawer
       });

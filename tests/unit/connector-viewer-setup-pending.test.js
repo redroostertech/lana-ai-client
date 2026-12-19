@@ -31,7 +31,7 @@ describe('connector viewer: setup not finished', () => {
 
   test('Sync is disabled with the same hint and a button to Configuration', () => {
     const body = between('function renderRunTab()', "LanaDomActions.on('click', 'runManualSync'");
-    expect(body).toMatch(/const ready = signedIn && !setupPending;/);
+    expect(body).toMatch(/const ready = signedIn && !setupPending && !accountChange;/);
     expect(body).toMatch(/label: 'Setup is not finished', message: setupPending\.reason/);
     expect(body).toMatch(/setupPending \? `<button type="button"\$\{LanaDomActions\.on\('click', 'openChooseWhatToSync', \[\]\)\}[^`]*>Open Configuration<\/button>`/);
   });

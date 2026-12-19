@@ -67,6 +67,8 @@
      * @param {Function} [ctx.onAdvanced] - ({ sourceId }) open the connector viewer
      * @param {Function} [ctx.onOpenConnector] - ({ sourceId }) after done
      * @param {Function} [ctx.onClose] - close the wizard
+     * @param {Function} [ctx.onAccountChanged] - a sign-in used a different account and a choice is waiting ({ pending, message })
+     * @param {Function} [ctx.onSignedIn] - a sign-in finished ({ sourceId })
      * @param {String} [ctx.startStep] - step id to open on (for example 'pick'
      *   when health says setup is needed); unknown ids start at the first step
      * @param {String} [ctx.pickField] - on the pick step, load this field's choices
@@ -826,6 +828,15 @@
         onError: function (error) {
           if (self._oauth !== oauth) return;
           self._stopOAuth();
+          // A different account with a choice waiting (account_change_id): the host
+          // opens the choice (js/shared/connector-account-change.js).
+          var changes = window.LanaAccountChangeModel;
+          var pending = window.ConnectorOAuth.isAccountChanged(error) && changes ? changes.fromConflict(error) : null;
+          // Only where the choice screens are loaded; elsewhere the message stays.
+          if (pending && window.LanaAccountChange && self._ctx && typeof self._ctx.onAccountChanged === 'function') {
+            self._call('onAccountChanged', { pending: pending, message: self._errorMessage(error, '') });
+            return;
+          }
           // A different account than the connection holds: its message as is, and the
           // person stays where they are (nothing about the connection changed).
           self._showError(self._errorMessage(error, 'Could not finish signing in.'), window.ConnectorOAuth.isAccountChanged(error) ? -1 : Model().firstFieldStepIndex(self._model));
@@ -850,6 +861,8 @@
     _oauthConnected(sourceId) {
       this._stopOAuth();
       if (sourceId) this._sourceId = sourceId;
+      // The host asks the server whether a different account is waiting on a choice.
+      this._call('onSignedIn', { sourceId: this._sourceId || '' });
       this._succeed({ outcome: 'connected', message: '', identity: null });
     }
 

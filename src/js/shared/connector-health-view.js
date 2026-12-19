@@ -43,8 +43,13 @@
     // because the sign-in predates the permission it needs.
     calendar_people_need_reconnect: 'Reconnect to link calendar people.',
     // Signed in, but a required after-sign-in pick (setup_needed) is empty.
-    setup_incomplete: 'Finish setup to start syncing.'
+    setup_incomplete: 'Finish setup to start syncing.',
+    // A sign-in used a different account than the connection holds; the
+    // choice (js/shared/connector-account-change.js) comes before any sync.
+    account_change_pending: 'A different account signed in. Syncing is paused until you choose what to do, or until the change expires on its own 24 hours after the sign-in.'
   };
+  var ACCOUNT_CHANGE = 'account_change_pending';
+  var ACCOUNT_CHANGE_ACTION = 'Choose what to do';
   // What to do next, in the words of the connector viewer's tabs. The backend
   // lists reasons in precedence order, so the first one picks the step.
   var NEXT_STEP_COPY = {
@@ -61,7 +66,8 @@
     stale_sync: 'Run a sync from the Run tab.',
     recent_failures: 'Open Execution Logs to see what failed.',
     calendar_people_need_reconnect: 'Go to Configuration and sign in again, or use a new key that allows reading users, so the calendar can link its people.',
-    setup_incomplete: 'Finish setup from Needs attention on the Data Connectors page.'
+    setup_incomplete: 'Finish setup from Needs attention on the Data Connectors page.',
+    account_change_pending: "Choose whether to keep, archive or delete the old account's records."
   };
   var NOT_SIGNED_IN = ['auth_expired', 'api_key_invalid', 'credentials_invalid',
     'firm_app_credentials_invalid', 'app_credentials_invalid', 'not_connected'];
@@ -147,7 +153,10 @@
       return c && c.id && c.status === 'needs_attention';
     }).map(function (c) {
       var reasons = Array.isArray(c.reasons) ? c.reasons : [];
-      var setup = setupNeeded(c);
+      // A pending account change is said first and decides the button.
+      var accountChange = reasons.indexOf(ACCOUNT_CHANGE) !== -1;
+      if (accountChange) reasons = [ACCOUNT_CHANGE].concat(reasons.filter(function (r) { return r !== ACCOUNT_CHANGE; }));
+      var setup = accountChange ? null : setupNeeded(c);
       var copy = reasonList(reasons);
       if (setup) {
         copy = copy.filter(function (text) { return text !== REASON_COPY.setup_incomplete; });
@@ -161,7 +170,8 @@
         reasons: copy,
         reasonText: copy.join(' '),
         nextStep: nextStepText(reasons),
-        action: setup ? setup.buttonLabel : actionText(reasons),
+        action: accountChange ? ACCOUNT_CHANGE_ACTION : (setup ? setup.buttonLabel : actionText(reasons)),
+        accountChange: accountChange,
         setup: setup ? { field: setup.field, label: setup.label, buttonLabel: setup.buttonLabel } : null
       };
     });
@@ -237,6 +247,12 @@
   function viewerNotice(view, sourceId) {
     if (!sourceId) return null;
     var item = rowAttention(view, [sourceId]);
+    if (item && item.accountChange) {
+      return {
+        kind: 'attention', name: item.name, reason: item.reasonText, nextStep: item.nextStep,
+        openTab: null, setup: null, accountChange: true
+      };
+    }
     if (item && item.setup) {
       // The pick is on this viewer's Configuration tab: name it and open it.
       var step = item.setup.buttonLabel !== SETUP_FALLBACK_LABEL ? item.setup.buttonLabel : 'Choose ' + item.setup.label;
@@ -448,7 +464,8 @@
       return '<li class="dc-attention-item"' + hidden + '>' +
         '<div class="dc-attention-text"><strong class="dc-attention-name">' + esc(item.name) + '</strong>' +
         '<span class="dc-attention-reason">' + esc(item.reasons.join(' ')) + '</span></div>' +
-        '<lex-btn variant="secondary" size="sm" data-dc-health-open="' + esc(item.id) + '"' +
+        '<lex-btn variant="secondary" size="sm" ' +
+        (item.accountChange ? 'data-dc-health-account-change="' : 'data-dc-health-open="') + esc(item.id) + '"' +
         ' data-dc-health-connector="' + esc(item.connectorId) + '"' +
         (item.setup ? ' data-dc-health-setup="' + esc(item.setup.field) + '"' : '') +
         '>' + esc(item.action) + '</lex-btn>' +
@@ -478,6 +495,7 @@
       (notice.nextStep ? '<p class="connector-health-notice-step">' + esc(notice.nextStep) + '</p>' : '') +
       '</div>' +
       (notice.openTab ? '<lex-btn variant="secondary" size="sm" data-health-open-tab="' + esc(notice.openTab.tab) + '">' + esc(notice.openTab.label) + '</lex-btn>' : '') +
+      (notice.accountChange ? '<lex-btn variant="secondary" size="sm" data-health-account-change>' + ACCOUNT_CHANGE_ACTION + '</lex-btn>' : '') +
       '</div>';
   }
 

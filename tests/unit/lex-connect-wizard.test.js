@@ -354,6 +354,70 @@ describe('<lex-connect-wizard>', () => {
     wizard.remove();
   });
 
+  test('a different account with a pending choice: the host gets the choice, the wizard does not show a dead end', async () => {
+    const window = boot();
+    window.eval(require('fs').readFileSync(require('path').join(__dirname, '../../src/js/shared/connector-account-change.model.js'), 'utf8'));
+    let callback = null;
+    const refused = Object.assign(new Error('You signed in with a different Google account than this connection uses.'), {
+      status: 409, code: 'CONNECTOR_ACCOUNT_CHANGED',
+      data: { error: { code: 'CONNECTOR_ACCOUNT_CHANGED', details: { integration_source_id: 'src-9', account_change_id: 'chg-9',
+        current_account_label: 'old@firm.test', new_account_label: 'new@firm.test', current_account_known: true, expires_at: '2099-01-01T00:00:00Z' } } }
+    });
+    const { services } = fakeServices({
+      subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
+      exchange: () => Promise.reject(refused),
+      authStatus: () => Promise.resolve({ auth_status: 'connected' })
+    });
+    const catalog = {
+      connector: { id: 'google_drive', metadata: { name: 'Google Drive' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'google_drive' }
+    };
+    const changed = [];
+    window.LanaAccountChange = {};
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services, { onAccountChanged: (detail) => changed.push(detail) });
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+    callback({ code: 'c1', state: 'abc' }); await flush(); await flush(); await flush();
+    expect(changed).toHaveLength(1);
+    expect(changed[0].pending).toMatchObject({ integrationSourceId: 'src-9', id: 'chg-9', newLabel: 'new@firm.test' });
+    expect(wizard.currentStep.id).not.toBe('result');
+    wizard.remove();
+  });
+
+  test('a finished sign-in tells the host, so it can ask the server for a pending change', async () => {
+    const window = boot();
+    const { services } = fakeServices({ subscribeOAuth: () => () => {}, authStatus: () => Promise.resolve({ auth_status: 'connected' }) });
+    const catalog = {
+      connector: { id: 'google_drive', metadata: { name: 'Google Drive' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'google_drive' }
+    };
+    const signedIn = [];
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services, { onSignedIn: (detail) => signedIn.push(detail) });
+    wizard._oauthConnected('src-7');
+    expect(signedIn).toHaveLength(1);
+    expect(signedIn[0].sourceId).toBe('src-7');
+    wizard.remove();
+  });
+
+  test('the wizard host checks for a pending change after a sign-in, and swaps the guide for the choice', () => {
+    const js = require('fs').readFileSync(require('path').join(__dirname, '../../src/js/connect-wizard.js'), 'utf8');
+    const handler = js.slice(js.indexOf('onSignedIn: function (detail) {'), js.indexOf('onClose: closeDrawer'));
+    expect(handler).toMatch(/window\.LanaAccountChange\.checkAfterSignIn\(\{ api: window\.api, sourceId: detail\.sourceId, onDone: accountChoiceDone \}\)/);
+    expect(handler).toMatch(/if \(modal\) closeDrawer\(\);/);
+  });
+
+  test('the wizard host closes the drawer and opens the account choice', () => {
+    const js = require('fs').readFileSync(require('path').join(__dirname, '../../src/js/connect-wizard.js'), 'utf8');
+    const handler = js.slice(js.indexOf('onAccountChanged: function (detail) {'), js.indexOf('onClose: closeDrawer'));
+    expect(handler).toMatch(/closeDrawer\(\);/);
+    expect(handler).toMatch(/window\.LanaAccountChange\.openFromConflict\(\{ api: window\.api, sourceId: detail\.pending\.integrationSourceId, pending: detail\.pending, onDone: accountChoiceDone \}\)/);
+  });
+
   test('org OAuth first sign-in still finishes on the poll when the callback never arrives', async () => {
     const window = boot();
     let connected = false;

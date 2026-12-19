@@ -685,3 +685,96 @@ describe('Data Connectors: a personal row and the viewer\'s own flagged connecti
     expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
   });
 });
+
+// A sign-in with a different account (health reason account_change_pending):
+// the choice is made in a modal, and syncing waits for it.
+describe('a pending account change', () => {
+  const PENDING_HEALTH = { data: { connections: [
+    { id: SOURCE_A, name: 'Google Drive', connector_id: 'google_drive', status: 'needs_attention', reasons: ['account_change_pending', 'stale_sync'] }
+  ] } };
+
+  test('the row says so, in plain words, and its button is Choose what to do', () => {
+    const view = H.healthView(PENDING_HEALTH);
+    const item = view.byId[SOURCE_A];
+    expect(item.accountChange).toBe(true);
+    expect(item.reasons[0]).toBe('A different account signed in. Syncing is paused until you choose what to do, or until the change expires on its own 24 hours after the sign-in.');
+    expect(item.action).toBe('Choose what to do');
+    const html = H.attentionMarkup(view);
+    expect(html).toContain('data-dc-health-account-change="' + SOURCE_A + '"');
+    expect(html).not.toContain('data-dc-health-open="' + SOURCE_A + '"');
+  });
+
+  test('the viewer notice opens the choice and tells Run to wait', () => {
+    const notice = H.viewerNotice(H.healthView(PENDING_HEALTH), SOURCE_A);
+    expect(notice).toMatchObject({ kind: 'attention', accountChange: true, setup: null, openTab: null });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('data-health-account-change');
+    expect(html).toContain('>Choose what to do</lex-btn>');
+  });
+
+  test('control: other reasons keep their usual button', () => {
+    const view = H.healthView(HEALTH);
+    expect(view.items.every((item) => item.accountChange === false)).toBe(true);
+    expect(H.attentionMarkup(view)).not.toContain('data-dc-health-account-change');
+  });
+});
+
+describe('Data Connectors: Choose what to do on a pending account change', () => {
+  function loadPage() {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.LanaConfig = {};
+    win.ConnectorRegistry = { isConnectorInstalled: () => true, getCatalog: () => Promise.resolve({ connectors: [] }) };
+    win.Lex.Toast = { success: jest.fn(), info: jest.fn(), error: jest.fn(), warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.addEventListener = () => {};
+    const el = () => ({ classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, removeAttribute: () => {} });
+    const mounts = { connectorsLoading: el(), connectorsContent: el() };
+    const doc = { getElementById: (id) => mounts[id] || null, querySelectorAll: () => [], addEventListener: () => {} };
+    const connectors = { getHealth: jest.fn(() => Promise.resolve({ data: { connections: [] } })), getAll: () => Promise.resolve({ connectors: [] }) };
+    const api = { marker: 'api' };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, connectors, api, win.Lex, win.console
+    );
+    return { win, api, connectors };
+  }
+
+  test('opens the choice for that connection, then says what happened and reloads health', async () => {
+    const { win, api, connectors } = loadPage();
+    let options = null;
+    win.LanaAccountChange = { openPending: jest.fn((o) => { options = o; return Promise.resolve({}); }) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(options).toMatchObject({ api, sourceId: SOURCE_A });
+    const before = connectors.getHealth.mock.calls.length;
+    options.onDone({ decision: 'archive', message: 'Archived.' });
+    expect(win.Lex.Toast.success).toHaveBeenCalledWith('Archived.');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(connectors.getHealth.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  test('a failed read says so instead of failing quietly', async () => {
+    const { win } = loadPage();
+    win.LanaAccountChange = { openPending: () => Promise.reject(new Error('offline')) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(win.Lex.Toast.error).toHaveBeenCalledWith("The account change couldn't be loaded. Try again in a moment.");
+    const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+    win.LanaAccountChangeModel = require('../../src/js/shared/connector-account-change.model.js');
+    win.LanaAccountChange = { openPending: () => Promise.reject(denied) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(win.Lex.Toast.error).toHaveBeenLastCalledWith('Only the person who connected it, or a connector admin for a firm connection, can do this.');
+  });
+
+  test('the summary click wiring routes data-dc-health-account-change to it, and the page loads the screens', () => {
+    expect(read('js/data_connectors.js')).toMatch(/closest\('\[data-dc-health-account-change\]'\)/);
+    const html = read('data-connectors.html');
+    ['js/shared/connector-account-change.model.js', 'js/services/connector-account-change-api.service.js',
+      'js/shared/connector-account-change.js', 'css/connector-account-change.css'].forEach((file) => expect(html).toContain(file));
+  });
+});
