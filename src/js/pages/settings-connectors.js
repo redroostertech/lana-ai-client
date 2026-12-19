@@ -181,17 +181,20 @@
 
   function detailsMarkup(row, d) {
     var html = '<div class="sv2-conn-drawer">' +
-      '<div class="sv2-conn-drawer-head">' +
+      '<header class="sv2-conn-hero">' +
         '<span class="sv2-conn-avatar sv2-conn-avatar--lg" aria-hidden="true">' + esc(row.name.charAt(0).toUpperCase()) + '</span>' +
-        '<div class="sv2-conn-drawer-title">' +
-          '<span class="sv2-conn-name">' + esc(row.name) + '</span>' +
-          '<lex-badge size="sm" color="' + esc(d.status.color) + '" label="' + esc(d.status.label) + '"></lex-badge>' +
+        '<div class="sv2-conn-hero-text">' +
+          '<div class="sv2-conn-drawer-title">' +
+            '<span class="sv2-conn-name">' + esc(row.name) + '</span>' +
+            '<lex-badge size="sm" color="' + esc(d.status.color) + '" label="' + esc(d.status.label) + '"></lex-badge>' +
+          '</div>' +
+          (d.meta ? '<p class="sv2-conn-hero-meta">' + esc(d.meta) + '</p>' : '') +
         '</div>' +
-      '</div>' +
+      '</header>' +
       (d.description ? '<p class="sv2-conn-drawer-desc">' + esc(d.description) + '</p>' : '');
 
     if (d.facts.length) {
-      html += '<section class="sv2-conn-section"><div class="sv2-conn-facts">' + d.facts.map(function (fact) {
+      html += '<section class="sv2-conn-card"><div class="sv2-conn-facts">' + d.facts.map(function (fact) {
         return '<lex-kv label="' + esc(fact.label) + '" value="' + esc(fact.value) + '"></lex-kv>';
       }).join('') + '</div>';
       if (d.canSync) {
@@ -203,15 +206,17 @@
       html += '</section>';
     }
 
-    if (d.scopes.length) {
-      html += '<section class="sv2-conn-section"><h3 class="sv2-conn-h">Permissions requested</h3><ul class="sv2-conn-scopes">' +
-        d.scopes.map(function (scope) {
-          return '<li title="' + esc(scope.scope) + '">' + esc(scope.description) + '</li>';
-        }).join('') + '</ul></section>';
-    }
-
-    if (d.groups.length) {
-      html += '<section class="sv2-conn-section"><h3 class="sv2-conn-h">What LANA can do</h3>' + d.groups.map(function (group) {
+    if (d.scopes.length || d.groups.length) {
+      html += '<section class="sv2-conn-card sv2-conn-access">' +
+        '<div class="sv2-conn-card-head"><h3 class="sv2-conn-h">Access</h3>' +
+        '<p class="sv2-conn-sub">What LANA may read and do with this account.</p></div>';
+      if (d.scopes.length) {
+        html += '<lex-accordion variant="flush" heading="' + esc('Permissions (' + d.scopes.length + ')') + '"><ul class="sv2-conn-scopes">' +
+          d.scopes.map(function (scope) {
+            return '<li title="' + esc(scope.scope) + '">' + esc(scope.description) + '</li>';
+          }).join('') + '</ul></lex-accordion>';
+      }
+      html += d.groups.map(function (group) {
         return '<lex-accordion variant="flush" heading="' + esc(group.label + ' (' + group.count + ')') + '">' +
           '<ul class="sv2-conn-can">' + group.items.map(function (item) {
             return '<li>' + esc(item.label) + (item.needsApproval ? ' <span class="sv2-conn-approval">asks you first</span>' : '') + '</li>';
@@ -219,10 +224,9 @@
       }).join('') + '</section>';
     }
 
-    html += '<section class="sv2-conn-section sv2-conn-note">' +
-      '<p><strong>Only you can see data from this account.</strong> It is not shared with your firm.</p>' +
-      (d.hasData ? '<p>Disconnect stops syncing and removes LANA\'s sign-in. Nothing in your ' + esc(row.name) + ' account is changed.</p>' : '') +
-    '</section>';
+    html += '<p class="sv2-conn-privacy">Only you can see data from this account; it is not shared with your firm.' +
+      (d.hasData ? ' Disconnect stops syncing and removes LANA\'s sign-in. Nothing in your ' + esc(row.name) + ' account is changed.' : '') +
+    '</p>';
 
     html += '<div class="sv2-conn-drawer-actions">';
     if (d.hasData) {

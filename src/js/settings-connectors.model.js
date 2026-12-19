@@ -172,6 +172,8 @@
     }
     return {
       title: row.name + ' connector',
+      // The one line under the name: which account, and when it last synced.
+      meta: rowView(row, options).meta,
       description: row.description,
       status: statusOf(row),
       facts: facts,

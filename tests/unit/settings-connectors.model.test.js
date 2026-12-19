@@ -94,6 +94,8 @@ describe('drawer details', () => {
 
   test('account, connected date and last sync', () => {
     expect(details.title).toBe('Gmail connector');
+    // The line under the name says which account is connected.
+    expect(details.meta).toMatch(/^Connected as .+ · Synced /);
     expect(details.facts).toEqual([
       { label: 'Account', value: 'e2e@example.test' },
       { label: 'Connected', value: 'Dec 10, 2026' },

@@ -123,19 +123,33 @@
 .sv2-conn-drawer {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
-.sv2-conn-drawer-head {
+.sv2-conn-hero {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
+}
+
+.sv2-conn-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .sv2-conn-drawer-title {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.sv2-conn-hero-meta {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+  overflow-wrap: anywhere;
 }
 
 .sv2-conn-drawer-desc {
@@ -145,12 +159,26 @@
   line-height: var(--lex-body-sm-height);
 }
 
-.sv2-conn-section {
+.sv2-conn-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--lex-border-subtle);
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: var(--lex-radius-md, 8px);
+  background: var(--lex-bg-primary);
+}
+
+.sv2-conn-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sv2-conn-sub {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: 0.8125rem;
 }
 
 .sv2-conn-h {
@@ -170,7 +198,10 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--lex-border-subtle);
 }
 
 .sv2-conn-sync-label {
@@ -179,6 +210,10 @@
   gap: 8px;
   color: var(--lex-text-secondary);
   font-size: var(--lex-body-sm-size);
+}
+
+.sv2-conn-access lex-accordion + lex-accordion {
+  border-top: 1px solid var(--lex-border-subtle);
 }
 
 .sv2-conn-scopes,
@@ -198,25 +233,23 @@
   font-size: 0.75rem;
 }
 
-.sv2-conn-note p {
+.sv2-conn-privacy {
   margin: 0;
   color: var(--lex-text-secondary);
-  font-size: var(--lex-body-sm-size);
+  font-size: 0.8125rem;
   line-height: var(--lex-body-sm-height);
-}
-
-.sv2-conn-note strong {
-  color: var(--lex-text-primary);
-  font-weight: 600;
 }
 
 .sv2-conn-drawer-actions {
   position: sticky;
-  bottom: 0;
+  /* lex-drawer's body has 20px padding: sit on its real bottom edge so
+     nothing scrolls by underneath the buttons. */
+  bottom: -20px;
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  padding: 12px 0 4px;
+  margin-bottom: -20px;
+  padding: 12px 0 20px;
   border-top: 1px solid var(--lex-border-subtle);
   background: var(--lex-surface, var(--lex-bg-primary));
 }
