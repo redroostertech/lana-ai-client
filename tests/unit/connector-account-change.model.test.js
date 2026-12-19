@@ -153,6 +153,10 @@ describe('the decision', () => {
     expect(M.doneText({ decision: 'replace', records: 500, archived: 0, copies_removed: 2, copies_kept: [] }))
       .toBe("500 of the old account's records were deleted. A full sync of the new account has started.");
     expect(M.doneText({ decision: 'replace', records: 0 })).toBe('A full sync of the new account has started.');
+    expect(M.doneText({ decision: 'replace', records: 503, archived: 3 }))
+      .toBe("500 of the old account's records were deleted. 3 were kept in an archive because someone linked them to a matter, added notes or corrected them. A full sync of the new account has started.");
+    expect(M.doneText({ decision: 'replace', records: 1, archived: 1 }))
+      .toBe('1 was kept in an archive because someone linked it to a matter, added notes or corrected it. A full sync of the new account has started.');
     expect(M.doneText(null)).toBe('Nothing changed. This connection keeps the account it had.');
   });
 });
@@ -178,6 +182,8 @@ describe('disconnect', () => {
     expect(M.DEFAULT_RECORDS).toBe('keep');
     expect(M.disconnectText('archive', { records: 120, archived: 120, archive_id: 'a1' })).toBe('Disconnected. 120 records moved to an archive.');
     expect(M.disconnectText('delete', { records: 500, archived: 0, copies_removed: 2, copies_kept: [] })).toBe('Disconnected. 500 records deleted.');
+    expect(M.disconnectText('delete', { records: 502, archived: 2 }))
+      .toBe('Disconnected. 500 records deleted. 2 were kept in an archive because someone linked them to a matter, added notes or corrected them.');
     expect(M.disconnectText('keep', { copies_kept: Array(30).fill({ table: 't', id: 'x' }) })).toBe('Disconnected. Its 30 records stay where they are.');
     expect(M.disconnectText('archive', { records: 0, archived: 0 })).toBe('Disconnected. There were no records to archive.');
     expect(M.disconnectText('keep', null)).toBe('Disconnected.');
