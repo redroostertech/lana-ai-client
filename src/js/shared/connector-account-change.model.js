@@ -62,7 +62,7 @@
     },
     replace: {
       label: "Delete the old account's records and switch", variant: 'danger', confirm: true,
-      help: "The old account's records are deleted. Then this connection syncs the new account."
+      help: "The old account's records are deleted. Any that someone linked to a matter, added notes to or corrected move to an archive instead. Then this connection syncs the new account."
     }
   };
   var ORDER = ['same_account', 'archive', 'replace'];
@@ -70,7 +70,7 @@
   var RECORD_CHOICES = [
     { value: 'keep', label: 'Keep its records', help: 'Syncing stops. What it brought in stays where it is.' },
     { value: 'archive', label: 'Move its records to an archive', help: 'Syncing stops. What it brought in moves to an archive you can still read.' },
-    { value: 'delete', label: 'Delete its records', help: "Syncing stops and what it brought in is deleted. This can't be undone." }
+    { value: 'delete', label: 'Delete its records', help: "Syncing stops and what it brought in is deleted. Any records someone linked to a matter, added notes to or corrected move to an archive instead. This can't be undone." }
   ];
 
   function text(value) { return value == null ? '' : String(value).trim(); }
@@ -218,6 +218,15 @@
     return value.toLocaleString('en-US') + ' ' + (value === 1 ? one : many);
   }
 
+  // Records a delete kept because someone linked, noted or corrected them.
+  function keptText(archived) {
+    var k = Number(archived) || 0;
+    if (!k) return '';
+    return k === 1
+      ? '1 was kept in an archive because someone linked it to a matter, added notes or corrected it.'
+      : k.toLocaleString('en-US') + ' were kept in an archive because someone linked them to a matter, added notes or corrected them.';
+  }
+
   /** What a decision did, from the server's answer ({ decision, archived, copies_removed, ... }). */
   function doneText(result) {
     var r = result || {};
@@ -225,9 +234,10 @@
     if (r.decision === 'archive' || r.decision === 'replace') {
       // records counts every record taken out; archived ones were kept. Deleted = records - archived.
       var n = r.decision === 'archive' ? Number(r.archived) || 0 : Math.max(0, (Number(r.records) || 0) - (Number(r.archived) || 0));
-      if (!n) return FULL_SYNC;
+      var kept = r.decision === 'replace' ? keptText(r.archived) : '';
+      if (!n) return (kept ? kept + ' ' : '') + FULL_SYNC;
       var verb = r.decision === 'archive' ? (n === 1 ? 'was moved to an archive' : 'moved to an archive') : (n === 1 ? 'was deleted' : 'were deleted');
-      return n.toLocaleString('en-US') + " of the old account's records " + verb + '. ' + FULL_SYNC;
+      return n.toLocaleString('en-US') + " of the old account's records " + verb + '. ' + (kept ? kept + ' ' : '') + FULL_SYNC;
     }
     return 'Nothing changed. This connection keeps the account it had.';
   }
@@ -245,7 +255,11 @@
       var archived = Number(r.archived) || 0;
       return archived ? 'Disconnected. ' + count(archived, 'record', 'records') + ' moved to an archive.' : 'Disconnected. There were no records to archive.';
     }
-    if (mode === 'delete') return 'Disconnected. ' + count(Math.max(0, (Number(r.records) || 0) - (Number(r.archived) || 0)), 'record', 'records') + ' deleted.';
+    if (mode === 'delete') {
+      var deleted = 'Disconnected. ' + count(Math.max(0, (Number(r.records) || 0) - (Number(r.archived) || 0)), 'record', 'records') + ' deleted.';
+      var keptNote = keptText(r.archived);
+      return keptNote ? deleted + ' ' + keptNote : deleted;
+    }
     if (mode === 'keep' && kept > 0) return 'Disconnected. Its ' + count(kept, 'record stays where it is.', 'records stay where they are.');
     return 'Disconnected.';
   }
@@ -268,7 +282,7 @@
   }
 
   var DELETE_CONFIRMS = [
-    { heading: 'Delete its records?', text: "Everything this connection brought in will be deleted. This can't be undone.", confirmLabel: 'Yes, delete them' },
+    { heading: 'Delete its records?', text: "What this connection brought in will be deleted. Any records someone linked to a matter, added notes to or corrected move to an archive instead. This can't be undone.", confirmLabel: 'Yes, delete them' },
     { heading: 'Are you sure?', text: 'Last check: the records are deleted for good when you disconnect.', confirmLabel: 'Delete and disconnect' }
   ];
 
