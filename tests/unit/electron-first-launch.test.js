@@ -184,7 +184,7 @@ test('Continue notes the acceptance and starts; resume runs setup on every launc
   expect(missing.downloads).toEqual(['mmproj-qwen3.5-9b']);
 });
 
-test('Skip local AI accepts onboarding without downloads and automatic resume stays deferred', async () => {
+test('Skip local AI skips chat and the local server; the document reader and speech models still come', async () => {
   let enabled = true;
   const setLocalAiEnabled = jest.fn((value) => { enabled = value; });
   const run = setup({
@@ -202,17 +202,15 @@ test('Skip local AI accepts onboarding without downloads and automatic resume st
     skippedAt: '2026-11-09T12:00:00.000Z',
     completedAt: null
   });
-  expect(run.downloads).toEqual([]);
-  expect(run.ready).not.toHaveBeenCalled();
-
   await run.firstLaunch.resume();
-  expect(run.downloads).toEqual([]);
-  expect(await run.firstLaunch.speechModels()).toEqual([]);
+  expect(run.downloads).toEqual(['docling']);
+  expect(await run.firstLaunch.speechModels()).not.toEqual([]);
+  expect(run.state.read().skippedAt).toBe('2026-11-09T12:00:00.000Z');
 
   enabled = true;
   await run.firstLaunch.start();
   expect(run.state.read().skippedAt).toBeNull();
-  expect(run.downloads).toEqual(['nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b', 'docling']);
+  expect(run.downloads).toEqual(['docling', 'nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b']);
 });
 
 test('speech models for Briefs follow the plan, and none before Continue', async () => {

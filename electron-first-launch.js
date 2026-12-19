@@ -247,10 +247,15 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
 
   /** Download what this computer still needs. Calling it while it runs returns the same run. */
   function start() {
+    // A direct start comes from an explicit setup action, such as turning local AI on in
+    // Settings. It ends a skip.
+    if (!running && state.read().skippedAt) {state.write({ skippedAt: null });}
+    return begin();
+  }
+
+  /** Run the setup with local AI as it is now: when it is off, only the document reader. */
+  function begin() {
     if (!running) {
-      // A direct start comes from an explicit setup action, such as turning local AI on in
-      // Settings. Launch-time resume checks skippedAt before it gets here.
-      if (state.read().skippedAt) {state.write({ skippedAt: null });}
       running = run()
         .catch((error) => {
           const paused = error && error.code === 'cancelled';
@@ -289,23 +294,27 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     return start();
   }
 
-  /** Finish onboarding without downloading or starting any local setup. */
+  /**
+   * Skip local AI: no chat model and no local server. Like turning local AI off in Settings,
+   * the document reader still downloads and Briefs still gets its speech models.
+   */
   async function skipLocalAi() {
     const skippedAt = now().toISOString();
     useFound = false;
     await setLocalAiEnabled(false, skippedAt);
-    return state.write({ acceptedAt: skippedAt, skippedAt, completedAt: null });
+    const saved = state.write({ acceptedAt: skippedAt, skippedAt, completedAt: null });
+    begin();
+    return saved;
   }
 
   function resume() {
-    const saved = state.read();
-    return saved.acceptedAt && !saved.skippedAt ? start() : Promise.resolve(null);
+    return state.read().acceptedAt ? begin() : Promise.resolve(null);
   }
 
   /** The Briefs speech models (ModelService ids) the plan says to install; none before Continue. */
   async function speechModels() {
     const saved = state.read();
-    if (!saved.acceptedAt || saved.skippedAt) {return [];}
+    if (!saved.acceptedAt) {return [];}
     const result = await plan();
     const ids = [];
     if (result.plan.speech.install) {ids.push('transcription');}
