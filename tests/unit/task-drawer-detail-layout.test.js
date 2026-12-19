@@ -24,7 +24,13 @@ describe('task drawer detail layout', () => {
     expect(css).not.toContain('.my-task-issue__aside');
   });
 
-  test('the status bar sticks and shows the title once stuck', () => {
+  test('the panel content fills the drawer, expanded too (no width cap)', () => {
+    const rule = css.match(/\.task-detail \{[^}]*\}/)[0];
+    expect(rule).toContain('width: 100%;');
+    expect(rule).not.toMatch(/max-width/);
+  });
+
+    test('the status bar sticks and shows the title once stuck', () => {
     expect(css).toMatch(/\.task-detail__bar \{[^}]*position: sticky;/);
     expect(css).toMatch(/\.task-detail__bar\.is-stuck \.task-detail__bar-title \{[^}]*display: block;/);
     expect(pageJs).toContain("bar.classList.toggle('is-stuck', !!hidden)");
