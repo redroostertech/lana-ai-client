@@ -2677,6 +2677,8 @@ app.whenReady().then(async () => {
     }
   } else {
     logInfo('[electron-main] No saved server found, showing login...');
+    // A session with no saved firm belongs to no known firm; never reuse it.
+    authTokenStore.clear();
   }
 
   // No saved server, or an unreachable saved server without a live session: show sign in.
