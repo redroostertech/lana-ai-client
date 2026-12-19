@@ -415,6 +415,23 @@ async function bootstrapApp() {
     window.LanaAppWalkthrough.showFirstRun('automate');
   }
 
+  // A connector page's "Create automation": ?trigger=<event>&connector=<id>
+  // opens a new automation with that trigger and connector filter.
+  const builderPreset = window.AutomationRoutes ? window.AutomationRoutes.parseBuilderPreset(window.location.search) : null;
+  if (builderPreset) {
+    if (typeof history !== 'undefined' && history.replaceState) {
+      history.replaceState(null, '', window.location.pathname);
+    }
+    gotoBuilder();
+    state.builder.triggerEvent = builderPreset.triggerEvent;
+    state.builder.triggerMode = builderPreset.triggerEvent.startsWith('schedule.') ? 'scheduled' : 'event';
+    state.builder.triggerConnectorId = builderPreset.connectorId;
+    state.builder.scopeType = 'organization';
+    syncBuilderJson(createContext());
+    renderCurrentView();
+    return;
+  }
+
   // Check for deep-link: /builder?automationId=<uuid>
   // If present, go directly to the builder in edit mode.
   const deepLinkAutomationId = parseDeepLinkAutomationId();

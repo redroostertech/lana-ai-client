@@ -238,6 +238,9 @@
       }).join('') + '</section>';
     }
 
+    // What LANA does with this connector's data (js/shared/connector-automations.js).
+    html += '<section class="sv2-conn-card sv2-conn-automations"></section>';
+
     html += '<p class="sv2-conn-privacy">Only you can see data from this account; it is not shared with your firm.' +
       (d.hasData ? ' Disconnect stops syncing and removes LANA\'s sign-in. Nothing in your ' + esc(row.name) + ' account is changed.' : '') +
     '</p>';
@@ -263,6 +266,9 @@
     body.innerHTML = detailsMarkup(row, d);
     var schedule = body.querySelector('.sv2-conn-schedule');
     if (schedule) schedule.addEventListener('lex-change', function () { changeSchedule(schedule, row); });
+    if (window.LanaConnectorAutomations) {
+      window.LanaConnectorAutomations.mount(body.querySelector('.sv2-conn-automations'), { connectorId: row.connector_id, connectorName: row.name });
+    }
   }
 
   function openDrawer(connectorId) {

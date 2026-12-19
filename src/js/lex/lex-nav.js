@@ -83,7 +83,7 @@
     'approvals.html':                         { status: 'string', priority: 'string', source: 'string', q: 'string' },
     'article.html':                           { section: 'string', id: 'string' },
     'auth_error.html':                        { type: 'string', message: 'string', return: 'string' },
-    'automation/index.html':                  { automationId: 'string' },
+    'automation/index.html':                  { automationId: 'string', trigger: 'string', connector: 'string' },
     'brainchild/index.html':                  { vault: 'string', path: 'string' },
     'calendar.html':                          { view: 'string', date: 'string', event: 'string', 'new': 'string', link_matter: 'string', link_label: 'string' },
     'dashboard.html':                         { tour: 'string' },

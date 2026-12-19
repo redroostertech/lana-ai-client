@@ -57,7 +57,47 @@
     return words ? 'When this happens: ' + words + '.' : 'When the chosen event happens.';
   }
 
-  var moduleApi = { SENTENCES: SENTENCES, triggerSentence: triggerSentence };
+  // "calendar_event" -> "calendar events", "opportunity" -> "opportunities".
+  function pluralOf(entity) {
+    var words = String(entity).replace(/[_-]+/g, ' ').trim();
+    if (/[^aeiou]y$/.test(words)) return words.slice(0, -1) + 'ies';
+    if (/(s|x|ch|sh)$/.test(words)) return words + 'es';
+    return words + 's';
+  }
+
+  var CONNECTOR_SYNC_SENTENCES = {
+    'connector.synced': 'When {name} finishes a sync',
+    'connector.sync.started': 'When {name} starts a sync',
+    'connector.sync.completed': 'When a {name} sync is done',
+    'connector.sync.failed': 'When a {name} sync fails',
+    'connector.entity.synced': 'When {name} syncs a batch of records',
+    'connector.records.changed': 'When {name} records change'
+  };
+
+  var CONNECTOR_ENTITY_SENTENCES = {
+    created: 'When new {name} {things} sync',
+    updated: 'When {name} {things} are updated',
+    changed: 'When {name} {things} change',
+    deleted: 'When {name} {things} are deleted',
+    synced: 'When {name} syncs {things}'
+  };
+
+  // A connector's event (connector.<thing>.<what>) in words that name the
+  // connector: "When new Gmail emails sync". Any other event reads as
+  // triggerSentence does. No period, for a list row.
+  function connectorTriggerSentence(eventType, connectorName) {
+    var key = typeof eventType === 'string' ? eventType.trim() : '';
+    var name = String(connectorName || '').trim() || 'this connector';
+    var fill = function (text, things) { return text.replace('{name}', name).replace('{things}', things || ''); };
+    if (CONNECTOR_SYNC_SENTENCES[key]) return fill(CONNECTOR_SYNC_SENTENCES[key]);
+    var parts = key.split('.');
+    if (parts.length === 3 && parts[0] === 'connector' && CONNECTOR_ENTITY_SENTENCES[parts[2]]) {
+      return fill(CONNECTOR_ENTITY_SENTENCES[parts[2]], pluralOf(parts[1]));
+    }
+    return triggerSentence(key).replace(/\.$/, '');
+  }
+
+  var moduleApi = { SENTENCES: SENTENCES, triggerSentence: triggerSentence, connectorTriggerSentence: connectorTriggerSentence };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = moduleApi;

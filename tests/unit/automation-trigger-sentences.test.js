@@ -23,3 +23,22 @@ describe('automation trigger sentences', () => {
     expect(T.triggerSentence(undefined)).toBe('When the chosen event happens.');
   });
 });
+
+describe('connector trigger sentences name the connector', () => {
+  test.each([
+    ['connector.email.created', 'When new Gmail emails sync'],
+    ['connector.opportunity.changed', 'When Gmail opportunities change'],
+    ['connector.calendar_event.updated', 'When Gmail calendar events are updated'],
+    ['connector.synced', 'When Gmail finishes a sync'],
+    ['connector.sync.failed', 'When a Gmail sync fails'],
+    ['document.uploaded', 'When a document is uploaded']
+  ])('%s', (eventType, sentence) => {
+    expect(T.connectorTriggerSentence(eventType, 'Gmail')).toBe(sentence);
+  });
+
+  test('an unknown connector event still reads as words, never a dotted name', () => {
+    const sentence = T.connectorTriggerSentence('connector.match.merged', 'Gmail');
+    expect(sentence).not.toContain('connector.match');
+    expect(sentence.startsWith('When')).toBe(true);
+  });
+});

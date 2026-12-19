@@ -4301,6 +4301,20 @@ class ApiClient {
     return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/resend', {}, this.clientShareSendOptions(opts));
   }
 
+  // What runs on one connector's data: { events, default_event_type, running, suggested }.
+  async getConnectorAutomations(connectorId) {
+    return this.get('/api/v1/automations/for-connector/' + encodeURIComponent(connectorId));
+  }
+
+  async setAutomationEnabled(automationId, enabled) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + (enabled ? '/activate' : '/deactivate'), {});
+  }
+
+  // The normal create; a template's "Turn on" sends its automation_config here.
+  async createAutomation(body) {
+    return this.post('/api/v1/automations', body);
+  }
+
   // The copy is inactive and private; copying a letter step needs an admin.
   async duplicateAutomation(automationId, automationName) {
     return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});
