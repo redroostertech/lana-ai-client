@@ -2,6 +2,7 @@
 
 // Load login.html with its real ApiClient. Delay Electron's answer until
 // after the page renders, as happens when the app starts during a restart.
+const fs = require('fs');
 const path = require('path');
 const { launchChromium } = require('./helpers/chromium');
 
@@ -16,7 +17,12 @@ test('an old session waits for Electron before contacting or opening a firm', as
     await page.route('**/*', (route) => {
       const url = new URL(route.request().url());
       if (url.origin === 'https://app.test' && /^\/(login\.html|(?:js|css|img)\/.*)$/.test(url.pathname)) {
-        return route.fulfill({ path: path.join(__dirname, '../../src', url.pathname) });
+        // css/tailwind-output.css is built, so a fresh checkout lacks it.
+        // Stand in with the one utility the steps use to hide.
+        const file = path.join(__dirname, '../../src', url.pathname);
+        if (fs.existsSync(file)) return route.fulfill({ path: file });
+        const body = url.pathname === '/css/tailwind-output.css' ? '.hidden { display: none !important; }' : '';
+        return route.fulfill({ status: 200, contentType: 'text/css', body });
       }
       requests.push(url.origin + url.pathname);
       return route.abort();
