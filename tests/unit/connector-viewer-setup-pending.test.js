@@ -31,7 +31,7 @@ describe('connector viewer: setup not finished', () => {
 
   test('Sync is disabled with the same hint and a button to Configuration', () => {
     const body = between('function renderRunTab()', "LanaDomActions.on('click', 'runManualSync'");
-    expect(body).toMatch(/const ready = signedIn && !setupPending && !accountChange;/);
+    expect(body).toMatch(/const ready = signedIn && !setupPending && !accountChange && !cannotSync;/);
     expect(body).toMatch(/label: 'Setup is not finished', message: setupPending\.reason/);
     expect(body).toMatch(/setupPending \? `<button type="button"\$\{LanaDomActions\.on\('click', 'openChooseWhatToSync', \[\]\)\}[^`]*>Open Configuration<\/button>`/);
   });
@@ -57,5 +57,20 @@ describe('connector viewer: setup not finished', () => {
     expect(box).toContain('${escapeHtml(errorText)}');
     expect(box).not.toMatch(/<pre/);
     expect(html).not.toMatch(/errorDetailsJson/);
+  });
+});
+
+// A connector whose package cannot sync (the server's supports_sync false on
+// GET /integrations/connectors): Run says so and Sync stays disabled, so no
+// sync that can only fail is started.
+describe('connector viewer: a connector that cannot sync', () => {
+  test('the connection row from the server sets it', () => {
+    expect(between('const match = installedConnectors.find(', 'if (!state.sourceId && (state.connectorType')).toMatch(/state\.cannotSync = match\.supports_sync === false;/);
+  });
+
+  test('Run explains it first and Sync is not ready', () => {
+    const body = between('function renderRunTab()', "LanaDomActions.on('click', 'runManualSync'");
+    expect(body).toMatch(/const cannotSync = state\.cannotSync === true;/);
+    expect(body).toMatch(/const setupState = cannotSync\s*\? \{ label: "This connector can't sync yet"/);
   });
 });

@@ -254,6 +254,10 @@
       {
         key: 'actions', label: 'Actions', kind: 'actions', width: '120px',
         render: function (_value, row) {
+          // A connector whose package cannot sync offers no Sync now
+          // (the server says so with supports_sync false).
+          var raw = (row && row._raw) || {};
+          if (raw.supports_sync === false) return '';
           return kit ? kit.actionButton('sync', row.id, 'Sync now') : '';
         }
       }

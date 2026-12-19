@@ -780,6 +780,8 @@
         state.connectorScope = normalizeConnectorScope(match.connector_scope || match.scope || match.manifest?.scope || match.metadata?.scope || state.connectorScope);
         state.connectorName = match.name || state.connectorName;
         state.uiEntryPoint = state.uiEntryPoint || match.ui_entry_point || '';
+        // The server says when this connector's package cannot sync at all.
+        state.cannotSync = match.supports_sync === false;
       }
 
       if (!state.sourceId && (state.connectorType || state.connectorId)) {
@@ -2922,8 +2924,11 @@
       // A pending account change comes first: nothing syncs until it is decided.
       const accountChange = signedIn ? state.accountChangePending : null;
       const setupPending = signedIn && !accountChange ? state.setupPending : null;
-      const ready = signedIn && !setupPending && !accountChange;
-      const setupState = accountChange
+      const cannotSync = state.cannotSync === true;
+      const ready = signedIn && !setupPending && !accountChange && !cannotSync;
+      const setupState = cannotSync
+        ? { label: "This connector can't sync yet", message: "Its package doesn't say where to read records from, so a sync could only fail. It will sync once the connector is updated." }
+        : accountChange
         ? { label: 'An account change is waiting', message: window.LanaAccountChangeModel.syncBlockedText() }
         : setupPending
           ? { label: 'Setup is not finished', message: setupPending.reason }

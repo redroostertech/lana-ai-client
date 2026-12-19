@@ -60,7 +60,7 @@ describe('connector viewer: account switching', () => {
   test('Run: Sync is disabled while the choice is open, with a button to make it', () => {
     const body = between('function renderRunTab()', "LanaDomActions.on('click', 'runManualSync'");
     expect(body).toMatch(/const accountChange = signedIn \? state\.accountChangePending : null;/);
-    expect(body).toMatch(/const ready = signedIn && !setupPending && !accountChange;/);
+    expect(body).toMatch(/const ready = signedIn && !setupPending && !accountChange && !cannotSync;/);
     expect(body).toMatch(/accountChange \? `<button type="button"\$\{LanaDomActions\.on\('click', 'openAccountChangeChoice', \[\]\)\}[^`]*>Choose what to do<\/button>`/);
   });
 
