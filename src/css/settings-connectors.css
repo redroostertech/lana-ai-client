@@ -207,6 +207,17 @@
   gap: 12px;
 }
 
+/* A long account address wraps inside its own cell instead of running
+   into the next one. */
+.sv2-conn-facts > lex-kv {
+  min-width: 0;
+}
+
+.sv2-conn-facts > lex-kv dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .sv2-conn-result {
   display: flex;
   align-items: flex-start;
