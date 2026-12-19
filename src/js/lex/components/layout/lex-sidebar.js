@@ -2694,8 +2694,11 @@
 
     _openTask(taskId) {
       const task = this._findSidebarTask(taskId);
+      // A workspace task is read with its workspace id; without it the server
+      // looks only among tasks that have no workspace and finds nothing.
+      const matterId = String((task && (task.matter_id || (task.matter && task.matter.id))) || '');
       if (window.LanaTaskDetails) {
-        if (typeof window.LanaTaskDetails.openById === 'function' && window.LanaTaskDetails.openById(taskId)) {
+        if (typeof window.LanaTaskDetails.openById === 'function' && window.LanaTaskDetails.openById(taskId, matterId ? { matterId } : undefined)) {
           return;
         }
         if (task && typeof window.LanaTaskDetails.open === 'function' && window.LanaTaskDetails.open(task)) {
@@ -2703,14 +2706,15 @@
         }
       }
 
-      const href = 'my-tasks.html' + (taskId ? '?task=' + encodeURIComponent(taskId) : '');
+      const params = taskId ? (matterId ? { task: taskId, matter_id: matterId } : { task: taskId }) : null;
+      const href = 'my-tasks.html' + (params ? '?' + new URLSearchParams(params).toString() : '');
       const currentPage = ((window.location && window.location.pathname) || '').split('/').pop();
       if (currentPage === 'my-tasks.html') {
         window.location.href = this._getAppPrefix() + href;
         return;
       }
       if (window.Lex && window.Lex.Nav && typeof window.Lex.Nav.go === 'function') {
-        window.Lex.Nav.go('my-tasks.html', taskId ? { params: { task: taskId } } : undefined);
+        window.Lex.Nav.go('my-tasks.html', params ? { params } : undefined);
       } else {
         window.location.href = this._getAppPrefix() + href;
       }
