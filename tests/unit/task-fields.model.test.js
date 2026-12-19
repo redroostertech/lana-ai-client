@@ -93,10 +93,33 @@ describe('history and times', () => {
       { at: '2026-12-11T10:00:00Z', actor_name: '', action: 'updated', field: 'labels', from: null, to: ['signing'] }
     ]);
     expect(rows.map((r) => [r.author, r.label])).toEqual([
-      ['Sam Ortiz', 'checklist added'],
+      ['Sam Ortiz', 'added checklist item'],
       ['System', 'changed Labels from None to signing'],
       ['Dana Ruiz', 'changed Priority from Normal to Urgent']
     ]);
+  });
+
+  test('an id is never shown: parent and assignee use the server labels, or name only the field', () => {
+    const rows = F.historyRows([
+      { at: '2026-12-10T10:00:00Z', actor_name: 'Dana', action: 'updated', field: 'parent_task_id', from: '92c00c17-6cdb-444c-8efe-ad02b195e2c8', to: null },
+      { at: '2026-12-09T10:00:00Z', actor_name: 'Dana', action: 'updated', field: 'assigned_to_user_id', from: null, to: 'U-1', from_label: null, to_label: 'Sam Ortiz' },
+      { at: '2026-12-08T10:00:00Z', actor_name: 'Dana', action: 'updated', field: 'parent_task_id', from: null, to: 'P-1', from_label: null, to_label: 'M7-1 Close the estate' }
+    ]);
+    expect(rows.map((r) => r.label)).toEqual([
+      'changed Parent',
+      'changed Assignee from None to Sam Ortiz',
+      'changed Parent from None to M7-1 Close the estate'
+    ]);
+    expect(rows.map((r) => r.label).join(' ')).not.toMatch(/92c00c17|U-1|P-1/);
+  });
+
+  test('checklist and attachment events name the item', () => {
+    const rows = F.historyRows([
+      { at: '2026-12-10T10:00:02Z', actor_name: 'Dana', action: 'checklist_checked', field: 'checklist', from: null, to: 'Call the bank' },
+      { at: '2026-12-10T10:00:01Z', actor_name: 'Dana', action: 'attachment_removed', field: 'attachment', from: 'deed.pdf', to: null },
+      { at: '2026-12-10T10:00:00Z', actor_name: 'Dana', action: 'completed' }
+    ]);
+    expect(rows.map((r) => r.label)).toEqual(['checked checklist item "Call the bank"', 'removed attachment "deed.pdf"', 'completed']);
   });
 
   test('"ago" times', () => {

@@ -219,16 +219,38 @@
     return str(value);
   }
 
+  // Fields whose stored values are ids: only the server's labels are shown.
+  var ID_FIELDS = { parent_task_id: true, assigned_to_user_id: true };
+
+  // Checklist and attachment events read as a sentence about the item.
+  var ITEM_ACTIONS = {
+    checklist_added: 'added checklist item',
+    checklist_checked: 'checked checklist item',
+    checklist_unchecked: 'unchecked checklist item',
+    checklist_edited: 'renamed checklist item',
+    checklist_removed: 'removed checklist item',
+    attachment_added: 'attached',
+    attachment_removed: 'removed attachment'
+  };
+
   /**
-   * Server history rows ({ at, actor_name, action, field, from, to }) as
-   * lines for the History tab, newest first.
+   * Server history rows ({ at, actor_name, action, field, from, to, and for
+   * id fields from_label, to_label }) as lines for the History tab, newest
+   * first. An id is never shown: without labels the line names the field.
    */
   function historyRows(rows) {
     return (Array.isArray(rows) ? rows : []).map(function (row) {
       row = row || {};
       var name = FIELD_LABELS[row.field] || str(row.field).replace(/_/g, ' ');
       var label;
-      if (row.field && (row.from !== undefined || row.to !== undefined)) {
+      if (ITEM_ACTIONS[row.action]) {
+        var item = str(row.to !== null && row.to !== undefined && row.to !== '' ? row.to : row.from);
+        label = ITEM_ACTIONS[row.action] + (item ? ' "' + item + '"' : '');
+      } else if (row.field && ID_FIELDS[row.field]) {
+        label = row.from_label !== undefined || row.to_label !== undefined
+          ? 'changed ' + name + ' from ' + historyValue(row.field, row.from_label) + ' to ' + historyValue(row.field, row.to_label)
+          : 'changed ' + name;
+      } else if (row.field && (row.from !== undefined || row.to !== undefined)) {
         label = 'changed ' + name + ' from ' + historyValue(row.field, row.from) + ' to ' + historyValue(row.field, row.to);
       } else {
         label = str(row.action).replace(/_/g, ' ') || 'updated the task';
