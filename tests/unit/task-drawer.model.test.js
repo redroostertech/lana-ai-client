@@ -71,11 +71,11 @@ describe('view data', () => {
 });
 
 describe('permission gates', () => {
-  test('every task offers Edit, Mark Complete and Delete; a done task offers Reopen instead', () => {
-    const open = M.actionItems({ status: 'pending' }).filter((i) => i.value).map((i) => i.value);
-    expect(open).toEqual(['edit', 'complete', 'delete']);
-    const done = M.actionItems({ status: 'completed' }).filter((i) => i.value).map((i) => i.value);
-    expect(done).toEqual(['edit', 'reopen', 'delete']);
+  test('the "..." menu: watch, copy key, the workspace link only on a matter task, complete or reopen, delete; never Edit', () => {
+    const open = M.actionItems({ status: 'pending', matter_id: 'MATT-1' }).filter((i) => i.value).map((i) => i.value);
+    expect(open).toEqual(['watch', 'copy-key', 'open-matter', 'complete', 'delete']);
+    const done = M.actionItems({ status: 'completed', watching: true }).filter((i) => i.value).map((i) => i.value);
+    expect(done).toEqual(['unwatch', 'copy-key', 'reopen', 'delete']);
   });
 
   test('only the author edits or deletes a comment', () => {
@@ -102,20 +102,14 @@ describe('permission gates', () => {
   });
 });
 
-describe('create and edit form', () => {
-  test('a new task from the calendar starts on that day, medium priority, unassigned', () => {
+describe('create form', () => {
+  test('a new task from the calendar starts on that day, normal priority, unassigned', () => {
     const form = M.formDefaults(null, { dueDate: '2026-12-21' });
-    expect(form).toMatchObject({ mode: 'create', title: '', priority: 'medium', dueDate: '2026-12-21', matterId: '', targetType: 'unassigned', assigneeId: '' });
+    expect(form).toMatchObject({ mode: 'create', title: '', priority: 'normal', dueDate: '2026-12-21', matterId: '', targetType: 'unassigned', assigneeId: '' });
   });
 
   test('a new task opened from a matter starts on that matter', () => {
     expect(M.formDefaults(null, { matterId: 'MATT-7', matterName: 'Jones Trust' })).toMatchObject({ matterId: 'MATT-7', matterName: 'Jones Trust' });
-  });
-
-  test('editing starts from the task, its due day in the local calendar', () => {
-    const due = LanaTime.toIsoInstant('2026-12-21T12:00:00');
-    const form = M.formDefaults({ id: 'T-1', title: 'Draft deed', priority: 'high', due_date: due, matter_id: 'MATT-7', target_type: 'user', assigned_to_user_id: USER_UUID, assigned_to_name: 'Dana Ruiz', description: 'Notes' }, { matterName: 'Jones Trust' });
-    expect(form).toMatchObject({ mode: 'edit', taskId: 'T-1', title: 'Draft deed', priority: 'high', dueDate: '2026-12-21', matterId: 'MATT-7', targetType: 'user', assigneeId: USER_UUID, assigneeLabel: 'Dana Ruiz', description: 'Notes' });
   });
 
   test('"Assign to" choices follow the matter; a choice that no longer fits falls back to Unassigned', () => {
@@ -137,16 +131,10 @@ describe('create and edit form', () => {
       matterId: 'MATT-7',
       payload: { title: 'Call client', description: null, priority: 'high', due_date: LanaTime.toIsoInstant('2026-12-21T12:00:00'), status: 'pending', target_type: 'user', assigned_to_user_id: USER_UUID },
     });
-    const firm = M.createRequest({ title: 'Renew insurance', priority: 'medium', dueDate: '', matterId: '', targetType: 'unassigned' });
+    const firm = M.createRequest({ title: 'Renew insurance', priority: 'normal', dueDate: '', matterId: '', targetType: 'unassigned' });
     expect(firm.matterId).toBe('_workspace');
     expect(firm.payload.due_date).toBeNull();
     expect(firm.payload).not.toHaveProperty('assigned_to_user_id');
-  });
-
-  test('edit never sends a status, and clears the assignee unless a user is picked', () => {
-    const payload = M.updatePayload({ title: 'Draft deed', priority: 'low', dueDate: '2026-12-22', targetType: 'unassigned', assigneeId: USER_UUID, description: 'x' });
-    expect(payload).toEqual({ title: 'Draft deed', description: 'x', priority: 'low', due_date: LanaTime.toIsoInstant('2026-12-22T12:00:00'), assigned_to_user_id: null });
-    expect(payload).not.toHaveProperty('status');
   });
 
   test('completion notes are sent only when one is filled in', () => {

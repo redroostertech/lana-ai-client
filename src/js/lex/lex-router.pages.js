@@ -92,6 +92,7 @@
         'js/components/note-list.component.js',
         'js/components/note-editor.component.js',
         'js/shared/safe-url.js',
+        'js/tasks/task-fields.model.js',
         'js/tasks/task-drawer.model.js',
         'js/tasks/task-drawer.js',
         'js/components/workspace-artifacts-view.js',

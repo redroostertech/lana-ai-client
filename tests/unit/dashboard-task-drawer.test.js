@@ -55,7 +55,7 @@ describe('dashboard tasks open in the shared task drawer', () => {
     expect(source).not.toMatch(/renderTaskViewBody|renderTaskEditBody|wireTaskDrawerHandlers|renderDashboardTaskHeaderActions|updateTaskStatusFromDrawer|data-task-detail-drawer/);
     expect(source).not.toMatch(/<lex-drawer/);
     const html = read('dashboard.html');
-    ['js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js', 'js/lex/components/foundation/lex-tabs.js',
+    ['js/tasks/task-fields.model.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js', 'js/lex/components/foundation/lex-tabs.js',
       'js/lex/components/form/lex-checkbox.js', 'js/shared/task-priority.js', 'js/matter-picker-modal.js', 'js/user-picker-modal.js']
       .forEach((rel) => expect(html).toContain('<script src="' + rel + '"></script>'));
     expect(html).toContain('<link rel="stylesheet" href="css/task-drawer.css">');

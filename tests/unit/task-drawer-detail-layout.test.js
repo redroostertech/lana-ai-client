@@ -12,15 +12,25 @@ const pageJs = fs.readFileSync(
   'utf8'
 );
 
-// The task detail layout now lives in the shared task drawer.
+// The task detail layout lives in the shared task drawer: one column, like
+// Jira, with the status bar sticking to the top once the title scrolls away.
 describe('task drawer detail layout', () => {
-  test('uses matching card shells for main sections and aside detail cards', () => {
-    expect(pageJs).toContain('<section class="my-task-issue-section">');
-    expect(pageJs).toContain('<section class="my-task-aside-card">');
+  test('one column of matching section cards, no side column', () => {
+    expect(pageJs).toContain('<section class="my-task-issue-section');
+    expect(pageJs).not.toContain('my-task-aside-card');
+    expect(pageJs).not.toContain('my-task-issue__grid');
     expect(css).toContain('.my-task-issue-section {');
-    expect(css).toContain('.my-task-aside-card {');
     expect(css).toContain('padding: 1rem 1rem 1.125rem;');
-    expect(css).toContain('border-radius: var(--lex-radius-md, 8px);');
-    expect(css).toContain('background: var(--lex-bg-primary);');
+    expect(css).not.toContain('.my-task-issue__aside');
+  });
+
+  test('the status bar sticks and shows the title once stuck', () => {
+    expect(css).toMatch(/\.task-detail__bar \{[^}]*position: sticky;/);
+    expect(css).toMatch(/\.task-detail__bar\.is-stuck \.task-detail__bar-title \{[^}]*display: block;/);
+    expect(pageJs).toContain("bar.classList.toggle('is-stuck', !!hidden)");
+  });
+
+  test('a detail row shows it can be changed on hover', () => {
+    expect(css).toMatch(/\.task-field\.is-editable:hover,\n\.task-field\.is-editable:focus-visible \{[^}]*background: var\(--lex-bg-tertiary\);/);
   });
 });

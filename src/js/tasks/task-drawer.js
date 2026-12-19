@@ -2,11 +2,15 @@
  * task-drawer.js
  * The one task drawer. My Tasks, the dashboard, the calendar, the matter page
  * and the sidebar all open a task here, so a task looks and acts the same
- * everywhere: the full title and status, description, checklist, subtasks,
- * documents, comments and history, and the details beside them. The header's
- * Actions menu edits (due date included), completes or reopens, and deletes.
- * openCreate() shows the same form for a new task. The drawer never leaves the
- * page on its own; its only way out is the explicit "Open in matter" link.
+ * everywhere. One column, like Jira: the title, a status bar that sticks to
+ * the top once the title scrolls away (with watching and a "..." menu), the
+ * description, the Details rows, checklist, subtasks, attachments, and the
+ * Comments or History activity. Every field is edited where it is shown: a
+ * click opens the input for its kind (list, date, people or task search,
+ * labels), and the change is saved to the server at once. Field rules:
+ * js/tasks/task-fields.model.js. openCreate() shows a form for a new task.
+ * The drawer never leaves the page on its own; its only ways out are the
+ * workspace link and an attachment's file viewer link.
  *
  * Public API (window.LanaTaskDrawer; window.LanaTaskDetails is the same object
  * for older callers):
@@ -46,6 +50,7 @@
     stores: {},
     activityTabs: {},
     closeoutTask: null,
+    editing: null,
     saving: false
   };
 
@@ -185,7 +190,7 @@
   }
 
   function actionsMenuHtml(task) {
-    return '<lex-dropdown-btn class="task-drawer__actions" data-task-actions-menu button-label="Actions" align="end" floating options="' +
+    return '<lex-dropdown-btn class="task-drawer__actions" data-task-actions-menu icon="more-horizontal" icon-only aria-label="More actions" button-label="More actions" variant="ghost" align="end" floating options="' +
       jsonAttr(M.actionItems(task)) + '"></lex-dropdown-btn>';
   }
 
@@ -194,12 +199,11 @@
     var content = contentEl();
     if (!content) return false;
     if (state.mode === 'view' && state.task) {
-      setHeader(drawer, 'Task details', [{ html: actionsMenuHtml(state.task) }]);
+      setHeader(drawer, 'Task details', []);
       content.innerHTML = renderView(state.task, getStore(state.task));
-      var task = state.task;
-      nextFrame(function () { syncTabs(task); });
-    } else if (state.mode === 'edit' || state.mode === 'create') {
-      setHeader(drawer, state.mode === 'edit' ? 'Edit task' : 'New task', []);
+      nextFrame(function () { watchSticky(); focusEditor(); });
+    } else if (state.mode === 'create') {
+      setHeader(drawer, 'New task', []);
       content.innerHTML = renderForm(state.form);
     } else if (state.mode === 'missing') {
       setHeader(drawer, 'Task details', []);
@@ -223,56 +227,182 @@
     ].join('');
   }
 
-  function renderHero(view, store) {
-    var p = M.progress(store);
+  // --- In-place fields (task-fields.model.js decides what each row shows and saves) ---
+
+  var F = window.LanaTaskFieldsModel;
+
+  function editingField() {
+    return state.editing ? state.editing.field : '';
+  }
+
+  function personHtml(name) {
+    return '<span class="task-field__person"><span class="my-task-avatar my-task-avatar--sm">' + esc(initialsFor(name)) + '</span><span>' + esc(name) + '</span></span>';
+  }
+
+  function fieldValueHtml(field) {
+    if (field.type === 'labels' && field.value.length) {
+      return '<span class="task-chips">' + field.value.map(function (label) { return '<span class="task-chip">' + esc(label) + '</span>'; }).join('') + '</span>';
+    }
+    if (!field.display) return '<span class="task-field__empty">' + esc(field.empty) + '</span>';
+    if (field.type === 'user' || field.id === 'reporter') return personHtml(field.display);
+    if (field.id === 'priority' && window.LanaTaskPriority) return LanaTaskPriority.badgeHtml(field.value);
+    if (field.type === 'date') return esc(formatDate(F.dayInstant(field.display)));
+    return esc(field.display);
+  }
+
+  function editorButtons(field, withSave) {
+    return '<div class="task-field__buttons">' +
+      (withSave ? '<lex-btn size="sm" variant="primary" data-task-field-save="' + esc(field) + '">Save</lex-btn>' : '') +
+      '<lex-btn size="sm" variant="ghost" data-task-field-cancel>Cancel</lex-btn></div>';
+  }
+
+  // The list under a people, parent or labels search; refreshed alone while typing.
+  function pickerOptionsHtml(editing) {
+    var field = editing.field;
+    var query = editing.query || '';
+    var rows = [];
+    if (field === 'assigned_to_user_id') {
+      rows.push({ value: '', label: 'Unassigned' });
+      editing.options.forEach(function (u) { rows.push({ value: u.id, label: u.name, sub: u.email || '' }); });
+    } else if (field === 'parent_task_id') {
+      rows.push({ value: '', label: 'No parent' });
+      editing.options.forEach(function (t) { rows.push({ value: t.id, label: t.title, sub: [t.item_key, t.matter_name].filter(Boolean).join('  ·  ') }); });
+    } else if (field === 'labels') {
+      var chosen = (editing.draft || []).map(function (l) { return String(l).toLowerCase(); });
+      editing.options.forEach(function (o) {
+        if (chosen.indexOf(String(o.label).toLowerCase()) === -1) rows.push({ value: o.label, label: o.label, sub: o.count ? o.count + ' task' + (o.count === 1 ? '' : 's') : '' });
+      });
+      var typed = query.trim();
+      var known = rows.some(function (r) { return r.label.toLowerCase() === typed.toLowerCase(); });
+      if (typed && !known && chosen.indexOf(typed.toLowerCase()) === -1) rows.unshift({ value: typed, label: 'Create "' + typed + '"', create: true });
+    }
+    rows = rows.filter(function (r) { return r.create || r.value === '' || F.matches(r, query); });
+    if (editing.loading) return '<div class="task-picker__note">Loading...</div>';
+    if (!rows.length) return '<div class="task-picker__note">No matches.</div>';
+    return rows.slice(0, 30).map(function (r) {
+      var selected = field !== 'labels' && String(r.value) === String(editing.current || '');
+      return '<button type="button" class="task-picker__option' + (selected ? ' is-selected' : '') + '" data-task-picker-option="' + esc(r.value) + '">' +
+        '<span class="task-picker__label">' + esc(r.label) + '</span>' +
+        (r.sub ? '<span class="task-picker__sub">' + esc(r.sub) + '</span>' : '') + '</button>';
+    }).join('');
+  }
+
+  function fieldPickerHtml(field, editing) {
+    var placeholders = { assigned_to_user_id: 'Search people', parent_task_id: 'Search tasks by title or key', labels: 'Search or create a label' };
     return [
-      '<header class="my-task-issue__hero">',
-      '  <div class="my-task-issue__headline">',
-      '    <div class="my-task-issue__eyebrow">',
-      '      <lex-badge label="' + esc(view.level.label) + '" color="' + esc(view.level.color) + '"></lex-badge>',
-      '      <lex-badge label="' + esc(view.statusLabel) + '" color="' + esc(view.statusColor) + '" data-task-status-badge></lex-badge>',
-      view.planLabel ? '      <lex-badge label="' + esc(view.planLabel) + '" color="blue"></lex-badge>' : '',
-      view.key ? '      <span class="my-task-issue__key">' + esc(view.key) + '</span>' : '',
-      '    </div>',
-      '    <h2 class="task-drawer__title">' + esc(view.title) + '</h2>',
-      '    <div class="my-task-issue__quick-meta">',
-      '      <span>' + iconHtml('briefcase') + esc(view.matterLabel) + '</span>',
-      view.dueDate ? '      <span>' + iconHtml('calendar') + 'Due ' + esc(formatDate(view.dueDate)) + '</span>' : '',
-      '      <span>' + iconHtml('message-square') + p.comments + ' comments</span>',
-      '    </div>',
-      '  </div>',
-      '  <div class="my-task-issue__summary">',
-      '    <div><strong>' + p.checklistDone + '/' + p.checklistTotal + '</strong><span>Checklist</span></div>',
-      '    <div><strong>' + p.subtasksDone + '/' + p.subtasksTotal + '</strong><span>Subtasks</span></div>',
-      '    <div><strong>' + p.documents + '</strong><span>Documents</span></div>',
-      '  </div>',
-      '</header>'
+      '<div class="task-picker" data-task-picker="' + esc(field.id) + '">',
+      field.id === 'labels'
+        ? '<div class="task-chips task-chips--edit">' + (editing.draft || []).map(function (label, i) {
+          return '<span class="task-chip">' + esc(label) + '<button type="button" class="task-chip__remove" data-task-label-remove="' + i + '" aria-label="Remove ' + esc(label) + '">&times;</button></span>';
+        }).join('') + '</div>'
+        : '',
+      '<input type="search" class="task-field__input" data-task-picker-search="' + esc(field.id) + '" placeholder="' + esc(placeholders[field.id] || 'Search') + '" autocomplete="off" value="' + esc(editing.query || '') + '" />',
+      field.id === 'parent_task_id'
+        ? '<label class="task-picker__toggle"><input type="checkbox" data-task-picker-done' + (editing.includeDone ? ' checked' : '') + ' /> Show done tasks</label>'
+        : '',
+      '<div class="task-picker__list" data-task-picker-list role="listbox">' + pickerOptionsHtml(editing) + '</div>',
+      editorButtons(field.id, field.id === 'labels'),
+      '</div>'
+    ].join('');
+  }
+
+  function fieldEditorHtml(field, editing) {
+    var id = esc(field.id);
+    if (field.type === 'select') {
+      return '<lex-select data-task-field-input="' + id + '" value="' + esc(field.value) + '" options="' + jsonAttr(field.options) + '"></lex-select>' + editorButtons(field.id, false);
+    }
+    if (field.type === 'date') {
+      return '<div class="task-field__date"><lex-input type="date" data-task-field-input="' + id + '" value="' + esc(field.value) + '"></lex-input>' +
+        (field.value ? '<lex-btn size="sm" variant="ghost" data-task-field-clear="' + id + '">Clear</lex-btn>' : '') + '</div>' + editorButtons(field.id, false);
+    }
+    return fieldPickerHtml(field, editing);
+  }
+
+  function fieldRowHtml(field) {
+    var editing = editingField() === field.id;
+    if (editing) {
+      return '<div class="task-field is-editing" data-task-field-editor="' + esc(field.id) + '">' +
+        '<div class="task-field__label">' + iconHtml(field.icon, 'task-field__icon') + esc(field.label) + '</div>' +
+        '<div class="task-field__value">' + fieldEditorHtml(field, state.editing) + '</div></div>';
+    }
+    var attrs = field.editable
+      ? ' data-task-field-row="' + esc(field.id) + '" role="button" tabindex="0" aria-label="' + esc('Change ' + field.label.toLowerCase()) + '"'
+      : '';
+    return '<div class="task-field' + (field.editable ? ' is-editable' : '') + '"' + attrs + '>' +
+      '<div class="task-field__label">' + iconHtml(field.icon, 'task-field__icon') + esc(field.label) + '</div>' +
+      '<div class="task-field__value">' + fieldValueHtml(field) + '</div>' +
+      (field.editable ? '<span class="task-field__more" aria-hidden="true">' + iconHtml('more-horizontal') + '</span>' : '') +
+      '</div>';
+  }
+
+  // --- View (one column, like Jira: every detail is edited where it is shown) ---
+
+  function renderTitle(task, view) {
+    if (editingField() === 'title') {
+      return '<div class="task-title-editor" data-task-field-editor="title">' +
+        '<input type="text" class="task-field__input task-field__input--title" data-task-title-input maxlength="500" value="' + esc(state.editing.draft) + '" />' +
+        editorButtons('title', true) + '</div>';
+    }
+    return '<h2 class="task-drawer__title task-detail__title" data-task-field-row="title" data-task-title role="button" tabindex="0" aria-label="Rename task">' + esc(view.title) + '</h2>';
+  }
+
+  function addMenuHtml(task) {
+    var items = [
+      { value: 'checklist', label: 'Checklist item', icon: 'check' },
+      { value: 'subtask', label: 'Subtask', icon: 'git-branch' }
+    ];
+    if (M.canUploadDocuments(task)) items.push({ value: 'document', label: 'Attachment', icon: 'paperclip' });
+    return '<lex-dropdown-btn class="task-detail__add" data-task-add-menu button-label="Add" icon="plus" variant="secondary" floating options="' + jsonAttr(items) + '"></lex-dropdown-btn>';
+  }
+
+  function renderHeader(task, view) {
+    var watch = F.watchState(task);
+    var tone = F.statusTone(view.status);
+    var crumbs = [
+      view.matterId ? '<button type="button" class="task-detail__crumb" data-task-open-matter>' + iconHtml('briefcase') + esc(view.matterLabel) + '</button>' : '<span class="task-detail__crumb">' + iconHtml('briefcase') + esc(view.matterLabel) + '</span>',
+      view.key ? '<span class="task-detail__key">' + esc(view.key) + '</span>' : ''
+    ].join('');
+    return [
+      '<div class="task-detail__crumbs">' + crumbs + '</div>',
+      renderTitle(task, view),
+      '<div class="task-detail__toolbar">' + addMenuHtml(task) + (view.planLabel ? '<lex-badge label="' + esc(view.planLabel) + '" color="blue"></lex-badge>' : '') + '</div>',
+      '<div class="task-detail__bar" data-task-bar>',
+      '  <span class="task-detail__bar-title" aria-hidden="true">' + esc(view.title) + '</span>',
+      '  <span class="task-status-pill task-status-pill--' + esc(tone) + '"><lex-select data-task-status-select aria-label="Status" value="' + esc(view.status) + '" options="' + jsonAttr(M.STATUS_OPTIONS) + '"></lex-select></span>',
+      '  <span class="task-detail__bar-spacer"></span>',
+      '  <button type="button" class="task-watch' + (watch.watching ? ' is-active' : '') + '" data-task-watch title="' + esc(watch.watching ? 'You are watching this task. Click to stop.' : 'Watch this task') + '"' +
+        ' aria-pressed="' + (watch.watching ? 'true' : 'false') + '">' + iconHtml('eye') + '<span>' + watch.count + '</span></button>',
+      '  ' + actionsMenuHtml(task),
+      '</div>'
     ].join('');
   }
 
   function renderDescription(view) {
+    if (editingField() === 'description') {
+      var dirty = String(state.editing.draft || '').trim() !== String(view.description || '').trim();
+      return [
+        '<section class="my-task-issue-section task-detail__description" data-task-field-editor="description">',
+        '<div class="my-task-issue-section__header"><h3>Description <span class="task-unsaved' + (dirty ? '' : ' hidden') + '" data-task-unsaved>Unsaved changes</span></h3></div>',
+        '<lex-textarea data-task-description-input rows="5" auto-resize="true" max-rows="16" placeholder="Add a description" value="' + esc(state.editing.draft) + '"></lex-textarea>',
+        editorButtons('description', true),
+        '</section>'
+      ].join('');
+    }
     return [
-      '<section class="my-task-issue-section">',
+      '<section class="my-task-issue-section task-detail__description">',
       sectionHeader('Description'),
-      view.description ? '<p class="my-task-description">' + esc(view.description) + '</p>' : '<p class="my-task-detail__muted">No description added.</p>',
+      '<div class="task-detail__description-body" data-task-field-row="description" role="button" tabindex="0" aria-label="Edit description">',
+      view.description ? '<p class="my-task-description">' + esc(view.description) + '</p>' : '<p class="my-task-detail__muted">Add a description...</p>',
+      '</div>',
       '</section>'
     ].join('');
   }
 
-  function renderChecklist(store) {
-    var rows = store.checklist.length
-      ? store.checklist.map(function (item) {
-        return '<div class="my-task-checklist-item"><lex-checkbox data-task-checklist-id="' + esc(item.id) + '" label="' + esc(item.title) + '"' + (item.completed ? ' checked="true"' : '') + '></lex-checkbox></div>';
-      }).join('')
-      : '<p class="my-task-detail__muted">No checklist items yet.</p>';
+  function renderDetails(task) {
     return [
-      '<section class="my-task-issue-section">',
-      sectionHeader('Checklist', store.checklist.length, 'Add checklist item', 'checklist'),
-      '<div class="my-task-checklist-list">' + rows + '</div>',
-      '<div class="my-task-inline-add hidden" data-task-add-panel="checklist">',
-      '  <input type="text" data-task-input="checklist" placeholder="Add checklist item" />',
-      '  <lex-btn size="sm" variant="secondary" data-task-add="checklist" leading-icon="plus">Add</lex-btn>',
-      '</div>',
+      '<section class="my-task-issue-section task-detail__details">',
+      sectionHeader('Details'),
+      '<div class="task-fields">' + F.detailFields(task).map(fieldRowHtml).join('') + '</div>',
       '</section>'
     ].join('');
   }
@@ -339,6 +469,7 @@
     return [
       '<section class="my-task-issue-section">',
       sectionHeader('Subtasks', store.subtasks.length, 'Add subtask', 'subtask'),
+      progressHtml(M.progress(store).subtasksDone, store.subtasks.length),
       renderSuggestions(task, store),
       '<div class="my-task-subtask-list">' + rows + '</div>',
       '<div class="my-task-inline-add hidden" data-task-add-panel="subtask">',
@@ -372,36 +503,77 @@
     }).join('');
   }
 
-  function renderDocuments(task, store) {
-    var rows = store.documents.length
-      ? store.documents.map(function (doc) {
-        var body = '<div class="my-task-document-row__icon">' + iconHtml('file-text') + '</div>' +
-          '<div class="my-task-document-row__body"><div class="my-task-document-row__title">' + esc(doc.name) + '</div>' +
-          '<div class="my-task-document-row__meta">' + esc(doc.type) + (doc.added_by ? ' - ' + esc(doc.added_by) : '') + '</div></div>';
-        // http(s), mailto or a plain app path only, as the parsed href (js/shared/safe-url.js).
-        var href = doc.url && window.LanaSafeUrl ? window.LanaSafeUrl.safeAppOrLinkHref(String(doc.url)) : '';
-        return href
-          ? '<a class="my-task-document-row" href="' + esc(href) + '" target="_blank" rel="noopener">' + body + iconHtml('external-link') + '</a>'
-          : '<div class="my-task-document-row">' + body + '</div>';
+  // "2 of 5 done" with a bar, for the checklist and the subtasks.
+  function progressHtml(done, total) {
+    if (!total) return '';
+    return '<div class="task-checklist-progress"><lex-progress-bar value="' + Math.round(100 * done / total) + '" size="xs" color="success"></lex-progress-bar>' +
+      '<span data-task-progress>' + done + ' of ' + total + ' done</span></div>';
+  }
+
+  function renderChecklist(store) {
+    var p = M.progress(store);
+    var rows = store.checklist.length
+      ? store.checklist.map(function (item) {
+        return '<div class="my-task-checklist-item task-checklist-row">' +
+          '<lex-checkbox data-task-checklist-id="' + esc(item.id) + '" label="' + esc(item.title) + '"' + (item.completed ? ' checked="true"' : '') + '></lex-checkbox>' +
+          '<button type="button" class="my-task-icon-btn task-row-remove" data-task-checklist-delete="' + esc(item.id) + '" title="Remove item" aria-label="Remove ' + esc(item.title) + '">' + iconHtml('trash-2') + '</button>' +
+          '</div>';
       }).join('')
-      : '<p class="my-task-detail__muted">No documents associated with this task.</p>';
-    var canUpload = M.canUploadDocuments(task);
+      : '<p class="my-task-detail__muted">No checklist items yet.</p>';
     return [
       '<section class="my-task-issue-section">',
-      sectionHeader('Documents', store.documents.length, 'Add document', 'document'),
-      '<div class="my-task-document-list">' + rows + '</div>',
-      '<div class="my-task-document-add hidden" data-task-add-panel="document">',
-      '  <div class="my-task-document-picker">',
-      '    <div class="my-task-document-picker__controls">',
-      '      <input type="search" data-task-input="document-name" placeholder="' + (canUpload ? 'Search matter documents by name or ID' : 'Document name or ID') + '" autocomplete="off" />',
-      '      <input type="url" data-task-input="document-url" placeholder="Optional link" />',
-      '      <button type="button" class="my-task-upload-btn" data-task-document-upload' + (canUpload ? '' : ' disabled') + '>' + iconHtml('upload') + '<span>Upload</span></button>',
-      '      <lex-btn size="sm" variant="secondary" data-task-add="document" leading-icon="paperclip">Associate</lex-btn>',
-      '      <input type="file" class="hidden" data-task-document-file multiple />',
-      '    </div>',
-      '    <div class="my-task-document-picker__results" data-task-document-results>' + renderDocumentPickerResults(task, store) + '</div>',
-      '  </div>',
+      sectionHeader('Checklist', store.checklist.length, 'Add checklist item', 'checklist'),
+      progressHtml(p.checklistDone, p.checklistTotal),
+      '<div class="my-task-checklist-list">' + rows + '</div>',
+      '<div class="my-task-inline-add hidden" data-task-add-panel="checklist">',
+      '  <input type="text" data-task-input="checklist" maxlength="500" placeholder="Add checklist item" />',
+      '  <lex-btn size="sm" variant="secondary" data-task-add="checklist" leading-icon="plus">Add</lex-btn>',
       '</div>',
+      '</section>'
+    ].join('');
+  }
+
+  function attachmentIcon(doc) {
+    var type = String(doc.type || '').toLowerCase();
+    if (type.indexOf('image') === 0) return 'image';
+    if (type.indexOf('video') === 0) return 'video';
+    return 'file-text';
+  }
+
+  function renderDocuments(task, store) {
+    var canUpload = M.canUploadDocuments(task);
+    var table = store.documents.length
+      ? [
+        '<div class="task-attachments" role="table" aria-label="Attachments">',
+        '  <div class="task-attachments__row task-attachments__row--head" role="row"><span role="columnheader">Name</span><span role="columnheader">Date added</span><span role="columnheader">Added by</span><span></span></div>',
+        store.documents.map(function (doc) {
+          var docId = doc.documentId || doc.id;
+          return '<div class="task-attachments__row" role="row">' +
+            '<a class="task-attachments__name" role="cell" href="file-viewer.html?id=' + encodeURIComponent(docId) + '">' + iconHtml(attachmentIcon(doc), 'task-attachments__icon') + '<span>' + esc(doc.name) + '</span></a>' +
+            '<span role="cell">' + esc(doc.added_at ? formatDate(doc.added_at) : '') + '</span>' +
+            '<span role="cell">' + (doc.added_by ? personHtml(doc.added_by) : '') + '</span>' +
+            '<span role="cell"><button type="button" class="my-task-icon-btn task-row-remove" data-task-attachment-remove="' + esc(doc.id) + '" title="Remove from task" aria-label="Remove ' + esc(doc.name) + ' from this task">' + iconHtml('trash-2') + '</button></span>' +
+            '</div>';
+        }).join(''),
+        '</div>'
+      ].join('')
+      : '<p class="my-task-detail__muted">' + (canUpload ? 'No attachments yet.' : 'Attachments go on workspace tasks. This task is not on a workspace.') + '</p>';
+    return [
+      '<section class="my-task-issue-section">',
+      sectionHeader('Attachments', store.documents.length, canUpload ? 'Add attachment' : '', canUpload ? 'document' : ''),
+      table,
+      canUpload ? [
+        '<div class="my-task-document-add hidden" data-task-add-panel="document">',
+        '  <div class="my-task-document-picker">',
+        '    <div class="my-task-document-picker__controls">',
+        '      <input type="search" data-task-input="document-name" placeholder="Search this workspace\'s documents" autocomplete="off" />',
+        '      <button type="button" class="my-task-upload-btn" data-task-document-upload>' + iconHtml('upload') + '<span>Upload</span></button>',
+        '      <input type="file" class="hidden" data-task-document-file multiple />',
+        '    </div>',
+        '    <div class="my-task-document-picker__results" data-task-document-results>' + renderDocumentPickerResults(task, store) + '</div>',
+        '  </div>',
+        '</div>'
+      ].join('') : '',
       '</section>'
     ].join('');
   }
@@ -419,7 +591,7 @@
       '        <button type="button" class="my-task-comment-tool" data-task-comment-tool="attach-document" title="Attach document">' + iconHtml('paperclip') + '</button>',
       '        <button type="button" class="my-task-comment-tool" data-task-comment-tool="link" title="Link">' + iconHtml('link') + '</button>',
       '      </div>',
-      '      <lex-textarea data-task-input="comment" rows="3" auto-resize="true" max-rows="8" placeholder="Add a comment..."></lex-textarea>',
+      '      <lex-textarea data-task-input="comment" rows="3" auto-resize="true" max-rows="8" placeholder="Add a comment or press M"></lex-textarea>',
       '      <div class="my-task-mention-picker hidden" data-task-mention-picker></div>',
       '      <div class="my-task-comment-suggestions" aria-label="Comment suggestions">',
       '        <span>Suggestions:</span>',
@@ -540,83 +712,68 @@
 
   function renderActivity(task, store) {
     var tab = activeTab(task);
-    var rows = M.activityRows(task, store, tab);
+    var rows = tab === 'history' ? historyRows(task, store) : M.activityRows(task, store, 'comments');
+    var empty = tab === 'history'
+      ? (store.historyLoading ? 'Loading history...' : 'No history yet.')
+      : 'No comments yet.';
     var rowsHtml = rows.length
       ? rows.map(function (item) { return item.content ? renderComment(item) : renderHistoryItem(item); }).join('')
-      : '<p class="my-task-detail__muted">' + (tab === 'history' ? 'No history yet.' : 'No comments yet.') + '</p>';
+      : '<p class="my-task-detail__muted">' + empty + '</p>';
     return [
       '<section class="my-task-issue-section my-task-activity-section">',
-      sectionHeader('Activity'),
-      '<lex-tabs class="my-task-activity-tabs" variant="pills" active="' + esc(tab) + '" tabs="' + jsonAttr([{ id: 'comments', label: 'Comments' }, { id: 'history', label: 'History' }]) + '"></lex-tabs>',
-      tab === 'comments' ? renderComposer() : '',
+      '<div class="my-task-issue-section__header"><h3>Activity</h3>',
+      '<lex-select class="task-activity-select" data-task-activity-select aria-label="Show" value="' + esc(tab) + '" options="' + jsonAttr([{ value: 'comments', label: 'Comments' }, { value: 'history', label: 'History' }]) + '"></lex-select>',
+      '</div>',
       '<div class="my-task-activity-list">' + rowsHtml + '</div>',
+      tab === 'comments' ? renderComposer() : '',
       '</section>'
     ].join('');
   }
 
-  function statusSelectHtml(view) {
-    return '<span class="my-task-status-control"><lex-select class="my-task-status-select" data-task-status-select aria-label="Update status"' +
-      ' value="' + esc(view.status) + '" options="' + jsonAttr(M.STATUS_OPTIONS) + '"></lex-select></span>';
+  // Server history when it has loaded; until then, what this panel did.
+  function historyRows(task, store) {
+    if (Array.isArray(store.history)) return F.historyRows(store.history).concat(store.activity);
+    return M.activityRows(task, store, 'history');
   }
 
-  function row(label, valueHtml, extraClass) {
-    return '<div class="my-task-detail__row"><dt>' + esc(label) + '</dt><dd' + (extraClass ? ' class="' + extraClass + '"' : '') + '>' + valueHtml + '</dd></div>';
-  }
-
-  function renderAside(task, view) {
-    var matter = M.openInMatter(task);
-    return [
-      '<aside class="my-task-issue__aside">',
-      '  <section class="my-task-aside-card">',
-      '    <div class="my-task-aside-card__title">' + iconHtml('settings') + '<h3>Details</h3></div>',
-      '    <dl class="my-task-detail__meta">',
-      row('Status', statusSelectHtml(view)),
-      row('Assignee', esc(view.assignee)),
-      row('Priority', window.LanaTaskPriority ? LanaTaskPriority.badgeHtml(view.priority) : esc(view.priority || 'Normal')),
-      row(view.matterId ? 'Matter' : 'Level', esc(view.matterLabel) +
-        (matter ? '<lex-btn class="task-drawer__matter-link" variant="ghost" size="sm" trailing-icon="arrow-right" data-task-open-matter>Open in matter</lex-btn>' : '')),
-      view.dueDate ? row('Due date', esc(formatDate(view.dueDate))) : row('Due date', 'None', 'my-task-detail__muted'),
-      view.planLabel ? row('Task plan', esc(view.planLabel)) : '',
-      view.createdBy ? row('Created by', esc(view.createdBy)) : '',
-      view.createdAt ? row('Created', esc(formatDateTime(view.createdAt))) : '',
-      view.updatedAt ? row('Updated', esc(formatDateTime(view.updatedAt))) : '',
-      '    </dl>',
-      '  </section>',
-      '</aside>'
-    ].join('');
+  function renderStamps(view) {
+    var now = nowMs();
+    return '<footer class="task-detail__stamps">' +
+      (view.createdAt ? '<span title="' + esc(formatDateTime(view.createdAt)) + '">Created ' + esc(F.relativeTime(view.createdAt, now)) + '</span>' : '') +
+      (view.updatedAt ? '<span title="' + esc(formatDateTime(view.updatedAt)) + '">Updated ' + esc(F.relativeTime(view.updatedAt, now)) + '</span>' : '') +
+      '</footer>';
   }
 
   function renderView(task, store) {
     var view = M.viewData(task, taskMatterName(task));
     return [
-      '<div class="my-task-issue task-drawer__issue">',
-      renderHero(view, store),
-      '<div class="my-task-issue__grid">',
-      '<div class="my-task-issue__main">',
+      '<div class="my-task-issue task-drawer__issue task-detail">',
+      renderHeader(task, view),
       renderDescription(view),
+      renderDetails(task),
       renderChecklist(store),
       renderSubtasks(task, store),
       renderDocuments(task, store),
       renderActivity(task, store),
-      '</div>',
-      renderAside(task, view),
-      '</div>',
+      renderStamps(view),
       '</div>'
     ].join('');
   }
 
-  function syncTabs(task) {
+  // The title and status stay in view: once the title scrolls away, the
+  // status bar sticks to the top and shows the title beside the status.
+  var stickyObserver = null;
+  function watchSticky() {
     var content = contentEl();
-    var tabs = content && content.querySelector && content.querySelector('.my-task-activity-tabs');
-    if (!tabs) return;
-    var active = activeTab(task);
-    tabs.active = active;
-    tabs.setAttribute('active', active);
-    M.asArray(tabs.querySelectorAll ? Array.prototype.slice.call(tabs.querySelectorAll('[data-tab-id]')) : []).forEach(function (button) {
-      var selected = button.getAttribute('data-tab-id') === active;
-      button.classList.toggle('lex-tab-btn--active', selected);
-      button.setAttribute('aria-selected', selected ? 'true' : 'false');
-    });
+    var title = content && content.querySelector('[data-task-title], [data-task-field-editor="title"]');
+    var bar = content && content.querySelector('[data-task-bar]');
+    if (stickyObserver) { stickyObserver.disconnect(); stickyObserver = null; }
+    if (!title || !bar || typeof IntersectionObserver !== 'function') return;
+    stickyObserver = new IntersectionObserver(function (entries) {
+      var hidden = entries[0] && !entries[0].isIntersecting;
+      bar.classList.toggle('is-stuck', !!hidden);
+    }, { threshold: 0 });
+    stickyObserver.observe(title);
   }
 
   // --- Create and edit form ------------------------------------------------
@@ -644,16 +801,14 @@
       '  <div class="my-task-form-grid">',
       '    <lex-select data-task-field="priority" label="Priority" value="' + esc(form.priority) + '" options="' + jsonAttr(M.PRIORITY_OPTIONS) + '"></lex-select>',
       '    <lex-input data-task-field="due_date" type="date" label="Due date" value="' + esc(form.dueDate) + '"></lex-input>',
-      form.mode === 'create'
-        ? pickerHtml('matter', 'Matter (optional)', matterLabel, 'Pick a matter, or leave blank for a firm task', true)
-        : '    <div class="my-task-scope-field"><span class="my-task-picker-label">Matter</span><p class="task-drawer-form__static">' + esc(matterLabel || 'Organization-level') + '</p></div>',
+      pickerHtml('matter', 'Matter (optional)', matterLabel, 'Pick a matter, or leave blank for a firm task', true),
       '    <lex-select data-task-field="target_type" label="Assign to" value="' + esc(form.targetType) + '" options="' + jsonAttr(M.targetOptions(form.matterId)) + '"></lex-select>',
       form.targetType === 'user' ? pickerHtml('user', 'User', form.assigneeLabel || form.assigneeId, 'Pick a user', false) : '',
       '  </div>',
       '  <lex-textarea data-task-field="description" label="Description" rows="4" auto-resize placeholder="Optional context, scope, or success criteria" value="' + esc(form.description) + '"></lex-textarea>',
       '  <div class="task-drawer-form__actions">',
       '    <lex-btn variant="secondary" data-task-form-cancel>Cancel</lex-btn>',
-      '    <lex-btn variant="primary" data-task-form-save>' + (form.mode === 'create' ? 'Create task' : 'Save changes') + '</lex-btn>',
+      '    <lex-btn variant="primary" data-task-form-save>' + 'Create task' + '</lex-btn>',
       '  </div>',
       '</div>'
     ].join('');
@@ -737,29 +892,13 @@
     state.saving = true;
     if (button) button.loading = true;
     try {
-      if (form.mode === 'create') {
-        var request = M.createRequest(form);
-        await api.createTask(request.matterId, request.payload);
-        toast('success', form.assigneeId && form.assigneeLabel ? 'Task created and assigned to ' + form.assigneeLabel : 'Task created');
-        close();
-        notify('created');
-      } else {
-        var payload = M.updatePayload(form);
-        var response = await api.updateTask(form.taskId, payload);
-        var saved = response && response.data ? response.data : response;
-        var task = state.task;
-        if (task) {
-          Object.assign(task, payload, { assigned_to_name: payload.assigned_to_user_id ? form.assigneeLabel : null, target_type: form.targetType });
-          if (saved && typeof saved === 'object' && M.taskId(saved)) Object.assign(task, saved);
-        }
-        toast('success', 'Task updated');
-        state.mode = 'view';
-        state.form = null;
-        render();
-        notify('updated');
-      }
+      var request = M.createRequest(form);
+      await api.createTask(request.matterId, request.payload);
+      toast('success', form.assigneeId && form.assigneeLabel ? 'Task created and assigned to ' + form.assigneeLabel : 'Task created');
+      close();
+      notify('created');
     } catch (error) {
-      toast('error', (error && error.message) || (form.mode === 'create' ? 'Unable to create the task' : 'Unable to update the task'));
+      toast('error', (error && error.message) || 'Unable to create the task');
     } finally {
       state.saving = false;
       if (button) button.loading = false;
@@ -767,13 +906,7 @@
   }
 
   function cancelForm() {
-    if (state.mode === 'create' || !state.task) {
-      close();
-      return;
-    }
-    state.mode = 'view';
-    state.form = null;
-    render();
+    close();
   }
 
   // --- Actions: status, complete, reopen, delete ----------------------------
@@ -871,10 +1004,17 @@
   async function handleAction(action) {
     var task = state.task;
     if (!task || !M.taskId(task)) return;
-    if (action === 'edit') {
-      state.form = M.formDefaults(task, { matterName: taskMatterName(task) });
-      state.mode = 'edit';
-      render();
+    if (action === 'watch' || action === 'unwatch') {
+      if (!!task.watching !== (action === 'unwatch')) return;
+      toggleWatch();
+      return;
+    }
+    if (action === 'copy-key') {
+      copyKey();
+      return;
+    }
+    if (action === 'open-matter') {
+      openMatter();
       return;
     }
     if (action === 'complete') {
@@ -917,6 +1057,259 @@
     if (window.Lex && Lex.Nav && typeof Lex.Nav.go === 'function') {
       Lex.Nav.go(target.page, { params: target.params });
     }
+  }
+
+  // --- Editing in place ---------------------------------------------------------
+  // state.editing = { field, draft, current, query, options, loading, includeDone }.
+  // A pick saves at once (status, priority, dates, people, parent); text and
+  // labels save with Save or Enter. Escape, Cancel or a click elsewhere drops it.
+
+  function findField(task, id) {
+    return F.detailFields(task).filter(function (f) { return f.id === id; })[0] || null;
+  }
+
+  function startEdit(id) {
+    var task = state.task;
+    if (!task || state.saving) return;
+    if (editingField() === id) return;
+    var field = findField(task, id);
+    var draft = id === 'title' ? M.taskTitle(task)
+      : id === 'description' ? String(M.firstDefined(task.description, task.notes, ''))
+        : field ? (Array.isArray(field.value) ? field.value.slice() : field.value) : '';
+    state.editing = { field: id, draft: draft, current: field ? field.value : '', query: '', options: [], loading: false, includeDone: false };
+    render();
+    loadPickerOptions();
+  }
+
+  function cancelEdit() {
+    if (!state.editing) return;
+    state.editing = null;
+    render();
+  }
+
+  function focusEditor() {
+    var content = contentEl();
+    if (!content || !state.editing) return;
+    var el = content.querySelector('[data-task-title-input], [data-task-picker-search], [data-task-description-input], [data-task-field-input]');
+    if (!el) return;
+    var native = el.querySelector ? el.querySelector('textarea, input') : null;
+    var target = native || el;
+    if (typeof target.focus === 'function') target.focus();
+  }
+
+  var pickerTimer = null;
+  async function loadPickerOptions() {
+    var editing = state.editing;
+    var task = state.task;
+    if (!editing || !task || !window.api) return;
+    var field = editing.field;
+    if (field !== 'assigned_to_user_id' && field !== 'parent_task_id' && field !== 'labels') return;
+    editing.loading = true;
+    refreshPickerList();
+    try {
+      if (field === 'assigned_to_user_id') {
+        var store = getStore(task);
+        if (!store.mentionsLoaded) {
+          var response = task.matter_id && api.getMentionableUsers ? await api.getMentionableUsers(task.matter_id) : await api.getUsers(1, 200, {});
+          store.mentionUsers = M.normalizeMentionUsersResponse(response);
+          store.mentionsLoaded = true;
+        }
+        editing.options = store.mentionUsers;
+      } else if (field === 'parent_task_id') {
+        var parents = await api.getTaskParentOptions(M.taskId(task), editing.query, editing.includeDone);
+        editing.options = M.asArray(parents && parents.data);
+      } else {
+        var labels = await api.getTaskLabels(editing.query);
+        editing.options = M.asArray(labels && labels.data);
+      }
+    } catch (error) {
+      editing.options = [];
+      toast('error', (error && error.message) || 'Unable to load the choices');
+    } finally {
+      if (state.editing === editing) {
+        editing.loading = false;
+        refreshPickerList();
+      }
+    }
+  }
+
+  // Only the list changes while typing, so the search box keeps its focus.
+  function refreshPickerList() {
+    var content = contentEl();
+    var list = content && content.querySelector('[data-task-picker-list]');
+    if (list && state.editing) list.innerHTML = pickerOptionsHtml(state.editing);
+  }
+
+  function onPickerSearch(value) {
+    var editing = state.editing;
+    if (!editing) return;
+    editing.query = String(value || '');
+    if (editing.field === 'assigned_to_user_id') {
+      refreshPickerList();
+      return;
+    }
+    clearTimeout(pickerTimer);
+    pickerTimer = setTimeout(loadPickerOptions, 200);
+  }
+
+  function addLabel(value) {
+    var editing = state.editing;
+    if (!editing || editing.field !== 'labels') return;
+    var result = F.normalizeLabels((editing.draft || []).concat([value]));
+    if (result.problem) {
+      toast('warning', result.problem);
+      return;
+    }
+    editing.draft = result.labels;
+    editing.query = '';
+    render();
+    loadPickerOptions();
+  }
+
+  function removeLabel(index) {
+    var editing = state.editing;
+    if (!editing || editing.field !== 'labels') return;
+    editing.draft.splice(Number(index), 1);
+    render();
+  }
+
+  function pickOption(value) {
+    var editing = state.editing;
+    if (!editing) return;
+    if (editing.field === 'labels') {
+      addLabel(value);
+      return;
+    }
+    saveField(editing.field, value);
+  }
+
+  function saveCurrent() {
+    var editing = state.editing;
+    if (!editing) return;
+    var content = contentEl();
+    if (editing.field === 'title') {
+      var input = content && content.querySelector('[data-task-title-input]');
+      saveField('title', input ? input.value : editing.draft);
+    } else if (editing.field === 'description') {
+      var box = content && content.querySelector('[data-task-description-input]');
+      saveField('description', box ? box.value : editing.draft);
+    } else if (editing.field === 'labels') {
+      saveField('labels', editing.draft);
+    }
+  }
+
+  async function saveField(id, value) {
+    var task = state.task;
+    if (!task || state.saving) return;
+    if (id === 'status') {
+      state.editing = null;
+      setStatus(value);
+      return;
+    }
+    if (F.unchanged(id, value, task)) {
+      cancelEdit();
+      return;
+    }
+    var request = F.patchFor(id, value, task);
+    if (request.problem) {
+      toast('error', request.problem);
+      return;
+    }
+    state.saving = true;
+    try {
+      await api.updateTask(M.taskId(task), request.body);
+      state.editing = null;
+      Object.assign(task, request.body);
+      await refreshTask(task);
+      notify('updated');
+    } catch (error) {
+      toast('error', (error && error.message) || 'Unable to save the change');
+    } finally {
+      state.saving = false;
+    }
+  }
+
+  /**
+   * Reads the task again so the panel shows what the server saved (names,
+   * parent, watchers, checklist, attachments). The open comments stay.
+   */
+  async function refreshTask(task) {
+    if (!task || !M.taskId(task) || !window.api || typeof api.get !== 'function') {
+      if (isCurrent(task) && state.mode === 'view') render();
+      return;
+    }
+    try {
+      var fresh = await fetchTask(M.taskId(task), task.matter_id);
+      if (fresh && M.taskId(fresh)) {
+        Object.assign(task, fresh);
+        var store = getStore(task);
+        if (Array.isArray(fresh.checklist)) store.checklist = fresh.checklist.map(M.normalizeChecklistItem);
+        if (Array.isArray(fresh.attachments)) store.documents = fresh.attachments.map(M.normalizeDocument);
+        store.history = null;
+      }
+    } catch (error) {
+      console.warn('[TaskDrawer] Failed to refresh the task:', error && error.message);
+    }
+    if (isCurrent(task) && state.mode === 'view') {
+      render();
+      if (activeTab(task) === 'history') loadHistory(task);
+    }
+  }
+
+  async function loadHistory(task) {
+    if (!task || !window.api || typeof api.getTaskHistory !== 'function') return;
+    var store = getStore(task);
+    if (store.historyLoading || Array.isArray(store.history)) return;
+    store.historyLoading = true;
+    try {
+      var response = await api.getTaskHistory(M.taskId(task));
+      store.history = M.asArray(response && response.data);
+    } catch (error) {
+      console.warn('[TaskDrawer] Failed to load history:', error && error.message);
+    } finally {
+      store.historyLoading = false;
+      if (isCurrent(task) && state.mode === 'view' && activeTab(task) === 'history') render();
+    }
+  }
+
+  async function toggleWatch() {
+    var task = state.task;
+    if (!task || state.saving) return;
+    var watching = !!task.watching;
+    state.saving = true;
+    try {
+      if (watching) await api.unwatchTask(M.taskId(task));
+      else await api.watchTask(M.taskId(task));
+      task.watching = !watching;
+      toast('success', watching ? 'You stopped watching this task' : 'You will get alerts when this task changes');
+    } catch (error) {
+      toast('error', (error && error.message) || 'Unable to change watching');
+    } finally {
+      state.saving = false;
+    }
+    await refreshTask(task);
+  }
+
+  async function copyKey() {
+    var task = state.task;
+    var key = task && (task.item_key || M.taskId(task));
+    if (!key) return;
+    try {
+      await navigator.clipboard.writeText(String(key));
+      toast('success', 'Copied ' + key);
+    } catch (error) {
+      toast('error', 'Unable to copy');
+    }
+  }
+
+  function openAddPanel(name) {
+    var content = contentEl();
+    var trigger = content && content.querySelector('[data-task-focus="' + name + '"]');
+    var panel = content && content.querySelector('[data-task-add-panel="' + name + '"]');
+    if (!panel) return;
+    if (panel.classList.contains('hidden')) togglePanel(name, trigger);
+    if (name === 'document') loadMatterDocuments(false);
+    if (panel.scrollIntoView) panel.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
   // --- Details: inputs, checklist, subtasks, documents ----------------------
@@ -977,9 +1370,16 @@
     if (kind === 'checklist') {
       var checklist = inputValue('checklist');
       if (!checklist) return;
-      store.checklist.push({ id: 'local-check-' + nowMs(), title: checklist, completed: false });
+      try {
+        var added = await api.addTaskChecklistItem(M.taskId(task), checklist);
+        store.checklist.push(M.normalizeChecklistItem(added && added.data ? added.data : added, store.checklist.length));
+      } catch (error) {
+        toast('error', (error && error.message) || 'Unable to add the checklist item');
+        return;
+      }
       addActivity(store, 'Added checklist item "' + checklist + '"');
       render();
+      openAddPanel('checklist');
       return;
     }
     if (kind === 'subtask') {
@@ -1002,17 +1402,9 @@
       return;
     }
     if (kind === 'document') {
-      var name = inputValue('document-name');
-      var url = inputValue('document-url');
-      if (!name) return;
-      var match = M.findMatchingMatterDocument(store, name);
-      if (match && !url) {
-        associateDocument(match);
-        return;
-      }
-      store.documents.push({ id: 'local-doc-' + nowMs(), name: name, type: url ? 'linked document' : 'document', url: url, added_by: currentUserName(), added_at: nowIso() });
-      addActivity(store, 'Associated document "' + name + '"');
-      render();
+      var match = M.findMatchingMatterDocument(store, inputValue('document-name'));
+      if (match) associateDocument(match);
+      else toast('warning', 'Pick a document from the list, or upload one.');
       return;
     }
     if (kind === 'comment') {
@@ -1042,10 +1434,48 @@
     if (!task) return;
     var store = getStore(task);
     var item = store.checklist.find(function (entry) { return String(entry.id) === String(itemId); });
-    if (!item) return;
+    if (!item || item.completed === !!checked) return;
     item.completed = !!checked;
-    addActivity(store, (item.completed ? 'Completed' : 'Reopened') + ' checklist item "' + item.title + '"');
-    render();
+    api.updateTaskChecklistItem(M.taskId(task), item.id, { completed: item.completed }).then(function () {
+      addActivity(store, (item.completed ? 'Checked' : 'Unchecked') + ' checklist item "' + item.title + '"');
+      if (isCurrent(task)) render();
+    }).catch(function (error) {
+      item.completed = !item.completed;
+      toast('error', (error && error.message) || 'Unable to update the checklist item');
+      if (isCurrent(task)) render();
+    });
+  }
+
+  async function removeChecklistItem(itemId) {
+    var task = state.task;
+    if (!task) return;
+    var store = getStore(task);
+    var item = store.checklist.find(function (entry) { return String(entry.id) === String(itemId); });
+    if (!item) return;
+    try {
+      await api.deleteTaskChecklistItem(M.taskId(task), item.id);
+      store.checklist = store.checklist.filter(function (entry) { return entry !== item; });
+      addActivity(store, 'Removed checklist item "' + item.title + '"');
+      render();
+    } catch (error) {
+      toast('error', (error && error.message) || 'Unable to remove the checklist item');
+    }
+  }
+
+  async function removeAttachment(attachmentId) {
+    var task = state.task;
+    if (!task) return;
+    var store = getStore(task);
+    var doc = store.documents.find(function (entry) { return String(entry.id) === String(attachmentId); });
+    if (!doc) return;
+    try {
+      await api.removeTaskAttachment(M.taskId(task), doc.id);
+      store.documents = store.documents.filter(function (entry) { return entry !== doc; });
+      addActivity(store, 'Removed attachment "' + doc.name + '"');
+      render();
+    } catch (error) {
+      toast('error', (error && error.message) || 'Unable to remove the attachment');
+    }
   }
 
   async function toggleSubtask(subtaskId) {
@@ -1144,9 +1574,24 @@
       toast('warning', 'Document already associated');
       return;
     }
-    store.documents.push({ id: doc.id, name: doc.name, type: doc.type || 'matter document', url: doc.url || '', added_by: currentUserName(), added_at: nowIso() });
-    addActivity(store, 'Associated document "' + doc.name + '"');
-    render();
+    attachDocument(task, doc).then(function (ok) {
+      if (ok && isCurrent(task)) render();
+    });
+  }
+
+  /** Saves the link on the server and adds the row; false when it failed. */
+  async function attachDocument(task, doc) {
+    var store = getStore(task);
+    try {
+      var response = await api.attachTaskDocument(M.taskId(task), doc.id);
+      var saved = response && response.data ? response.data : response;
+      store.documents.push(M.normalizeDocument(Object.assign({ document_id: doc.id, name: doc.name, content_type: doc.type, added_by_name: currentUserName(), added_at: nowIso() }, saved || {}), store.documents.length));
+      addActivity(store, 'Attached "' + doc.name + '"');
+      return true;
+    } catch (error) {
+      toast('error', (error && error.message) || 'Unable to attach the document');
+      return false;
+    }
   }
 
   async function uploadDocuments(files) {
@@ -1168,9 +1613,7 @@
           content_type: file.type || 'document',
           status: M.firstDefined(result.status, 'uploaded')
         }, i);
-        if (!M.taskHasDocument(store, doc.id)) {
-          store.documents.push({ id: doc.id, name: doc.name, type: doc.type || 'uploaded document', url: doc.url || '', added_by: currentUserName(), added_at: nowIso() });
-        }
+        if (!M.taskHasDocument(store, doc.id)) await attachDocument(task, doc);
       }
       store.documentsLoaded = false;
       addActivity(store, 'Uploaded and associated ' + list.length + ' document' + (list.length === 1 ? '' : 's'));
@@ -1577,6 +2020,7 @@
     state.mode = 'view';
     state.form = null;
     state.pendingId = null;
+    state.editing = null;
     state.options = options || state.options || {};
     // A task's details are read fresh from the server each time it opens.
     delete state.stores[M.detailKey(task)];
@@ -1584,6 +2028,9 @@
     if (opened) {
       loadComments(task);
       loadSubtasks(task);
+      // A list row carries only part of the task; the full task fills in
+      // labels, parent, watchers, checklist and attachments.
+      refreshTask(task);
     }
     return opened;
   }
@@ -1655,6 +2102,7 @@
     state.mode = null;
     state.form = null;
     state.pendingId = null;
+    state.editing = null;
   }
 
   // --- Events (on document, scoped to the drawer) ------------------------------
@@ -1677,6 +2125,26 @@
     }
     if (!inDrawer(target)) return;
     var hit;
+    // A click outside the open editor drops it (the description keeps its
+    // draft until Save or Cancel).
+    if (state.editing && state.editing.field !== 'description' && !on(target, '[data-task-field-editor]') && !on(target, '.lex-ddbtn-menu, .lex-select-dropdown')) {
+      state.editing = null;
+      render();
+    }
+    if ((hit = on(target, '[data-task-field-cancel]'))) { event.preventDefault(); cancelEdit(); return; }
+    if ((hit = on(target, '[data-task-field-save]'))) { event.preventDefault(); saveCurrent(); return; }
+    if ((hit = on(target, '[data-task-field-clear]'))) { event.preventDefault(); saveField(hit.getAttribute('data-task-field-clear'), ''); return; }
+    if ((hit = on(target, '[data-task-picker-option]'))) { event.preventDefault(); pickOption(hit.getAttribute('data-task-picker-option')); return; }
+    if ((hit = on(target, '[data-task-label-remove]'))) { event.preventDefault(); removeLabel(hit.getAttribute('data-task-label-remove')); return; }
+    if ((hit = on(target, '[data-task-field-row]'))) {
+      if (on(target, 'a, button:not([data-task-field-row])')) return;
+      event.preventDefault();
+      startEdit(hit.getAttribute('data-task-field-row'));
+      return;
+    }
+    if ((hit = on(target, '[data-task-watch]'))) { event.preventDefault(); toggleWatch(); return; }
+    if ((hit = on(target, '[data-task-checklist-delete]'))) { event.preventDefault(); removeChecklistItem(hit.getAttribute('data-task-checklist-delete')); return; }
+    if ((hit = on(target, '[data-task-attachment-remove]'))) { event.preventDefault(); removeAttachment(hit.getAttribute('data-task-attachment-remove')); return; }
     if ((hit = on(target, '[data-task-open-matter]'))) { event.preventDefault(); openMatter(); return; }
     if ((hit = on(target, '[data-task-form-save]'))) { event.preventDefault(); saveForm(hit); return; }
     if ((hit = on(target, '[data-task-form-cancel]'))) { event.preventDefault(); cancelForm(); return; }
@@ -1745,10 +2213,12 @@
     if ((hit = on(target, '[data-task-suggestions-review]'))) { event.preventDefault(); reviewSuggestions(hit.getAttribute('data-task-suggestions-review')); }
   });
 
-  // The header Actions menu (lex-dropdown-btn).
+  // The "..." menu and the Add menu (lex-dropdown-btn).
   document.addEventListener('lex-select', function (event) {
-    if (!inDrawer(event.target) || !on(event.target, '[data-task-actions-menu]')) return;
-    handleAction(event.detail && event.detail.value);
+    if (!inDrawer(event.target)) return;
+    var value = event.detail && event.detail.value;
+    if (on(event.target, '[data-task-actions-menu]')) handleAction(value);
+    else if (on(event.target, '[data-task-add-menu]')) openAddPanel(value);
   });
 
   document.addEventListener('lex-change', function (event) {
@@ -1757,6 +2227,17 @@
     var value = event.detail && event.detail.value !== undefined ? event.detail.value : target.value;
     if (on(target, '[data-task-status-select]')) {
       setStatus(value);
+      return;
+    }
+    var fieldInput = on(target, '[data-task-field-input]');
+    if (fieldInput) {
+      saveField(fieldInput.getAttribute('data-task-field-input'), value);
+      return;
+    }
+    if (on(target, '[data-task-activity-select]') && state.task) {
+      state.activityTabs[M.detailKey(state.task)] = value === 'history' ? 'history' : 'comments';
+      render();
+      if (value === 'history') loadHistory(state.task);
       return;
     }
     var check = on(target, '[data-task-checklist-id]');
@@ -1784,6 +2265,12 @@
       file.value = '';
       return;
     }
+    var done = on(target, '[data-task-picker-done]');
+    if (done && state.editing) {
+      state.editing.includeDone = !!done.checked;
+      loadPickerOptions();
+      return;
+    }
     var suggestion = on(target, '[data-task-suggestion-index]');
     if (suggestion && state.task) {
       var store = getStore(state.task);
@@ -1800,6 +2287,19 @@
       updateMentionPicker(false);
       return;
     }
+    var picker = on(target, '[data-task-picker-search]');
+    if (picker && event.type === 'input') {
+      onPickerSearch(picker.value);
+      return;
+    }
+    var description = on(target, '[data-task-description-input]');
+    if (description && state.editing && state.task) {
+      state.editing.draft = String(description.value || '');
+      var mark = contentEl().querySelector('[data-task-unsaved]');
+      var saved = String(M.firstDefined(state.task.description, state.task.notes, '')).trim();
+      if (mark) mark.classList.toggle('hidden', state.editing.draft.trim() === saved);
+      return;
+    }
     var search = on(target, '[data-task-input="document-name"]');
     if (search && event.type === 'input') searchDocuments(search.value);
   }
@@ -1811,14 +2311,40 @@
     if (search) searchDocuments(search.value);
   });
 
-  document.addEventListener('tab-change', function (event) {
-    if (!inDrawer(event.target) || !on(event.target, '.my-task-activity-tabs') || !state.task) return;
-    state.activityTabs[M.detailKey(state.task)] = event.detail && event.detail.tab ? event.detail.tab : 'comments';
-    render();
-  });
-
   document.addEventListener('keydown', function (event) {
     var target = event.target || {};
+    if (state.editing && inDrawer(target)) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelEdit();
+        return;
+      }
+      if (event.key === 'Enter' && on(target, '[data-task-title-input]')) {
+        event.preventDefault();
+        saveCurrent();
+        return;
+      }
+      if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && on(target, '[data-task-description-input]')) {
+        event.preventDefault();
+        saveCurrent();
+        return;
+      }
+      if (event.key === 'Enter' && on(target, '[data-task-picker-search]')) {
+        event.preventDefault();
+        var first = contentEl().querySelector('[data-task-picker-option]');
+        if (state.editing.field === 'labels' && String(target.value || '').trim()) addLabel(target.value);
+        else if (first) pickOption(first.getAttribute('data-task-picker-option'));
+        return;
+      }
+    }
+    // Enter or Space on a detail row opens its editor.
+    var rowEl = inDrawer(target) && (event.key === 'Enter' || event.key === ' ') && target.hasAttribute && target.hasAttribute('data-task-field-row') ? target : null;
+    if (rowEl) {
+      event.preventDefault();
+      startEdit(rowEl.getAttribute('data-task-field-row'));
+      return;
+    }
     var inComment = inDrawer(target) && on(target, '[data-task-input="comment"]');
     if (inComment && event.key === 'Escape') hideMentionPicker();
     if (inComment && event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {

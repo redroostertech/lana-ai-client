@@ -66,7 +66,7 @@ function loadDrawer(options = {}) {
     Utils: { taskWorkspaceName: (task) => (task && task.matter_name) || '' },
     Modal: { confirm: jest.fn((title, message, onConfirm) => onConfirm && onConfirm()) },
   };
-  const windowStub = { Lex, api: options.api, LanaTaskDrawerModel: require('../../src/js/tasks/task-drawer.model.js') };
+  const windowStub = { Lex, api: options.api, LanaTaskDrawerModel: require('../../src/js/tasks/task-drawer.model.js'), LanaTaskFieldsModel: require('../../src/js/tasks/task-fields.model.js') };
   const sandbox = {
     window: windowStub,
     document: documentStub,

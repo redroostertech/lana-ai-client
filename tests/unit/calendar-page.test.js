@@ -94,7 +94,7 @@ async function setup({ canManage = false, agendaError = null, editorCalls = null
     'js/calendar/calendar-event-form.model.js', 'js/calendar/calendar-page.js',
     // The shared task drawer, as calendar.html loads it.
     'js/lex/components/foundation/lex-modal.js', 'js/lex/components/foundation/lex-tabs.js',
-    'js/lex/components/form/lex-textarea.js', 'js/shared/task-priority.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
+    'js/lex/components/form/lex-textarea.js', 'js/shared/task-priority.js', 'js/tasks/task-fields.model.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
   ].forEach((rel) => {
     // Stand in for the event drawer before the page creates its editor.
     if (editorCalls && rel === 'js/calendar/calendar-page.js') {
@@ -289,7 +289,7 @@ describe('calendar page', () => {
     const content = doc.getElementById('taskDrawerContent');
     expect(content.querySelector('.task-drawer__title').textContent)
       .toBe('E2E SCRUM-261 Analytics: confirm the quarterly numbers with the client before filing');
-    expect(content.querySelector('[data-task-status-badge]').getAttribute('label')).toBe('In Progress');
+    expect(content.querySelector('[data-task-status-select]').getAttribute('value')).toBe('in_progress');
     expect(content.textContent).toContain('Numbers are in the shared folder.');
     expect(content.textContent).toContain('Dana Ruiz');
     expect(content.textContent).toContain('Sam Ortiz');

@@ -2,7 +2,9 @@
 
 /**
  * The one task drawer (js/tasks/task-drawer.js) in a real DOM with the Lex
- * components it uses and a stubbed api: it shows a task in full, every action
+ * components it uses and a stubbed api: it shows a task in full in one
+ * column, each detail is edited in place and saved with one PATCH, the
+ * checklist, attachments and watching are saved on the server, every action
  * sends the same server call My Tasks and the dashboard sent, the create form
  * posts a new task, it leaves the page only through "Open in matter", and the
  * page hears about each change through onChanged.
@@ -27,8 +29,8 @@ const SCRIPTS = [
   'js/lex/components/foundation/lex-btn.js', 'js/lex/components/foundation/lex-badge.js', 'js/lex/components/foundation/lex-spinner.js',
   'js/lex/components/foundation/lex-drawer.js', 'js/lex/components/foundation/lex-modal.js', 'js/lex/components/foundation/lex-tabs.js',
   'js/lex/components/form/lex-select.js', 'js/lex/components/form/lex-input.js', 'js/lex/components/form/lex-textarea.js',
-  'js/lex/components/form/lex-checkbox.js', 'js/lex/components/form/lex-dropdown-btn.js',
-  'js/shared/task-priority.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
+  'js/lex/components/form/lex-checkbox.js', 'js/lex/components/form/lex-dropdown-btn.js', 'js/lex/components/foundation/lex-progress-bar.js',
+  'js/shared/task-priority.js', 'js/tasks/task-fields.model.js', 'js/tasks/task-drawer.model.js', 'js/tasks/task-drawer.js'
 ];
 
 const opened = [];
@@ -57,7 +59,7 @@ function serverTask(overrides) {
   }, overrides || {});
 }
 
-async function setup(apiOverrides) {
+async function setup(apiOverrides, serverOverrides) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', {
     url: 'http://localhost/my-tasks.html', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: new VirtualConsole()
   });
@@ -67,7 +69,17 @@ async function setup(apiOverrides) {
   const record = (name, value) => (...args) => { calls.push([name, ...args]); return Promise.resolve(typeof value === 'function' ? value(...args) : value); };
   w.eval('window.api = {};');
   Object.assign(w.api, {
-    get: record('get', (url) => (url.startsWith('/api/v1/tasks/' + TASK_UUID) ? { data: serverTask() } : { data: null })),
+    get: record('get', (url) => (url.startsWith('/api/v1/tasks/' + TASK_UUID) ? { data: serverTask(serverOverrides) } : { data: null })),
+    getTaskLabels: record('getTaskLabels', { data: [{ label: 'signing', count: 4 }, { label: 'probate', count: 2 }] }),
+    getTaskParentOptions: record('getTaskParentOptions', { data: [{ id: 'P-1', item_key: 'M25-1', title: 'Close the estate', status: 'in_progress', matter_name: 'Henderson Estate' }] }),
+    addTaskChecklistItem: record('addTaskChecklistItem', (id, title) => ({ data: { id: 'C-new', title, completed: false } })),
+    updateTaskChecklistItem: record('updateTaskChecklistItem', { data: {} }),
+    deleteTaskChecklistItem: record('deleteTaskChecklistItem', { data: {} }),
+    attachTaskDocument: record('attachTaskDocument', (id, docId) => ({ data: { id: 'A-new', document_id: docId } })),
+    removeTaskAttachment: record('removeTaskAttachment', { data: {} }),
+    watchTask: record('watchTask', { data: {} }),
+    unwatchTask: record('unwatchTask', { data: {} }),
+    getTaskHistory: record('getTaskHistory', { data: [{ at: '2026-12-12T15:00:00.000Z', actor_name: 'Dana Ruiz', action: 'updated', field: 'priority', from: 'normal', to: 'high' }] }),
     getResourceComments: record('getResourceComments', { data: { comments: [{ id: COMMENT_UUID, content: 'Bank called back', author_name: 'Dana Ruiz', author_id: 'someone-else', created_at: '2026-12-11T15:00:00.000Z' }] } }),
     listSubtasks: record('listSubtasks', { data: [{ id: SUB_UUID, name: 'Verify the releases', status: 'pending' }] }),
     updateSubtask: record('updateSubtask', { data: {} }),
@@ -97,8 +109,13 @@ async function setup(apiOverrides) {
 }
 
 describe('the task drawer shows a task in full', () => {
-  test('hero, description, checklist, subtasks, documents, comments and the details', async () => {
-    const t = await setup();
+  test('one column: title, status bar, description, details, checklist, subtasks, attachments, activity', async () => {
+    const t = await setup(null, {
+      labels: ['signing'], parent: { id: 'P-1', item_key: 'M25-1', title: 'Close the estate', status: 'in_progress' },
+      watchers: [{ user_id: 'me', name: 'Test User' }, { user_id: 'u2', name: 'Dana Ruiz' }], watching: true,
+      checklist: [{ id: 'C-1', title: 'Call the bank', completed: false }],
+      attachments: [{ id: 'A-1', document_id: 'D-1', name: 'final-accounting.pdf', content_type: 'application/pdf', added_by_name: 'Sam Ortiz', added_at: '2026-12-02T15:00:00.000Z' }]
+    });
     t.Drawer.open(serverTask(), { onChanged: t.onChanged });
     await settle(t.w);
     const c = t.content();
@@ -106,22 +123,31 @@ describe('the task drawer shows a task in full', () => {
     expect(t.drawer().getAttribute('width')).toBe('xl');
     // The whole title, not cut short.
     expect(c.querySelector('.task-drawer__title').textContent).toBe(LONG_TITLE);
-    expect(c.querySelector('[data-task-status-badge]').getAttribute('label')).toBe('Pending');
+    expect(c.querySelector('[data-task-bar] [data-task-status-select]').getAttribute('value')).toBe('pending');
+    expect(c.querySelector('[data-task-watch]').textContent.trim()).toBe('2');
+    expect(c.querySelector('[data-task-watch]').getAttribute('aria-pressed')).toBe('true');
     expect(c.textContent).toContain('Collect every release before the hearing.');
+    const rows = Object.fromEntries([...c.querySelectorAll('.task-fields .task-field')].map((r) => [r.querySelector('.task-field__label').textContent.trim(), r.querySelector('.task-field__value').textContent.trim()]));
+    expect(Object.keys(rows)).toEqual(['Assignee', 'Priority', 'Parent', 'Due date', 'Start date', 'Labels', 'Reporter']);
+    expect(rows.Assignee).toContain('Dana Ruiz');
+    expect(rows.Parent).toBe('M25-1 Close the estate');
+    expect(rows.Labels).toBe('signing');
+    expect(rows['Start date']).toBe('None');
+    expect(rows.Reporter).toContain('Sam Ortiz');
+    // The reporter is shown, not edited.
+    expect(c.querySelector('[data-task-field-row="reporter"]')).toBeNull();
     expect(c.querySelector('[data-task-checklist-id="C-1"]').getAttribute('label')).toBe('Call the bank');
     expect(c.textContent).toContain('Verify the releases');
-    expect(c.textContent).toContain('final-accounting.pdf');
+    const attachment = c.querySelector('.task-attachments__name');
+    expect(attachment.textContent.trim()).toBe('final-accounting.pdf');
+    expect(attachment.getAttribute('href')).toBe('file-viewer.html?id=D-1');
     expect(c.textContent).toContain('Bank called back');
-    const rows = Object.fromEntries([...c.querySelectorAll('.my-task-detail__row')].map((r) => [r.querySelector('dt').textContent, r.querySelector('dd')]));
-    expect(Object.keys(rows)).toEqual(['Status', 'Assignee', 'Priority', 'Matter', 'Due date', 'Created by', 'Created', 'Updated']);
-    expect(rows.Assignee.textContent).toBe('Dana Ruiz');
-    expect(rows.Matter.textContent).toContain('Henderson Estate');
-    expect(rows['Created by'].textContent).toBe('Sam Ortiz');
-    expect(rows.Status.querySelector('[data-task-status-select]').getAttribute('value')).toBe('pending');
-    // The header Actions menu.
+    expect(c.querySelector('.task-detail__stamps').textContent).toMatch(/^Created .+ agoUpdated .+ ago$/);
+    // The "..." menu: no Edit, every field edits in place.
     const menu = t.drawer().querySelector('[data-task-actions-menu]');
-    expect(JSON.parse(menu.getAttribute('options')).filter((o) => o.value).map((o) => o.label)).toEqual(['Edit', 'Mark Complete', 'Delete']);
-    expect(t.calls.map((x) => x[0])).toEqual(expect.arrayContaining(['getResourceComments', 'listSubtasks']));
+    expect(JSON.parse(menu.getAttribute('options')).filter((o) => o.value).map((o) => o.label))
+      .toEqual(['Stop watching', 'Copy task key', 'Open in workspace', 'Mark complete', 'Delete']);
+    expect(t.calls.map((x) => x[0])).toEqual(expect.arrayContaining(['getResourceComments', 'listSubtasks', 'get']));
   });
 
   test('by id, it fetches the task scoped to its matter; an unknown task says so', async () => {
@@ -142,34 +168,174 @@ describe('the task drawer shows a task in full', () => {
     expect(t.Drawer.openById('T-9')).toBe(true);
     expect(t.content().querySelector('.task-drawer__title').textContent).toBe('From the page');
     expect(t.Drawer.openById('T-10')).toBe(false);
-    expect(t.calls.some((x) => x[0] === 'get')).toBe(false);
+    // The page's task opens at once; only that task is read again in full.
+    expect(t.calls.filter((x) => x[0] === 'get').map((x) => x[1])).toEqual(['/api/v1/tasks/T-9?matter_id=MATT-00025']);
     expect(t.w.LanaTaskDetails).toBe(t.Drawer);
   });
 });
 
 describe('actions send the same server calls', () => {
-  test('Edit changes the title and due date and saves through updateTask; the drawer shows the result', async () => {
+  test('each detail is edited in place and saved with one PATCH of that field only', async () => {
     const t = await setup();
     t.Drawer.open(serverTask(), { onChanged: t.onChanged });
     await settle(t.w);
-    await t.action('edit');
-    const field = (name) => t.content().querySelector('[data-task-field="' + name + '"]');
-    expect(field('title').value).toBe(LONG_TITLE);
-    expect(field('due_date').value).toBe(t.w.LanaTime.toLocalDateInputValue('2026-12-21T17:00:00.000Z'));
-    field('title').value = 'Prepare the closing binder';
-    field('due_date').value = '2026-12-23';
-    t.click(t.content().querySelector('[data-task-form-save]'));
+    const c = t.content;
+    const patches = () => t.calls.filter((x) => x[0] === 'updateTask').map((x) => x[2]);
+
+    // Title: click, type, Enter.
+    t.click(c().querySelector('[data-task-field-row="title"]'));
     await settle(t.w);
-    const update = t.calls.find((x) => x[0] === 'updateTask');
-    expect(update).toEqual(['updateTask', TASK_UUID, {
-      title: 'Prepare the closing binder',
-      description: 'Collect every release before the hearing.',
-      priority: 'high',
-      due_date: t.w.LanaTime.toIsoInstant('2026-12-23T12:00:00'),
-      assigned_to_user_id: null
-    }]);
-    expect(t.content().querySelector('.task-drawer__title').textContent).toBe('Prepare the closing binder');
+    const title = c().querySelector('[data-task-title-input]');
+    expect(title.value).toBe(LONG_TITLE);
+    title.value = 'Prepare the closing binder';
+    title.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle(t.w);
+
+    // Priority: a list; the pick saves.
+    t.click(c().querySelector('[data-task-field-row="priority"]'));
+    await settle(t.w);
+    t.fire(c().querySelector('[data-task-field-input="priority"]'), 'lex-change', { value: 'urgent' });
+    await settle(t.w);
+
+    // Start date: a date input; the pick saves as local noon.
+    t.click(c().querySelector('[data-task-field-row="start_date"]'));
+    await settle(t.w);
+    t.fire(c().querySelector('[data-task-field-input="start_date"]'), 'lex-change', { value: '2026-12-15' });
+    await settle(t.w);
+
+    // Assignee: search people, pick one.
+    t.click(c().querySelector('[data-task-field-row="assigned_to_user_id"]'));
+    await settle(t.w);
+    t.click(c().querySelector('[data-task-picker-option="' + USER_UUID + '"]'));
+    await settle(t.w);
+
+    // Parent: the server's list for this task.
+    t.click(c().querySelector('[data-task-field-row="parent_task_id"]'));
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'getTaskParentOptions')).toEqual(['getTaskParentOptions', TASK_UUID, '', false]);
+    t.click(c().querySelector('[data-task-picker-option="P-1"]'));
+    await settle(t.w);
+
+    // Labels: pick one, create one, then Save sends the list.
+    t.click(c().querySelector('[data-task-field-row="labels"]'));
+    await settle(t.w);
+    t.click(c().querySelector('[data-task-picker-option="signing"]'));
+    await settle(t.w);
+    const search = c().querySelector('[data-task-picker-search="labels"]');
+    search.value = 'Court date';
+    search.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle(t.w);
+    expect([...c().querySelectorAll('.task-chips--edit .task-chip')].map((e) => e.firstChild.textContent)).toEqual(['signing', 'Court date']);
+    t.click(c().querySelector('[data-task-field-save="labels"]'));
+    await settle(t.w);
+
+    expect(patches()).toEqual([
+      { title: 'Prepare the closing binder' },
+      { priority: 'urgent' },
+      { start_date: t.w.LanaTime.toIsoInstant('2026-12-15T12:00:00') },
+      { assigned_to_user_id: USER_UUID },
+      { parent_task_id: 'P-1' },
+      { labels: ['signing', 'Court date'] }
+    ]);
+    expect(t.calls.filter((x) => x[0] === 'updateTask').every((x) => x[1] === TASK_UUID)).toBe(true);
     expect(t.onChanged).toHaveBeenCalledWith(expect.objectContaining({ type: 'updated' }));
+    // After each save the panel reads the task again (what the server kept).
+    expect(t.calls.filter((x) => x[0] === 'get').length).toBeGreaterThanOrEqual(7);
+  });
+
+  test('Escape cancels an edit and saves nothing; an unchanged value saves nothing (control)', async () => {
+    const t = await setup();
+    t.Drawer.open(serverTask());
+    await settle(t.w);
+    t.click(t.content().querySelector('[data-task-field-row="title"]'));
+    await settle(t.w);
+    const title = t.content().querySelector('[data-task-title-input]');
+    title.value = 'Something else';
+    title.dispatchEvent(new t.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle(t.w);
+    expect(t.content().querySelector('[data-task-title-input]')).toBeNull();
+    t.click(t.content().querySelector('[data-task-field-row="priority"]'));
+    await settle(t.w);
+    t.fire(t.content().querySelector('[data-task-field-input="priority"]'), 'lex-change', { value: 'high' });
+    await settle(t.w);
+    expect(t.calls.some((x) => x[0] === 'updateTask')).toBe(false);
+  });
+
+  test('the description keeps its draft, marks it unsaved, and saves on Save', async () => {
+    const t = await setup();
+    t.Drawer.open(serverTask());
+    await settle(t.w);
+    t.click(t.content().querySelector('[data-task-field-row="description"]'));
+    await settle(t.w);
+    const box = t.content().querySelector('[data-task-description-input]');
+    const mark = t.content().querySelector('[data-task-unsaved]');
+    expect(mark.classList.contains('hidden')).toBe(true);
+    box.querySelector('textarea').value = 'Collect every release and the receipts.';
+    box.querySelector('textarea').dispatchEvent(new t.w.Event('input', { bubbles: true }));
+    await settle(t.w);
+    expect(t.content().querySelector('[data-task-unsaved]').classList.contains('hidden')).toBe(false);
+    // A click elsewhere in the panel does not drop the description.
+    t.click(t.content().querySelector('.task-detail__crumbs'));
+    await settle(t.w);
+    expect(t.content().querySelector('[data-task-description-input]')).not.toBeNull();
+    t.click(t.content().querySelector('[data-task-field-save="description"]'));
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'updateTask')).toEqual(['updateTask', TASK_UUID, { description: 'Collect every release and the receipts.' }]);
+  });
+
+  test('the checklist, attachments and watching are saved on the server', async () => {
+    const t = await setup(null, {
+      checklist: [{ id: 'C-1', title: 'Call the bank', completed: false }],
+      attachments: [{ id: 'A-1', document_id: 'D-1', name: 'final-accounting.pdf' }],
+      watchers: [], watching: false
+    });
+    t.Drawer.open(serverTask());
+    await settle(t.w);
+    const c = t.content;
+    t.fire(c().querySelector('[data-task-checklist-id="C-1"]'), 'lex-change', { value: true });
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'updateTaskChecklistItem')).toEqual(['updateTaskChecklistItem', TASK_UUID, 'C-1', { completed: true }]);
+
+    c().querySelector('[data-task-input="checklist"]').value = 'Order the death certificates';
+    t.click(c().querySelector('[data-task-add="checklist"]'));
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'addTaskChecklistItem')).toEqual(['addTaskChecklistItem', TASK_UUID, 'Order the death certificates']);
+    expect(c().querySelector('[data-task-checklist-id="C-new"]')).not.toBeNull();
+
+    t.click(c().querySelector('[data-task-checklist-delete="C-1"]'));
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'deleteTaskChecklistItem')).toEqual(['deleteTaskChecklistItem', TASK_UUID, 'C-1']);
+
+    t.click(c().querySelector('[data-task-attachment-remove="A-1"]'));
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'removeTaskAttachment')).toEqual(['removeTaskAttachment', TASK_UUID, 'A-1']);
+    expect(c().querySelector('.task-attachments')).toBeNull();
+
+    t.click(c().querySelector('[data-task-watch]'));
+    await settle(t.w);
+    expect(t.calls.some((x) => x[0] === 'watchTask' && x[1] === TASK_UUID)).toBe(true);
+  });
+
+  test('a failed checklist save puts the box back', async () => {
+    const t = await setup({ updateTaskChecklistItem: () => Promise.reject(new Error('No access')) }, { checklist: [{ id: 'C-1', title: 'Call the bank', completed: false }] });
+    t.Drawer.open(serverTask());
+    await settle(t.w);
+    t.fire(t.content().querySelector('[data-task-checklist-id="C-1"]'), 'lex-change', { value: true });
+    await settle(t.w);
+    expect(t.w.Lex.Toast.error).toHaveBeenCalledWith('No access');
+    expect(t.content().querySelector('[data-task-checklist-id="C-1"]').hasAttribute('checked')).toBe(false);
+  });
+
+  test('History reads the server history and says what changed', async () => {
+    const t = await setup();
+    t.Drawer.open(serverTask());
+    await settle(t.w);
+    t.fire(t.content().querySelector('[data-task-activity-select]'), 'lex-change', { value: 'history' });
+    await settle(t.w);
+    expect(t.calls.find((x) => x[0] === 'getTaskHistory')).toEqual(['getTaskHistory', TASK_UUID]);
+    expect(t.content().querySelector('.my-task-activity-list').textContent).toContain('changed Priority from Normal to High');
+    // The comment box is only on the Comments view.
+    expect(t.content().querySelector('[data-task-input="comment"]')).toBeNull();
   });
 
   test('Mark Complete asks for optional notes, then completeTask sends them', async () => {
@@ -186,7 +352,7 @@ describe('actions send the same server calls', () => {
       closeout_commentary: { reason: 'All releases signed', went_well: '', could_be_better: '', action_items: '' }
     }]);
     expect(modal.open).toBeFalsy();
-    expect(t.content().querySelector('[data-task-status-badge]').getAttribute('label')).toBe('Complete');
+    expect(t.content().querySelector('[data-task-status-select]').getAttribute('value')).toBe('complete');
     expect(t.onChanged).toHaveBeenCalledWith(expect.objectContaining({ type: 'completed' }));
   });
 
@@ -213,7 +379,7 @@ describe('actions send the same server calls', () => {
   });
 
   test('a completed task offers Reopen, which sets it back to pending', async () => {
-    const t = await setup();
+    const t = await setup(null, { status: 'completed' });
     t.Drawer.open(serverTask({ status: 'completed' }), { onChanged: t.onChanged });
     await settle(t.w);
     const labels = JSON.parse(t.drawer().querySelector('[data-task-actions-menu]').getAttribute('options')).map((o) => o.label);
@@ -265,7 +431,7 @@ describe('create', () => {
     t.click(t.content().querySelector('[data-task-form-save]'));
     await settle(t.w);
     expect(t.calls.find((x) => x[0] === 'createTask')).toEqual(['createTask', '_workspace', {
-      title: 'Renew the firm insurance', description: null, priority: 'medium',
+      title: 'Renew the firm insurance', description: null, priority: 'normal',
       due_date: t.w.LanaTime.toIsoInstant('2026-12-21T12:00:00'), status: 'pending', target_type: 'unassigned'
     }]);
     expect(t.drawer().open).toBeFalsy();
@@ -299,7 +465,7 @@ describe('navigation', () => {
   });
 
   test('a task without a matter has no "Open in matter" (control)', async () => {
-    const t = await setup();
+    const t = await setup(null, { matter_id: null, matter_name: null });
     t.Drawer.open(serverTask({ matter_id: null, matter_name: null }));
     await settle(t.w);
     expect(t.content().querySelector('[data-task-open-matter]')).toBeNull();

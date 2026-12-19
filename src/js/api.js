@@ -2997,6 +2997,47 @@ class ApiClient {
     return this.patch(`/api/v1/matters/tasks/${taskId}`, updates);
   }
 
+  // Task panel: labels, parent picker, checklist, attachments, watching, history.
+  async getTaskLabels(query = '') {
+    return this.get(`/api/v1/tasks/labels?q=${encodeURIComponent(query)}`);
+  }
+
+  async getTaskParentOptions(taskId, query = '', includeDone = false) {
+    return this.get(`/api/v1/tasks/${encodeURIComponent(taskId)}/parent-options?q=${encodeURIComponent(query)}&include_done=${includeDone ? 'true' : 'false'}`);
+  }
+
+  async addTaskChecklistItem(taskId, title) {
+    return this.post(`/api/v1/tasks/${encodeURIComponent(taskId)}/checklist`, { title });
+  }
+
+  async updateTaskChecklistItem(taskId, itemId, changes) {
+    return this.patch(`/api/v1/tasks/${encodeURIComponent(taskId)}/checklist/${encodeURIComponent(itemId)}`, changes);
+  }
+
+  async deleteTaskChecklistItem(taskId, itemId) {
+    return this.delete(`/api/v1/tasks/${encodeURIComponent(taskId)}/checklist/${encodeURIComponent(itemId)}`);
+  }
+
+  async attachTaskDocument(taskId, documentId) {
+    return this.post(`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments`, { document_id: documentId });
+  }
+
+  async removeTaskAttachment(taskId, attachmentId) {
+    return this.delete(`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`);
+  }
+
+  async watchTask(taskId) {
+    return this.post(`/api/v1/tasks/${encodeURIComponent(taskId)}/watch`, {});
+  }
+
+  async unwatchTask(taskId) {
+    return this.delete(`/api/v1/tasks/${encodeURIComponent(taskId)}/watch`);
+  }
+
+  async getTaskHistory(taskId) {
+    return this.get(`/api/v1/tasks/${encodeURIComponent(taskId)}/history`);
+  }
+
   /**
    * Quick complete a LANA-native task
    * @param {string} taskId - The task ID

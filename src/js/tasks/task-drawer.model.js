@@ -18,12 +18,9 @@
     { value: 'cancelled', label: 'Cancelled' }
   ];
 
-  var PRIORITY_OPTIONS = [
-    { value: 'low', label: 'Low' },
-    { value: 'normal', label: 'Normal' },
-    { value: 'medium', label: 'Medium' },
-    { value: 'high', label: 'High' }
-  ];
+  // One list of priorities for the create form and the in-place editor.
+  var Fields = typeof module !== 'undefined' && module.exports ? require('./task-fields.model.js') : global.LanaTaskFieldsModel;
+  var PRIORITY_OPTIONS = Fields.PRIORITY_OPTIONS;
 
   // "Assign to" choices. A task on a matter can only go to people with access
   // to that matter; a task without one goes to the firm.
@@ -179,17 +176,22 @@
   }
 
   /**
-   * The header Actions menu. Every person who can open a task is offered the
-   * same actions, as My Tasks and the dashboard did; the server decides.
+   * The "..." menu on the status bar. Every field edits in place, so there is
+   * no Edit item. Every person who can open a task is offered the same
+   * actions; the server decides.
    */
   function actionItems(task) {
     var done = isComplete(task);
-    return [
-      { value: 'edit', label: 'Edit', icon: 'edit' },
-      { value: done ? 'reopen' : 'complete', label: done ? 'Reopen' : 'Mark Complete', icon: done ? 'rotate-ccw' : 'check' },
-      { divider: true },
-      { value: 'delete', label: 'Delete', icon: 'trash-2', danger: true }
+    var items = [
+      { value: task && task.watching ? 'unwatch' : 'watch', label: task && task.watching ? 'Stop watching' : 'Watch', icon: task && task.watching ? 'eye-off' : 'eye' },
+      { value: 'copy-key', label: 'Copy task key', icon: 'copy' }
     ];
+    if (openInMatter(task)) items.push({ value: 'open-matter', label: 'Open in workspace', icon: 'arrow-right' });
+    items.push({ divider: true });
+    items.push({ value: done ? 'reopen' : 'complete', label: done ? 'Reopen' : 'Mark complete', icon: done ? 'rotate-ccw' : 'check' });
+    items.push({ divider: true });
+    items.push({ value: 'delete', label: 'Delete', icon: 'trash-2', danger: true });
+    return items;
   }
 
   /** Only the author edits or deletes a comment. */
@@ -248,10 +250,11 @@
     item = item || {};
     return {
       id: String(firstDefined(item.id, item.document_id, item.file_id, 'doc-' + index)),
+      documentId: String(firstDefined(item.document_id, item.file_id, item.id, '')),
       name: String(firstDefined(item.name, item.filename, item.original_filename, item.title, 'Document')),
       type: String(firstDefined(item.type, item.document_type, item.content_type, item.mime_type, 'document')),
       url: String(firstDefined(item.url, item.href, item.link, '')),
-      added_by: String(firstDefined(item.added_by, item.created_by_name, '')),
+      added_by: String(firstDefined(item.added_by_name, item.added_by, item.created_by_name, '')),
       added_at: firstDefined(item.added_at, item.created_at, '')
     };
   }
@@ -283,7 +286,7 @@
   }
 
   function taskHasDocument(store, docId) {
-    return asArray(store && store.documents).some(function (doc) { return String(doc.id) === String(docId); });
+    return asArray(store && store.documents).some(function (doc) { return String(doc.documentId || doc.id) === String(docId); });
   }
 
   function findMatchingMatterDocument(store, value) {
@@ -363,9 +366,13 @@
     var metadata = taskMetadata(task);
     task = task || {};
     return {
-      checklist: asArray(firstArray(metadata.checklist_items, metadata.checklist, task.checklist_items)).map(normalizeChecklistItem),
+      // The server's saved lists (GET /api/v1/tasks/:id) win; metadata is what
+      // an older task or a list row carried before the full task loaded.
+      checklist: (Array.isArray(task.checklist) ? task.checklist : asArray(firstArray(metadata.checklist_items, metadata.checklist, task.checklist_items))).map(normalizeChecklistItem),
       subtasks: asArray(firstArray(metadata.subtasks, metadata.child_tasks, task.subtasks, task.children)).map(normalizeSubtask),
-      documents: asArray(firstArray(metadata.documents, metadata.attachments, metadata.linked_documents, task.documents, task.attachments)).map(normalizeDocument),
+      documents: (Array.isArray(task.attachments) ? task.attachments : asArray(firstArray(metadata.documents, metadata.linked_documents, task.documents))).map(normalizeDocument),
+      history: null,
+      historyLoading: false,
       comments: asArray(firstArray(metadata.comments, metadata.task_comments, task.comments)).map(function (c, i) { return normalizeComment(c, i, ctx); }),
       activity: [],
       matterDocuments: [],
@@ -549,32 +556,17 @@
   }
 
   /**
-   * What the form starts with. task is null for a new task; opts carries the
-   * opener's defaults (a calendar day, a matter).
+   * What the new-task form starts with (the task argument is unused: an open
+   * task edits in place). opts carries the opener's defaults (a calendar day,
+   * a matter).
    */
   function formDefaults(task, opts) {
     opts = opts || {};
-    if (task) {
-      var matterId = task.matter_id ? String(task.matter_id) : '';
-      return {
-        mode: 'edit',
-        taskId: taskId(task),
-        title: String(firstDefined(task.title, task.task_name, task.name, task.task_title, '')),
-        priority: task.priority || 'medium',
-        description: String(task.description || task.notes || ''),
-        dueDate: dateInputValue(task.due_date),
-        matterId: matterId,
-        matterName: String(opts.matterName || ''),
-        targetType: coerceTargetType(task.target_type || (task.assigned_to_user_id ? 'user' : 'unassigned'), matterId),
-        assigneeId: task.assigned_to_user_id ? String(task.assigned_to_user_id) : '',
-        assigneeLabel: String(firstDefined(task.assigned_to_name, task.assignee_name, task.assigned_to_email, task.assigned_to_user_id, ''))
-      };
-    }
     return {
       mode: 'create',
       taskId: '',
       title: '',
-      priority: 'medium',
+      priority: 'normal',
       description: '',
       dueDate: dateInputValue(opts.dueDate),
       matterId: opts.matterId ? String(opts.matterId) : '',
@@ -613,27 +605,13 @@
     var payload = {
       title: String(form.title || '').trim(),
       description: description(form),
-      priority: form.priority || 'medium',
+      priority: form.priority || 'normal',
       due_date: dueInstant(form.dueDate),
       status: 'pending',
       target_type: form.targetType || 'unassigned'
     };
     if (form.targetType === 'user' && form.assigneeId) payload.assigned_to_user_id = form.assigneeId;
     return { matterId: form.matterId || '_workspace', payload: payload };
-  }
-
-  /**
-   * PATCH for an edited task. Status is not here: Mark Complete and Reopen
-   * own it, so an edit never flips it.
-   */
-  function updatePayload(form) {
-    return {
-      title: String(form.title || '').trim(),
-      description: description(form),
-      priority: form.priority || 'medium',
-      due_date: dueInstant(form.dueDate),
-      assigned_to_user_id: form.targetType === 'user' && form.assigneeId ? form.assigneeId : null
-    };
   }
 
   /** The optional completion notes, or null when every field is empty. */
@@ -703,7 +681,6 @@
     formDefaults: formDefaults,
     validateForm: validateForm,
     createRequest: createRequest,
-    updatePayload: updatePayload,
     closeoutCommentary: closeoutCommentary
   };
 
