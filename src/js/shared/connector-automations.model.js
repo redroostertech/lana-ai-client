@@ -85,19 +85,26 @@
     };
   }
 
-  /** The POST /api/v1/automations body that turns on one suggested template, or null. */
-  function turnOnRequest(payload, templateKey) {
+  /**
+   * The POST /api/v1/automations body that turns on one suggested template,
+   * or null. On the firm connector page (options.forFirm) it asks for the
+   * whole firm (visibility org_wide) when the server says this person may;
+   * otherwise it stays private. The server refuses org_wide for anyone else.
+   */
+  function turnOnRequest(payload, templateKey, options) {
     var data = dataOf(payload);
     var item = (Array.isArray(data.suggested) ? data.suggested : []).find(function (entry) {
       return entry && entry.template_key === templateKey;
     });
     if (!item || !item.automation_config) return null;
-    return {
+    var body = {
       automation_name: item.name || templateKey,
       description: item.description || '',
       category: item.category || undefined,
       config: item.automation_config
     };
+    if (options && options.forFirm && data.can_share_with_firm === true) body.visibility = 'org_wide';
+    return body;
   }
 
   var api = { sectionView: sectionView, turnOnRequest: turnOnRequest };

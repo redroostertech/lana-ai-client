@@ -6256,7 +6256,8 @@
       state.automationsMounted = true;
       window.LanaConnectorAutomations.mount(document.getElementById('automationsTabContent'), {
         connectorId,
-        connectorName: state.connectorName
+        connectorName: state.connectorName,
+        forFirm: true
       });
     }
 

@@ -62,6 +62,13 @@ describe('turnOnRequest', () => {
     });
   });
 
+  test('on the firm page an admin\'s Turn on asks for the whole firm; anyone else, or the personal panel, stays private', () => {
+    const admin = { data: { ...PAYLOAD.data, can_share_with_firm: true } };
+    expect(M.turnOnRequest(admin, 'won', { forFirm: true }).visibility).toBe('org_wide');
+    expect(M.turnOnRequest(admin, 'won').visibility).toBeUndefined();
+    expect(M.turnOnRequest(PAYLOAD, 'won', { forFirm: true }).visibility).toBeUndefined();
+  });
+
   test('an unknown template is null', () => {
     expect(M.turnOnRequest(PAYLOAD, 'nope')).toBeNull();
   });

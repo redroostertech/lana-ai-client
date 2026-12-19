@@ -11,7 +11,8 @@
  * Words and arrangement: connector-automations.model.js
  * (window.LanaConnectorAutomationsModel). Styles: css/connector-automations.css.
  *
- * window.LanaConnectorAutomations.mount(container, { connectorId, connectorName })
+ * window.LanaConnectorAutomations.mount(container, { connectorId, connectorName, forFirm })
+ * forFirm: the firm connector page, where an admin's Turn on is for the whole firm.
  */
 (function () {
   'use strict';
@@ -101,11 +102,11 @@
     }
 
     function turnOn(target) {
-      var body = model().turnOnRequest(payload, target.getAttribute('data-template-key'));
+      var body = model().turnOnRequest(payload, target.getAttribute('data-template-key'), { forFirm: options.forFirm === true });
       if (!body) return;
       target.loading = true;
       window.api.createAutomation(body).then(function () {
-        window.Lex.Toast.success(body.automation_name + ' is on.');
+        window.Lex.Toast.success(body.automation_name + (body.visibility === 'org_wide' ? ' is on for your firm.' : ' is on.'));
         return load();
       }).catch(function (error) {
         target.loading = false;
