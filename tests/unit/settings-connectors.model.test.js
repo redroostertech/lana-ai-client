@@ -195,3 +195,25 @@ describe('files the last sync skipped', () => {
     expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_sync_skipped: null })).detail).toBe('');
   });
 });
+
+describe('a last sync limited by run options', () => {
+  const base = { connector_id: 'hubspot', name: 'HubSpot', status: 'connected', source_id: 's-3' };
+  const withSync = (fields) => M.rows({ available: [base], connections: [Object.assign({ id: 's-3', connector_id: 'hubspot' }, fields)] })[0];
+
+  test('says so on the run\'s own line, finished or finished with problems', () => {
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 4, last_sync_narrowed: true })).text)
+      .toBe('Last sync finished · 4 records · Limited run (run options)');
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed_with_warnings', last_records_synced: 1, last_sync_narrowed: true })).text)
+      .toBe('Last sync finished with problems · 1 record · Limited run (run options)');
+  });
+
+  test('control: a normal run, or anything but true, says nothing extra', () => {
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 4 })).text).toBe('Last sync finished · 4 records');
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 4, last_sync_narrowed: 'true' })).text).toBe('Last sync finished · 4 records');
+  });
+
+  test('a failed or running sync is not called limited', () => {
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'failed', last_sync_narrowed: true })).text).toBe('Last sync failed');
+    expect(M.syncResult(withSync({ sync_status: 'running', last_sync_narrowed: true })).text).toBe('Syncing now...');
+  });
+});

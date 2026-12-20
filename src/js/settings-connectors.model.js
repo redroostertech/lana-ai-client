@@ -103,6 +103,7 @@
       row.last_sync_message = connection.last_sync_message || '';
       row.last_sync_skipped = connection.last_sync_skipped && typeof connection.last_sync_skipped === 'object'
         ? connection.last_sync_skipped : null;
+      row.last_sync_narrowed = connection.last_sync_narrowed === true;
       if (connection.last_sync_at && (!row.last_synced_at || connection.last_sync_at > row.last_synced_at)) {
         row.last_synced_at = connection.last_sync_at;
       }
@@ -146,6 +147,8 @@
     if (isSyncing(row)) return { tone: 'info', text: 'Syncing now...', detail: '' };
     var n = row.last_records_synced || 0;
     var count = n + (n === 1 ? ' record' : ' records');
+    // A run limited by run options read less than a normal sync: said on its line.
+    if (row.last_sync_narrowed === true) count += ' · Limited run (run options)';
     var detail = row.last_sync_message || '';
     if (row.last_sync_status === 'completed' || row.last_sync_status === 'success') {
       return { tone: 'success', text: 'Last sync finished · ' + count, detail: skippedText(row) };
