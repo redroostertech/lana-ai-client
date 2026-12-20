@@ -7,6 +7,8 @@
  *   GET  /api/v1/automations/for-connector/:connectorId   what runs and what is suggested
  *   POST /api/v1/automations/:id/activate | /deactivate     the on/off switch
  *   POST /api/v1/automations                                Turn on a suggested template
+ *   GET  /api/v1/automations/:id/steps                      after Turn on: an operation to offer once
+ *   POST /api/v1/automations/:id/steps/:step/operations/:op  its Yes
  *
  * Words and arrangement: connector-automations.model.js
  * (window.LanaConnectorAutomationsModel). Styles: css/connector-automations.css.
@@ -105,12 +107,35 @@
       var body = model().turnOnRequest(payload, target.getAttribute('data-template-key'), { forFirm: options.forFirm === true });
       if (!body) return;
       target.loading = true;
-      window.api.createAutomation(body).then(function () {
+      window.api.createAutomation(body).then(function (created) {
         window.Lex.Toast.success(body.automation_name + (body.visibility === 'org_wide' ? ' is on for your firm.' : ' is on.'));
+        offerOnce(model().createdAutomationId(created));
         return load();
       }).catch(function (error) {
         target.loading = false;
         window.Lex.Toast.error((error && error.message) || 'LANA could not turn this on. Try again.');
+      });
+    }
+
+    // Once, right after Turn on: a step may offer an operation (for the
+    // email and meeting templates, matching the person's existing records).
+    // Its own result reaches the person as an in-app alert.
+    function offerOnce(automationId) {
+      if (!automationId || !window.api.getAutomationSteps) return;
+      window.api.getAutomationSteps(automationId).then(function (steps) {
+        var offer = model().turnOnOffer(steps);
+        if (!offer) return null;
+        return window.Lex.Modal.confirmAsync(offer.title, offer.message, {
+          confirmText: offer.confirmText,
+          cancelText: offer.cancelText
+        }).then(function (yes) {
+          if (!yes) return null;
+          return window.api.runAutomationStepOperation(automationId, offer.actionId, offer.operationKey).then(function () {
+            window.Lex.Toast.success('Started. LANA lets you know when it is done.');
+          });
+        });
+      }).catch(function (error) {
+        window.Lex.Toast.error((error && error.message) || 'LANA could not start this. You can start it from the automation.');
       });
     }
 

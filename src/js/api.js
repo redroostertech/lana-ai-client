@@ -4314,6 +4314,18 @@ class ApiClient {
     return this.post('/api/v1/automations', body);
   }
 
+  // An automation's steps as the person may see them: settings, operations
+  // (with can_run) and views, in each step's own words: { steps }.
+  async getAutomationSteps(automationId) {
+    return this.get('/api/v1/automations/' + encodeURIComponent(automationId) + '/steps');
+  }
+
+  // Start one declared operation of a step; it runs in the background ({ enqueued_at }).
+  async runAutomationStepOperation(automationId, actionId, operationKey) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/steps/' + encodeURIComponent(actionId) +
+      '/operations/' + encodeURIComponent(operationKey), {});
+  }
+
   // The copy is inactive and private; copying a letter step needs an admin.
   async duplicateAutomation(automationId, automationName) {
     return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/duplicate', automationName ? { automation_name: automationName } : {});

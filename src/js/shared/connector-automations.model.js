@@ -107,7 +107,43 @@
     return body;
   }
 
-  var api = { sectionView: sectionView, turnOnRequest: turnOnRequest };
+  /** The new automation's id from the POST /api/v1/automations response, or null. */
+  function createdAutomationId(response) {
+    var data = dataOf(response);
+    var automation = data.automation || data;
+    return (automation && (automation.automation_id || automation.id)) || null;
+  }
+
+  /**
+   * What to offer once, right after a person turns an automation on: the
+   * first step operation that declares offer_on_turn_on and that this person
+   * may run, in the step's own words (GET /api/v1/automations/:id/steps).
+   * Null when there is nothing to offer.
+   */
+  function turnOnOffer(stepsPayload) {
+    var data = dataOf(stepsPayload);
+    var steps = Array.isArray(data.steps) ? data.steps : [];
+    for (var i = 0; i < steps.length; i += 1) {
+      var step = steps[i] || {};
+      var operations = Array.isArray(step.operations) ? step.operations : [];
+      for (var j = 0; j < operations.length; j += 1) {
+        var op = operations[j] || {};
+        if (op.offer_on_turn_on !== true || op.can_run !== true || !op.key || !op.label || !step.action_id) continue;
+        var label = String(op.label).trim();
+        return {
+          actionId: step.action_id,
+          operationKey: op.key,
+          title: /[?]$/.test(label) ? label : label + '?',
+          message: op.confirm_text || '',
+          confirmText: 'Yes',
+          cancelText: 'Not now'
+        };
+      }
+    }
+    return null;
+  }
+
+  var api = { sectionView: sectionView, turnOnRequest: turnOnRequest, createdAutomationId: createdAutomationId, turnOnOffer: turnOnOffer };
   root.LanaConnectorAutomationsModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

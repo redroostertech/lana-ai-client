@@ -73,3 +73,34 @@ describe('turnOnRequest', () => {
     expect(M.turnOnRequest(PAYLOAD, 'nope')).toBeNull();
   });
 });
+
+describe('the offer made once after Turn on', () => {
+  const op = (extra) => ({ key: 'match_existing', label: 'Also match my existing emails', confirm_text: 'Matched in the background.', can_run: true, offer_on_turn_on: true, ...extra });
+  const steps = (...operations) => ({ steps: [{ action_id: 'step-1', operations: [] }, { action_id: 'step-2', operations }] });
+
+  test('the created automation\'s id is read from the create response', () => {
+    expect(M.createdAutomationId({ success: true, automation: { automation_id: 'a-9' } })).toBe('a-9');
+    expect(M.createdAutomationId({ success: true })).toBeNull();
+  });
+
+  test('a step operation that declares the offer and that the person may run is asked as a question, in the step\'s words', () => {
+    expect(M.turnOnOffer(steps(op()))).toEqual({
+      actionId: 'step-2', operationKey: 'match_existing', title: 'Also match my existing emails?',
+      message: 'Matched in the background.', confirmText: 'Yes', cancelText: 'Not now'
+    });
+    expect(M.turnOnOffer({ data: steps(op({ label: 'Match now?' })) }).title).toBe('Match now?');
+  });
+
+  test.each([
+    ['an operation that does not declare the offer', op({ offer_on_turn_on: undefined })],
+    ['one the person may not run', op({ can_run: false })],
+    ['one without a label', op({ label: '' })]
+  ])('nothing is offered for %s', (_label, operation) => {
+    expect(M.turnOnOffer(steps(operation))).toBeNull();
+  });
+
+  test('no steps, or no response, offer nothing', () => {
+    expect(M.turnOnOffer({ steps: [] })).toBeNull();
+    expect(M.turnOnOffer(null)).toBeNull();
+  });
+});
