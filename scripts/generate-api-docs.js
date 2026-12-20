@@ -913,7 +913,7 @@ function generateEntityHtml(tableName, schema, endpoints, isVirtual) {
             <span class="index-meta">
               ${idx.unique ? '<span class="badge badge-unique">UNIQUE</span>' : ''}
               ${idx.using ? `<span class="badge badge-using">${escapeHtml(idx.using.toUpperCase())}</span>` : ''}
-              <span class="index-cols">(${escapeHtml(idx.columns.join(', '))})</span>
+              <span class="index-cols">(${escapeHtml(Array.isArray(idx.columns) ? idx.columns.join(', ') : idx.expr)})</span>
             </span>
           </div>`;
       }
@@ -1308,6 +1308,8 @@ function generateHtml(schemas) {
       .entity-card { break-inside: avoid; }
     }
   </style>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body>
   <!-- Top Bar -->
