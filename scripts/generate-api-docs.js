@@ -743,6 +743,11 @@ function readSchemas() {
 // HTML Generator
 // ---------------------------------------------------------------------------
 
+function holdsEncryptedSecret(columnName) {
+  const name = String(columnName);
+  return name.endsWith('_enc') || name.endsWith('_encrypted');
+}
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str)
@@ -864,7 +869,11 @@ function generateEntityHtml(tableName, schema, endpoints, isVirtual) {
 
   // Schema section
   if (schema && schema.columns) {
-    const columns = Object.entries(schema.columns);
+    // A column that holds an encrypted secret (the schema names them
+    // *_enc / *_encrypted: service keys, tokens, MFA secrets) is left out of
+    // the published page; no page names the firm's service keys
+    // (tests/unit/ipc-allowlist.test.js).
+    const columns = Object.entries(schema.columns).filter(([colName]) => !holdsEncryptedSecret(colName));
     html += `
       <div class="entity-section">
         <h4 class="section-title">Schema <span class="column-count">${columns.length} columns</span></h4>

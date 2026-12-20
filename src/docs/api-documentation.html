@@ -2086,7 +2086,7 @@
         </div>
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">13 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">11 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -2118,20 +2118,6 @@
                 <td><span class="type-badge" style="color:#f59e0b; background:#f59e0b15;">BOOLEAN</span></td>
                 <td><span class="nullable-text">Yes</span></td>
                 <td class="col-default"><code>false</code></td>
-                <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>mfa_secret_encrypted</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>mfa_backup_codes_encrypted</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
                 <td class="col-comment"></td>
               </tr>
               <tr>
@@ -28712,7 +28698,7 @@ This is a legal requirement for practice management systems.</td>
         </div>
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">10 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">9 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -28780,13 +28766,6 @@ This is a legal requirement for practice management systems.</td>
                 <td><span class="nullable-text">Yes</span></td>
                 <td class="col-default"><code>now()</code></td>
                 <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>secret_encrypted</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment">Encrypted webhook secret (AES-256-GCM format: iv:authTag:encrypted)</td>
               </tr>
               <tr>
                 <td class="col-name"><code>secret_migration_status</code></td>
@@ -40935,7 +40914,7 @@ All fields are optional. Null values indicate the enrichment step was not execut
         <p class="entity-comment">An outside person on a client share, with one relay link that stays the same across rounds. key_encrypted holds the recipient key K encrypted at rest; access_verifier is base64url(SHA-256(access)), the value the relay checks.</p>
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">23 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">21 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -40998,25 +40977,11 @@ All fields are optional. Null values indicate the enrichment step was not execut
                 <td class="col-comment"></td>
               </tr>
               <tr>
-                <td class="col-name"><code>key_encrypted</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment">Recipient key K, encrypted at rest; erased after the share closes</td>
-              </tr>
-              <tr>
                 <td class="col-name"><code>access_verifier</code></td>
                 <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
                 <td><span class="required-badge">Required</span></td>
                 <td class="col-default"><span class="null-text">-</span></td>
                 <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>code_encrypted</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment">This round&#39;s signing code, encrypted at rest</td>
               </tr>
               <tr>
                 <td class="col-name"><code>code_round</code></td>
@@ -41253,7 +41218,7 @@ All fields are optional. Null values indicate the enrichment step was not execut
         <p class="entity-comment">One round of a client share: the exact document version (file version and SHA-256 of its bytes) and the permissions (comment, suggest, sign) the firm chose for it.</p>
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">18 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">17 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -41349,13 +41314,6 @@ All fields are optional. Null values indicate the enrichment step was not execut
                 <td><span class="nullable-text">Yes</span></td>
                 <td class="col-default"><span class="null-text">-</span></td>
                 <td class="col-comment">The relay blob holding this round&#39;s document bundle</td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>blob_key_encrypted</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment">The round document key Kd, encrypted at rest</td>
               </tr>
               <tr>
                 <td class="col-name"><code>pdf_omitted</code></td>
@@ -47061,7 +47019,7 @@ All fields are optional. Null values indicate the enrichment step was not execut
         <p class="entity-comment">The organization&#39;s own Forge key (encrypted) and the hosted Forge address, from the bootstrap redeem answer, for delivery to signed-in members (D13). One row.</p>
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">4 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">3 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -47080,13 +47038,6 @@ All fields are optional. Null values indicate the enrichment step was not execut
                 <td><span class="required-badge">Required</span></td>
                 <td class="col-default"><code>1</code></td>
                 <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>forge_api_key_enc</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment">AES-256-GCM (CONNECTOR_ENCRYPTION_KEY), iv:tag:ciphertext; never logged, never returned by verify-key</td>
               </tr>
               <tr>
                 <td class="col-name"><code>forge_url</code></td>
@@ -60131,7 +60082,7 @@ COALESCE PATTERN EXAMPLE:
         
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">10 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">9 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -60189,13 +60140,6 @@ COALESCE PATTERN EXAMPLE:
               <tr>
                 <td class="col-name"><code>auth_type</code></td>
                 <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>auth_token_enc</code></td>
-                <td><span class="type-badge" style="color:#6b7280; background:#6b728015;">BYTEA</span></td>
                 <td><span class="nullable-text">Yes</span></td>
                 <td class="col-default"><span class="null-text">-</span></td>
                 <td class="col-comment"></td>
@@ -66254,7 +66198,7 @@ This pattern allows:
         <p class="entity-comment">An organization&#39;s own cloud AI endpoint beside Forge (OpenAI, Anthropic, Gemini, any OpenAI-compatible server). One row per organization; no row means Forge only. The API key is encrypted and never returned.</p>
       </div>
       <div class="entity-section">
-        <h4 class="section-title">Schema <span class="column-count">12 columns</span></h4>
+        <h4 class="section-title">Schema <span class="column-count">11 columns</span></h4>
         <div class="schema-table-wrapper">
           <table class="schema-table">
             <thead>
@@ -66301,13 +66245,6 @@ This pattern allows:
                 <td><span class="required-badge">Required</span></td>
                 <td class="col-default"><span class="null-text">-</span></td>
                 <td class="col-comment"></td>
-              </tr>
-              <tr>
-                <td class="col-name"><code>api_key_enc</code></td>
-                <td><span class="type-badge" style="color:#22c55e; background:#22c55e15;">TEXT</span></td>
-                <td><span class="nullable-text">Yes</span></td>
-                <td class="col-default"><span class="null-text">-</span></td>
-                <td class="col-comment">AES-256-GCM (CONNECTOR_ENCRYPTION_KEY), iv:tag:ciphertext; never returned by the API</td>
               </tr>
               <tr>
                 <td class="col-name"><code>api_key_last4</code></td>
