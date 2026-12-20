@@ -298,7 +298,7 @@
       <h3>Platform Overview</h3>
       <div class="stat-grid">
         <div class="stat-item">
-          <div class="stat-value">161</div>
+          <div class="stat-value">158</div>
           <div class="stat-label">Total Entities</div>
         </div>
         <div class="stat-item">
@@ -306,7 +306,7 @@
           <div class="stat-label">DB Tables</div>
         </div>
         <div class="stat-item">
-          <div class="stat-value">69</div>
+          <div class="stat-value">66</div>
           <div class="stat-label">With API</div>
         </div>
         <div class="stat-item">
@@ -427,9 +427,6 @@
           <a href="#entity-time_entries" class="sidebar-entity-link">Time Entries</a>
           <a href="#entity-invoices" class="sidebar-entity-link">Invoices</a>
           <a href="#entity-payments" class="sidebar-entity-link">Payments</a>
-          <a href="#entity-disbursements" class="sidebar-entity-link">Disbursements</a>
-          <a href="#entity-trust_entries" class="sidebar-entity-link">Trust Entries</a>
-          <a href="#entity-expenses" class="sidebar-entity-link">Expenses</a>
           <a href="#entity-estimates" class="sidebar-entity-link">Estimates</a>
           <a href="#entity-budgets" class="sidebar-entity-link">Budgets</a>
         </div>
@@ -14647,8 +14644,8 @@
     <section class="category-section" id="cat-financial-management">
       <div class="category-header">
         <h2 class="category-title">Financial Management</h2>
-        <p class="category-desc">Time tracking, invoicing, payments, disbursements, expenses, budgets, and trust accounting.</p>
-        <span class="category-count">8 entities</span>
+        <p class="category-desc">Time tracking, invoicing, payments, estimates, and budgets.</p>
+        <span class="category-count">5 entities</span>
       </div>
     <div class="entity-card" id="entity-time_entries">
       <div class="entity-header">
@@ -14976,127 +14973,6 @@
             <span class="method-badge" style="background:rgba(239,68,68,0.1); color:#ef4444;">DELETE</span>
             <code class="endpoint-path">/api/v1/payments/:id</code>
             <span class="endpoint-desc">Delete payment</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="entity-card" id="entity-disbursements">
-      <div class="entity-header">
-        <div class="entity-title-row">
-          <h3 class="entity-name">Disbursements</h3>
-          <div class="entity-badges">
-            <span class="badge badge-crud">CRUD</span>
-            <span class="badge badge-virtual">No Schema File</span>
-          </div>
-        </div>
-        <p class="entity-comment">Disbursements and expense reimbursements.</p>
-      </div>
-      <div class="entity-section">
-        <h4 class="section-title">API Endpoints</h4>
-        <div class="endpoints-list">
-          <div class="endpoint-row" style="border-left: 3px solid #22c55e;">
-            <span class="method-badge" style="background:rgba(34,197,94,0.1); color:#22c55e;">GET</span>
-            <code class="endpoint-path">/api/v1/matters/:matter_id/disbursements</code>
-            <span class="endpoint-desc">List disbursements</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #3b82f6;">
-            <span class="method-badge" style="background:rgba(59,130,246,0.1); color:#3b82f6;">POST</span>
-            <code class="endpoint-path">/api/v1/matters/:matter_id/disbursements</code>
-            <span class="endpoint-desc">Create disbursement</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #22c55e;">
-            <span class="method-badge" style="background:rgba(34,197,94,0.1); color:#22c55e;">GET</span>
-            <code class="endpoint-path">/api/v1/disbursements/:id</code>
-            <span class="endpoint-desc">Get disbursement</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #f97316;">
-            <span class="method-badge" style="background:rgba(249,115,22,0.1); color:#f97316;">PATCH</span>
-            <code class="endpoint-path">/api/v1/disbursements/:id</code>
-            <span class="endpoint-desc">Update disbursement</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #ef4444;">
-            <span class="method-badge" style="background:rgba(239,68,68,0.1); color:#ef4444;">DELETE</span>
-            <code class="endpoint-path">/api/v1/disbursements/:id</code>
-            <span class="endpoint-desc">Delete disbursement</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="entity-card" id="entity-trust_entries">
-      <div class="entity-header">
-        <div class="entity-title-row">
-          <h3 class="entity-name">Trust Entries</h3>
-          <div class="entity-badges">
-            <span class="badge badge-crud">CRU</span>
-            <span class="badge badge-virtual">No Schema File</span>
-          </div>
-        </div>
-        <p class="entity-comment">Trust account deposits, withdrawals, and transfers.</p>
-      </div>
-      <div class="entity-section">
-        <h4 class="section-title">API Endpoints</h4>
-        <div class="endpoints-list">
-          <div class="endpoint-row" style="border-left: 3px solid #22c55e;">
-            <span class="method-badge" style="background:rgba(34,197,94,0.1); color:#22c55e;">GET</span>
-            <code class="endpoint-path">/api/v1/matters/:matter_id/trust-entries</code>
-            <span class="endpoint-desc">List trust entries</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #3b82f6;">
-            <span class="method-badge" style="background:rgba(59,130,246,0.1); color:#3b82f6;">POST</span>
-            <code class="endpoint-path">/api/v1/matters/:matter_id/trust-entries</code>
-            <span class="endpoint-desc">Create trust entry</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #22c55e;">
-            <span class="method-badge" style="background:rgba(34,197,94,0.1); color:#22c55e;">GET</span>
-            <code class="endpoint-path">/api/v1/trust-entries/:id</code>
-            <span class="endpoint-desc">Get trust entry</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #f97316;">
-            <span class="method-badge" style="background:rgba(249,115,22,0.1); color:#f97316;">PATCH</span>
-            <code class="endpoint-path">/api/v1/trust-entries/:id</code>
-            <span class="endpoint-desc">Update trust entry</span>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="entity-card" id="entity-expenses">
-      <div class="entity-header">
-        <div class="entity-title-row">
-          <h3 class="entity-name">Expenses</h3>
-          <div class="entity-badges">
-            <span class="badge badge-crud">CRUD</span>
-            <span class="badge badge-virtual">No Schema File</span>
-          </div>
-        </div>
-        <p class="entity-comment">Matter-related expense tracking.</p>
-      </div>
-      <div class="entity-section">
-        <h4 class="section-title">API Endpoints</h4>
-        <div class="endpoints-list">
-          <div class="endpoint-row" style="border-left: 3px solid #22c55e;">
-            <span class="method-badge" style="background:rgba(34,197,94,0.1); color:#22c55e;">GET</span>
-            <code class="endpoint-path">/api/v1/matters/:matter_id/expenses</code>
-            <span class="endpoint-desc">List expenses</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #3b82f6;">
-            <span class="method-badge" style="background:rgba(59,130,246,0.1); color:#3b82f6;">POST</span>
-            <code class="endpoint-path">/api/v1/matters/:matter_id/expenses</code>
-            <span class="endpoint-desc">Create expense</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #22c55e;">
-            <span class="method-badge" style="background:rgba(34,197,94,0.1); color:#22c55e;">GET</span>
-            <code class="endpoint-path">/api/v1/expenses/:id</code>
-            <span class="endpoint-desc">Get expense</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #f97316;">
-            <span class="method-badge" style="background:rgba(249,115,22,0.1); color:#f97316;">PATCH</span>
-            <code class="endpoint-path">/api/v1/expenses/:id</code>
-            <span class="endpoint-desc">Update expense</span>
-          </div>
-          <div class="endpoint-row" style="border-left: 3px solid #ef4444;">
-            <span class="method-badge" style="background:rgba(239,68,68,0.1); color:#ef4444;">DELETE</span>
-            <code class="endpoint-path">/api/v1/expenses/:id</code>
-            <span class="endpoint-desc">Delete expense</span>
           </div>
         </div>
       </div>

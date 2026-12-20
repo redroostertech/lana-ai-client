@@ -83,7 +83,7 @@ const CATEGORIES = {
   },
   'Financial Management': {
     icon: 'dollar-sign',
-    description: 'Time tracking, invoicing, payments, disbursements, expenses, budgets, and trust accounting.',
+    description: 'Time tracking, invoicing, payments, estimates, and budgets.',
     tables: [
       'time_entries'
     ]
@@ -547,44 +547,6 @@ const VIRTUAL_ENTITIES = [
       { method: 'GET', path: '/api/v1/payments/:id', desc: 'Get payment' },
       { method: 'PATCH', path: '/api/v1/payments/:id', desc: 'Update payment' },
       { method: 'DELETE', path: '/api/v1/payments/:id', desc: 'Delete payment' },
-    ]
-  },
-  {
-    name: 'Disbursements',
-    tableName: 'disbursements',
-    category: 'Financial Management',
-    description: 'Disbursements and expense reimbursements.',
-    endpoints: [
-      { method: 'GET', path: '/api/v1/matters/:matter_id/disbursements', desc: 'List disbursements' },
-      { method: 'POST', path: '/api/v1/matters/:matter_id/disbursements', desc: 'Create disbursement' },
-      { method: 'GET', path: '/api/v1/disbursements/:id', desc: 'Get disbursement' },
-      { method: 'PATCH', path: '/api/v1/disbursements/:id', desc: 'Update disbursement' },
-      { method: 'DELETE', path: '/api/v1/disbursements/:id', desc: 'Delete disbursement' },
-    ]
-  },
-  {
-    name: 'Trust Entries',
-    tableName: 'trust_entries',
-    category: 'Financial Management',
-    description: 'Trust account deposits, withdrawals, and transfers.',
-    endpoints: [
-      { method: 'GET', path: '/api/v1/matters/:matter_id/trust-entries', desc: 'List trust entries' },
-      { method: 'POST', path: '/api/v1/matters/:matter_id/trust-entries', desc: 'Create trust entry' },
-      { method: 'GET', path: '/api/v1/trust-entries/:id', desc: 'Get trust entry' },
-      { method: 'PATCH', path: '/api/v1/trust-entries/:id', desc: 'Update trust entry' },
-    ]
-  },
-  {
-    name: 'Expenses',
-    tableName: 'expenses',
-    category: 'Financial Management',
-    description: 'Matter-related expense tracking.',
-    endpoints: [
-      { method: 'GET', path: '/api/v1/matters/:matter_id/expenses', desc: 'List expenses' },
-      { method: 'POST', path: '/api/v1/matters/:matter_id/expenses', desc: 'Create expense' },
-      { method: 'GET', path: '/api/v1/expenses/:id', desc: 'Get expense' },
-      { method: 'PATCH', path: '/api/v1/expenses/:id', desc: 'Update expense' },
-      { method: 'DELETE', path: '/api/v1/expenses/:id', desc: 'Delete expense' },
     ]
   },
   {
