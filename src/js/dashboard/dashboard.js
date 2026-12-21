@@ -1982,31 +1982,8 @@
     var filterSelect    = el('activityUserFilter');
     if (!filterContainer || !filterSelect) return;
 
-    // Determine admin status
-    var userIsAdmin = false;
-    try {
-      var profileResult = await api.get('/api/v1/users/me/profile');
-      var profile = (profileResult && profileResult.profile) || {};
-      var roles   = profile.roles || [];
-      for (var i = 0; i < roles.length; i++) {
-        var rn = (roles[i] && (roles[i].name || roles[i])) || '';
-        if (rn === 'system_admin' || rn === 'org_admin') {
-          userIsAdmin = true;
-          break;
-        }
-      }
-    } catch (profileErr) {
-      console.warn('[Dashboard] Profile fetch failed, falling back to localStorage:', profileErr && profileErr.message);
-      try {
-        var storedUser = JSON.parse(localStorage.getItem('user') || '{}');
-        var roleName   = storedUser.role_name || storedUser.role || '';
-        userIsAdmin = (roleName === 'system_admin' || roleName === 'org_admin');
-      } catch (parseErr) {
-        userIsAdmin = false;
-      }
-    }
-
-    if (!userIsAdmin) {
+    // initDashboard loaded the full profile (roles) before calling this.
+    if (!isAdmin()) {
       hide(filterContainer);
       return;
     }

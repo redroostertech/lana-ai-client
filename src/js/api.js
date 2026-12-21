@@ -2760,7 +2760,8 @@ class ApiClient {
   /**
    * Get every task on a matter. The route pages (50 by default, at most 100
    * a page); the Board places each task in a column and counts them, so it
-   * needs them all: every page is read and the tasks are joined.
+   * needs them all: the first page names the page count, the rest are read
+   * at most 3 at a time, and the tasks are joined in page order.
    * @param {string} matterId - The matter ID
    * @returns {Promise<Object>} the first page's response with `tasks` holding every page's tasks
    */
@@ -2769,10 +2770,17 @@ class ApiClient {
     const first = await this.get(`${base}&page=1`);
     const tasks = Array.isArray(first && first.tasks) ? first.tasks.slice() : [];
     const totalPages = Math.min(Number(first && first.pagination && first.pagination.total_pages) || 1, 50);
+    const pages = [];
+    let nextPage = 2;
+    const reader = async () => {
+      while (nextPage <= totalPages) {
+        const page = nextPage++;
+        pages[page] = await this.get(`${base}&page=${page}`);
+      }
+    };
+    await Promise.all([reader(), reader(), reader()]);
     for (let page = 2; page <= totalPages; page += 1) {
-      const next = await this.get(`${base}&page=${page}`);
-      if (!next || !Array.isArray(next.tasks) || next.tasks.length === 0) break;
-      tasks.push(...next.tasks);
+      if (pages[page] && Array.isArray(pages[page].tasks)) tasks.push(...pages[page].tasks);
     }
     return { ...first, tasks };
   }

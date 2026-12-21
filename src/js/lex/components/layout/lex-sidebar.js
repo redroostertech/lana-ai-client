@@ -2825,20 +2825,25 @@
     }
 
     async _loadPinnedWorkspaces(client) {
+      // The first page names the total; the other pages (at most 10 in all)
+      // are read at most 3 at a time and kept in page order.
       const pageSize = 100;
-      const rows = [];
-      let page = 1;
-      let total = 0;
-
-      do {
-        const result = await client.getPinnedMatters(page, pageSize, { status: 'active' });
-        const batch = (result.matters || result.data || result.items || []).filter(Boolean);
-        rows.push(...batch);
-        total = Number(result.total || result.count || (result.pagination && result.pagination.total) || rows.length);
-        if (!batch.length || rows.length >= total) break;
-        page += 1;
-      } while (page <= 10);
-
+      const rowsOf = (result) => ((result && (result.matters || result.data || result.items)) || []).filter(Boolean);
+      const first = await client.getPinnedMatters(1, pageSize, { status: 'active' });
+      const rows = rowsOf(first);
+      const total = Number((first && (first.total || first.count || (first.pagination && first.pagination.total))) || rows.length);
+      const pages = Math.min(Math.ceil(total / pageSize), 10);
+      if (!rows.length || pages <= 1) return rows;
+      const results = [];
+      let nextPage = 2;
+      const reader = async () => {
+        while (nextPage <= pages) {
+          const page = nextPage++;
+          results[page] = await client.getPinnedMatters(page, pageSize, { status: 'active' });
+        }
+      };
+      await Promise.all([reader(), reader(), reader()]);
+      for (let page = 2; page <= pages; page += 1) rows.push(...rowsOf(results[page]));
       return rows;
     }
 

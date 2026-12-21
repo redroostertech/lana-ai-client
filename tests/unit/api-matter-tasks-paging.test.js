@@ -65,12 +65,24 @@ test('a matter that fits one page is one request', async () => {
   expect(result.tasks).toHaveLength(66);
 });
 
-test('an empty page stops the read', async () => {
+test('the pages after the first are read 3 at a time and joined in page order', async () => {
   const api = loadApi();
-  api.request = jest.fn()
-    .mockResolvedValueOnce({ tasks: tasks(0, 100), pagination: { total_pages: 3 } })
-    .mockResolvedValueOnce({ tasks: [], pagination: { total_pages: 3 } });
-  const result = await api.getMatterTasks('MATT-1');
-  expect(api.request).toHaveBeenCalledTimes(2);
-  expect(result.tasks).toHaveLength(100);
+  const waiting = {};
+  api.request = jest.fn((method, url) => {
+    const page = Number(new URL(url, 'http://x').searchParams.get('page'));
+    if (page === 1) return Promise.resolve({ tasks: tasks(0, 100), pagination: { total_pages: 6 } });
+    return new Promise((resolve) => { waiting[page] = () => { delete waiting[page]; resolve({ tasks: tasks((page - 1) * 100, page === 6 ? 10 : 100) }); }; });
+  });
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  const read = api.getMatterTasks('MATT-1');
+  await tick();
+  expect(Object.keys(waiting)).toEqual(['2', '3', '4']);
+  waiting[4]();
+  await tick();
+  expect(Object.keys(waiting)).toEqual(['2', '3', '5']);
+  while (Object.keys(waiting).length) { waiting[Math.max(...Object.keys(waiting).map(Number))](); await tick(); }
+  const result = await read;
+  expect(api.request).toHaveBeenCalledTimes(6);
+  expect(result.tasks).toHaveLength(510);
+  expect(result.tasks.map((t) => t.id)).toEqual(tasks(0, 510).map((t) => t.id));
 });

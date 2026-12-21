@@ -1100,7 +1100,7 @@
     let allWorkspaces = [];
     async function loadWorkspaces() {
       try {
-        const result = await api.getMatters(1, 500, 'workspace'); // Get all workspaces
+        const result = await api.getMatters(1, 500);
         allWorkspaces = result.matters || [];
         console.log('[loadWorkspaces] Loaded workspaces:', allWorkspaces.length);
       } catch (error) {
