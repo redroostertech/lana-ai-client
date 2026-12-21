@@ -317,6 +317,7 @@ export function connectorDisplayName(connector) {
  * real signal is `connector.status`:
  *
  *   connected | installed: configured and usable, "Ready"
+ *   reauthorization_required: set up before, not signed in now, "Reconnect needed"
  *   syncing: transient active state, "Syncing"
  *   error: actionable failure, "Error"
  *   coming_soon: catalog placeholder, "Coming Soon"
@@ -325,6 +326,7 @@ export function connectorDisplayName(connector) {
 const STATUS_MAP = {
   connected:      { label: 'Ready',         tone: 'success' },
   installed:      { label: 'Ready',         tone: 'success' },
+  reauthorization_required: { label: 'Reconnect needed', tone: 'warning' },
   syncing:        { label: 'Syncing',       tone: 'info'    },
   error:          { label: 'Error',         tone: 'error'   },
   coming_soon:    { label: 'Coming Soon',   tone: 'warning' },

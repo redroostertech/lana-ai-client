@@ -272,40 +272,10 @@
     };
   }
 
-  function connectorHasMeaningfulConfig(connector) {
-    var config = connector && connector.config && typeof connector.config === 'object'
-      ? connector.config
-      : {};
-    var operationalKeys = {
-      sync_frequency: true,
-      scheduled_sync_time: true,
-      sync_interval_minutes: true,
-      last_sync: true,
-      guided_connect_pending: true
-    };
-
-    return Object.keys(config).some(function (key) {
-      if (!key || key.slice(-11) === '_configured' || operationalKeys[key]) {
-        return false;
-      }
-
-      var value = config[key];
-      if (value == null) return false;
-      if (typeof value === 'string') return value.trim() !== '';
-      if (Array.isArray(value)) return value.length > 0;
-      if (typeof value === 'object') return Object.keys(value).length > 0;
-      return true;
-    });
-  }
-
   function connectorRequiresSavedCredentialOrConfig(connector) {
     var normalized = normalizeConnector(connector);
     var authType = String(normalized.auth_type || '').toLowerCase();
     return authType === 'oauth2' || authType === 'oauth2_or_api_key' || authType === 'api_key';
-  }
-
-  function connectorHasConnectionEvidence(connector) {
-    return Boolean(connectorHasMeaningfulConfig(connector));
   }
 
   function getConnectorStatusKey(connector, installedConnectors) {
@@ -313,15 +283,11 @@
     var rawStatus = normalized.status;
 
     if (rawStatus === 'coming_soon') return 'coming_soon';
+    // The backend's status (LANA-AI connector-health.model connectionStatus)
+    // decides; a saved setting alone is no connection.
     if (rawStatus === 'connected') return 'connected';
+    if (rawStatus === 'reauthorization_required') return 'reauthorization_required';
     if (rawStatus === 'disconnected') return 'disconnected';
-    if (connectorHasConnectionEvidence(normalized.raw)) return 'connected';
-
-    var installed = installedConnectors || currentInstalledConnectors;
-    if (ConnectorRegistry.isConnectorInstalled(normalized.id, installed)) {
-      return 'not_connected';
-    }
-
     return 'not_connected';
   }
 
@@ -596,6 +562,7 @@
   var CONNECTOR_STATUSES = {
     connected:       { label: 'Connected',       color: 'green' },
     needs_attention: { label: 'Needs attention', color: 'yellow' },
+    reauthorization_required: { label: 'Reconnect needed', color: 'yellow' },
     not_connected: { label: 'Not connected', color: 'gray' },
     disconnected:  { label: 'Disconnected',  color: 'red' },
     coming_soon:   { label: 'Coming soon',   color: 'yellow' }
@@ -1280,6 +1247,8 @@
       actionBtn.style.display = 'block';
       if (nc.status === 'connected') {
         actionBtn.textContent = 'Manage Connector';
+      } else if (nc.status === 'reauthorization_required') {
+        actionBtn.textContent = 'Reconnect';
       } else if (nc.status === 'installed') {
         actionBtn.textContent = 'Configure';
       } else {
@@ -2334,7 +2303,6 @@
   window.DataConnectorsTable = {
     CONNECTOR_STATUSES: CONNECTOR_STATUSES,
     connectorOpenRoute: connectorOpenRoute,
-    connectorHasMeaningfulConfig: connectorHasMeaningfulConfig,
     mapConnectorRow: mapConnectorRow,
     connectorActionsCell: connectorActionsCell,
     buildCombinedConnectorList: buildCombinedConnectorList,

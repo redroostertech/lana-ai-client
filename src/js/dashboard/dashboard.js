@@ -320,7 +320,7 @@
     if (!status) return 'cc-connector-row__dot--idle';
     var s = String(status).toLowerCase();
     if (s === 'connected' || s === 'healthy') return 'cc-connector-row__dot--ok';
-    if (s === 'warning' || s === 'degraded')                    return 'cc-connector-row__dot--warn';
+    if (s === 'warning' || s === 'degraded' || s === 'reauthorization_required') return 'cc-connector-row__dot--warn';
     if (s === 'error'   || s === 'disconnected' || s === 'failed') return 'cc-connector-row__dot--error';
     return 'cc-connector-row__dot--idle';
   }
@@ -334,6 +334,7 @@
     if (!status) return 'Unknown';
     var s = String(status).toLowerCase();
     if (s === 'connected')                     return 'Connected';
+    if (s === 'reauthorization_required')      return 'Reconnect needed';
     if (s === 'healthy')                       return 'Healthy';
     if (s === 'warning' || s === 'degraded')   return 'Warning';
     if (s === 'error' || s === 'failed')       return 'Error';
@@ -1428,7 +1429,7 @@
     if (!status) return 'gray';
     var s = String(status).toLowerCase();
     if (s === 'connected' || s === 'healthy') return 'green';
-    if (s === 'warning' || s === 'degraded') return 'yellow';
+    if (s === 'warning' || s === 'degraded' || s === 'reauthorization_required') return 'yellow';
     if (s === 'error' || s === 'disconnected' || s === 'failed') return 'red';
     return 'gray';
   }

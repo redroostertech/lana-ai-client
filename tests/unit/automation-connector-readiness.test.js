@@ -61,6 +61,9 @@ describe('automation connector readiness (shared/connectors.js)', () => {
     expect(S.connectorReadiness(null, {})).toEqual({ label: 'Not Installed', tone: '' });
     expect(S.isConnectorReady({ status: 'installed' })).toBe(true);
     expect(S.isConnectorReady({ status: 'disconnected' })).toBe(false);
+    // set up before, not signed in now (LANA-AI connectionStatus): not ready, Reconnect
+    expect(S.connectorReadiness(null, { status: 'reauthorization_required' })).toEqual({ label: 'Reconnect needed', tone: 'warning' });
+    expect(S.isConnectorReady({ status: 'reauthorization_required' })).toBe(false);
     // 'active' is no status (backend migration 20270414).
     expect(S.isConnectorReady({ status: 'active' })).toBe(false);
   });

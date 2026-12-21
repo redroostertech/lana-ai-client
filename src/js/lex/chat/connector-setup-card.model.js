@@ -7,16 +7,18 @@
    plus the live GET /api/v1/integrations/connectors list into what the card
    shows: a status and one action.
 
-   Status mirrors getConnectorStatusKey in data_connectors.js (a row that says
-   connected, or carries meaningful config, is connected; a row that says
-   disconnected is disconnected; otherwise not connected), so the card and
-   the Data Connectors table never disagree. The parity is pinned by
-   tests/unit/connector-setup-card-model.test.js.
+   Status mirrors getConnectorStatusKey in data_connectors.js: the backend's
+   status (LANA-AI connector-health.model connectionStatus) decides:
+   connected, reauthorization_required (set up before, not signed in now),
+   disconnected, otherwise not connected. A saved setting alone is no
+   connection. The card and the Data Connectors table never disagree; the
+   parity is pinned by tests/unit/connector-setup-card-model.test.js.
 
    Actions:
      setup      "Set up {name}"  opens the Guided Connect wizard
      navigate   "Set up {name}"  wizard flag off: opens Data Connectors
-     open       "Open {name}"    connected or disconnected: opens Data Connectors
+     open       "Open {name}"    connected or disconnected: opens Data Connectors;
+                "Reconnect {name}" when a reconnect is needed
      ask_admin  text only        organization connector, user is not an admin
      none       text only        status could not be read, connected org
                                  connector for a non admin
@@ -27,15 +29,6 @@
   'use strict';
 
   var CARD_TYPE = 'connector_setup';
-  // Config keys that do not show a connection (data_connectors.js
-  // connectorHasMeaningfulConfig).
-  var OPERATIONAL_KEYS = {
-    sync_frequency: true,
-    scheduled_sync_time: true,
-    sync_interval_minutes: true,
-    last_sync: true,
-    guided_connect_pending: true
-  };
 
   function lower(value) {
     return String(value == null ? '' : value).trim().toLowerCase();
@@ -51,25 +44,12 @@
     return { card_type: CARD_TYPE, connector_type: type, connector_name: name, scope: descriptor.scope === 'user' ? 'user' : 'org' };
   }
 
-  function hasMeaningfulConfig(row) {
-    var config = row && row.config && typeof row.config === 'object' ? row.config : {};
-    return Object.keys(config).some(function (key) {
-      if (!key || key.slice(-11) === '_configured' || OPERATIONAL_KEYS[key]) return false;
-      var value = config[key];
-      if (value == null) return false;
-      if (typeof value === 'string') return value.trim() !== '';
-      if (Array.isArray(value)) return value.length > 0;
-      if (typeof value === 'object') return Object.keys(value).length > 0;
-      return true;
-    });
-  }
-
   /** One row's status, as getConnectorStatusKey reads it. */
   function rowStatus(row) {
     var raw = lower(row && (row.status || row.auth_status));
     if (raw === 'connected') return 'connected';
+    if (raw === 'reauthorization_required') return 'reauthorization_required';
     if (raw === 'disconnected') return 'disconnected';
-    if (hasMeaningfulConfig(row)) return 'connected';
     return 'not_connected';
   }
 
@@ -91,7 +71,7 @@
   function connectorStatus(rows, connectorType) {
     if (!Array.isArray(rows)) return { status: 'unknown', row: null };
     var matches = rowsFor(rows, connectorType);
-    var order = ['connected', 'disconnected', 'not_connected'];
+    var order = ['connected', 'reauthorization_required', 'disconnected', 'not_connected'];
     var best = { status: 'not_connected', row: null };
     matches.forEach(function (row) {
       var status = rowStatus(row);
@@ -102,6 +82,7 @@
 
   var STATUS_LABELS = {
     connected: 'Connected',
+    reauthorization_required: 'Reconnect needed',
     disconnected: 'Disconnected',
     not_connected: 'Not connected',
     unknown: 'Status unavailable'
@@ -121,13 +102,14 @@
     var name = card.connector_name;
     var view = { statusLabel: STATUS_LABELS[input.status] || STATUS_LABELS.unknown, action: 'none', label: '', note: '' };
     var adminOnly = card.scope === 'org' && input.canManage !== true;
-    if (input.status === 'connected' || input.status === 'disconnected') {
+    var reconnect = input.status === 'reauthorization_required';
+    if (input.status === 'connected' || input.status === 'disconnected' || reconnect) {
       if (adminOnly) {
         view.note = input.status === 'connected' ? name + ' is connected.' : 'Ask an admin to reconnect ' + name + '.';
         return view;
       }
       view.action = 'open';
-      view.label = 'Open ' + name;
+      view.label = (reconnect ? 'Reconnect ' : 'Open ') + name;
       return view;
     }
     if (adminOnly) {
