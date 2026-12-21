@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="../css/lex-chat.css">
   <link rel="stylesheet" href="../css/connector-health-notice.css">
   <link rel="stylesheet" href="../css/connector-collection-mappings.css">
+  <link rel="stylesheet" href="../css/connector-staff-mappings.css">
   <link rel="stylesheet" href="../css/connector-viewer.css">
   <link rel="stylesheet" href="../css/connector-automations.css">
   <link rel="stylesheet" href="../css/connector-account-change.css">
@@ -107,6 +108,8 @@
               </div>
 
               <div id="collectionMappingsPanel" class="hidden"></div>
+
+              <div id="staffMappingsPanel" class="hidden"></div>
             </section>
 
             <section id="tab-run" class="connector-tabpane space-y-6">
@@ -264,6 +267,7 @@
   <script src="../js/connectors.js"></script>
   <script src="../js/connector-run-options.model.js"></script>
   <script src="../js/connector-collection-mappings.model.js"></script>
+  <script src="../js/connector-staff-mappings.model.js"></script>
   <script src="../js/shared/connector-oauth-exchange.js"></script>
 
   <script src="../js/lex/lex.core.js"></script>
@@ -304,6 +308,7 @@
   <script src="js/connector-viewer-tables.js"></script>
   <script src="js/connector-auth-modes.js"></script>
   <script src="js/connector-collection-mappings.js"></script>
+  <script src="js/connector-staff-mappings.js"></script>
   <script src="../js/shared/connector-health-view.js"></script>
   <script src="../js/shared/sync-log-notes.model.js"></script>
   <script src="../js/shared/connector-pick-fields.js"></script>
@@ -7536,6 +7541,18 @@
       });
     }
 
+    // "Staff": who each staff member the connection names on a matter is in
+    // LANA. The backend answers only system and org admins, so everyone else
+    // gets no panel (connector-staff-mappings.js).
+    function mountStaffMappings() {
+      if (!state.sourceId || !window.ConnectorStaffMappingsPanel) return;
+      window.ConnectorStaffMappingsPanel.mount(document.getElementById('staffMappingsPanel'), {
+        basePath: connectorApi('/staff-mappings'),
+        api,
+        notify: showPageAlert
+      });
+    }
+
     function renderViewer() {
       applyPageIdentity();
       setLoading(false);
@@ -7551,6 +7568,7 @@
       renderDocumentationGuide();
       renderConfiguration();
       mountCollectionMappings();
+      mountStaffMappings();
       renderWebhooksTab();
       renderRunTab();
       renderDataRuleBuilder();
