@@ -413,3 +413,18 @@ describe('Data Connectors row mapping', () => {
     });
   });
 });
+
+// "Reconnect needed" wrapped onto two lines in the 132px Status column while
+// every other badge was one line. Measured in Chrome: 136px on one line.
+describe('connector table badges stay on one line', () => {
+  const css = read('css/connector-table.css');
+
+  test('a badge in the table does not wrap', () => {
+    expect(css).toMatch(/\.connector-table td lex-badge\s*\{[^}]*white-space:\s*nowrap/);
+  });
+
+  test('the Status column fits the longest status label', () => {
+    const width = Number((css.match(/\.connector-table th:nth-child\(6\)\s*\{\s*width:\s*(\d+)px/) || [])[1]);
+    expect(width).toBeGreaterThanOrEqual(152);
+  });
+});
