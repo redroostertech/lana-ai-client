@@ -3649,6 +3649,20 @@ class ApiClient {
     }
   }
 
+  // The client config, fetched once per signed-in user (the chat box reads its
+  // message limit from it). A failed fetch is not kept, so the next asks again.
+  getClientConfigOnce() {
+    const userId = this.user?.id || null;
+    if (!this._clientConfigOnce || this._clientConfigOnce.userId !== userId) {
+      const promise = this.getSystemConfig().catch((error) => {
+        if (this._clientConfigOnce && this._clientConfigOnce.promise === promise) this._clientConfigOnce = null;
+        throw error;
+      });
+      this._clientConfigOnce = { userId, promise };
+    }
+    return this._clientConfigOnce.promise;
+  }
+
   applyRuntimeConfig(response) {
     const root = response && (response.config || response.data || response);
     const features = root && (root.features || root);
