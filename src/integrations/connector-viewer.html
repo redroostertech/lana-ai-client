@@ -1280,8 +1280,8 @@
         return true;
       }
 
-      const authStatus = String(state.configResponse?.auth_status || '').toLowerCase();
-      return authStatus === 'connected' || authStatus === 'active';
+      // The backend's one sign-in rule (signed_in on the config response).
+      return state.configResponse?.signed_in === true;
     }
 
     // LANA-managed OAuth app credentials (portal broker). The backend reports

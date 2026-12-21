@@ -319,7 +319,7 @@
   function connectorDotClass(status) {
     if (!status) return 'cc-connector-row__dot--idle';
     var s = String(status).toLowerCase();
-    if (s === 'active' || s === 'connected' || s === 'healthy') return 'cc-connector-row__dot--ok';
+    if (s === 'connected' || s === 'healthy') return 'cc-connector-row__dot--ok';
     if (s === 'warning' || s === 'degraded')                    return 'cc-connector-row__dot--warn';
     if (s === 'error'   || s === 'disconnected' || s === 'failed') return 'cc-connector-row__dot--error';
     return 'cc-connector-row__dot--idle';
@@ -333,7 +333,7 @@
   function connectorStatusLabel(status) {
     if (!status) return 'Unknown';
     var s = String(status).toLowerCase();
-    if (s === 'active' || s === 'connected')   return 'Connected';
+    if (s === 'connected')                     return 'Connected';
     if (s === 'healthy')                       return 'Healthy';
     if (s === 'warning' || s === 'degraded')   return 'Warning';
     if (s === 'error' || s === 'failed')       return 'Error';
@@ -1427,7 +1427,7 @@
   function connectorBadgeColor(status) {
     if (!status) return 'gray';
     var s = String(status).toLowerCase();
-    if (s === 'active' || s === 'connected' || s === 'healthy') return 'green';
+    if (s === 'connected' || s === 'healthy') return 'green';
     if (s === 'warning' || s === 'degraded') return 'yellow';
     if (s === 'error' || s === 'disconnected' || s === 'failed') return 'red';
     return 'gray';

@@ -1278,7 +1278,7 @@
       actionBtn.style.display = 'none';
     } else {
       actionBtn.style.display = 'block';
-      if (nc.status === 'connected' || nc.status === 'active') {
+      if (nc.status === 'connected') {
         actionBtn.textContent = 'Manage Connector';
       } else if (nc.status === 'installed') {
         actionBtn.textContent = 'Configure';

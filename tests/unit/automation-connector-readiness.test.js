@@ -32,7 +32,7 @@ function context() {
         { id: 'x' }
       ],
       connectorIndex: [
-        { id: 'u1', connector_id: 'gmail', status: 'active', instance_key: 'default', connector_scope: 'user' },
+        { id: 'u1', connector_id: 'gmail', status: 'connected', instance_key: 'default', connector_scope: 'user' },
         { id: 'u2', connector_type: 'clio', status: 'error' }
       ],
       connectorHealth: [{ connector_id: 'gmail', status_reason: 'Synced an hour ago' }]
@@ -48,7 +48,7 @@ describe('automation connector readiness (shared/connectors.js)', () => {
   const S = loadShared();
 
   test('countReadyConnectors counts catalog rows whose installed status is ready', () => {
-    // gmail is active through its installed row; clio's installed row says error.
+    // gmail is connected through its installed row; clio's installed row says error.
     expect(S.countReadyConnectors(context())).toBe(1);
     expect(S.countReadyConnectors({ state: {} })).toBe(0);
     expect(S.countReadyConnectors({ state: { connectors: [], connectorIndex: [{ status: 'installed' }, { status: 'syncing' }] } })).toBe(1);
@@ -61,6 +61,8 @@ describe('automation connector readiness (shared/connectors.js)', () => {
     expect(S.connectorReadiness(null, {})).toEqual({ label: 'Not Installed', tone: '' });
     expect(S.isConnectorReady({ status: 'installed' })).toBe(true);
     expect(S.isConnectorReady({ status: 'disconnected' })).toBe(false);
+    // 'active' is no status (backend migration 20270414).
+    expect(S.isConnectorReady({ status: 'active' })).toBe(false);
   });
 
   test('connectorDisplayName formats the name and adds a non-default instance key', () => {

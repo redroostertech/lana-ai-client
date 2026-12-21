@@ -290,7 +290,7 @@ describe('<lex-connect-wizard>', () => {
     const { services, calls } = fakeServices({
       subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
       exchange: (data, redirectUri) => { exchanged = true; calls.push(['exchange', data, redirectUri]); return Promise.resolve({}); },
-      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured' })
+      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured', signed_in: exchanged })
     });
     const catalog = {
       connector: { id: 'hubspot', metadata: { name: 'HubSpot' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
@@ -328,7 +328,7 @@ describe('<lex-connect-wizard>', () => {
     const { services, calls } = fakeServices({
       subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
       exchange: () => Promise.reject(Object.assign(new Error('You signed in to a different HubSpot account than this connection uses.'), { status: 409, code: 'CONNECTOR_ACCOUNT_CHANGED' })),
-      authStatus: () => Promise.resolve({ auth_status: 'connected' })
+      authStatus: () => Promise.resolve({ auth_status: 'connected', signed_in: true })
     });
     const waits = [];
     const realWait = window.ConnectorOAuth.waitForSignIn;
@@ -366,7 +366,7 @@ describe('<lex-connect-wizard>', () => {
     const { services } = fakeServices({
       subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
       exchange: () => Promise.reject(refused),
-      authStatus: () => Promise.resolve({ auth_status: 'connected' })
+      authStatus: () => Promise.resolve({ auth_status: 'connected', signed_in: true })
     });
     const catalog = {
       connector: { id: 'google_drive', metadata: { name: 'Google Drive' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
@@ -389,7 +389,7 @@ describe('<lex-connect-wizard>', () => {
 
   test('a finished sign-in tells the host, so it can ask the server for a pending change', async () => {
     const window = boot();
-    const { services } = fakeServices({ subscribeOAuth: () => () => {}, authStatus: () => Promise.resolve({ auth_status: 'connected' }) });
+    const { services } = fakeServices({ subscribeOAuth: () => () => {}, authStatus: () => Promise.resolve({ auth_status: 'connected', signed_in: true }) });
     const catalog = {
       connector: { id: 'google_drive', metadata: { name: 'Google Drive' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
       metadata: { connectorType: 'google_drive' }
@@ -423,7 +423,7 @@ describe('<lex-connect-wizard>', () => {
     let connected = false;
     const { services } = fakeServices({
       subscribeOAuth: () => () => {},
-      authStatus: () => Promise.resolve({ auth_status: connected ? 'connected' : 'configured' })
+      authStatus: () => Promise.resolve({ auth_status: connected ? 'connected' : 'configured', signed_in: connected })
     });
     const waits = [];
     const realWait = window.ConnectorOAuth.waitForSignIn;
@@ -478,7 +478,7 @@ describe('<lex-connect-wizard>', () => {
     const ticks = [];
     window.setTimeout = (fn) => { ticks.push(fn); return ticks.length; };
     window.clearTimeout = () => {};
-    let rows = [{ id: 'user-src', connector_id: 'gmail', status: 'connected', auth_status: 'connected', updated_at: '2026-10-01T00:00:00Z' }];
+    let rows = [{ id: 'user-src', connector_id: 'gmail', status: 'connected', auth_status: 'connected', signed_in: true, updated_at: '2026-10-01T00:00:00Z' }];
     const { services } = fakeServices({ userConnections: () => Promise.resolve({ connections: rows }) });
     const catalog = {
       connector: { id: 'gmail', metadata: { name: 'Gmail' }, connector_scope: 'user', auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
@@ -571,7 +571,7 @@ describe('<lex-connect-wizard> dynamic source pickers', () => {
     const { services, calls } = fakeServices({
       subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
       exchange: () => { exchanged = true; return Promise.resolve({}); },
-      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured' }),
+      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured', signed_in: exchanged }),
       discover: (sourceId, sourceName, config) => {
         calls.push(['discover', sourceId, sourceName, config]);
         return Promise.resolve(sourceName === 'list_sites'
@@ -731,7 +731,7 @@ describe('<lex-connect-wizard> dynamic source pickers', () => {
     }
 
     test('saves, connects on the server, then tests; no browser opens', async () => {
-      const { wizard, copy, names } = await connect(() => Promise.resolve({ auth_status: 'connected' }));
+      const { wizard, copy, names } = await connect(() => Promise.resolve({ auth_status: 'connected', signed_in: true }));
       expect(copy).toContain('no sign in page');
       expect(names).toEqual(['configure', 'connectServer', 'test']);
       expect(wizard.currentStep.id).toBe('result');

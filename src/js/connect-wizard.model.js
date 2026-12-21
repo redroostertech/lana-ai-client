@@ -43,8 +43,6 @@
   // declare it (defense in depth for sanitizeForLog).
   var SECRET_KEY_HINTS = ['secret', 'password', 'token', 'api_key', 'apikey', 'private_key', 'credential'];
 
-  var AUTHORIZED_STATUSES = ['connected', 'active'];
-
   // Backend availability statuses (GET /api/v1/me/connections `available`)
   // that mean the user cannot connect this personal connector yet.
   var USER_BLOCKING_STATUSES = {
@@ -979,8 +977,11 @@
     return { outcome: 'connected', message: str(res.message || 'Connected.'), identity: identity };
   }
 
+  // Signed in is the backend's one rule (signed_in on the auth-status
+  // response and on each personal connection), never a list of statuses
+  // kept here: a row may read connected with no sign-in stored.
   function isAuthorized(statusResponse) {
-    return AUTHORIZED_STATUSES.indexOf(lower(statusResponse && statusResponse.auth_status)) !== -1;
+    return Boolean(statusResponse) && statusResponse.signed_in === true;
   }
 
   function looksSecretKey(key) {

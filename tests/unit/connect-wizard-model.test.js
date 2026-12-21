@@ -603,10 +603,13 @@ describe('results', () => {
     expect(M.interpretTestResult({ success: true, identity: null }).identity).toBeNull();
   });
 
-  test('authorized statuses', () => {
-    expect(M.isAuthorized({ auth_status: 'connected' })).toBe(true);
-    expect(M.isAuthorized({ auth_status: 'ACTIVE' })).toBe(true);
-    expect(M.isAuthorized({ auth_status: 'configured' })).toBe(false);
+  // Signed in is the backend's signed_in, not a status list kept here:
+  // 2026-12-21, a Drive row read connected with no sign-in stored.
+  test('authorized is the backend signed_in', () => {
+    expect(M.isAuthorized({ auth_status: 'connected', signed_in: true })).toBe(true);
+    expect(M.isAuthorized({ auth_status: 'connected', signed_in: false })).toBe(false);
+    expect(M.isAuthorized({ auth_status: 'connected' })).toBe(false);
+    expect(M.isAuthorized({ auth_status: 'active' })).toBe(false);
     expect(M.isAuthorized(null)).toBe(false);
   });
 

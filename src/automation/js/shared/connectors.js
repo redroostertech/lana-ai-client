@@ -316,7 +316,7 @@ export function connectorDisplayName(connector) {
  * every known connector, so row presence does NOT mean "configured". The
  * real signal is `connector.status`:
  *
- *   connected | active | installed: configured and usable, "Ready"
+ *   connected | installed: configured and usable, "Ready"
  *   syncing: transient active state, "Syncing"
  *   error: actionable failure, "Error"
  *   coming_soon: catalog placeholder, "Coming Soon"
@@ -324,7 +324,6 @@ export function connectorDisplayName(connector) {
  */
 const STATUS_MAP = {
   connected:      { label: 'Ready',         tone: 'success' },
-  active:         { label: 'Ready',         tone: 'success' },
   installed:      { label: 'Ready',         tone: 'success' },
   syncing:        { label: 'Syncing',       tone: 'info'    },
   error:          { label: 'Error',         tone: 'error'   },
@@ -333,7 +332,7 @@ const STATUS_MAP = {
   disconnected:   { label: 'Not Installed', tone: ''        }
 };
 
-const READY_STATUSES = new Set(['connected', 'active', 'installed']);
+const READY_STATUSES = new Set(['connected', 'installed']);
 
 function resolveConnectorStatus(connector) {
   if (!connector) return 'not_configured';

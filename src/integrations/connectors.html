@@ -624,7 +624,7 @@
       const statusIcon = statusIcons[displayStatus] || statusIcons.disconnected;
       const statusLabel = displayStatus === 'coming_soon' ? 'Coming Soon' : displayStatus.replace('_', ' ');
       const isComingSoon = displayStatus === 'coming_soon';
-      const isActive = ['connected', 'active'].includes(displayStatus);
+      const isActive = displayStatus === 'connected';
       const isInstalled = displayStatus === 'installed';
 
       // Logo rendering
@@ -1111,7 +1111,7 @@
         actionBtn.style.display = '';
 
         // Set button text based on status (lex-btn label)
-        if (normalizedConnector.status === 'connected' || normalizedConnector.status === 'active') {
+        if (normalizedConnector.status === 'connected') {
           actionBtn.label = 'Manage Connector';
         } else if (normalizedConnector.status === 'installed') {
           actionBtn.label = 'Configure';
