@@ -17,6 +17,10 @@ const Store = require('electron-store');
 const packageJson = require('./package.json');
 const { resolveAppName } = require('./electron-app-name');
 app.setName(resolveAppName(packageJson));
+// The name fixes userData: clear the saved sessionStorage before any window
+// opens (electron-session-storage-reset.js).
+const { resetSessionStorage } = require('./electron-session-storage-reset');
+resetSessionStorage(app.getPath('userData'));
 app.setVersion(packageJson.version);
 
 // Which product this is: the LANA client ("lana") or LANA One ("lana-one").
