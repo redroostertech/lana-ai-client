@@ -405,6 +405,15 @@
     return escapeHtml(value).replace(/'/g, '&#39;');
   }
 
+  /**
+   * A lapsed sign-in (status reauthorization_required) is reconnected. The
+   * list's primary button and the details window take this one label and run
+   * the same openConnectorEntry. The status alone decides it.
+   */
+  function reconnectLabel(status) {
+    return status === 'reauthorization_required' ? 'Reconnect' : '';
+  }
+
   function getConnectorAction(connector, installedConnectors) {
     var status = getConnectorStatusKey(connector, installedConnectors);
 
@@ -617,19 +626,22 @@
     };
   }
 
-  /** Actions cell: Set up / Open / View details, plus Update for packages. */
+  /** Actions cell: Set up / Open (Reconnect for a lapsed sign-in) / View details, plus Update for packages. */
   function connectorActionsCell(row) {
     var safeName = escapeAttribute(row.name);
     if (isMcpConnector(row._raw)) {
       return '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openMcpServerPanel', [String(row.id), window.LanaDomActions.EVENT]) + '>Manage</lex-btn>';
     }
     var action = getConnectorAction(row._raw, currentInstalledConnectors);
+    var reconnect = reconnectLabel(row.status);
     var details = '<lex-btn variant="ghost" size="sm" icon="true"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + ' aria-label="View details of ' + safeName + '" title="View details">' + INFO_ICON + '</lex-btn>';
     var html;
     if (action === 'install') {
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'installConnector', [String(row.id), window.LanaDomActions.EVENT]) + '>Set up</lex-btn>' + details;
     } else if (action === 'details') {
       html = '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + '>View details</lex-btn>';
+    } else if (reconnect) {
+      html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorEntry', [String(row.id)]) + '>' + reconnect + '</lex-btn>' + details;
     } else {
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorManage', [String(row.id)]) + '>Open</lex-btn>' + details;
     }
@@ -1245,15 +1257,16 @@
       actionBtn.style.display = 'none';
     } else {
       actionBtn.style.display = 'block';
+      var actionLabel = 'Connect';
       if (nc.status === 'connected') {
-        actionBtn.textContent = 'Manage Connector';
-      } else if (nc.status === 'reauthorization_required') {
-        actionBtn.textContent = 'Reconnect';
+        actionLabel = 'Manage Connector';
+      } else if (reconnectLabel(nc.status)) {
+        actionLabel = reconnectLabel(nc.status);
       } else if (nc.status === 'installed') {
-        actionBtn.textContent = 'Configure';
-      } else {
-        actionBtn.textContent = 'Connect';
+        actionLabel = 'Configure';
       }
+      // lex-btn draws its button inside itself: textContent would wipe it.
+      Lex.Utils.setLexButtonText(actionBtn, actionLabel);
       actionBtn.onclick = function () {
         closeDetailsModal();
         openConnectorEntry(nc.id);
@@ -2241,6 +2254,7 @@
     exposeGlobal('confirmDeleteConnector', confirmDeleteConnector);
     exposeGlobal('installConnector', installConnector);
     exposeGlobal('openConnector', openConnector);
+    exposeGlobal('openConnectorEntry', openConnectorEntry);
     exposeGlobal('openConnectorManage', openConnectorManage);
     exposeGlobal('openFirmAccount', openFirmAccount);
     exposeGlobal('openCustomConnectorUI', openCustomConnectorUI);
@@ -2330,6 +2344,7 @@
 window.LanaDomActions.registerGlobals([
   'installConnector',
   'openAddInstanceModal',
+  'openConnectorEntry',
   'openConnectorManage',
   'openConnectorUpdateModal',
   'openFirmAccount',
