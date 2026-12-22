@@ -911,6 +911,10 @@
 .lex-border-accent   { border-color: var(--lex-border-accent); }
 .lex-border-focus    { border-color: var(--lex-border-focus); }
 .lex-divide          { border-color: var(--lex-border-subtle); }
+/* divide-y and divide-x draw their lines on the children, and a border color
+   is not inherited: without this the lines took Tailwind's base #e5e7eb, near
+   white in the dark theme. Same selector as Tailwind's divide-{color}. */
+.lex-divide > :not([hidden]) ~ :not([hidden]) { border-color: var(--lex-border-subtle); }
 
 .lex-ring-focus { box-shadow: 0 0 0 3px rgba(89, 82, 70, 0.2); }
 
