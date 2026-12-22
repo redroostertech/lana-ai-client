@@ -149,15 +149,6 @@
       ]
     },
 
-    'matters/timeline.html': {
-      title: 'Matter Timeline',
-      activeNav: 'workspaces',
-      scripts: [
-        'js/lex/components/form/lex-select.js'
-      ],
-      stylesheets: []
-    },
-
     'document-library.html': {
       title: 'Document Library',
       activeNav: 'document-library',

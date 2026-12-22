@@ -797,7 +797,6 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'integrations/integration-config.html': ['connectorId', 'sourceId'],
   'integrations/leadly.html': ['matter_id', 'source'],
   'integrations/sync-status.html': ['connectorId', 'sourceId', 'status'],
-  'matters/timeline.html': ['id'],
   'my-tasks.html': ['task', 'task_id', 'status', 'assignee', 'matter_id'],
   'notifications.html': ['id', 'filter', 'type'],
   'document-library.html': [],
@@ -906,6 +905,7 @@ const RETIRED_CLIENT_ROUTES = Object.freeze({
   'insights/predictions.html': 'admin/analytics.html',
   'matter-skills.html': 'automation/index.html',
   'matters.html': 'workspaces.html',
+  'matters/timeline.html': 'workspaces.html',
   'skills-marketplace.html': 'automation/index.html',
   'skills.html': 'automation/index.html'
 });
@@ -913,7 +913,8 @@ const RETIRED_CLIENT_ROUTES = Object.freeze({
 // What a retired page's link keeps (as Lex.Nav.redirectFor): the old Reports
 // pages' report (?module= or ?report=) carries as ?report=; the other old Insights (Dashboard, Predictions),
 // Management Boards and Skills pages' params named their own records, so the
-// replacement opens on its home or list. Other routes keep their params.
+// replacement opens on its home or list; the old Matter Timeline page showed
+// sample data only, so its link opens the list too. Other routes keep their params.
 function retiredPageParams(route, params) {
   const asked = stripLeadingSlashes(route).trim();
   if (asked === 'matters.html' || asked === 'admin/dashboard.html') return params;
