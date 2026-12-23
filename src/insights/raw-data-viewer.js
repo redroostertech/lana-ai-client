@@ -198,6 +198,9 @@ class RawDataViewer {
    */
   formatDate(isoString) {
     try {
+      // "Mon, Jan 7, 2026 12:08 PM EST" in the person's zone (LanaTime).
+      const shown = window.LanaTime ? window.LanaTime.formatMoment(isoString) : '';
+      if (shown) return shown;
       return Lex.Utils.formatDateTime(isoString);
     } catch {
       return isoString;

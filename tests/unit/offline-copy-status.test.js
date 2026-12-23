@@ -4,6 +4,14 @@
 const offline = require('../../src/js/offline-copy-status');
 const engineStatus = require('../../src/js/engine-status');
 
+// Times show in the person's zone (Lex.Utils.getOrganizationTimezone); here the
+// person's zone is this machine's, so local inputs read back as written.
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let savedLex;
+beforeAll(() => { savedLex = globalThis.Lex; globalThis.Lex = { Utils: { getOrganizationTimezone: () => LOCAL_ZONE } }; });
+afterAll(() => { globalThis.Lex = savedLex; });
+
+
 const READY = {
   state: 'ready', signed_in: true, as_of: '2026-11-02T15:04:00.000Z', queued: 2, lock_after_days: 14, locked: false,
   counts: { matter: 1, task: 3, note: 1, contact: 1, thread: 1 },
@@ -33,7 +41,7 @@ describe('offline copy settings view', () => {
   });
 
   test('the answer label names the copy time', () => {
-    expect(offline.asOfLabel('2026-11-02T15:04:00.000Z', 'en-US')).toMatch(/^From your offline copy as of Nov 2/);
+    expect(offline.asOfLabel('2026-11-02T15:04:00.000Z', 'en-US')).toMatch(/^From your offline copy as of Mon, Nov 2, 2026 /);
     expect(offline.asOfLabel(null)).toBe('From your offline copy');
   });
 

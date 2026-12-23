@@ -84,3 +84,33 @@ test.each([{ source: 'domain_pack' }, { source_type: 'domain_pack' }, { authorit
   expect(content).not.toContain('देवनागरी');
   dom.window.close();
 });
+
+// chat-workspace 13.1 (2026-12-13): 11 citations of 2 documents showed 11
+// Sources rows. With the server's source list it is one row per document, and
+// a row opens its first cited passage.
+test('the Sources panel shows one row per server source and opens its first citation', () => {
+  const { dom, message } = harness();
+  const cite = (id, chunk, quote) => ({ document_id: id, filename: `${id}.pdf`, source_type: 'document', chunk_index: chunk, quote });
+  message.citations = [cite('memo', 0, 'a'), cite('memo', 1, 'b'), cite('deal', 0, 'c'), cite('memo', 1, 'd')];
+  message.sources = [
+    { source_type: 'document', document_id: 'memo', filename: 'memo.pdf', citation_index: 0, citation_indexes: [0, 1, 3] },
+    { source_type: 'document', document_id: 'deal', filename: 'deal.pdf', citation_index: 2, citation_indexes: [2] }
+  ];
+  message._renderCitationsSection(message.citations);
+  const buttons = [...dom.window.document.querySelectorAll('.lex-chat-citation-link')];
+  expect(buttons.map((button) => button.dataset.documentId)).toEqual(['memo', 'deal']);
+  message.updated();
+  const click = message.delegate.mock.calls.find((call) => call[1] === '.lex-chat-citation-link')[2];
+  click({ preventDefault() {} }, buttons[1]);
+  expect(message.emit).toHaveBeenCalledWith('lex-citation-click', expect.objectContaining({ documentId: 'deal', citation: message.citations[2] }));
+  dom.window.close();
+});
+
+test('control: a saved turn without a source list still shows its citations', () => {
+  const { dom, message } = harness();
+  message.citations = [documentCitation, { ...documentCitation, document_id: 'document-2' }];
+  message._renderCitationsSection(message.citations);
+  expect(dom.window.document.querySelectorAll('.lex-chat-citation-link')).toHaveLength(2);
+  dom.window.close();
+});
+

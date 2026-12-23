@@ -13,6 +13,13 @@
 
 'use strict';
 
+  // The run's title: the task, cut at a whole word (Lex.Utils.truncateAtWord).
+  function runTitle(text) {
+    var utils = (window.Lex && window.Lex.Utils) || {};
+    return typeof utils.truncateAtWord === 'function' ? utils.truncateAtWord(text, 100) : String(text || '').slice(0, 100);
+  }
+
+
 (function (global) {
   global.LanaAgentsApp = global.LanaAgentsApp || {};
   global.LanaAgentsApp.Views = global.LanaAgentsApp.Views || {};
@@ -182,7 +189,7 @@
     +             '<div class="agent-builder-section-heading"><div><h3>Who can use this agent?</h3><p>Start private, or give a workspace or your organization access.</p></div><span>You can change this later</span></div>'
     +             '<input id="agentCreateVisibility" type="hidden" value="private">'
     +             '<div class="agent-builder-access-choices" role="radiogroup" aria-label="Agent access">'
-    +               '<button type="button" class="agent-builder-access-choice active" data-exposure-choice="private" role="radio" aria-checked="true"><span class="agent-builder-access-icon">1</span><span><strong>Only me</strong><small>Only you can find, run, and review this agent.</small></span><span class="agent-builder-access-check">✓</span></button>'
+    +               '<button type="button" class="agent-builder-access-choice active" data-exposure-choice="private" role="radio" aria-checked="true"><span class="agent-builder-access-icon">Me</span><span><strong>Only me</strong><small>Only you can find, run, and review this agent.</small></span><span class="agent-builder-access-check">✓</span></button>'
     +               '<button type="button" class="agent-builder-access-choice" data-exposure-choice="workspace" role="radio" aria-checked="false"><span class="agent-builder-access-icon">W</span><span><strong>Workspace</strong><small>People with access to one workspace can use it.</small></span><span class="agent-builder-access-check">✓</span></button>'
     +               '<button type="button" class="agent-builder-access-choice" data-exposure-choice="shared" role="radio" aria-checked="false"><span class="agent-builder-access-icon">O</span><span><strong>Organization</strong><small>Everyone in your organization can use it.</small></span><span class="agent-builder-access-check">✓</span></button>'
     +             '</div>'
@@ -222,7 +229,7 @@
     +   '</div>'
 
     +   '<div id="agentCreateStickyBar" class="agent-create-sticky-bar">'
-    +     '<div id="agentBuilderAutosave" class="agent-builder-autosave">Setup stays here while you browse tools.</div>'
+    +     '<div id="agentBuilderAutosave" class="agent-builder-autosave">Your setup is kept while you browse tools.</div>'
     +     '<div class="agent-builder-footer-actions">'
     +       '<lex-btn id="agentCreateCancelBtn" variant="ghost">Cancel</lex-btn>'
     +       '<lex-btn id="agentBuilderBackBtn" class="hidden" variant="secondary" icon="arrow-left">Back</lex-btn>'
@@ -319,8 +326,9 @@
     var html = '';
     for (var i = 0; i < names.length; i++) {
       var safe = escHtml(names[i]);
-      html += '<span class="agent-create-chip"><span class="agent-create-chip-name">' + escHtml(humanize(names[i])) + '</span>'
-        + '<button type="button" class="agent-create-chip-remove" data-tool="' + safe + '" aria-label="Remove ' + safe + '">×</button></span>';
+      var label = escHtml(toolLabel(state, names[i]));
+      html += '<span class="agent-create-chip"><span class="agent-create-chip-name">' + label + '</span>'
+        + '<button type="button" class="agent-create-chip-remove" data-tool="' + safe + '" aria-label="Remove ' + label + '">×</button></span>';
     }
     holder.innerHTML = html;
   }
@@ -331,7 +339,7 @@
     var options = [];
     for (var i = 0; i < state.recentTools.length; i++) {
       var name = state.recentTools[i];
-      if (name && !state.selectedTools[name]) options.push({ value: name, label: humanize(name) });
+      if (name && !state.selectedTools[name]) options.push({ value: name, label: toolLabel(state, name) });
     }
     select.options = options;
     select.value = '';
@@ -353,6 +361,30 @@
     renderReview(state);
   }
 
+  // The backend names each tool in plain words (GET /api/v1/tools/registry).
+  function toolLabel(state, name) {
+    return (state.toolLabels && state.toolLabels[name]) || humanize(name);
+  }
+
+  function loadToolLabels(state) {
+    if (!window.api || typeof window.api.get !== 'function') return;
+    window.api.get('/api/v1/tools/registry').then(function (response) {
+      if (state.destroyed) return;
+      var body = (response && response.data && response.data.categories) ? response.data : response;
+      var categories = (body && Array.isArray(body.categories)) ? body.categories : [];
+      var labels = {};
+      for (var c = 0; c < categories.length; c++) {
+        var tools = Array.isArray(categories[c].tools) ? categories[c].tools : [];
+        for (var t = 0; t < tools.length; t++) {
+          if (tools[t] && tools[t].name && tools[t].label) labels[tools[t].name] = tools[t].label;
+        }
+      }
+      state.toolLabels = labels;
+      renderChips(state);
+      refreshRecentDropdown(state);
+    }).catch(function () { /* names in words are still shown */ });
+  }
+
   function humanize(value) {
     var parts = String(value || '').split('_').join(' ').split('-').join(' ').split(' ');
     var words = [];
@@ -371,6 +403,9 @@
   }
 
   function templateNeedsWorkspace(agent) {
+    // The agents API sends run_scopes; a starting point that only runs in a workspace needs one for its pilot run.
+    var scopes = (agent && Array.isArray(agent.run_scopes)) ? agent.run_scopes : null;
+    if (scopes && scopes.length && scopes.indexOf('system') === -1 && scopes.indexOf('workspace') !== -1) return true;
     var providers = contextProvidersFor(agent);
     for (var i = 0; i < providers.length; i++) {
       if (providers[i] && providers[i].scope === 'matter') return true;
@@ -425,7 +460,9 @@
       if (!value) continue;
       var name = workspace.name || workspace.matter_name || workspace.title || String(value);
       var client = workspace.client_name || (workspace.client && workspace.client.name) || '';
-      options.push({ value: String(value), label: client ? name + ' · ' + client : name });
+      // Matter names often already carry the client ("Estate planning intake: Jordan Ellis").
+      var named = client && name.toLowerCase().indexOf(String(client).toLowerCase()) !== -1;
+      options.push({ value: String(value), label: client && !named ? name + ' · ' + client : name });
     }
     return options;
   }
@@ -603,6 +640,9 @@
     }
     renderStepList(state);
     if (step > 1) show(el('agentBuilderBackBtn')); else hide(el('agentBuilderBackBtn'));
+    // The note is about Browse all tools, which only the Access step offers.
+    var autosave = el('agentBuilderAutosave');
+    if (autosave) autosave.classList.toggle('agent-builder-autosave--off', step !== 3);
     if (step === 4) {
       hide(el('agentBuilderNextBtn'));
       show(el('agentCreateSaveBtn'));
@@ -770,6 +810,16 @@
     return bag;
   }
 
+  function stemWord(word) {
+    return String(word).replace(/ies$/, 'y').replace(/(ing|ed|es|s)$/, '').replace(/e$/, '');
+  }
+
+  function stemBag(bag) {
+    var out = {};
+    Object.keys(bag).forEach(function (w) { out[stemWord(w)] = true; });
+    return out;
+  }
+
   function allTemplateToolNames(templates) {
     var bag = {};
     for (var i = 0; i < templates.length; i++) {
@@ -798,17 +848,34 @@
       if (explicit[lowerTool] || haystack.indexOf(lowerTool) !== -1 || haystack.indexOf(spacedTool) !== -1) matchedTools.push(tool);
     }
 
+    // Score each starting point by the words it shares with the request. Words most starting points use
+    // count for little, words in its name count double, and the total is scaled by description length so a
+    // long description does not win by size alone. Word endings are trimmed so "documents" meets "document".
+    var stemmed = stemBag(sourceTokens);
+    var profiles = templates.map(function (template) {
+      return {
+        template: template,
+        name: stemBag(uniqueMeaningfulTokens([template.slug, template.name].join(' '))),
+        all: stemBag(uniqueMeaningfulTokens([template.slug, template.name, template.description, (template.allowed_tools || []).map(toolName).join(' ')].join(' ')))
+      };
+    });
+    var docFreq = {};
+    profiles.forEach(function (profile) { Object.keys(profile.all).forEach(function (w) { docFreq[w] = (docFreq[w] || 0) + 1; }); });
     var best = null;
     var bestScore = -1;
-    for (var j = 0; j < templates.length; j++) {
-      var template = templates[j];
-      var templateText = [template.slug, template.name, template.description, (template.allowed_tools || []).map(toolName).join(' ')].join(' ');
-      var templateTokens = uniqueMeaningfulTokens(templateText);
+    for (var j = 0; j < profiles.length; j++) {
+      var profile = profiles[j];
+      var template = profile.template;
+      var words = Object.keys(profile.all);
       var score = 0;
-      var keys = Object.keys(templateTokens);
-      for (var n = 0; n < keys.length; n++) if (sourceTokens[keys[n]]) score += 1;
+      for (var n = 0; n < words.length; n++) {
+        var w = words[n];
+        if (!stemmed[w]) continue;
+        score += Math.log(1 + profiles.length / docFreq[w]) * (profile.name[w] ? 2 : 1);
+      }
+      score = words.length ? score / Math.sqrt(words.length) : 0;
       var allowed = (template.allowed_tools || []).map(toolName);
-      for (var m = 0; m < matchedTools.length; m++) if (allowed.indexOf(matchedTools[m]) !== -1) score += 4;
+      for (var m = 0; m < matchedTools.length; m++) if (allowed.indexOf(matchedTools[m]) !== -1) score += 1;
       if (score > bestScore) { best = template; bestScore = score; }
     }
     if (!best && templates.length) best = templates[0];
@@ -1049,8 +1116,10 @@
       + '<p class="agent-builder-review-purpose">' + escHtml(purpose) + '</p>'
       + '<div class="agent-builder-review-grid">'
       + '<div><span>Foundation</span><strong>' + escHtml(state.selectedTpl.name || humanize(state.selectedTpl.slug)) + '</strong><small>' + escHtml(source) + '</small></div>'
-      + '<div><span>Access</span><strong>' + snapshot.selectedTools.length + ' capabilit' + (snapshot.selectedTools.length === 1 ? 'y' : 'ies') + '</strong><small>' + contextCount + ' context source' + (contextCount === 1 ? '' : 's') + ' · approvals stay active</small></div>'
-      + '<div><span>Runs</span><strong>' + escHtml(snapshot.firstTask && snapshot.firstTask.trim() ? 'First task starts on deploy' : scheduleLabel(snapshot.runMode)) + '</strong><small>' + escHtml(snapshot.firstTask && snapshot.firstTask.trim() ? scheduleLabel(snapshot.runMode) : (snapshot.scheduleTimezone || 'UTC')) + '</small></div>'
+      + '<div><span>Access</span><strong>' + snapshot.selectedTools.length + ' capabilit' + (snapshot.selectedTools.length === 1 ? 'y' : 'ies') + '</strong><small>' + (contextCount ? contextCount + ' kind' + (contextCount === 1 ? '' : 's') + ' of matter information · ' : '') + 'asks before changes</small></div>'
+      + '<div><span>Runs</span><strong>' + escHtml(snapshot.firstTask && snapshot.firstTask.trim() ? 'First task starts on deploy' : scheduleLabel(snapshot.runMode)) + '</strong><small>' + escHtml(snapshot.runMode === 'on_demand'
+        ? (snapshot.firstTask && snapshot.firstTask.trim() ? 'Then whenever you start it' : 'Start it from Agent Studio')
+        : (snapshot.firstTask && snapshot.firstTask.trim() ? 'Then ' + scheduleLabel(snapshot.runMode).toLowerCase() : (snapshot.scheduleTimezone || ''))) + '</small></div>'
       + '<div><span>Who can use it</span><strong>' + escHtml(visibility) + '</strong><small>' + escHtml(snapshot.discoverable ? 'Findable in chat for people with access' : 'Available from Agent Studio') + '</small></div>'
       + '</div>';
   }
@@ -1126,7 +1195,7 @@
     var input = String(task || '').trim();
     var body = {
       input: { goal: input },
-      title: input.slice(0, 100),
+      title: runTitle(input),
       scope: matterId ? 'workspace' : 'system'
     };
     if (matterId) body.matter_id = matterId;
@@ -1195,11 +1264,13 @@
       if (state.destroyed) return;
       var agents = Array.isArray(response) ? response : ((response && (response.data || response.agents)) || []);
       state.allAgents = Array.isArray(agents) ? agents : [];
-      state.templates = state.allAgents.filter(function (agent) { return getKind(agent) === 'system'; });
+      // The backend marks which system agents are starting points (not steps another agent runs).
+      state.templates = state.allAgents.filter(function (agent) { return getKind(agent) === 'system' && agent.starting_point !== false; });
       state.recentTools = computeFallbackRecentTools(state);
       renderTemplateGrid(state);
       refreshRecentDropdown(state);
       loadWorkspaces(state);
+      loadToolLabels(state);
 
       if (state.pendingSnapshot) {
         restoreFromSnapshot(state, state.pendingSnapshot);
@@ -1347,7 +1418,8 @@
       contextProvidersFor: contextProvidersFor,
       templateNeedsWorkspace: templateNeedsWorkspace,
       buildFirstRunBody: buildFirstRunBody,
-      runModeToSchedule: runModeToSchedule
+      runModeToSchedule: runModeToSchedule,
+      workspaceOptions: workspaceOptions
     }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

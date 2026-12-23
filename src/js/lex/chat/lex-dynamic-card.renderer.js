@@ -47,7 +47,8 @@
    */
   var ALLOWED_CARD_TYPES = [
     'lex-agentic-plan-card',
-    'connector_setup'
+    'connector_setup',
+    'goal_completion'
     // Future: 'lex-artifact-preview-card', 'lex-skill-approval-card', etc.
   ];
 
@@ -61,6 +62,12 @@
       tag: 'lex-connector-setup-card',
       attributes: { connector_type: 'connector-type', connector_name: 'connector-name', scope: 'scope' },
       scripts: ['lex/chat/connector-setup-card.model.js', 'lex/chat/lex-connector-setup-card.js']
+    },
+    // An agent-mode turn that ended with work left (lex-chat, agentic_complete).
+    goal_completion: {
+      tag: 'lex-goal-completion-card',
+      attributes: { completion: 'completion' },
+      scripts: ['lex/chat/goal-completion-card.model.js', 'lex/chat/lex-goal-completion-card.js']
     }
   };
 

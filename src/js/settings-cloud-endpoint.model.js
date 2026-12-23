@@ -71,10 +71,15 @@
     return Boolean(provider && provider.can_be_firm_hosted);
   }
 
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('./time-utils.js');
+    return g.LanaTime;
+  }
+
   function shortDate(iso) {
-    var date = iso ? new Date(iso) : null;
-    if (!date || isNaN(date.getTime())) return '';
-    return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    return iso ? lanaTime().formatDay(iso) : '';
   }
 
   // Forge is the default cloud and cannot be removed; choosing it in the dialog removes the

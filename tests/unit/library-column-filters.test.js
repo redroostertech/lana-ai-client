@@ -73,20 +73,18 @@ describe('library-column-filters', () => {
     ]);
   });
 
-    test('loadWorkspaceOptions pages through every workspace', async () => {
-    const pages = { 1: ['A', 'B'], 2: ['C'] };
-    const api = { get: async (url) => {
-      const page = Number(new URL('http://x' + url).searchParams.get('page'));
-      return { matters: (pages[page] || []).map((n) => ({ matter_id: n, name: n })), pagination: { total_pages: 2 } };
-    } };
+  test('loadWorkspaceOptions reads every workspace in one names request', async () => {
+    const calls = [];
+    const api = { get: async (url) => { calls.push(url); return { matters: ['C', 'A', 'B'].map((n) => ({ matter_id: n, name: n })) }; } };
     await expect(filters.loadWorkspaceOptions(api)).resolves.toEqual(['A', 'B', 'C'].map((n) => ({ value: n, label: n })));
+    expect(calls).toEqual(['/api/v1/storage/matters/names']);
   });
 
   test('loadWorkspaceOptions reads every workspace and degrades to [] on failure', async () => {
     const calls = [];
     const api = { get: async (url) => { calls.push(url); return { matters: [{ matter_id: 'M-1', name: 'One' }] }; } };
     await expect(filters.loadWorkspaceOptions(api)).resolves.toEqual([{ value: 'M-1', label: 'One' }]);
-    expect(calls[0]).toContain('/api/v1/storage/matters?');
+    expect(calls).toEqual(['/api/v1/storage/matters/names']);
     await expect(filters.loadWorkspaceOptions({ get: async () => { throw new Error('down'); } })).resolves.toEqual([]);
     await expect(filters.loadWorkspaceOptions(null)).resolves.toEqual([]);
   });

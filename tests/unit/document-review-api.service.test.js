@@ -36,6 +36,12 @@ describe('LanaDocumentReview id helpers', () => {
     expect(review.isReleasedArtifact({ id: 'src-1', source_document_id: 'src-1' })).toBe(false);
     expect(review.isReleasedArtifact({ id: 'src-1' })).toBe(false);
   });
+
+  test('the Redlines tab lists reviews of the document being viewed, even a released version', () => {
+    expect(review.redlineReviewDocumentId({ id: 'rel-1', source_document_id: 'src-1' })).toBe('rel-1');
+    expect(review.redlineReviewDocumentId({ id: 'src-1' })).toBe('src-1');
+    expect(review.redlineReviewDocumentId(null)).toBe('');
+  });
 });
 
 describe('LanaDocumentReview grouping and serialization', () => {
@@ -131,6 +137,28 @@ describe('LanaDocumentReview grouping and serialization', () => {
     expect(scripts.map((script) => script.ops[0])).toEqual([bold, replace, clear]);
     expect(scripts[0].baseDocumentHash).toBe('visible-text/1:sha256:abc');
     expect(scripts[1].op_group_ids).toEqual(['replace']);
+  });
+
+  test('replay scripts keep who made each change: their own author, else the saved change in the same edit group', () => {
+    const insert = { op: 'insertText', at: { paragraph: 11, start: 86 }, text: ' Backup guardian.' };
+    const replace = { op: 'replaceText', range: { paragraph: 9, start: 0, end: 4 }, text: 'Taylor' };
+    const scripts = review.editScriptsFromBatch({
+      review_metadata: {
+        replay_scripts: [
+          { version: '0', group_id: 'g-morgan', op_group_ids: ['g-morgan'], ops: [insert] },
+          { version: '0', author: 'Avery Whitfield', date: '2026-12-09T21:40:00Z', group_id: 'g-avery', ops: [replace] },
+          { version: '0', group_id: 'g-unknown', ops: [replace] }
+        ]
+      },
+      changes: [
+        insChange({ edit_script: { version: '0', group_id: 'g-morgan', author: 'Morgan Park', date: '2026-12-09T21:27:46Z', ops: [insert] } })
+      ]
+    });
+    expect(scripts.map((script) => [script.author, script.date])).toEqual([
+      ['Morgan Park', '2026-12-09T21:27:46Z'],
+      ['Avery Whitfield', '2026-12-09T21:40:00Z'],
+      [undefined, undefined]
+    ]);
   });
 
   test('falls back to per-change replay when chronology metadata is absent or empty', () => {

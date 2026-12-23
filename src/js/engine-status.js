@@ -11,6 +11,11 @@
  * - ok: engine healthy and connected to the organization's server.
  * - restarting: engine process down or not answering; the supervisor restarts it.
  * - chef_unavailable: engine up, organization's server not reachable; the engine retries.
+ *   Decided only by the engine's health (chef.reachable_now), which marks the
+ *   server unreachable after several failed liveness checks in a row. A single
+ *   failed or slow request never shows it: a busy server is not an offline one.
+ * - chef_slow: one request ran out of time (504 CHEF_TIMEOUT). Said on that
+ *   request only; never a banner.
  * - version_refused: data API versions out of range; never retried.
  *
  * Loaded as a classic script (window.LanaEngineStatus) and under Jest (module.exports).
@@ -33,6 +38,7 @@
   var MESSAGES = {
     restarting: 'Restarting LANA\'s AI service',
     chef_unavailable: 'Can\'t reach your organization\'s server, retrying',
+    chef_slow: 'Your organization\'s server is taking longer than usual. Try again in a moment.',
     // Fallback only: the engine's own detail is preferred.
     version_refused: 'This copy of LANA is older than your organization\'s server supports. Update LANA to keep working.'
   };
@@ -55,8 +61,11 @@
     if (httpStatus === 503 && code === CODES.CHEF_UNAVAILABLE) {
       return { state: 'chef_unavailable', code: code, message: MESSAGES.chef_unavailable, detail: detail, retry: true };
     }
-    if ((httpStatus === 502 && code === CODES.CHEF_UNREACHABLE) || (httpStatus === 504 && code === CODES.CHEF_TIMEOUT)) {
+    if (httpStatus === 502 && code === CODES.CHEF_UNREACHABLE) {
       return { state: 'chef_unavailable', code: code, message: MESSAGES.chef_unavailable, detail: detail, retry: true };
+    }
+    if (httpStatus === 504 && code === CODES.CHEF_TIMEOUT) {
+      return { state: 'chef_slow', code: code, message: detail || MESSAGES.chef_slow, detail: detail, retry: true };
     }
     return null;
   }
@@ -192,10 +201,16 @@
         }
         draw();
       },
-      /** A refusal seen on a request. Returns the classification (or null). */
+      /**
+       * A refusal seen on a request. Returns the classification (or null).
+       * Only a version refusal draws the banner from a request: whether the
+       * server is reachable is the engine health's call, so one failed or
+       * slow request never shows "offline".
+       */
       reportProblem: function (httpStatus, body) {
         var classified = classifyProblem(httpStatus, body);
         if (!classified) return null;
+        if (classified.state !== 'version_refused') return classified;
         problem = { state: classified.state, message: classified.message, at: now() };
         draw();
         return classified;
@@ -232,6 +247,25 @@
     // this one explains the state.
     if (view.visible) doc.documentElement.setAttribute('data-lana-engine-banner', view.state);
     else doc.documentElement.removeAttribute('data-lana-engine-banner');
+    syncBannerHeight(doc, banner);
+  }
+
+  /**
+   * engine-status.css moves the shell down by --lana-engine-banner-h while
+   * the banner shows, so it never covers the page. The banner can wrap to two
+   * lines on a narrow window, so the height is measured, not assumed.
+   */
+  function syncBannerHeight(doc, banner) {
+    var root = doc.documentElement;
+    var measure = function () {
+      if (root.hasAttribute('data-lana-engine-banner')) root.style.setProperty('--lana-engine-banner-h', banner.offsetHeight + 'px');
+      else root.style.removeProperty('--lana-engine-banner-h');
+    };
+    measure();
+    if (!banner._lanaHeightObserver && typeof ResizeObserver === 'function') {
+      banner._lanaHeightObserver = new ResizeObserver(measure);
+      banner._lanaHeightObserver.observe(banner);
+    }
   }
 
   /**
@@ -270,12 +304,17 @@
   function mount(engineApi) {
     if (controller || !engineApi || typeof document === 'undefined') return controller;
     var doc = document;
+    var latestView = null;
     controller = createController({
       render: function (view) {
         if (!doc.body) return;
+        latestView = view;
         renderBanner(doc, withOfflineCopy(view));
         if (view.state === 'chef_unavailable') {
-          refreshOfflineCopy(function () { renderBanner(doc, withOfflineCopy(view)); });
+          // Redraw from the latest state, not this one: the server may be
+          // back by the time the offline status answers, and an old view
+          // would put the offline banner up again with nothing to clear it.
+          refreshOfflineCopy(function () { if (latestView) renderBanner(doc, withOfflineCopy(latestView)); });
         }
       }
     });

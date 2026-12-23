@@ -27,3 +27,17 @@ describe('automation hash routes', () => {
     expect(Routes.buildAutomationHash('unknown', {}, VIEWS)).toBe('#library');
   });
 });
+
+describe('builder preset from a connector page', () => {
+  test('?trigger and ?connector preset a new automation', () => {
+    expect(Routes.parseBuilderPreset('?trigger=connector.email.created&connector=gmail'))
+      .toEqual({ triggerEvent: 'connector.email.created', connectorId: 'gmail' });
+  });
+
+  test('no trigger, or one that is not an event name, is no preset; a bad connector id is dropped', () => {
+    expect(Routes.parseBuilderPreset('?automationId=abc')).toBeNull();
+    expect(Routes.parseBuilderPreset('?trigger=<script>')).toBeNull();
+    expect(Routes.parseBuilderPreset('?trigger=connector.synced&connector=../x'))
+      .toEqual({ triggerEvent: 'connector.synced', connectorId: '' });
+  });
+});

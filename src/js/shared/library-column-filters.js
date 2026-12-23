@@ -7,7 +7,7 @@
  *   - EDITED_RANGE_OPTIONS               -> [{ value, label }] for a single-choice filter
  *   - editedRangeBounds(value, now)      -> { after, before } ISO strings (either may be '')
  *   - workspaceOptions(matters, key)     -> [{ value, label }] sorted by name
- *   - loadWorkspaces(api)                -> Promise of every /storage/matters row
+ *   - loadWorkspaces(api)                -> Promise of every /storage/matters/names row
  *   - loadWorkspaceOptions(api)          -> Promise of workspaceOptions(all workspaces)
  *
  * Workspaces have two ids: matter_id (the readable key files carry and
@@ -19,9 +19,6 @@
   'use strict';
 
   var DAY_MS = 24 * 60 * 60 * 1000;
-  // /api/v1/storage/matters serves at most 100 per page; stop after 20 pages.
-  var WORKSPACE_PAGE_SIZE = 100;
-  var WORKSPACE_MAX_PAGES = 20;
 
   var EDITED_RANGE_OPTIONS = [
     { value: 'today', label: 'Today' },
@@ -114,7 +111,7 @@
   }
 
   /**
-   * Filter options from /api/v1/storage/matters rows: value = matter_id (the
+   * Filter options from /api/v1/storage/matters/names rows: value = matter_id (the
    * id files carry) or the given key, label = workspace name. Names shared by
    * several workspaces get their readable id appended so the choices stay
    * distinct.
@@ -158,25 +155,19 @@
   }
 
   /**
-   * Every /storage/matters row the user can see ({ id, matter_id, name, ... }).
+   * Every matter the user sees at the storage root ({ id, matter_id, name,
+   * source }), in one request: /api/v1/storage/matters/names.
    * @param {Object} api - window.api
    * @returns {Promise<Array>}
    */
   async function loadWorkspaces(api) {
     if (!api || typeof api.get !== 'function') return [];
-    var matters = [];
     try {
-      for (var page = 1; page <= WORKSPACE_MAX_PAGES; page += 1) {
-        var response = await api.get('/api/v1/storage/matters?page=' + page + '&limit=' + WORKSPACE_PAGE_SIZE + '&sort=name&order=asc');
-        var rows = (response && response.matters) || [];
-        matters = matters.concat(rows);
-        var totalPages = Number(response && response.pagination && response.pagination.total_pages) || 1;
-        if (!rows.length || page >= totalPages) break;
-      }
+      var response = await api.get('/api/v1/storage/matters/names');
+      return (response && Array.isArray(response.matters)) ? response.matters : [];
     } catch (_error) {
-      if (!matters.length) return [];
+      return [];
     }
-    return matters;
   }
 
   var moduleApi = {

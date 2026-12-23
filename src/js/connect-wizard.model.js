@@ -8,7 +8,13 @@
  * wizard steps:
  *
  *   before_you_start, [choose_method], setup guide steps..., secure_it,
- *   [details], connect, result, sync, done
+ *   [details], connect, result, [pick], sync, done
+ *
+ * A configuration field with a dynamic_source is not asked before Connect.
+ * It becomes a picker on the pick step, after sign in, whose options come
+ * from the backend discovery route. That route needs org connection
+ * management, so a personal (user scope) connect leaves the field out and
+ * offers no picker.
  *
  * The backend stays the source of truth: this module only reads the package
  * and maps it to view steps. It holds no field values, never logs, and the
@@ -36,8 +42,6 @@
   // Key fragments that mark a value as a secret even when the package did not
   // declare it (defense in depth for sanitizeForLog).
   var SECRET_KEY_HINTS = ['secret', 'password', 'token', 'api_key', 'apikey', 'private_key', 'credential'];
-
-  var AUTHORIZED_STATUSES = ['connected', 'active'];
 
   // Backend availability statuses (GET /api/v1/me/connections `available`)
   // that mean the user cannot connect this personal connector yet.
@@ -123,6 +127,11 @@
         method: chosen
       };
     }
+    // The firm's own app connects directly: its details are collected like any
+    // credentials, and the backend asks the provider for access.
+    if (authType === 'oauth2' && lower(auth.grant_type) === 'client_credentials') {
+      return { authType: authType, branch: 'credentials', methods: null, method: null, serverConnect: true };
+    }
     if (authType === 'oauth2') {
       return { authType: authType, branch: 'oauth', methods: null, method: null };
     }
@@ -132,6 +141,10 @@
     // api_key, basic, connection_params, and older types such as oauth1_legacy
     // whose package asks for a pasted token: all collected as credentials.
     return { authType: authType, branch: 'credentials', methods: null, method: null };
+  }
+
+  function hasDynamicSource(field) {
+    return !!(field && str(field.dynamic_source).trim());
   }
 
   /** Field definitions by name, merged from configuration and auth blocks (labels, types). */
@@ -206,10 +219,14 @@
 
     if (mode === 'oauth2') {
       var oauth = type === 'oauth2_or_api_key' ? (auth.oauth2 || {}) : auth;
-      return [
+      var ownApp = [
         { name: oauth.client_id_field || 'client_id', secret: true, required: true, label: 'Client ID' },
         { name: oauth.client_secret_field || 'client_secret', secret: true, required: true, label: 'Client secret' }
       ];
+      // A declared tenant field (Microsoft) belongs to the firm's own app too:
+      // hidden with LANA's app, optional under "Use your own app".
+      if (oauth.tenant_id_field) ownApp.push({ name: oauth.tenant_id_field, secret: false, required: false });
+      return ownApp;
     }
 
     return [];
@@ -501,6 +518,7 @@
       scope: scope,
       authType: branchInfo.authType,
       branch: branchInfo.branch,
+      serverConnect: branchInfo.serverConnect === true,
       methods: branchInfo.methods,
       method: branchInfo.method,
       saveMode: saveMode,
@@ -517,6 +535,7 @@
       secretFieldNames: secrets,
       fields: {},
       requiredFieldNames: [],
+      pickers: [],
       steps: []
     };
 
@@ -537,7 +556,10 @@
       kind: 'before_you_start',
       title: 'Before you start',
       intro: str(guide.intro),
-      audienceNote: str(guide.audience_note),
+      audienceNote: str(guide.audience_note || (model.serverConnect
+        ? 'An admin of your firm\'s ' + name + ' account creates an app for LANA in ' + name +
+          ' and copies its details here. LANA connects with those details, so nobody signs in through a browser.'
+        : '')),
       prerequisites: (Array.isArray(guide.prerequisites) ? guide.prerequisites : []).map(str),
       blocked: model.blocked
     });
@@ -566,14 +588,54 @@
     var authOverrides = {};
     authFields.forEach(function (f) { authOverrides[f.name] = f; });
 
+    // Fields picked after sign in, in package order. They are never asked
+    // before Connect, in either scope.
+    if (scope === 'org') {
+      [['required_fields', true], ['optional_fields', false]].forEach(function (pair) {
+        ((connector.configuration && connector.configuration[pair[0]]) || []).forEach(function (f) {
+          if (!f || !f.name || authNames[f.name] || !hasDynamicSource(f)) return;
+          if (model.pickers.some(function (p) { return p.name === f.name; })) return;
+          model.pickers.push({
+            name: f.name,
+            label: str(f.label || titleCase(f.name)),
+            help: str(f.help_text || f.description),
+            sourceName: str(f.dynamic_source).trim(),
+            buttonLabel: str(f.discovery_button_label || 'Choose'),
+            required: pair[1] && f.required !== false
+          });
+        });
+      });
+      // A list whose item id names a dynamic_source: one picker, several
+      // choices, each saved as an item. A second instance starts empty.
+      var savedConfig = (saveMode !== 'create_instance' && source && source.config) || {};
+      ((connector.configuration && connector.configuration.dynamic_fields) || []).forEach(function (f) {
+        var itemFields = (f && f.item_fields) || [];
+        var idField = itemFields.filter(hasDynamicSource)[0];
+        if (!f || !f.name || !idField) return;
+        model.pickers.push({
+          name: f.name,
+          label: str(f.label || titleCase(f.name)),
+          help: str(f.help_text || f.description),
+          sourceName: str(idField.dynamic_source).trim(),
+          buttonLabel: str(idField.discovery_button_label || 'Choose'),
+          required: f.min_items > 0,
+          multiple: true,
+          maxItems: f.max_items || 0,
+          itemField: idField.name,
+          itemLabelField: itemFields.some(function (item) { return item.name === 'label'; }) ? 'label' : '',
+          savedItems: Array.isArray(savedConfig[f.name]) ? savedConfig[f.name] : []
+        });
+      });
+    }
+
     if (scope === 'org') {
       ((connector.configuration && connector.configuration.required_fields) || []).forEach(function (f) {
-        if (f && f.name && !authNames[f.name] && required.indexOf(f.name) === -1) required.push(f.name);
+        if (f && f.name && !authNames[f.name] && !hasDynamicSource(f) && required.indexOf(f.name) === -1) required.push(f.name);
       });
       if (branchInfo.branch === 'credentials') {
         authFields.forEach(function (f) { if (f.required && required.indexOf(f.name) === -1) required.push(f.name); });
       } else if (branchInfo.branch === 'oauth' && useOwnApp && !firmAppSaved) {
-        authFields.forEach(function (f) { if (required.indexOf(f.name) === -1) required.push(f.name); });
+        authFields.forEach(function (f) { if (f.required && required.indexOf(f.name) === -1) required.push(f.name); });
       }
     }
 
@@ -587,7 +649,7 @@
     }
     if (scope === 'org') {
       ((connector.configuration && connector.configuration.optional_fields) || []).forEach(function (f) {
-        if (f && f.name && !authNames[f.name]) bindable[f.name] = true;
+        if (f && f.name && !authNames[f.name] && !hasDynamicSource(f)) bindable[f.name] = true;
       });
     }
 
@@ -673,6 +735,9 @@
         : (branchInfo.branch === 'none' ? 'Save' : 'Save and test')
     });
     model.steps.push({ id: 'result', kind: 'result', title: 'Result' });
+    if (model.pickers.length) {
+      model.steps.push({ id: 'pick', kind: 'pick', title: 'Choose what to connect', pickers: model.pickers });
+    }
     if (model.supportsSync) {
       model.steps.push({ id: 'sync', kind: 'sync', title: 'Sync', frequencies: SYNC_FREQUENCIES.slice() });
     }
@@ -711,6 +776,7 @@
   function isBlank(value) {
     if (value == null) return true;
     if (typeof value === 'string') return value.trim() === '';
+    if (Array.isArray(value)) return value.length === 0;
     return false;
   }
 
@@ -796,6 +862,86 @@
     return config;
   }
 
+  /**
+   * The items a list picker saves: the saved items of each choice as they
+   * are (their own range, view and so on), else a new item named by its option.
+   */
+  function pickedItems(picker, chosen, options) {
+    var items = [];
+    chosen.forEach(function (value) {
+      var saved = picker.savedItems.filter(function (item) { return item && str(item[picker.itemField]) === value; });
+      if (saved.length) {
+        items = items.concat(saved);
+        return;
+      }
+      var item = {};
+      item[picker.itemField] = value;
+      var option = (options || []).filter(function (o) { return o.value === value; })[0];
+      if (picker.itemLabelField && option && option.label) item[picker.itemLabelField] = option.label;
+      items.push(item);
+    });
+    return items;
+  }
+
+  /** List picks a saved source already has, by picker name. */
+  function savedPicks(model) {
+    var values = {};
+    (model.pickers || []).forEach(function (picker) {
+      if (!picker.multiple) return;
+      var ids = picker.savedItems.map(function (item) { return str(item && item[picker.itemField]); })
+        .filter(function (id, index, all) { return id && all.indexOf(id) === index; });
+      if (ids.length) values[picker.name] = ids;
+    });
+    return values;
+  }
+
+  /**
+   * Picked values only, filled ones, trimmed when text.
+   * @param {Object} [options] - loaded options by picker name, for item labels
+   */
+  function buildPickPayload(model, values, exceptName, options) {
+    var vals = values || {};
+    var config = {};
+    (model.pickers || []).forEach(function (picker) {
+      if (picker.name === exceptName) return;
+      var value = vals[picker.name];
+      if (isBlank(value)) return;
+      if (picker.multiple) {
+        config[picker.name] = pickedItems(picker, value, options && options[picker.name]);
+        return;
+      }
+      config[picker.name] = typeof value === 'string' ? value.trim() : value;
+    });
+    return config;
+  }
+
+  /**
+   * The discovery call for one picker: its source, and every other pick made
+   * so far as config, so a source that depends on an earlier pick gets it.
+   * @returns {{sourceName: string, config: Object}|null}
+   */
+  function discoveryRequest(model, values, name) {
+    var picker = (model.pickers || []).filter(function (p) { return p.name === name; })[0];
+    if (!picker) return null;
+    return { sourceName: picker.sourceName, config: buildPickPayload(model, values, name) };
+  }
+
+  /** Required pickers with no value. */
+  function missingPicks(model, values) {
+    var vals = values || {};
+    return (model.pickers || []).filter(function (picker) {
+      return picker.required && isBlank(vals[picker.name]);
+    }).map(function (picker) { return picker.name; });
+  }
+
+  /** List pickers that would save more items than the package allows. */
+  function overLimitPicks(model, values) {
+    var payload = buildPickPayload(model, values);
+    return (model.pickers || []).filter(function (picker) {
+      return picker.multiple && picker.maxItems > 0 && (payload[picker.name] || []).length > picker.maxItems;
+    });
+  }
+
   /** instance_key as the instances route accepts it: lower case, dashes for spaces. */
   function normalizeInstanceKey(value) {
     return str(value).trim().toLowerCase().split(' ').filter(Boolean).join('-');
@@ -831,8 +977,11 @@
     return { outcome: 'connected', message: str(res.message || 'Connected.'), identity: identity };
   }
 
+  // Signed in is the backend's one rule (signed_in on the auth-status
+  // response and on each personal connection), never a list of statuses
+  // kept here: a row may read connected with no sign-in stored.
   function isAuthorized(statusResponse) {
-    return AUTHORIZED_STATUSES.indexOf(lower(statusResponse && statusResponse.auth_status)) !== -1;
+    return Boolean(statusResponse) && statusResponse.signed_in === true;
   }
 
   function looksSecretKey(key) {
@@ -903,6 +1052,11 @@
     firstFieldStepIndex: firstFieldStepIndex,
     stepIndex: stepIndex,
     buildConfigPayload: buildConfigPayload,
+    buildPickPayload: buildPickPayload,
+    discoveryRequest: discoveryRequest,
+    missingPicks: missingPicks,
+    savedPicks: savedPicks,
+    overLimitPicks: overLimitPicks,
     normalizeInstanceKey: normalizeInstanceKey,
     isValidInstanceKey: isValidInstanceKey,
     interpretTestResult: interpretTestResult,

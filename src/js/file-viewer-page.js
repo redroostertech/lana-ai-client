@@ -1613,6 +1613,10 @@
     if (commentsPanel) commentsPanel.classList.toggle('hidden', state.reviewTab !== 'comments');
     if (insightsPanel) insightsPanel.classList.toggle('hidden', state.reviewTab !== 'insights');
     if (redlinesPanel) redlinesPanel.classList.toggle('hidden', state.reviewTab !== 'redlines');
+    // The Redlines tab releases from its own panel; the editor's draft footer
+    // ("Draft saved. Open File Editor ...") would point the other way.
+    var reviewRail = document.getElementById('reviewRail');
+    if (reviewRail) reviewRail.classList.toggle('file-viewer-review-rail--on-redlines', state.reviewTab === 'redlines');
     if (state.reviewTab === 'comments') renderReviewComments();
 
     if (tabs && tabs.value !== state.reviewTab) {
@@ -2064,6 +2068,7 @@
                 '<span class="file-viewer-review-history-row__heading-main"><span class="file-viewer-review-history-row__title">' + escapeHtml(reviewItemLabel('changes', change)) + '</span>' + badge + '</span>' +
                 '<span class="file-viewer-review-history-row__actions"></span>' +
               '</span>' +
+              renderHistoryChangeAuthor(change) +
               renderReviewChangeDiff(change) +
               renderReviewChangeLanaButton(change, index, options) +
             '</div>';
@@ -2096,6 +2101,14 @@
       });
     }).join('');
     target.innerHTML = controls + unreleasedHtml + groupHtml;
+  }
+
+  // Who made the change, under its heading: the same name the User filter
+  // lists, so a release shows Avery's and Morgan's changes apart.
+  function renderHistoryChangeAuthor(change) {
+    var author = historyChangeUser(change);
+    if (!author || author === 'Unknown') return '';
+    return '<div class="file-viewer-review-history-row__author">' + escapeHtml(author) + '</div>';
   }
 
   function historyChangeUser(change) {
@@ -2322,9 +2335,7 @@
   // Several copies of one PDF are usually made on the same day, so the time tells them apart.
   function formatCopyMoment(value) {
     if (!value) return '';
-    var date = new Date(value);
-    if (isNaN(date.getTime())) return String(value);
-    return date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return window.LanaTime.formatMoment(value) || String(value);
   }
 
   function conversionSourceForCurrentFile() {
@@ -2607,12 +2618,17 @@
   }
 
   function selectInitialReviewDisplay(file) {
-    if (shouldHonorExplicitVersionView(file) || state.reviewDisplayTarget) return false;
+    if (state.reviewDisplayTarget) return false;
     var openedRelease = releaseForCurrentFile(file);
+    // A released version opened on purpose (Release Version in the editor
+    // lands here) is still that release: the version list already showed it,
+    // but the page stayed on Current, so Show changes was off and "no
+    // unreleased changes" with no way to compare the release to its parent.
     if (openedRelease) {
       selectReviewDisplayScope('release', openedRelease);
       return false;
     }
+    if (shouldHonorExplicitVersionView(file)) return false;
     if (hasUnreleasedWorkingCopy()) {
       selectReviewDisplayScope('current');
       return false;
@@ -4227,6 +4243,9 @@
       state.releaseChangeHistory = state.selectedReviewReleaseId
         ? (state.releaseChangeGroups.find(function (group) { return group.release_id === state.selectedReviewReleaseId; }) || {}).changes || []
         : [];
+      // The display scope may have just been chosen (a release opened from
+      // the editor); the Show changes control must follow it.
+      applyTrackedChangesDisplay();
       renderReviewWorkflow();
       updateReviewRailCounts(state.reviewState || {});
       renderReviewComments();
@@ -5142,7 +5161,7 @@
       container: container,
       api: api,
       matterId: matterId,
-      documentId: String(LanaDocumentReview.explicitSourceDocumentId(file) || file.id),
+      documentId: LanaDocumentReview.redlineReviewDocumentId(file),
       filename: file.filename || 'document.docx',
       notify: notify,
       openDocument: openDocumentHalf,
@@ -5159,6 +5178,11 @@
       }
     });
     state.redlineReview.load();
+    if (state.openRedlines) {
+      state.openRedlines = false;
+      setReviewRailVisible(true);
+      setReviewTab('redlines');
+    }
   }
 
   async function loadDOCX(file) {
@@ -5251,6 +5275,9 @@
       });
       state.editorInstance = editor;
       state.editorMode = 'view';
+      // Pages wider than the pane scale down to fit it (js/shared/page-fit.js).
+      if (state.pageFit) state.pageFit.detach();
+      state.pageFit = window.LanaPageFit ? window.LanaPageFit.attach(host) : null;
 
       editor.on('annotation-selected', function (detail) {
         // The cited-passage highlight has no review card.
@@ -5442,8 +5469,14 @@
 
     var run = async function () {
       try {
-        await api.deleteDocument(fileId, { hard: true });
-        notify('File deleted', 'success');
+        var result = await api.deleteDocument(fileId, { hard: true });
+        // The server keeps a document a released version depends on and
+        // says so with outcome 'retained' and a message for the person.
+        if (result && result.outcome === 'retained') {
+          notify(result.message || 'This file was kept and moved out of view.', 'info');
+        } else {
+          notify('File deleted', 'success');
+        }
         navigateBack();
       } catch (error) {
         console.error('[FileViewerPage] Delete error:', error);
@@ -5635,7 +5668,7 @@
     }
 
     // Edit mode fields
-    document.getElementById('metaDocType').value = metadata.document_type || '';
+    fillDocumentTypePicker(metadata.document_type || '');
     document.getElementById('metaTags').value = metadata.tags || '';
     document.getElementById('metaNotes').value = metadata.notes || '';
 
@@ -6009,6 +6042,21 @@
   window.viewFvDocxTemplate = viewFvDocxTemplate;
 
   // =========================================================================
+  // The Document Type picker lists the types the server returns
+  // (GET /api/v1/document-types); its own options stay until they arrive.
+  function fillDocumentTypePicker(current) {
+    var picker = document.getElementById('metaDocType');
+    if (!picker) return;
+    picker.value = current;
+    if (typeof LanaDocumentTypeNames === 'undefined' || !LanaDocumentTypeNames.pickerOptions) return;
+    LanaDocumentTypeNames.load().then(function () {
+      var options = LanaDocumentTypeNames.pickerOptions(current);
+      if (!options) return;
+      picker.options = options;
+      picker.value = current;
+    });
+  }
+
   // Insights: document enrichment panel
   // =========================================================================
 
@@ -6025,9 +6073,27 @@
     return { matterId: getFileMatterId(file) || '', documentId: String(file.id) };
   }
 
+  // Accepts the server refused with a 409, by suggestion id:
+  // { overrides, conflict: { current, proposed } }.
+  state.enrichmentConflicts = {};
+
+  // The view model row for one open suggestion.
+  function rowFor(suggestionId) {
+    var service = enrichmentService();
+    if (!service) return null;
+    return (service.viewModel(state.enrichment).suggestions.open || []).filter(function (r) { return r.id === suggestionId; })[0] || null;
+  }
+
+  function conflictTexts() {
+    var out = {};
+    Object.keys(state.enrichmentConflicts || {}).forEach(function (id) { out[id] = state.enrichmentConflicts[id].conflict; });
+    return out;
+  }
+
   function resetEnrichmentPanel() {
     state.enrichment = null;
     state.enrichmentRerunFrom = null;
+    state.enrichmentConflicts = {};
     var rail = document.getElementById('reviewRail');
     if (rail) rail.classList.remove('file-viewer-review-rail--insights-only');
     var body = document.getElementById('reviewInsightsBody');
@@ -6041,7 +6107,8 @@
     var service = enrichmentService();
     if (!body || !service) return;
     var vm = service.viewModel(payload);
-    body.innerHTML = service.renderPanelHtml(vm);
+    // Fees, payment steps and signing are confirmed by system admins and org admins.
+    body.innerHTML = service.renderPanelHtml(vm, { conflicts: conflictTexts(), canConfirmFees: !!(window.Lex && Lex.Auth && Lex.Auth.isAdmin()) });
     state.enrichment = payload || null;
     // A document that cannot be reviewed (a PDF, an image) still has insights:
     // show the rail with this tab and keep the review workflow out of it.
@@ -6050,7 +6117,11 @@
       rail.classList.add('file-viewer-review-rail--insights-only');
       setReviewRailVisible(true);
       setReviewTab('insights');
+    } else if (state.openInsights && vm.enabled) {
+      setReviewRailVisible(true);
+      setReviewTab('insights');
     }
+    state.openInsights = false;
   }
 
   async function loadEnrichmentPanel(file) {
@@ -6097,15 +6168,35 @@
     if (!service || !target) return;
     var action = button.getAttribute('data-enrichment-action');
     var suggestionId = button.getAttribute('data-suggestion-id');
+    var item = button.closest('li[data-suggestion-id]');
+    var targetKind = item ? item.getAttribute('data-target-kind') || '' : '';
     button.disabled = true;
     try {
       if (action === 'accept' && suggestionId) {
-        var accepted = await service.accept(api, target.matterId, target.documentId, suggestionId, {});
+        // Values the person edited inline (fees, payment steps, signing).
+        var overrides = service.collectOverrides(item, rowFor(suggestionId));
+        var accepted;
+        try {
+          accepted = await service.accept(api, target.matterId, target.documentId, suggestionId, overrides);
+        } catch (error) {
+          var conflict = service.conflictOf(error, rowFor(suggestionId));
+          if (!conflict) throw error;
+          // A value was saved before: show both and let the person choose.
+          state.enrichmentConflicts[suggestionId] = { overrides: overrides, conflict: conflict };
+          renderEnrichmentPanel(state.enrichment);
+          return;
+        }
         var created = accepted && accepted.suggestion ? accepted.suggestion.created_record_type : '';
-        notify(created === 'contact' ? 'Contact added.'
-          : created === 'matter_party' ? 'Party added to the matter.'
-            : created === 'calendar_event' ? 'Deadline added to the calendar.'
-              : 'Suggestion accepted.', 'success');
+        notify(service.acceptedNote(targetKind, created), 'success');
+      } else if (action === 'overwrite' && suggestionId) {
+        var pending = state.enrichmentConflicts[suggestionId] || { overrides: {} };
+        var replaced = await service.accept(api, target.matterId, target.documentId, suggestionId, pending.overrides, { overwrite: true });
+        delete state.enrichmentConflicts[suggestionId];
+        notify(service.acceptedNote(targetKind, replaced && replaced.suggestion ? replaced.suggestion.created_record_type : ''), 'success');
+      } else if (action === 'keep' && suggestionId) {
+        await service.dismiss(api, target.matterId, target.documentId, suggestionId, '');
+        delete state.enrichmentConflicts[suggestionId];
+        notify('Kept the current value.', 'success');
       } else if (action === 'dismiss' && suggestionId) {
         await service.dismiss(api, target.matterId, target.documentId, suggestionId, '');
         notify('Suggestion dismissed.', 'success');
@@ -6131,6 +6222,10 @@
     // Read file ID from URL params
     var params = Lex.Nav.getParams();
     state.fileId = params.get('id');
+    // ?review=insights (a signed letter just linked): open the Insights panel.
+    state.openInsights = params.get('review') === 'insights';
+    // ?review=redlines (suggested edits a client sent back): open the Redlines tab.
+    state.openRedlines = params.get('review') === 'redlines';
     var requestedPage = Number(params.get('page'));
     state.citationPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     state.explicitVersionView = params.get('version_view') === '1';

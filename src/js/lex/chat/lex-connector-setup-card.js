@@ -50,6 +50,11 @@
     { global: 'Connectors', src: 'connectors.js' },
     { global: 'ConnectorOAuth', src: 'shared/connector-oauth-exchange.js' },
     { global: 'ConnectWizardModel', src: 'connect-wizard.model.js' },
+    // A sign-in with a different account opens the account choice.
+    { tag: 'lex-modal', src: 'lex/components/foundation/lex-modal.js' },
+    { global: 'LanaAccountChangeModel', src: 'shared/connector-account-change.model.js' },
+    { global: 'LanaAccountChangeApi', src: 'services/connector-account-change-api.service.js' },
+    { global: 'LanaAccountChange', src: 'shared/connector-account-change.js' },
     { has: function () { return !!(global.Lex && global.Lex.ConnectWizard); }, src: 'connect-wizard.js' }
   ];
 

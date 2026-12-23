@@ -227,10 +227,10 @@ test.describe('workspace closeout commentary', () => {
     await page.getByText('Follow up with event lead').first().click();
     await page.locator('[data-task-actions-menu] .lex-ddbtn-trigger').click();
     await page.locator('[data-task-actions-menu] .lex-ddbtn-item[data-value="complete"]').click();
-    await expectVisiblePanelScreenshot(page, '#myTaskCloseoutModal .p-5', 'my-tasks-closeout-desktop');
+    await expectVisiblePanelScreenshot(page, '#taskCloseoutModal .task-closeout', 'my-tasks-closeout-desktop');
 
-    await setLexValue(page, '#myTaskCloseoutReason', 'Call completed and next step is ready');
-    await page.locator('#myTaskCloseoutSaveBtn').click();
+    await setLexValue(page, '#taskCloseoutReason', 'Call completed and next step is ready');
+    await page.locator('[data-task-closeout="save"]').click();
 
     await expect.poll(() => calls.completeTask && calls.completeTask.closeout_commentary && calls.completeTask.closeout_commentary.reason)
       .toBe('Call completed and next step is ready');

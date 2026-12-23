@@ -3,7 +3,7 @@
 /**
  * Pip on this computer (docs/plans/first-launch-local-ai-plan.md, phase C). Main process.
  *
- * Pip is LANA's AI server (`lqe` from LANA.cpp v3.1.0). Once the first-launch downloads are in
+ * Pip is LANA's AI server (`lqe` from LANA.cpp v3.1.1). Once the first-launch downloads are in
  * place, this module runs up to two Pip servers from the plan:
  *
  *   chat       the chosen chat model, its image reading file when the plan has one, the
@@ -145,7 +145,7 @@ function wantedServers({ result, modelsDir, env = {}, accepts = {}, cpuOnly = fa
   const wanted = { chat: null, embedding: null };
   const chatFile = plan.chat.where === 'local' ? fileOf(plan.chat.id) : null;
   if (chatFile && !env[ADDRESS_ENV.chat]) {
-    const chosen = levers.chatLevers({ hardware, contextTokens: plan.chat.contextTokens, slots: plan.chat.parallel, poolTokens: plan.chat.poolTokens, modelFile: chatFile, accepts });
+    const chosen = levers.chatLevers({ hardware, contextTokens: plan.chat.contextTokens, slots: plan.chat.parallel, poolTokens: plan.chat.poolTokens, prefixShareMb: plan.chat.prefixShareMb, modelFile: chatFile, accepts });
     wanted.chat = {
       modelFile: chatFile,
       expectFile: path.basename(chatFile),
@@ -565,12 +565,40 @@ function createPip(deps) {
     return getState();
   }
 
+  /**
+   * Stop every server and wait for each process to exit, so its memory is free. A retry that
+   * was already on its way (the Vulkan fallback reads lastApply) finds nothing to restart.
+   */
   async function stop() {
+    lastApply = null;
     await Promise.all(Object.keys(running).map(stopRole));
     changed();
   }
 
-  return { apply, stop, getState, addresses };
+  /**
+   * Wait until no server is writing a reply (its /slots shows no busy slot), up to timeoutMs, so
+   * turning the local AI off does not cut a reply short. A server that does not answer counts as
+   * idle. Resolves { idle: false } when the time runs out; it never rejects.
+   */
+  async function waitIdle({ timeoutMs = 60000, pollMs = 500 } = {}) {
+    const deadline = now() + timeoutMs;
+    for (;;) {
+      const urls = Object.values(running).filter(Boolean).map((item) => item.server.getState().url).filter(Boolean);
+      const busy = await Promise.all(urls.map(async (url) => {
+        try {
+          const slots = await getJson(`${url}/slots`);
+          return Array.isArray(slots) && slots.some((slot) => slot && (slot.busy === true || slot.is_processing === true));
+        } catch (_error) {
+          return false;
+        }
+      }));
+      if (!busy.some(Boolean)) {return { idle: true };}
+      if (now() >= deadline) {return { idle: false };}
+      await new Promise((resolve) => timers.setTimeout(resolve, Math.min(pollMs, Math.max(0, deadline - now()))));
+    }
+  }
+
+  return { apply, stop, waitIdle, getState, addresses, _vulkanFallbackForTests: (why) => vulkanFallback(why) };
 }
 
 /**

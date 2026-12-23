@@ -3,6 +3,14 @@
 /** LANA Briefs Dashboard rules (src/js/briefs/briefs-dashboard.js). */
 const H = require('../../../src/js/briefs/briefs-dashboard');
 
+// Times show in the person's zone (Lex.Utils.getOrganizationTimezone); here the
+// person's zone is this machine's, so local inputs read back as written.
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let savedLex;
+beforeAll(() => { savedLex = globalThis.Lex; globalThis.Lex = { Utils: { getOrganizationTimezone: () => LOCAL_ZONE } }; });
+afterAll(() => { globalThis.Lex = savedLex; });
+
+
 const NOW = Date.parse('2026-11-06T15:00:00');
 const meeting = (id, iso, minutes, openIntents = 0) => ({ id, title: id, startedAt: new Date(iso).toISOString(), durationSeconds: minutes * 60, openIntents, unreadActions: 0, attestationMethod: 'acoustic' });
 const meetings = [
@@ -40,6 +48,18 @@ describe('Briefs Dashboard', () => {
     expect(H.attention(actions, 1).length).toBe(1);
   });
 
+  test('attention shows the newest meeting first within a status (demo finding #18)', () => {
+    const older = { id: 'm1', startedAt: '2026-11-06T09:00:00Z' };
+    const newer = { id: 'm2', startedAt: '2026-11-06T10:00:00Z' };
+    const list = [
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `o${i}`, meetingID: 'm1', kind: 'task', status: 'needsChoice' })),
+      { id: 'n1', meetingID: 'm2', kind: 'task', status: 'needsChoice' },
+      { id: 'n2', meetingID: 'm2', kind: 'task', status: 'needsChoice' },
+    ];
+    expect(H.attention(list, 6, [older, newer]).map((item) => item.id)).toEqual(['n1', 'n2', 'o0', 'o1', 'o2', 'o3']);
+    expect(H.attention(list, 2).map((item) => item.id)).toEqual(['o0', 'o1']);
+  });
+
   test('the banner line', () => {
     expect(H.bannerSubtitle({ waiting: 0 }, 0)).toContain('Record a meeting here');
     expect(H.bannerSubtitle({ waiting: 0 }, 3)).toBe('You are all caught up. Every proposed action has been handled.');
@@ -50,7 +70,7 @@ describe('Briefs Dashboard', () => {
   test('when: today, yesterday, or the date', () => {
     expect(H.whenText(new Date('2026-11-06T10:00:00').toISOString(), NOW)).toBe('Today, 10:00 AM');
     expect(H.whenText(new Date('2026-11-05T21:30:00').toISOString(), NOW)).toBe('Yesterday, 9:30 PM');
-    expect(H.whenText(new Date('2026-10-20T09:00:00').toISOString(), NOW)).toBe('Oct 20, 9:00 AM');
+    expect(H.whenText(new Date('2026-10-20T09:00:00').toISOString(), NOW)).toMatch(/^Tue, Oct 20, 2026 9:00 AM \S+$/);
     expect(H.whenText('nope', NOW)).toBe('');
   });
 });

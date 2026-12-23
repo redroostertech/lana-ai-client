@@ -17,8 +17,12 @@
   <link rel="stylesheet" href="css/lex-motion.css">
   <link rel="stylesheet" href="css/briefs-phones.css">
   <link rel="stylesheet" href="css/settings-briefs.css">
+  <link rel="stylesheet" href="css/settings-mappings.css">
+  <link rel="stylesheet" href="css/setup-banner.css">
   <link rel="stylesheet" href="css/settings-general.css">
   <link rel="stylesheet" href="css/settings-sessions.css">
+  <link rel="stylesheet" href="css/settings-connectors.css">
+  <link rel="stylesheet" href="css/connector-automations.css">
   <link rel="stylesheet" href="css/settings-capabilities.css">
   <script src="js/tailwind-loader.js"></script>
 
@@ -54,6 +58,11 @@
        heading="Settings"
        subtitle="Manage your profile, preferences, and account"
      ></lex-banner>
+
+     <!-- "Finish your setup" when case or appointment types are not mapped yet (setup-banner.js). -->
+     <div id="lanaSetupBanner" class="lana-setup-banner-slot" hidden></div>
+     <!-- A direct link to Mappings for someone who is not an admin (settings-mappings.js). -->
+     <p id="sv2-mappings-admin-only" class="sv2-map-note sv2-map-note--admin-only" role="status" hidden>Only admins can manage mappings.</p>
 
      <div class="sv2-layout">
 
@@ -107,15 +116,22 @@
           <span class="sv2-nav-icon" data-icon="smartphone" aria-hidden="true"></span>
           <span class="sv2-nav-label">Connected devices</span>
         </button>
-        <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-plugins"
-          data-section="plugins" aria-controls="sv2-panel-plugins" aria-selected="false" tabindex="-1">
+        <!-- Connectors: the person's own accounts (settings-connectors.js); the firm's are on Data Connectors. -->
+        <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-connectors"
+          data-section="connectors" aria-controls="sv2-panel-connectors" aria-selected="false" tabindex="-1">
           <span class="sv2-nav-icon" data-icon="plug" aria-hidden="true"></span>
-          <span class="sv2-nav-label">Plugins</span>
+          <span class="sv2-nav-label">Connectors</span>
         </button>
         <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-billing"
           data-section="billing" aria-controls="sv2-panel-billing" aria-selected="false" tabindex="-1">
           <span class="sv2-nav-icon" data-icon="sparkles" aria-hidden="true"></span>
           <span class="sv2-nav-label">Plan &amp; billing</span>
+        </button>
+        <!-- Mappings: shown by settings-mappings.js when the mappings API answers. -->
+        <button type="button" class="sv2-nav-item sv2-hidden" role="tab" id="sv2-tab-mappings"
+          data-section="mappings" aria-controls="sv2-panel-mappings" aria-selected="false" tabindex="-1">
+          <span class="sv2-nav-icon" data-icon="shuffle" aria-hidden="true"></span>
+          <span class="sv2-nav-label">Mappings</span>
         </button>
         <button type="button" class="sv2-nav-item" role="tab" id="sv2-tab-usage"
           data-section="usage" aria-controls="sv2-panel-usage" aria-selected="false" tabindex="-1">
@@ -287,10 +303,10 @@
             <div id="sv2-local-engine-rows" class="sv2-local-engine-rows"></div>
             <div id="sv2-local-engine-use" class="sv2-local-engine-option" hidden>
               <div class="sv2-local-engine-option-copy">
-                <span class="sv2-local-engine-option-name">Use local AI engine</span>
-                <span class="sv2-local-engine-option-description">When off, LANA's AI runs on your organization's server.</span>
+                <span class="sv2-local-engine-option-name">Work offline on this computer</span>
+                <span class="sv2-local-engine-option-description">Keeps an offline copy and runs LANA's local services on this computer. Turn off to use only your firm's server.</span>
               </div>
-              <lex-toggle id="sv2-local-engine-toggle" name="local_engine_enabled" aria-label="Use local AI engine"></lex-toggle>
+              <lex-toggle id="sv2-local-engine-toggle" name="local_engine_enabled" aria-label="Work offline on this computer"></lex-toggle>
             </div>
             <div id="sv2-local-engine-bg" hidden>
               <div class="sv2-local-engine-option">
@@ -313,6 +329,28 @@
             <div id="sv2-cap" class="sv2-ai-group sv2-cap" hidden>
               <h4 class="sv2-subhead">This computer</h4>
               <dl id="sv2-cap-computer" class="sv2-ai-item-facts sv2-cap-computer"></dl>
+              <!-- "Use this computer for AI" (settings-local-ai.js). -->
+              <div id="sv2-local-ai" class="sv2-local-ai" hidden>
+                <div class="sv2-local-engine-option">
+                  <div class="sv2-local-engine-option-copy">
+                    <span id="sv2-local-ai-name" class="sv2-local-engine-option-name"></span>
+                    <span id="sv2-local-ai-description" class="sv2-local-engine-option-description"></span>
+                  </div>
+                  <lex-toggle id="sv2-local-ai-toggle" name="use_this_computer_for_ai" aria-label="Use this computer for AI"></lex-toggle>
+                </div>
+                <lex-modal id="sv2-local-ai-modal" size="sm" confirm-text="Turn off" cancel-text="Cancel" expandable="false">
+                  <div class="sv2-local-ai-modal-body">
+                    <p id="sv2-local-ai-modal-text" class="sv2-local-ai-modal-text"></p>
+                    <lex-checkbox id="sv2-local-ai-delete" name="delete_models" hidden></lex-checkbox>
+                    <p id="sv2-local-ai-delete-note" class="sv2-cap-note" hidden></p>
+                    <p id="sv2-local-ai-shared-note" class="sv2-cap-note" hidden></p>
+                  </div>
+                </lex-modal>
+                <p id="sv2-local-ai-status" class="sv2-local-ai-status" role="status"></p>
+                <div id="sv2-local-ai-retry-row" class="sv2-cap-actions" hidden>
+                  <lex-btn id="sv2-local-ai-retry" variant="primary" size="sm" label="Try again"></lex-btn>
+                </div>
+              </div>
               <h4 class="sv2-subhead sv2-cap-subhead">Chat model</h4>
               <div class="sv2-cap-chat">
                 <div class="sv2-cap-chat-head">
@@ -481,18 +519,40 @@
         </section>
       </div><!-- /sv2-panel-phone -->
 
-      <!-- ╔══════════════════════ PLUGINS PANEL ══════════════════════╗ -->
-      <div class="sv2-panel sv2-hidden" id="sv2-panel-plugins" role="tabpanel"
-        aria-labelledby="sv2-tab-plugins" data-section="plugins">
-        <section id="sv2-section-user-connections" style="margin-bottom:0.5rem" aria-busy="true">
-          <lex-card heading="Plugins &amp; Connections" subtitle="Connect your personal accounts to available LANA connectors">
-            <div id="sv2-user-connections-content">
-              <!-- Loading / list / empty rendered by JS -->
+      <!-- ╔══════════════════════ MAPPINGS PANEL ═════════════════════╗
+           The firm's case and appointment types mapped to LANA's types.
+           Rendered by settings-mappings.js (rules in settings-mappings.model.js). -->
+      <div class="sv2-panel sv2-hidden" id="sv2-panel-mappings" role="tabpanel"
+        aria-labelledby="sv2-tab-mappings" data-section="mappings">
+        <section id="sv2-section-mappings" class="sv2-mappings">
+          <lex-card heading="Mappings" subtitle="Tell LANA what each of your case and appointment types means, so every report counts them the same way">
+            <lex-tabs id="sv2-mappings-tabs" active="matter_service"></lex-tabs>
+            <div class="sv2-map-toolbar">
+              <lex-segmented id="sv2-mappings-status" name="mappings_status" size="sm" aria-label="Show"></lex-segmented>
+              <div class="sv2-map-actions">
+                <lex-btn id="sv2-mappings-accept" variant="secondary" size="sm" label="Accept all suggestions"></lex-btn>
+                <lex-btn id="sv2-mappings-save" variant="primary" size="sm" label="Save" disabled></lex-btn>
+              </div>
             </div>
-            <p id="sv2-user-connections-status" class="sv2-connections-status" role="status">Checking connector availability...</p>
+            <p id="sv2-mappings-readonly" class="sv2-map-note" hidden>Only admins can change mappings. You can see how each type is mapped.</p>
+            <p id="sv2-mappings-message" class="sv2-map-note" role="status" aria-live="polite"></p>
+            <ul id="sv2-mappings-list" class="sv2-map-list" aria-label="Mappings"></ul>
           </lex-card>
         </section>
-      </div><!-- /sv2-panel-plugins -->
+      </div><!-- /sv2-panel-mappings -->
+
+      <!-- ╔═════════════════════ CONNECTORS PANEL ═════════════════════╗ -->
+      <div class="sv2-panel sv2-hidden" id="sv2-panel-connectors" role="tabpanel"
+        aria-labelledby="sv2-tab-connectors" data-section="connectors">
+        <section id="sv2-section-connectors" class="sv2-connectors" aria-busy="true">
+          <lex-card heading="Connectors" subtitle="Connect your own accounts. Only you can see what they sync.">
+            <div id="sv2-connectors-content">
+              <!-- List rendered by settings-connectors.js -->
+            </div>
+            <p id="sv2-connectors-status" class="sv2-connectors-status" role="status">Loading connectors...</p>
+          </lex-card>
+        </section>
+      </div><!-- /sv2-panel-connectors -->
 
       <!-- ╔═══════════════════════ GENERAL PANEL ═══════════════════════╗
            About, software update, date & time, language & region, and legal. -->
@@ -954,9 +1014,12 @@
   <script src="js/lex/components/foundation/lex-progress-bar.js"></script>
   <script src="js/lex/components/foundation/lex-kv.js"></script>
   <script src="js/lex/components/foundation/lex-modal.js"></script>
+  <script src="js/lex/components/foundation/lex-drawer.js"></script>
+  <script src="js/lex/components/foundation/lex-accordion.js"></script>
   <script src="js/lex/components/form/lex-input.js"></script>
   <script src="js/lex/components/form/lex-form.js"></script>
   <script src="js/lex/components/form/lex-toggle.js"></script>
+  <script src="js/lex/components/form/lex-checkbox.js"></script>
   <script src="js/lex/components/form/lex-select.js"></script>
   <script src="js/lex/components/form/lex-textarea.js"></script>
   <script src="js/lex/components/form/lex-segmented.js"></script>
@@ -978,6 +1041,12 @@
   <script src="js/pages/settings-personalization.js"></script>
   <script src="js/settings-sessions.model.js"></script>
   <script src="js/pages/settings-sessions.js"></script>
+  <script src="js/shared/sync-log-notes.model.js"></script>
+  <script src="automation/js/shared/trigger-sentences.js"></script>
+  <script src="js/shared/connector-automations.model.js"></script>
+  <script src="js/shared/connector-automations.js"></script>
+  <script src="js/settings-connectors.model.js"></script>
+  <script src="js/pages/settings-connectors.js"></script>
   <script src="js/pages/settings-usage.js"></script>
   <script src="js/pages/settings-screen-diction.js"></script>
   <script src="js/settings-general.model.js"></script>
@@ -997,6 +1066,8 @@
   <script src="js/first-launch.model.js"></script>
   <script src="js/settings-capabilities.model.js"></script>
   <script src="js/pages/settings-capabilities.js"></script>
+  <script src="js/settings-local-ai.model.js"></script>
+  <script src="js/pages/settings-local-ai.js"></script>
   <script src="js/api/cloud-endpoint-api.client.js"></script>
   <script src="js/settings-cloud-endpoint.model.js"></script>
   <script src="js/pages/settings-cloud-endpoint.js"></script>
@@ -1009,6 +1080,11 @@
   <script src="js/briefs/briefs-phones-ui.js"></script>
   <script src="js/briefs/briefs-settings.js"></script>
   <script src="js/pages/settings-briefs.js"></script>
+  <script src="js/lex/components/foundation/lex-tabs.js"></script>
+  <script src="js/shared/feature-flags.js"></script>
+  <script src="js/settings-mappings.model.js"></script>
+  <script src="js/shared/setup-banner.js"></script>
+  <script src="js/pages/settings-mappings.js"></script>
   <script src="js/pages/settings-v2-nav.js"></script>
 
   <!-- PAC bridge consent handler (Lex modal for token requests) -->

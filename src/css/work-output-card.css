@@ -1,0 +1,86 @@
+/* work-output-card.css
+ * The reusable output strip and "Use output" menu on agent and automation
+ * output cards (js/shared/work-output-card.js, E6 f). Lex tokens only, so
+ * light and dark come from the theme.
+ */
+
+.work-output-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--lex-space-md);
+  margin-top: var(--lex-space-sm);
+  padding-top: var(--lex-space-sm);
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.work-output-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--lex-space-xs) var(--lex-space-md);
+  margin: 0;
+  min-width: 0;
+  font-size: var(--lex-body-sm-size);
+}
+
+.work-output-row {
+  display: flex;
+  gap: var(--lex-space-xs);
+  min-width: 0;
+}
+
+.work-output-row dt {
+  color: var(--lex-text-tertiary);
+}
+
+.work-output-row dd {
+  margin: 0;
+  color: var(--lex-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.work-output-row--success dd { color: var(--lex-status-success-text); }
+.work-output-row--warning dd { color: var(--lex-status-warning-text); }
+.work-output-row--danger dd { color: var(--lex-status-danger-text); }
+
+.work-output-strip--error dd { color: var(--lex-status-danger-text); }
+
+.work-output-open,
+.work-output-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-md);
+}
+
+.work-output-note {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-sm-size);
+}
+
+.work-output-content {
+  margin: 0;
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--lex-space-md);
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-bg-secondary);
+  color: var(--lex-text-primary);
+  font-family: var(--lex-font-mono);
+  font-size: var(--lex-body-sm-size);
+  white-space: pre-wrap;
+}
+
+.work-output-problem {
+  margin: 0;
+  padding: var(--lex-space-sm) var(--lex-space-md);
+  border: 1px solid var(--lex-status-danger-border);
+  border-radius: var(--lex-radius-sm);
+  background: var(--lex-status-danger-bg);
+  color: var(--lex-status-danger-text);
+  font-size: var(--lex-body-sm-size);
+}
+
+.work-output-problem[hidden] {
+  display: none;
+}

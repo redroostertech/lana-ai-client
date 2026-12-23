@@ -37,7 +37,7 @@
 
   var RUN_KIND_LABELS = {
     agent_run: 'Agent run',
-    automation_execution: 'Skill run',
+    automation_execution: 'Automation run',
     task_action: 'Task action'
   };
   var RUN_KINDS = Object.freeze(Object.keys(RUN_KIND_LABELS));

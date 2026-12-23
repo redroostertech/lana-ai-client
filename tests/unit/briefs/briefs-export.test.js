@@ -3,6 +3,14 @@
 /** Export on the meeting page (src/js/briefs/briefs-export.js): menu, file names, text and HTML. */
 const X = require('../../../src/js/briefs/briefs-export');
 
+// Times show in the person's zone (Lex.Utils.getOrganizationTimezone); here the
+// person's zone is this machine's, so local inputs read back as written.
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let savedLex;
+beforeAll(() => { savedLex = globalThis.Lex; globalThis.Lex = { Utils: { getOrganizationTimezone: () => LOCAL_ZONE } }; });
+afterAll(() => { globalThis.Lex = savedLex; });
+
+
 function record(overrides = {}) {
   return {
     id: 'meeting_01',
@@ -68,7 +76,9 @@ describe('file names', () => {
 describe('plain text transcript', () => {
   test('a header, then one line per transcript line with time and speaker', () => {
     const text = X.transcriptText(record());
-    expect(text.split('\n').slice(0, 4)).toEqual(['Annapolis', 'Tuesday, November 10, 2026 at 2:05 PM', 'Length: 42 min', 'Speakers: Ana Ruiz, Ben <Ops>']);
+    const head = text.split('\n').slice(0, 4);
+    expect(head[1]).toMatch(/^Tue, Nov 10, 2026 2:05 PM \S+$/);
+    expect([head[0], head[2], head[3]]).toEqual(['Annapolis', 'Length: 42 min', 'Speakers: Ana Ruiz, Ben <Ops>']);
     expect(text).toContain('[0:04] Ana Ruiz: We close on Friday.\n\n[0:09] Ana Ruiz: Then the deed goes out.');
     expect(text).toContain('[1:15] Ben <Ops>: Fees & costs <TBD>');
     expect(text).toContain('[1:02:05] Several speakers: All agree.');
@@ -182,7 +192,7 @@ describe('owners, due dates, cited ranges and who decided', () => {
 
   test('actions print "Owner: X. Due: Y" and the cited range, never a quoted speaker as author', () => {
     const html = X.meetingHtml(fixed(), []);
-    expect(html).toContain('Owner: Omar Haddad. Due: Wednesday, November 11, 2026 (tonight).');
+    expect(html).toContain('Owner: Omar Haddad. Due: Wed, Nov 11, 2026 (tonight).');
     expect(html).toContain('Owner: not said. Due: next month.');
     expect(html).toContain('Proposed. Cited 0:10 to 0:20.');
   });

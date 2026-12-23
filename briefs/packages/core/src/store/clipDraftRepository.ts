@@ -131,6 +131,13 @@ export class ClipDraftRepository {
     });
   }
 
+  /** Drops every draft for this meeting (deleting a meeting recorded here). No audit: the deletion has its own. */
+  forgetMeeting(meetingID: string): void {
+    this.change((rows) => {
+      for (let index = rows.length - 1; index >= 0; index -= 1) if (rows[index]!["meeting_id"] === meetingID) rows.splice(index, 1);
+    });
+  }
+
   // MARK: - Private
 
   private ready(id: string, detail: Record<string, string>, update: (row: Row) => void): void {

@@ -69,6 +69,34 @@ function googleDrive(steps, scope) {
   };
 }
 
+// Shape of the Microsoft packages after LANA-AI 6a22daef1: tenant_id is the
+// first optional field and the auth block names it as the tenant field.
+function microsoftOutlook(steps) {
+  return {
+    connector: {
+      id: 'microsoft-outlook',
+      metadata: { name: 'Microsoft Outlook' },
+      connector_scope: 'org',
+      auth: { type: 'oauth2', client_id_field: 'client_id', client_secret_field: 'client_secret', tenant_id_field: 'tenant_id' },
+      configuration: {
+        required_fields: [
+          { name: 'client_id', label: 'OAuth Client ID', type: 'string' },
+          { name: 'client_secret', label: 'OAuth Client Secret', type: 'password' }
+        ],
+        optional_fields: [
+          { name: 'tenant_id', label: 'Azure tenant ID (own Azure app only)', type: 'string' },
+          { name: 'folder_filter', label: 'Filter by Folder', type: 'multiselect' }
+        ]
+      },
+      documentation: guide(steps || [
+        { title: 'Create a new app registration', body: 'In Entra ID.', instructions: [], audience: 'admin' },
+        { title: 'Paste your credentials into LANA', body: 'Paste them.', instructions: [], fields: ['tenant_id', 'client_id', 'client_secret', 'folder_filter'] }
+      ])
+    },
+    metadata: { connectorType: 'microsoft-outlook' }
+  };
+}
+
 function postgres() {
   return {
     connector: {
@@ -410,6 +438,48 @@ describe('auth branches', () => {
     expect(own.requiredFieldNames.sort()).toEqual(['client_id', 'client_secret']);
   });
 
+  test('the OAuth own-app fields include a declared tenant field, not required', () => {
+    expect(M.authFieldsForMode(microsoftOutlook().connector, 'oauth2')).toEqual([
+      { name: 'client_id', secret: true, required: true, label: 'Client ID' },
+      { name: 'client_secret', secret: true, required: true, label: 'Client secret' },
+      { name: 'tenant_id', secret: false, required: false }
+    ]);
+    expect(M.authFieldsForMode(googleDrive().connector, 'oauth2').map((f) => f.name)).toEqual(['client_id', 'client_secret']);
+  });
+
+  test('LANA managed Microsoft: tenant ID, client ID and secret stay hidden and Connect needs no fields', () => {
+    const userStep = { title: 'Pick folders', body: 'Choose.', audience: 'user', fields: ['tenant_id', 'client_id', 'client_secret', 'folder_filter'] };
+    const model = M.buildWizard({ catalog: microsoftOutlook([userStep]), capability: admin, oauthApp: { lana_managed_available: true, credential_source: 'lana' } });
+    expect(model.useOwnApp).toBe(false);
+    expect(model.canUseOwnApp).toBe(true);
+    expect(Object.keys(model.fields)).toEqual(['folder_filter']);
+    expect(model.requiredFieldNames).toEqual([]);
+    expect(ids(model)).not.toContain('details');
+    expect(ids(model)).toContain('connect');
+
+    const shipped = M.buildWizard({ catalog: microsoftOutlook(), capability: admin, oauthApp: { lana_managed_available: true, credential_source: 'lana' } });
+    expect(shipped.fields).toEqual({});
+    expect(ids(shipped)).toEqual(['before_you_start', 'secure_it', 'connect', 'result', 'sync', 'done']);
+  });
+
+  test('Microsoft "Use your own app" shows the tenant ID with the client fields; only the client fields are required', () => {
+    const own = M.buildWizard({ catalog: microsoftOutlook(), capability: admin, oauthApp: { lana_managed_available: true, credential_source: 'lana' }, options: { useOwnApp: true } });
+    expect(own.useOwnApp).toBe(true);
+    expect(Object.keys(own.fields).sort()).toEqual(['client_id', 'client_secret', 'folder_filter', 'tenant_id']);
+    expect(own.fields.tenant_id.required).toBe(false);
+    expect(own.fields.tenant_id.label).toBe('Azure tenant ID (own Azure app only)');
+    expect(own.requiredFieldNames.sort()).toEqual(['client_id', 'client_secret']);
+  });
+
+  test('control: without LANA\'s app, Microsoft shows the tenant ID, client ID and secret as before', () => {
+    const model = M.buildWizard({ catalog: microsoftOutlook(), capability: admin, oauthApp: { lana_managed_available: false } });
+    expect(model.useOwnApp).toBe(true);
+    expect(model.canUseOwnApp).toBe(false);
+    expect(Object.keys(model.fields).sort()).toEqual(['client_id', 'client_secret', 'folder_filter', 'tenant_id']);
+    expect(model.fields.tenant_id.required).toBe(false);
+    expect(model.requiredFieldNames.sort()).toEqual(['client_id', 'client_secret']);
+  });
+
   test('a firm app already saved makes the client fields optional', () => {
     const model = M.buildWizard({ catalog: googleDrive(), capability: admin, oauthApp: { lana_managed_available: false, credential_source: 'firm' } });
     expect(model.requiredFieldNames).toEqual([]);
@@ -533,10 +603,13 @@ describe('results', () => {
     expect(M.interpretTestResult({ success: true, identity: null }).identity).toBeNull();
   });
 
-  test('authorized statuses', () => {
-    expect(M.isAuthorized({ auth_status: 'connected' })).toBe(true);
-    expect(M.isAuthorized({ auth_status: 'ACTIVE' })).toBe(true);
-    expect(M.isAuthorized({ auth_status: 'configured' })).toBe(false);
+  // Signed in is the backend's signed_in, not a status list kept here:
+  // 2026-12-21, a Drive row read connected with no sign-in stored.
+  test('authorized is the backend signed_in', () => {
+    expect(M.isAuthorized({ auth_status: 'connected', signed_in: true })).toBe(true);
+    expect(M.isAuthorized({ auth_status: 'connected', signed_in: false })).toBe(false);
+    expect(M.isAuthorized({ auth_status: 'connected' })).toBe(false);
+    expect(M.isAuthorized({ auth_status: 'active' })).toBe(false);
     expect(M.isAuthorized(null)).toBe(false);
   });
 
@@ -576,5 +649,201 @@ describe('sanitizeForLog', () => {
     expect(M.sanitizeForLog('text')).toBe('text');
     expect(M.sanitizeForLog(null)).toBeNull();
     expect(M.sanitizeForLog([{ token: 't' }])).toEqual([{ token: '[redacted]' }]);
+  });
+});
+
+// Fields with a dynamic_source are picked after sign in from the backend's
+// discovery route (POST .../integration-sources/:id/discovery/:sourceName),
+// which needs ORG_CONNECTION_MANAGE: org scope only.
+function sharepoint(scope) {
+  return {
+    connector: {
+      id: 'microsoft-sharepoint',
+      metadata: { name: 'SharePoint' },
+      connector_scope: scope || 'org',
+      auth: { type: 'oauth2', client_id_field: 'client_id', client_secret_field: 'client_secret', tenant_id_field: 'tenant_id' },
+      configuration: {
+        required_fields: [
+          { name: 'client_id', label: 'Application (Client) ID', type: 'string' },
+          { name: 'client_secret', label: 'Client Secret', type: 'password' },
+          { name: 'site_id', label: 'SharePoint Site ID', type: 'string', required: true, dynamic_source: 'list_sites', discovery_button_label: 'Choose a site' },
+          { name: 'drive_id', label: 'Drive ID', type: 'string', required: true, dynamic_source: 'list_site_drives', discovery_button_label: 'Choose a library' }
+        ],
+        optional_fields: [{ name: 'folder_path', label: 'Folder Path', type: 'string' }]
+      },
+      documentation: guide([
+        { title: 'Paste your details', body: 'Paste them.', instructions: [], fields: ['site_id', 'drive_id', 'folder_path'] }
+      ])
+    },
+    metadata: { connectorType: 'microsoft-sharepoint' }
+  };
+}
+
+describe('dynamic source pickers', () => {
+  const managed = { lana_managed_available: true };
+
+  test('(a) a required dynamic_source field is not asked or required before Connect', () => {
+    const model = M.buildWizard({ catalog: sharepoint(), capability: admin, oauthApp: managed });
+    expect(model.requiredFieldNames).not.toContain('site_id');
+    expect(model.requiredFieldNames).not.toContain('drive_id');
+    expect(model.fields).not.toHaveProperty('site_id');
+    expect(model.fields).not.toHaveProperty('drive_id');
+    const beforeConnect = model.steps.slice(0, M.stepIndex(model, 'connect'));
+    beforeConnect.forEach((step) => (step.fields || []).forEach((f) => expect(['site_id', 'drive_id']).not.toContain(f.name)));
+    expect(M.missingRequiredFields(model, {})).toEqual([]);
+  });
+
+  test('(b) after sign in there is a pick step with the button label and source name', () => {
+    const model = M.buildWizard({ catalog: sharepoint(), capability: admin, oauthApp: managed });
+    expect(ids(model).slice(-4)).toEqual(['result', 'pick', 'sync', 'done']);
+    const step = model.steps[M.stepIndex(model, 'pick')];
+    expect(step.kind).toBe('pick');
+    expect(step.pickers.map((p) => [p.name, p.sourceName, p.buttonLabel, p.required])).toEqual([
+      ['site_id', 'list_sites', 'Choose a site', true],
+      ['drive_id', 'list_site_drives', 'Choose a library', true]
+    ]);
+    expect(step.pickers[0].label).toBe('SharePoint Site ID');
+  });
+
+  test('(c) a dependent source gets every earlier pick in config; picks are what the step saves', () => {
+    const model = M.buildWizard({ catalog: sharepoint(), capability: admin, oauthApp: managed });
+    expect(M.discoveryRequest(model, {}, 'site_id')).toEqual({ sourceName: 'list_sites', config: {} });
+    expect(M.discoveryRequest(model, { site_id: 'site-a' }, 'drive_id')).toEqual({ sourceName: 'list_site_drives', config: { site_id: 'site-a' } });
+    expect(M.missingPicks(model, { site_id: 'site-a' })).toEqual(['drive_id']);
+    expect(M.missingPicks(model, { site_id: 'site-a', drive_id: 'drv-1' })).toEqual([]);
+    expect(M.buildPickPayload(model, { site_id: 'site-a', drive_id: 'drv-1', folder_path: '/x' })).toEqual({ site_id: 'site-a', drive_id: 'drv-1' });
+  });
+
+  test('(d) control: a connector with no dynamic_source fields is unchanged', () => {
+    const drive = M.buildWizard({ catalog: googleDrive(), capability: admin, oauthApp: managed });
+    const key = M.buildWizard({ catalog: stripe(), capability: admin });
+    expect(drive.pickers).toEqual([]);
+    expect(key.pickers).toEqual([]);
+    expect(ids(drive)).not.toContain('pick');
+    expect(ids(key).slice(-5)).toEqual(['details', 'connect', 'result', 'sync', 'done']);
+    expect(key.requiredFieldNames).toEqual(['api_key']);
+  });
+
+  test('(e) user scope: the field is left out and no picker is offered', () => {
+    const model = M.buildWizard({ catalog: sharepoint('user'), capability: member, userConnection: { status: 'available' } });
+    expect(model.blocked).toBeNull();
+    expect(model.pickers).toEqual([]);
+    expect(ids(model)).not.toContain('pick');
+    expect(model.fields).not.toHaveProperty('site_id');
+    expect(model.requiredFieldNames).toEqual([]);
+  });
+});
+
+// A list field (configuration.dynamic_fields) whose item id names a
+// dynamic_source is one picker that takes several choices, saved as a list of
+// items in the shape the connector's sync reads.
+function sheets(scope) {
+  return {
+    connector: {
+      id: 'google-sheets',
+      metadata: { name: 'Google Sheets' },
+      connector_scope: scope || 'org',
+      auth: { type: 'oauth2', client_id_field: 'client_id', client_secret_field: 'client_secret' },
+      configuration: {
+        required_fields: [],
+        dynamic_fields: [{
+          name: 'spreadsheets', label: 'Spreadsheets', type: 'array', min_items: 1, max_items: 2,
+          description: 'Add spreadsheets to sync',
+          item_fields: [
+            { name: 'spreadsheet_id', label: 'Spreadsheet ID', required: true, dynamic_source: 'list_spreadsheets', discovery_button_label: 'Choose spreadsheets' },
+            { name: 'label', label: 'Label' },
+            { name: 'range', label: 'Cell Range' }
+          ]
+        }]
+      }
+    },
+    metadata: { connectorType: 'google-sheets' }
+  };
+}
+
+describe('list pickers', () => {
+  const managed = { lana_managed_available: true };
+  const build = (source, scope) => M.buildWizard({ catalog: sheets(scope), capability: admin, oauthApp: managed, source });
+  const options = { spreadsheets: [{ value: 's1', label: 'Budget' }, { value: 's2', label: 'Leads' }, { value: 's3', label: 'Old' }] };
+
+  test('the list is one required picker that takes several choices', () => {
+    const model = build();
+    expect(ids(model)).toContain('pick');
+    expect(model.pickers).toHaveLength(1);
+    expect(model.pickers[0]).toMatchObject({
+      name: 'spreadsheets', label: 'Spreadsheets', sourceName: 'list_spreadsheets',
+      buttonLabel: 'Choose spreadsheets', required: true, multiple: true, maxItems: 2
+    });
+    expect(M.missingPicks(model, {})).toEqual(['spreadsheets']);
+    expect(M.missingPicks(model, { spreadsheets: [] })).toEqual(['spreadsheets']);
+    expect(M.missingPicks(model, { spreadsheets: ['s1', 's2'] })).toEqual([]);
+  });
+
+  test('several choices save as items named by their option', () => {
+    expect(M.buildPickPayload(build(), { spreadsheets: ['s1', 's2'] }, null, options)).toEqual({
+      spreadsheets: [{ spreadsheet_id: 's1', label: 'Budget' }, { spreadsheet_id: 's2', label: 'Leads' }]
+    });
+  });
+
+  test('more than the package allows is named, not cut', () => {
+    const model = build();
+    expect(M.overLimitPicks(model, { spreadsheets: ['s1', 's2', 's3'] }).map((p) => p.name)).toEqual(['spreadsheets']);
+    expect(M.overLimitPicks(model, { spreadsheets: ['s1', 's2'] })).toEqual([]);
+  });
+
+  test('items already saved start chosen and keep their own settings', () => {
+    const saved = [{ spreadsheet_id: 's1', label: 'Mine', range: 'A1:E9' }, { spreadsheet_id: 's1', range: 'G1:H9' }];
+    const model = build({ id: 'src-1', connector_id: 'google-sheets', config: { spreadsheets: saved } });
+    expect(M.savedPicks(model)).toEqual({ spreadsheets: ['s1'] });
+    expect(M.buildPickPayload(model, { spreadsheets: ['s1', 's2'] }, null, options)).toEqual({
+      spreadsheets: [...saved, { spreadsheet_id: 's2', label: 'Leads' }]
+    });
+  });
+
+  test('controls: no dynamic_source on the items, or a personal connection, offers no picker', () => {
+    const plain = sheets();
+    delete plain.connector.configuration.dynamic_fields[0].item_fields[0].dynamic_source;
+    expect(M.buildWizard({ catalog: plain, capability: admin, oauthApp: managed }).pickers).toEqual([]);
+    expect(build(undefined, 'user').pickers).toEqual([]);
+  });
+});
+
+// auth.grant_type client_credentials: the firm's own app connects directly,
+// with no browser sign-in. Keyed on the declared grant, not the connector.
+function serverApp(auth) {
+  return {
+    connector: {
+      id: 'example', metadata: { name: 'Example' }, connector_scope: 'org',
+      auth: { type: 'oauth2', grant_type: 'client_credentials', client_id_field: 'client_id', client_secret_field: 'client_secret', ...auth },
+      configuration: { required_fields: [
+        { name: 'account_id', label: 'Account ID', type: 'string' },
+        { name: 'client_id', label: 'App Client ID', type: 'string' },
+        { name: 'client_secret', label: 'App Client Secret', type: 'password' }
+      ] }
+    },
+    metadata: { connectorType: 'example' }
+  };
+}
+
+describe('client_credentials packages', () => {
+  const build = (auth) => M.buildWizard({ catalog: serverApp(auth), capability: admin });
+
+  test('connect with the app details, not a browser sign-in', () => {
+    const model = build();
+    expect(model).toMatchObject({ branch: 'credentials', serverConnect: true, managedOAuth: false, canUseOwnApp: false });
+    expect(model.requiredFieldNames.sort()).toEqual(['account_id', 'client_id', 'client_secret']);
+    expect(model.fields.client_secret).toMatchObject({ secret: true, input: 'password' });
+  });
+
+  test('the first step says who creates the app', () => {
+    expect(build().steps[0].audienceNote).toContain('An admin of your firm\'s Example account creates an app');
+  });
+
+  test('controls: other grants still sign in through the browser', () => {
+    [{ grant_type: 'authorization_code' }, { grant_type: undefined }].forEach((auth) => {
+      const model = build(auth);
+      expect(model).toMatchObject({ branch: 'oauth', serverConnect: false });
+      expect(model.steps[0].audienceNote).toBe('');
+    });
   });
 });

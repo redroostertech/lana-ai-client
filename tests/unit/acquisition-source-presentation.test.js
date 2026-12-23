@@ -31,7 +31,8 @@ function metric(people = false) {
   const value = observations.map(row => ({ key: row.channel_key, label: row.label, channel_kind: row.channel_kind,
     currency: people ? null : row.currency_totals[0].currency, count: 1, value: people ? 1 : row.currency_totals[0].amount }));
   const key = people ? helper.PEOPLE : helper.MONEY;
-  return { key, metric_key: key, name: 'Sources', title: 'Sources', current: value, value, format: 'distribution', currency: null,
+  // Core labels each governed result it produces (LANA-AI governed-presentation.model.js).
+  return { presentation_status: 'verified', key, metric_key: key, name: 'Sources', title: 'Sources', current: value, value, format: 'distribution', currency: null,
     unit: people ? 'people' : 'currency', aggregation: 'report_window', status: receipt.status,
     metadata: { canonical_metric_key: key, definition_version: 'proven-person-acquisition-whole-window-v1',
       organization_id: org, provenance: 'calculated', observation_receipt: receipt } };
@@ -85,16 +86,13 @@ test('people are displayed as counts, not money or fabricated marketing ROI', ()
   expect(html).toContain('<th>People</th>'); expect(html).not.toContain('Won opportunity value');
   expect(html).toContain('not historical attribution or marketing ROI');
 });
-test.each(['amount', 'currency', 'organization', 'scalar', 'manual', 'calendar', 'duplicate', 'metric'])('mismatched %s evidence is visibly unavailable', mutation => {
+// The governed contract checks (tampered rows, receipts, overrides) run in Core
+// (LANA-AI assert*Calculation); the browser renders only what Core labels verified.
+test.each(['receipt', 'core_unavailable', 'unlabelled'])('%s evidence is visibly unavailable', mutation => {
   const m = clone(metric());
-  if (mutation === 'amount') m.value[0].value = '0';
-  if (mutation === 'currency') m.value[0].currency = 'GBP';
-  if (mutation === 'organization') m.metadata.organization_id = 'other-org';
-  if (mutation === 'scalar') m.value = 42;
-  if (mutation === 'manual') m.override = true;
-  if (mutation === 'calendar') m.metadata.observation_receipt.aggregation = 'calendar_periods';
-  if (mutation === 'duplicate') m.value[1] = m.value[0];
-  if (mutation === 'metric') m.key = helper.PEOPLE;
+  if (mutation === 'receipt') delete m.metadata.observation_receipt;
+  if (mutation === 'core_unavailable') m.presentation_status = 'unavailable';
+  if (mutation === 'unlabelled') delete m.presentation_status;
   expect(helper.renderCard(m)).toContain('Acquisition-source evidence unavailable');
 });
 test('missing is not zero and partial known values remain visible', () => {
@@ -136,13 +134,12 @@ test('ordinary bare custom key keeps its existing rendering contract', () => {
   expect(helper.isAcquisitionSource({ key: 'top_performing_sources' })).toBe(false);
   expect(page('js/admin/dashboard-detail.js', 'renderMetricCard').renderMetricCard({ metric_key: 'custom', value: 7, format: 'number' })).toContain('7');
 });
-test('known source namespace and uncertainty cannot be relabeled as complete', () => {
+test('a relabelled or foreign-namespace result is refused once Core does not verify it', () => {
+  // Core's acquisition contract rejects altered coverage and foreign source namespaces; it then labels the result unavailable.
   const altered = clone(metric()); altered.metadata.observation_receipt.coverage.unknown_amount_count = 1;
+  altered.presentation_status = 'unavailable';
   expect(helper.renderCard(altered)).toContain('evidence unavailable');
-  const foreign = clone(metric()), key = JSON.parse(foreign.metadata.observation_receipt.observations[0].channel_key);
-  key[1] = 'other'; foreign.metadata.observation_receipt.observations[0].channel_key = JSON.stringify(key);
-  foreign.value[0].key = foreign.current[0].key = JSON.stringify(key);
-  expect(helper.renderCard(foreign)).toContain('evidence unavailable');
+  expect(helper.renderCard(metric())).not.toContain('evidence unavailable');
 });
 
 test('actual drilldown summary preserves whole-report exact currencies and coverage on a filtered partial page', () => {

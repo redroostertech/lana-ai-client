@@ -158,7 +158,6 @@
   function filesFromResponse(response) {
     if (!response) return [];
     if (Array.isArray(response.files)) return response.files;
-    if (Array.isArray(response.documents)) return response.documents;
     if (response.data && Array.isArray(response.data.files)) return response.data.files;
     return [];
   }

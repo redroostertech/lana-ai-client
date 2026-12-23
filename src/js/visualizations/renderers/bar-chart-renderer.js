@@ -175,6 +175,11 @@ export class BarChartRenderer {
     // Create chart container
     const chartContainer = document.createElement('div');
     chartContainer.className = 'h-96 relative';
+    // A horizontal chart grows with its rows so every label fits (about
+    // 24px a bar plus the axis), never shorter than the usual h-96.
+    if (this.config.orientation === 'horizontal') {
+      chartContainer.style.height = Math.max(384, labelsToRender.length * 24 + 80) + 'px';
+    }
     this.wrapper.appendChild(chartContainer);
 
     // Create canvas
@@ -545,9 +550,11 @@ export class BarChartRenderer {
     return {
       [valueAxis]: {
         beginAtZero: true,
+        // A percent or a real unit names the axis; no unit means no
+        // title, not the word "Value".
         title: {
-          display: true,
-          text: isPercentage ? 'Percentage (%)' : (this.config.unit || 'Value')
+          display: isPercentage || !!this.config.unit,
+          text: isPercentage ? 'Percentage (%)' : (this.config.unit || '')
         },
         ticks: {
           callback: (value) => {
@@ -558,7 +565,9 @@ export class BarChartRenderer {
       [labelAxis]: {
         title: {
           display: false
-        }
+        },
+        // Every bar keeps its label (a horizontal chart is tall enough).
+        ticks: { autoSkip: this.config.orientation !== 'horizontal' }
       }
     };
   }

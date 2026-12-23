@@ -115,6 +115,55 @@
     });
   }
 
+  var TASK_DONE = ['complete', 'completed'];
+
+  /**
+   * One grid item per task in the agenda (agenda.tasks: the viewer's tasks
+   * due in the range, each an all-day item on its due day). Read only, and
+   * marked kind 'task' so the grid styles it as a task, not a meeting, with
+   * its matter as the second label.
+   */
+  function taskGridItems(agenda) {
+    var data = agenda || {};
+    return (data.tasks || []).map(function (task) {
+      var matter = task.matter || null;
+      return {
+        id: 'task-' + task.id,
+        kind: 'task',
+        taskId: task.id,
+        eventId: null,
+        start: task.start,
+        end: task.end,
+        is_all_day: task.is_all_day !== false,
+        start_date: task.start_date || null,
+        end_date: task.end_date || null,
+        title: task.title || '(No title)',
+        detail: matter ? (matter.name || matter.matter_id || '') : '',
+        variant: 'mine',
+        colorSlot: 0,
+        badge: { label: 'Task', kind: 'task' },
+        readOnly: true,
+        recurring: false,
+        status: TASK_DONE.indexOf(task.status) !== -1 ? 'completed' : null,
+        taskStatus: task.status || null,
+        organizer: '',
+        matter: matter,
+        userIds: [],
+        busy: false,
+        source: null
+      };
+    });
+  }
+
+  /**
+   * How a task item opens: the shared task drawer, by the task's id, scoped to
+   * its matter. null for anything that is not a task.
+   */
+  function taskOpenRequest(item) {
+    if (!item || item.kind !== 'task' || !item.taskId) return null;
+    return { taskId: String(item.taskId), matterId: (item.matter && item.matter.matter_id) || '' };
+  }
+
   /**
    * Options for the coworker picker (lex-select multiple): members other
    * than the viewer, then people from connected apps who are not linked to a
@@ -201,6 +250,8 @@
     BUSY_LABEL: BUSY_LABEL,
     peopleIndex: peopleIndex,
     toGridItems: toGridItems,
+    taskGridItems: taskGridItems,
+    taskOpenRequest: taskOpenRequest,
     openTargetFor: openTargetFor,
     coworkerOptions: coworkerOptions,
     selectedUserIds: selectedUserIds,

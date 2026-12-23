@@ -1,0 +1,98 @@
+/* <lex-goal-completion-card>: an agent-mode turn that ended with work left.
+   Component: src/js/lex/chat/lex-goal-completion-card.js */
+
+lex-goal-completion-card {
+  display: block;
+  margin: var(--lex-space-sm, 8px) 0;
+}
+
+.lex-gcc {
+  padding: var(--lex-space-md, 12px);
+  background: var(--lex-bg-muted);
+  border: 1px solid var(--lex-status-warning-border, var(--lex-border-default));
+  border-radius: var(--lex-radius-lg, 8px);
+}
+
+.lex-gcc__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--lex-space-sm, 8px);
+  margin-bottom: var(--lex-space-sm, 8px);
+}
+
+.lex-gcc__title {
+  font-weight: 600;
+  color: var(--lex-text-primary);
+}
+
+.lex-gcc__summary {
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}
+
+.lex-gcc__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-sm, 8px);
+}
+
+.lex-gcc__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--lex-space-sm, 8px);
+}
+
+.lex-gcc__status {
+  flex: 0 0 auto;
+  min-width: 120px;
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: center;
+  border-radius: var(--lex-radius-full, 999px);
+  color: var(--lex-text-secondary);
+  background: var(--lex-bg-subtle, var(--lex-bg-muted));
+  border: 1px solid var(--lex-border-default);
+}
+
+.lex-gcc__status[data-status="completed"] {
+  color: var(--lex-status-success-text);
+  background: var(--lex-status-success-bg);
+  border-color: var(--lex-status-success-border, var(--lex-border-default));
+}
+
+.lex-gcc__status[data-status="awaiting_approval"] {
+  color: var(--lex-status-warning-text);
+  background: var(--lex-status-warning-bg);
+  border-color: var(--lex-status-warning-border, var(--lex-border-default));
+}
+
+.lex-gcc__status[data-status="blocked"] {
+  color: var(--lex-status-danger-text);
+  background: var(--lex-status-danger-bg);
+  border-color: var(--lex-status-danger-border, var(--lex-border-default));
+}
+
+.lex-gcc__status[data-status="remaining"] {
+  color: var(--lex-status-info-text);
+  background: var(--lex-status-info-bg);
+  border-color: var(--lex-status-info-border, var(--lex-border-default));
+}
+
+.lex-gcc__text {
+  min-width: 0;
+}
+
+.lex-gcc__requirement {
+  color: var(--lex-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.lex-gcc__next {
+  font-size: 0.8125rem;
+  color: var(--lex-text-secondary);
+}

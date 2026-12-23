@@ -222,9 +222,13 @@
     show($('fl-loading'), false);
     show($('fl-load-error'), false);
     tour = document.createElement('lex-walkthrough');
-    // The app walkthroughs' look; setup cannot be skipped (Michael, 2026-11-09).
+    // The app walkthroughs' look. Local AI can be deferred only through the explicit action in
+    // the page, so the generic walkthrough Skip and keyboard navigation stay off.
     tour.className = tourPages.TOUR.className;
     tour.brand = tourPages.TOUR.brand;
+    tour.logo = tourPages.TOUR.logo;
+    tour.logoDark = tourPages.TOUR.logoDark;
+    tour.logoAlt = tourPages.TOUR.logoAlt;
     tour.skippable = tourPages.TOUR.skippable;
     tour.keyboardNav = tourPages.TOUR.keyboardNav;
     tour.pages = buildPages(state, accepted);
@@ -257,6 +261,13 @@
     var button = event.target.closest && event.target.closest('lex-btn');
     if (!button) {return;}
     if (button.id === 'fl-found-next' || button.id === 'fl-done-signin') {tour.next();}
+    else if (button.id === 'fl-skip-local-ai') {
+      button.disabled = true;
+      controller.skipLocalAi().then(function (saved) {
+        if (saved) {goToSignIn();}
+        else {button.disabled = false;}
+      });
+    }
     else if (button.id === 'fl-choose-toggle') {
       choicesOpen = !choicesOpen;
       fill();

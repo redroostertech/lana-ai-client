@@ -181,6 +181,12 @@ lex-connect-wizard {
   margin-top: var(--lex-space-sm);
 }
 
+.lex-cw-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--lex-space-sm);
+}
+
 .lex-cw-managed {
   display: flex;
   flex-direction: column;

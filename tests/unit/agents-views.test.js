@@ -60,6 +60,14 @@ describe('agent-create view: pure helpers', () => {
     testApi = ctx.window.LanaAgentsApp.Views.create.__test;
   });
 
+  test('workspace labels name the client once', () => {
+    const labels = testApi.workspaceOptions([
+      { id: 'm1', name: 'Estate planning intake: Jordan Ellis', client_name: 'Jordan Ellis' },
+      { id: 'm2', name: 'Reyes Estate Plan', client_name: 'Morgan Reyes' }
+    ]).map((o) => o.label);
+    expect(labels).toEqual(['Estate planning intake: Jordan Ellis', 'Reyes Estate Plan · Morgan Reyes']);
+  });
+
   test('exposes the test surface', () => {
     expect(testApi).toBeTruthy();
     expect(typeof testApi.buildCreateBody).toBe('function');
@@ -268,9 +276,23 @@ describe('agent-create view: pure helpers', () => {
       expect(mapping.template.slug).toBe('document-reviewer');
     });
 
+    test('picks the starting point a lawyer means from the real catalog, not the longest description', () => {
+      const catalog = [{"slug": "ai-paralegal", "name": "AI Paralegal", "description": "Prepares reviewable paralegal work product for document drafting, case chronologies, privilege-log drafts, and missing-document reports using matter evidence and firm templates.", "allowed_tools": ["search_documents", "get_matter_documents", "get_paralegal_checklist_profile", "analyze_paralegal_document_gaps", "normalize_paralegal_chronology", "list_document_templates", "get_document_template", "propose_artifact"]}, {"slug": "automation-drafter", "name": "Automation Drafter", "description": "Turns a natural-language goal into a draft automation rule (trigger + conditions + actions) for human review. Never enables the rule itself.", "allowed_tools": ["design_automation", "list_automations", "propose_artifact"]}, {"slug": "brief-decomposer", "name": "Brief Decomposer", "description": "Extracts requirements, parties, deadlines, and scope from an engagement letter or matter brief.", "allowed_tools": ["search_documents", "get_matter_documents", "get_matter_details", "propose_artifact"]}, {"slug": "cash-application-specialist", "name": "Cash Application Specialist", "description": "Matches incoming B2B payments to open invoices using bank data, remittance stubs, invoice records, and short-pay evidence. Proposes reviewable cash-application match batches and exceptions; never posts ledger entries directly.", "allowed_tools": ["query_analytics_data", "search_documents", "propose_artifact"]}, {"slug": "connector-triage", "name": "Connector Triage", "description": "Inspects connector instances for failures, drift, and stale tokens, and surfaces remediation proposals. Low-risk fixes auto-apply; re-auth, schema, and permission changes require human approval.", "allowed_tools": ["connector_health", "query_platform_knowledge", "propose_artifact"]}, {"slug": "document-reviewer", "name": "Document Reviewer", "description": "Reads a target document on a matter, surfaces risks and clause issues, and proposes per-clause redlines plus a single matter review summary for human review.", "allowed_tools": ["search_documents", "get_matter_documents", "propose_artifact"]}, {"slug": "estate-implementation-assurance", "name": "Estate Implementation Assurance", "description": "Guides estate onboarding and proposes evidence-based next steps and a summary of facts and open questions for a professional to approve.", "allowed_tools": ["get_estate_assurance_context", "get_estate_rulebook_rules", "propose_artifact"]}, {"slug": "estate-maintenance", "name": "Estate Maintenance Review", "description": "Reviews current estate evidence and proposes the requirements needing renewed professional review as tasks and a summary.", "allowed_tools": ["get_estate_assurance_context", "get_estate_rulebook_rules", "propose_artifact"]}, {"slug": "insights-reporter", "name": "Insights Reporter", "description": "Composes a weekly narrative report from analytics data \u2014 matter throughput, deadlines, anomalies \u2014 for human review before any external send.", "allowed_tools": ["query_analytics_data", "propose_artifact"]}, {"slug": "matter-architect", "name": "Matter Architect", "description": "Reads an engagement letter or matter brief and proposes a complete workstream plan with tasks, milestones, and deadlines for paralegal review.", "allowed_tools": ["delegate_to_agent", "propose_artifact"]}, {"slug": "onboarding-navigator", "name": "Onboarding Navigator", "description": "Reads recently synced onboarding documents for a matter, synthesizes progress, and proposes onboarding tasks with a progress summary, and any grounded contact or email-draft entities for human review.", "allowed_tools": ["search_documents", "get_matter_documents", "get_matter_tasks", "get_matter_contacts", "run_automation", "propose_artifact"]}, {"slug": "roadmap-architect", "name": "Roadmap Architect", "description": "Extracts ideas, decisions, action items, and open questions from a meeting recording's transcript. Produces structured artifacts the team can review, refine, and (in a future phase) push to Confluence or Jira. Invoke manually from lana-companion with `{ recording_id: <uuid> }`.", "allowed_tools": ["propose_artifact"]}, {"slug": "task-generator", "name": "Task Generator", "description": "Atomizes a single workstream into discrete tasks with effort estimates and prerequisites.", "allowed_tools": ["get_matter_tasks", "get_matter_contacts", "propose_artifact"]}, {"slug": "timeline-risk-analyst", "name": "Timeline Risk Analyst", "description": "Builds a source-backed workspace timeline and operational/evidence risk register from matter documents, tasks, and activity for attorney review.", "allowed_tools": ["get_matter_documents", "get_matter_tasks", "get_matter_activity", "search_documents", "analyze_workspace_timeline_risk", "propose_artifact"]}, {"slug": "workstream-planner", "name": "Workstream Planner", "description": "Groups extracted requirements into workstreams with milestones and dependencies.", "allowed_tools": ["get_matter_details", "query_platform_knowledge", "propose_artifact"]}];
+      const pick = (goal) => testApi.recommendTemplateForGoal(goal, catalog).template.slug;
+      expect(pick('Review each draft document on a matter before it goes to the client, and propose redlines wherever it does not match the recorded deed.')).toBe('document-reviewer');
+      expect(pick('Plan a new matter from its engagement letter, with workstreams, tasks and deadlines for the team.')).toBe('matter-architect');
+      expect(pick('Find which documents a matter is still missing and prepare a chronology.')).toBe('ai-paralegal');
+    });
+
     test('detects when a starting point needs a selected workspace', () => {
       expect(testApi.templateNeedsWorkspace(templates[1])).toBe(true);
       expect(testApi.templateNeedsWorkspace(templates[0])).toBe(false);
+    });
+
+    test('a starting point that only runs in a workspace asks for one, as the agents API describes it', () => {
+      expect(testApi.templateNeedsWorkspace({ slug: 'document-reviewer', run_scopes: ['workspace'] })).toBe(true);
+      expect(testApi.templateNeedsWorkspace({ slug: 'insights-reporter', run_scopes: ['system'] })).toBe(false);
+      expect(testApi.templateNeedsWorkspace({ slug: 'flexible', run_scopes: ['system', 'workspace'] })).toBe(false);
     });
 
     test('includes workspace context in the real first run but not the definition', () => {
@@ -373,6 +395,17 @@ describe('agent-detail view: editing and teaching helpers', () => {
     testApi = ctx.window.LanaAgentsApp.Views.agentDetail.__test;
   });
 
+  test('a start refused because the agent is already working on the workspace opens that run (control: other failures keep their message)', () => {
+    const active = testApi.runStartFailure(Object.assign(new Error('x'), {
+      status: 409, data: { error: { code: 'ACTIVE_RUN_EXISTS', message: 'This agent is already running on this matter.', active_run_id: 'run-7' }, active_run_id: 'run-7' }
+    }));
+    expect(active.activeRunId).toBe('run-7');
+    expect(active.message).toMatch(/already working on this workspace/);
+    expect(testApi.runStartFailure({ status: 409, data: {} })).toEqual({ activeRunId: null, message: 'Unable to start run' });
+    expect(testApi.runStartFailure({ status: 403 }).message).toBe('You do not have permission to run this agent.');
+    expect(testApi.runStartFailure(new Error('network')).message).toBe('Unable to start run');
+  });
+
   test('humanizes technical tool ids for non-technical users', () => {
     expect(testApi.humanizeToolName('search_documents')).toBe('Search documents');
     expect(testApi.humanizeToolName('lana-clone-matter')).toBe('Clone matter');
@@ -436,6 +469,76 @@ describe('agent-detail view: editing and teaching helpers', () => {
 // ---------------------------------------------------------------------------
 // activity-detail.js
 // ---------------------------------------------------------------------------
+
+describe('activity-detail view: a Document Reviewer redline', () => {
+  let testApi;
+  beforeAll(() => {
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: String } };
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    testApi = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+  });
+  const DEED = '52d720e6-e204-4f76-be80-d67bed94e803';
+  const redline = (action) => ({ kind: 'redline', status: 'proposed',
+    payload: { action, current_text: 'John and Mary Smith', proposed_text: 'John Smith', flag_reason: 'source_conflict_without_governing_record',
+      citations: [{ section: 'Grantors', document_id: DEED }] } });
+
+  test('a flag reads "Flag for the attorney" with its suggested wording, never as proposed language', () => {
+    const html = testApi.renderTypedArtifactPayload(redline('flag'));
+    expect(html).toContain('label="Flag for the attorney"');
+    expect(html).toContain('Suggested wording');
+    expect(html).toContain('no record was named as governing it');
+    expect(html).not.toContain('Proposed language');
+  });
+
+  test('an edit reads as the change to make (control arm)', () => {
+    const html = testApi.renderTypedArtifactPayload(redline('edit'));
+    expect(html).toContain('What to change it to');
+    expect(html).not.toContain('Flag for the attorney');
+  });
+
+  test('a run deliverable shows no artifact id outside the collapsed raw JSON; its footer says when it was made', () => {
+    const ART_ID = 'aa0d03f9-8e7a-4435-9150-74f7c268aeb3';
+    const panel = { innerHTML: '' };
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: () => 'Yesterday', formatDateTime: () => 'Tue, Dec 8, 2026 7:06 AM EST' } };
+    ctx.document.getElementById = (id) => (id === 'atdDeliverables' ? panel : null);
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    const api = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    const art = Object.assign({ id: ART_ID, title: 'Redline', created_at: '2026-12-08T12:06:47Z' }, redline('flag'));
+    api.renderDeliverables({}, { artifacts: [art], document_names: { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' } });
+    const outsideRaw = panel.innerHTML.split('<details').map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</details>')))).join('');
+    expect(panel.innerHTML).toContain(DEED); // the raw JSON keeps the ids
+    expect(outsideRaw).not.toContain(ART_ID);
+    expect(outsideRaw).not.toContain(DEED);
+    expect(outsideRaw).toContain('Made Tue, Dec 8, 2026 7:06 AM EST');
+    expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
+  });
+
+  test('a deliverable that arrives on the live stream cites its file by the name the stream sent', () => {
+    const panel = { innerHTML: '' };
+    const ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: (value) => String(value == null ? '' : value), timeAgo: () => 'Yesterday', formatDateTime: () => 'Tue, Dec 8, 2026 7:06 AM EST' } };
+    ctx.document.getElementById = (id) => (id === 'atdDeliverables' ? panel : null);
+    ['src/js/shared/redline-flag.js', 'src/js/shared/artifact-reading.js', 'src/agents/js/views/activity-detail.js'].forEach((rel) => loadView(rel, ctx));
+    const api = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    const state = { task: { artifacts: [], document_names: {} } };
+    api.mergeDocumentNames(state, { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+    api.syncArtifactFromEvent(state, { id: 'evt-1', event_type: 'artifact', created_at: '2026-12-08T12:06:47Z',
+      content: { artifact_id: 'art-live', artifact_type: 'redline', title: 'Redline', content_raw_json: redline('flag').payload } });
+    const outsideRaw = panel.innerHTML.split('<details').map((part, i) => (i === 0 ? part : part.slice(part.indexOf('</details>')))).join('');
+    expect(outsideRaw).toContain('Ellis-Warranty-Deed-2018.pdf');
+    expect(outsideRaw).not.toContain(DEED);
+  });
+
+  test('cited documents are named from the run document_names, and the id is never shown', () => {
+    const named = testApi.renderTypedArtifactPayload(redline('flag'), { [DEED]: 'Ellis-Warranty-Deed-2018.pdf' });
+    expect(named).toContain('Ellis-Warranty-Deed-2018.pdf');
+    const unnamed = testApi.renderTypedArtifactPayload(redline('flag'));
+    expect(unnamed).toContain('A document in this workspace');
+    expect(unnamed).not.toContain(DEED);
+  });
+});
 
 describe('activity-detail view: an artifact that proposes tasks and notes', () => {
   const proposal = {
@@ -531,6 +634,17 @@ describe('activity-detail view: verification and deliverable helpers', () => {
     expect(verification.checks.map((check) => check.state)).toEqual(['pass', 'pass', 'pass', 'pending']);
   });
 
+  test('after approval, before saving, the run says one step is left (never "In progress")', () => {
+    for (const status of ['awaiting_approval', 'approved']) {
+      const verification = testApi.buildVerificationState({
+        execution_status: status,
+        artifacts: [{ id: 'a1', status: 'approved', apply_target_type: 'document.generated' }],
+        events: []
+      });
+      expect(verification.overall).toBe('Approved, one step left');
+    }
+  });
+
   test('does not claim automatic validation passed when the runtime omitted evidence', () => {
     const verification = testApi.buildVerificationState({
       execution_status: 'completed',
@@ -538,7 +652,7 @@ describe('activity-detail view: verification and deliverable helpers', () => {
       events: []
     });
     expect(verification.checks[2].state).toBe('unreported');
-    expect(verification.checks[2].detail).toContain('not been reported');
+    expect(verification.checks[2].detail).toBe('No checks were reported.');
   });
 
   test('surfaces invalid artifact evidence as an outcome needing attention', () => {
@@ -733,3 +847,71 @@ describe('agent-detail view: the Runs tab follows along again when shown again',
   });
 });
 
+
+describe('activity-detail view: deciding the human checkpoint', () => {
+  const pendingPlan = { id: 'art-plan', status: 'awaiting_approval', approval_id: 'appr-1', source_run_id: 'run-1' };
+  let ctx;
+  let testApi;
+
+  beforeEach(() => {
+    ctx = createContext();
+    ctx.Lex = { Utils: { escapeHtml: String, timeAgo: String }, Toast: { show: jest.fn(), success: jest.fn() } };
+    loadView('src/agents/js/views/activity-detail.js', ctx);
+    testApi = ctx.window.LanaAgentsApp.Views.activityDetail.__test;
+    ctx.api = { post: jest.fn(async () => ({})) };
+  });
+
+  function runState(artifacts) {
+    return { taskId: 'run-1', isAgentRun: true, destroyed: true, task: { artifacts } };
+  }
+
+  test('an agent run decides its pending Core approval through the Approvals route', () => {
+    const state = runState([
+      pendingPlan,
+      { id: 'art-done', status: 'approved', approval_id: null },
+      { id: 'art-child', status: 'approved', approval_id: null, source_run_id: 'child-1' }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, true, '')).toEqual([
+      { path: '/api/v1/approvals/appr-1/approve', body: {} }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, false, 'Split the probate workstream')).toEqual([
+      { path: '/api/v1/approvals/appr-1/reject', body: { comments: 'Split the probate workstream' } }
+    ]);
+  });
+
+  test('each distinct pending approval is decided once; an artifact with no parked approval is decided on its run', () => {
+    const state = runState([
+      pendingPlan,
+      { id: 'art-plan-copy', status: 'proposed', approval_id: 'appr-1' },
+      { id: 'art-2', status: 'pending', approval_id: 'appr-2' },
+      { id: 'art-3', status: 'proposed', approval_id: null }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, true, '').map((r) => r.path)).toEqual([
+      '/api/v1/approvals/appr-1/approve',
+      '/api/v1/approvals/appr-2/approve',
+      '/api/v1/agent-runs/run-1/artifacts/art-3/approve'
+    ]);
+  });
+
+  test('control: a legacy agentic task keeps its own approve and reject routes', () => {
+    const state = { taskId: 'task-9', isAgentRun: false, task: { artifacts: [pendingPlan] } };
+    expect(testApi.approvalDecisionRequests(state, true, '')).toEqual([
+      { path: '/api/v1/agentic-tasks/task-9/approve', body: {} }
+    ]);
+    expect(testApi.approvalDecisionRequests(state, false, 'No')).toEqual([
+      { path: '/api/v1/agentic-tasks/task-9/reject', body: { reason: 'No' } }
+    ]);
+  });
+
+  test('pressing Approve on an agent run posts the Core approval, not the agentic-tasks route', async () => {
+    await testApi.approveTask(runState([pendingPlan]));
+    expect(ctx.api.post).toHaveBeenCalledTimes(1);
+    expect(ctx.api.post).toHaveBeenCalledWith('/api/v1/approvals/appr-1/approve', {});
+  });
+
+  test('control: nothing waiting means nothing is posted', async () => {
+    await testApi.approveTask(runState([{ id: 'art-done', status: 'approved', approval_id: 'appr-1' }]));
+    expect(ctx.api.post).not.toHaveBeenCalled();
+    expect(ctx.Lex.Toast.show).toHaveBeenCalledWith('Nothing on this run is waiting for your approval.', 'info');
+  });
+});

@@ -48,10 +48,10 @@ async function viewerUrl(env) {
 describe('Citation source navigation', () => {
   test('opens the authenticated in-app viewer instead of downloading into a popup', async () => {
     const env = boot();
-    await env.chat._openCitationSource({ documentId: 'document-1', page: 3, filename: 'Original filename.pdf' });
+    await env.chat._openCitationSource({ documentId: '11111111-1111-4111-8111-111111111111', page: 3, filename: 'Original filename.pdf' });
     const url = await viewerUrl(env);
     expect(url.pathname.endsWith('/src/file-viewer.html')).toBe(true);
-    expect(url.searchParams.get('id')).toBe('document-1');
+    expect(url.searchParams.get('id')).toBe('11111111-1111-4111-8111-111111111111');
     expect(url.searchParams.get('page')).toBe('3');
     expect(env.window.fetch).not.toHaveBeenCalled();
     expect(env.window.open).not.toHaveBeenCalled();
@@ -60,18 +60,18 @@ describe('Citation source navigation', () => {
 
   test('resolves a document sourceRef and never uses the source URL as a navigation target', async () => {
     const env = boot();
-    await env.chat._openCitationSource({ citation: { sourceType: 'document', sourceRef: 'doc&other=1', url: 'https://untrusted.example' } });
+    await env.chat._openCitationSource({ citation: { sourceType: 'document', sourceRef: '55555555-5555-4555-8555-555555555555', url: 'https://untrusted.example' } });
     const url = await viewerUrl(env);
-    expect(url.searchParams.get('id')).toBe('doc&other=1');
+    expect(url.searchParams.get('id')).toBe('55555555-5555-4555-8555-555555555555');
     expect(url.searchParams.has('url')).toBe(false);
     expect(url.host).toBe('localhost');
   });
 
   test.each([0, -1, 1.5, '3#anything', Infinity])('invalid page %s is not sent, so the viewer opens at page one', async (page) => {
     const env = boot();
-    await env.chat._openCitationSource({ documentId: 'doc', page });
+    await env.chat._openCitationSource({ documentId: '22222222-2222-4222-8222-222222222222', page });
     const url = await viewerUrl(env);
-    expect(url.searchParams.get('id')).toBe('doc');
+    expect(url.searchParams.get('id')).toBe('22222222-2222-4222-8222-222222222222');
     expect(url.searchParams.has('page')).toBe(false);
   });
 
@@ -85,15 +85,15 @@ describe('Citation source navigation', () => {
   test('a missing viewer shows a useful error instead of silently opening a blank window', async () => {
     const env = boot();
     delete env.window.Lex.Modal;
-    await env.chat._openCitationSource({ documentId: 'doc' });
+    await env.chat._openCitationSource({ documentId: '22222222-2222-4222-8222-222222222222' });
     expect(env.chat._showSystemMessage).toHaveBeenCalledWith('Could not open document. Please try again.');
     expect(env.window.open).not.toHaveBeenCalled();
   });
 
   test('the viewer URL keeps the cited page and the document id as single, encoded parameters', async () => {
     const env = boot();
-    await env.chat._openCitationSource({ documentId: 'doc&other=1', page: '3' });
+    await env.chat._openCitationSource({ documentId: '66666666-6666-4666-8666-666666666666', page: '3' });
     const url = await viewerUrl(env);
-    expect(Array.from(url.searchParams.entries())).toEqual([['id', 'doc&other=1'], ['page', '3'], ['chrome', 'embedded']]);
+    expect(Array.from(url.searchParams.entries())).toEqual([['id', '66666666-6666-4666-8666-666666666666'], ['page', '3'], ['chrome', 'embedded']]);
   });
 });

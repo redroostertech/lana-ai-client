@@ -181,7 +181,9 @@ describe('doc-studio-library-table', () => {
     const response = { files: [{ id: 1 }], pagination: { page: 2, page_size: 20, total: 41, total_pages: 3 } };
     expect(table.filesFromResponse(response)).toHaveLength(1);
     expect(table.paginationFromResponse(response, 1)).toEqual({ page: 2, page_size: 20, total: 41, total_pages: 3 });
-    expect(table.paginationFromResponse({ documents: [] }, 0).total).toBe(0);
+    expect(table.paginationFromResponse({ files: [] }, 0).total).toBe(0);
+    // The list is sent once, under files (GET /api/v1/storage/library/files).
+    expect(table.filesFromResponse({ documents: [{ id: 2 }] })).toEqual([]);
   });
 
   test('empty text reflects filtering', () => {

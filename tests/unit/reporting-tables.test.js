@@ -88,7 +88,7 @@ describe('lead drilldown', () => {
     expect(T.LEAD_TABLE.labels[T.LEAD_TABLE.columns.indexOf('created_at')]).toBe('Created');
 
     const r = T.leadRenderers();
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(r.email('')).toContain('—');
     expect(r.name('<b>x</b>')).not.toContain('<b>');
   });
@@ -173,7 +173,7 @@ describe('imported report results', () => {
     expect(f.created_at.options.map((o) => o.value)).toEqual(['today', '7d', '30d', 'older']);
     expect(typeof f.created_at.match).toBe('function');
     expect(f.matter_type.options.map((o) => o.value)).toEqual(['estate', 'family']);
-    expect(T.resultRenderers(cols).created_at('2026-10-01T10:00:00Z')).toContain('10/1/2026');
+    expect(T.resultRenderers(cols).created_at('2026-10-01T10:00:00Z')).toContain('Oct 1, 2026');
   });
 });
 

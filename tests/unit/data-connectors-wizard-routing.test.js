@@ -33,7 +33,7 @@ function loadPage(config, withWizard) {
 
 const notConnected = { id: 'stripe', connector_id: 'stripe', name: 'Stripe' };
 const connected = { id: '11111111-2222-4333-8444-555555555555', connector_id: 'stripe', name: 'Stripe', status: 'connected' };
-const configured = { id: 'leadly', name: 'Leadly', config: { location_id: 'abc' } };
+const configured = { id: 'leadly', name: 'Leadly', status: 'reauthorization_required', config: { location_id: 'abc' } };
 const disconnected = { id: 'x', name: 'X', status: 'disconnected' };
 const soon = { id: 'y', name: 'Y', status: 'coming_soon' };
 
@@ -72,8 +72,18 @@ describe('connector open route', () => {
 describe('connection evidence', () => {
   test('guided_connect_pending and sync settings are operational keys, not evidence', () => {
     const page = loadPage({ CONNECT_WIZARD_ENABLED: true }, true);
-    expect(page.connectorHasMeaningfulConfig({ config: { guided_connect_pending: true, sync_frequency: 'manual' } })).toBe(false);
     expect(page.connectorOpenRoute({ id: 'z', name: 'Z', config: { guided_connect_pending: true, sync_frequency: 'manual' } }, [])).toBe('wizard');
-    expect(page.connectorHasMeaningfulConfig({ config: { guided_connect_pending: true, subdomain: 'acme' } })).toBe(true);
+  });
+
+  // The backend status decides (LANA-AI connector-health.model
+  // connectionStatus); the page keeps no config check of its own. 2026-12-21:
+  // a Drive row with a folder picked and no tokens read connected.
+  test('a saved setting is no connection: the backend status decides', () => {
+    const page = loadPage({ CONNECT_WIZARD_ENABLED: true }, true);
+    expect(page.getConnectorStatusKey({ id: 'z', status: 'not_connected', config: { subdomain: 'acme' } }, [])).toBe('not_connected');
+    expect(page.getConnectorStatusKey({ id: 'd', status: 'reauthorization_required', config: { folder_id: ['f1'] } }, [])).toBe('reauthorization_required');
+    expect(page.connectorOpenRoute({ id: 'd', name: 'D', status: 'reauthorization_required' }, [])).toBe('viewer');
+    expect(page.CONNECTOR_STATUSES.reauthorization_required).toEqual({ label: 'Reconnect needed', color: 'yellow' });
+    expect(page.connectorHasMeaningfulConfig).toBeUndefined();
   });
 });

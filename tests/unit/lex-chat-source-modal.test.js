@@ -35,7 +35,7 @@ function boot() {
 }
 
 const citation = {
-  document_id: 'doc-1', filename: 'settlement.pdf', source_type: 'document', page_number: 4, chunk_index: 7,
+  document_id: '33333333-3333-4333-8333-333333333333', filename: 'settlement.pdf', source_type: 'document', page_number: 4, chunk_index: 7,
   quote: 'The Settling Defendant shall pay the sum of $250,000.'
 };
 
@@ -43,7 +43,7 @@ async function openSource() {
   const env = boot();
   const trigger = env.window.document.getElementById('source');
   trigger.focus();
-  await env.chat._openCitationSource({ documentId: 'doc-1', page: 4, citation });
+  await env.chat._openCitationSource({ documentId: '33333333-3333-4333-8333-333333333333', page: 4, citation });
   await tick(env.window);
   const modal = env.window.document.querySelector('lex-modal');
   const frame = modal && modal.querySelector('iframe.lex-chat-source-viewer-frame');
@@ -61,7 +61,7 @@ test('opens a large lex-modal hosting the embedded viewer at the cited page and 
   const src = new URL(frame.getAttribute('src'), 'http://localhost/src/');
   expect(src.pathname.endsWith('/src/file-viewer.html')).toBe(true);
   expect(Object.fromEntries(src.searchParams)).toEqual({
-    id: 'doc-1', page: '4', quote: citation.quote, chunk: '7', chrome: 'embedded'
+    id: '33333333-3333-4333-8333-333333333333', page: '4', quote: citation.quote, chunk: '7', chrome: 'embedded'
   });
   expect(frame.getAttribute('tabindex')).toBe('0');
   expect(window.Lex.Nav.go).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ test('"Open full view" closes the modal and navigates to the file viewer with th
   expect(button.textContent).toBe('Open full view');
   button.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   expect(window.Lex.Nav.go).toHaveBeenCalledWith('file-viewer.html', {
-    params: { id: 'doc-1', page: 4, quote: citation.quote, chunk: 7 },
+    params: { id: '33333333-3333-4333-8333-333333333333', page: 4, quote: citation.quote, chunk: 7 },
     context: { referrer: 'workspace-details.html?id=matter-1' }
   });
   // The full page reopens this conversation in its dock.

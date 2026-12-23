@@ -579,8 +579,8 @@ describe('call sites that render untrusted content', () => {
     'js/lex/components/chat/lex-lana-panel.js': ['downloadUrl'],
     'js/mcp-connect.js': ['url'],
     'js/pages/settings-billing.js': ['url'],
+    'js/pages/settings-connectors.js': ['url'],
     'js/pages/settings-general.js': ['url'],
-    'js/settings-v2.js': ['url'],
     'js/workspace-details.js': ['safeUrl']
   };
 
@@ -646,15 +646,21 @@ describe('call sites that render untrusted content', () => {
   test.each([
     ['js/lex/chat/lex-chat.format.js', /const href = global\.LanaSafeUrl \? global\.LanaSafeUrl\.safeAppOrLinkHref\(url\) : '';/],
     ['js/lex/blocks/text.block.js', /var href = window\.LanaSafeUrl \? window\.LanaSafeUrl\.safeAppOrLinkHref\(url\) : '';/],
-    ['js/components/task-detail-drawer.js', /window\.LanaSafeUrl\.safeAppOrLinkHref\(String\(doc\.url\)\)/],
     ['agents/js/views/activity-detail.js', /window\.LanaSafeUrl\.safeAppOrLinkHref\(String\(target\.url\)\)/],
     ['integrations/connector-viewer.html', /return safeExternalLink\(getRawDocumentationLink\(\)\);/]
   ])('%s builds its href from LanaSafeUrl', (rel, pattern) => {
     expect(read(rel)).toMatch(pattern);
   });
 
+  test('the task drawer links an attachment only to the file viewer, by encoded id', () => {
+    const drawer = read('js/tasks/task-drawer.js');
+    expect(drawer).toMatch(/href="file-viewer\.html\?id=' \+ encodeURIComponent\(docId\) \+ '"/);
+    // No other href in the drawer takes a value from the task.
+    expect(drawer.match(/href="[^"]*' \+/g) || []).toHaveLength(1);
+  });
+
   test('every page that loads an href-sink script also loads safe-url.js', () => {
-    const sinkScripts = ['lex-chat.format.js', 'task-detail-drawer.js', 'text.block.js', 'views/activity-detail.js', 'safeExternalLink('];
+    const sinkScripts = ['lex-chat.format.js', 'text.block.js', 'views/activity-detail.js', 'safeExternalLink('];
     const missing = sources()
       .filter(({ rel, text }) => rel.endsWith('.html') && sinkScripts.some((name) => text.includes(name)))
       .filter(({ text }) => !/<script src="[^"]*js\/shared\/safe-url\.js"><\/script>/.test(text))
@@ -667,7 +673,7 @@ describe('call sites that render untrusted content', () => {
     const blocks = router.split(/\n {4}'[^']+\.html': \{/).slice(1);
     blocks.forEach((block) => {
       const has = (name) => block.includes(`'js/shared/${name}'`);
-      if (/lex-chat\.format\.js|task-detail-drawer\.js/.test(block)) expect(has('safe-url.js')).toBe(true);
+      if (/lex-chat\.format\.js/.test(block)) expect(has('safe-url.js')).toBe(true);
       if (/lex-chat\.format\.js|admin\/reporting\.js|document-metadata-viewer\.js|lex\.markdown\.js|workspace-artifacts-view\.js|drilldown-renderer\.js/.test(block)) {
         expect(has('safe-url.js')).toBe(true);
         expect(has('safe-html.js')).toBe(true);

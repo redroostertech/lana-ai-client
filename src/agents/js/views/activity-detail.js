@@ -156,7 +156,6 @@
 
     var taskStatus = status || (task && task.execution_status) || 'pending';
     var subtitleParts = [statusLabel(taskStatus), runScopeLabel(task)];
-    if (task && task.priority) subtitleParts.push(String(task.priority).toUpperCase());
     if (task && task.created_at) subtitleParts.push(timeAgo(task.created_at));
 
     banner.setAttribute('heading', (task && task.name) || 'Run detail');
@@ -180,15 +179,16 @@
   }
 
   function runScopeLabel(task) {
-    return runScopeValue(task) === 'workspace' ? 'Workspace run' : 'System run';
+    if (runScopeValue(task) !== 'workspace') return 'Firm-wide';
+    return task && task.matter_name ? 'On ' + task.matter_name : 'On a matter';
   }
 
   function statusLabel(status) {
     if (!status) return 'Pending';
-    if (status === 'compiling_context') return 'Compiling Context...';
-    if (status === 'running')           return 'Running';
-    if (status === 'awaiting_input')    return 'Needs Your Input';
-    if (status === 'awaiting_approval') return 'Pending Approval';
+    if (status === 'compiling_context') return 'Getting ready';
+    if (status === 'running')           return 'Working';
+    if (status === 'awaiting_input')    return 'Needs your answer';
+    if (status === 'awaiting_approval') return 'Needs your review';
     if (status === 'approved')          return 'Approved';
     if (status === 'completed')         return 'Completed';
     if (status === 'failed')            return 'Failed';
@@ -467,12 +467,24 @@
     return renderDetailsBlock(title || 'Raw details', value);
   }
 
+  // Where approved work went, in words; record ids stay in the raw details.
+  var TARGET_LABELS = {
+    'document.generated': 'Saved as a document',
+    'email.draft': 'Saved as an email draft',
+    'automation.rule': 'Saved as an automation',
+    'contact.record': 'Saved to contacts',
+    'dashboard.widget': 'Added to a dashboard',
+    'matter.plan': 'Added to the matter plan',
+    'matter.task': 'Added as matter tasks',
+    'matter.work_proposal': 'Added as matter tasks and notes',
+    'matter': 'The matter',
+    'workspace': 'The matter'
+  };
+
   function renderTargetLink(target) {
     if (!target || !target.id) return '';
-    var labelParts = [];
-    if (target.type) labelParts.push(humanizeValue(target.type));
-    labelParts.push(String(target.id));
-    var label = labelParts.join(' ');
+    var type = String(target.type || '').toLowerCase();
+    var label = TARGET_LABELS[type] || (type ? humanizeValue(type) : 'Saved');
     // http(s), mailto or a plain app path only, as the parsed href (js/shared/safe-url.js).
     var href = target.url && window.LanaSafeUrl ? window.LanaSafeUrl.safeAppOrLinkHref(String(target.url)) : '';
     if (href) {
@@ -521,6 +533,7 @@
   function approvalStatusForTask(task) {
     var artifacts = (task && task.artifacts) || [];
     var sawApproval = false;
+    var artifactApproved = false;
     for (var i = 0; i < artifacts.length; i++) {
       var artifact = artifacts[i] || {};
       var status = firstValue([
@@ -531,7 +544,7 @@
       ]);
       if (!status) continue;
       var normalized = String(status).toLowerCase();
-      if (normalized === 'approved' || normalized === 'applied') sawApproval = true;
+      if (normalized === 'approved' || normalized === 'applied') { sawApproval = true; artifactApproved = true; }
       if (normalized === 'rejected' || normalized === 'denied') return 'Rejected';
       if (normalized === 'awaiting_approval' || normalized === 'pending_approval' || normalized === 'pending') return 'Pending approval';
     }
@@ -546,6 +559,9 @@
       if (evt.event_type === 'approval_request') sawApproval = true;
     }
 
+    // An approved artifact is a decision already made, even while the run
+    // stays open for the save step.
+    if (artifactApproved) return 'Approved';
     if (task && task.execution_status === 'awaiting_approval') return 'Pending approval';
     if (sawApproval) return 'Approved';
     return 'No approval required';
@@ -606,12 +622,12 @@
     var target = findAppliedTarget(task);
     var approval = approvalStatusForTask(task);
     var status = task.execution_status || 'pending';
-    var targetHtml = target ? renderTargetLink(target) : '<span class="atd-muted">No applied target recorded</span>';
+    var targetHtml = target ? renderTargetLink(target) : '<span class="atd-muted">Nothing applied yet</span>';
     var scopeHtml = runScopeValue(task) === 'workspace'
       ? (task.matter_id
-        ? '<a class="atd-target-link" href="../workspace-details.html?id=' + encodeURIComponent(task.matter_id) + '">Workspace ' + escHtml(task.matter_id) + '</a>'
-        : 'Workspace run')
-      : 'System · organization-wide data';
+        ? '<a class="atd-target-link" href="../workspace-details.html?id=' + encodeURIComponent(task.matter_id) + '">' + escHtml(task.matter_name || 'Open the matter') + '</a>'
+        : 'On a matter')
+      : 'Firm-wide';
 
     container.innerHTML = '<lex-card padding="none">' +
       '<div class="atd-summary-head">' +
@@ -623,11 +639,11 @@
       '</div>' +
       '<div class="atd-summary-grid">' +
         '<div class="atd-summary-block atd-summary-block--wide">' +
-          '<span>Final deliverable</span>' +
-          '<strong>' + escHtml(deliverable || 'No final deliverable recorded yet.') + '</strong>' +
+          '<span>What it made</span>' +
+          '<strong>' + escHtml(deliverable || 'Nothing yet.') + '</strong>' +
         '</div>' +
         '<div class="atd-summary-block">' +
-          '<span>Applied target</span>' +
+          '<span>Where it went</span>' +
           '<strong>' + targetHtml + '</strong>' +
         '</div>' +
         '<div class="atd-summary-block">' +
@@ -635,7 +651,7 @@
           '<strong>' + escHtml(approval) + '</strong>' +
         '</div>' +
         '<div class="atd-summary-block">' +
-          '<span>Run scope</span>' +
+          '<span>Matter</span>' +
           '<strong>' + scopeHtml + '</strong>' +
         '</div>' +
       '</div>' +
@@ -753,7 +769,7 @@
       runDetail = 'Work is prepared and paused safely for review.';
     } else if (status === 'completed' || status === 'approved') {
       runState = 'pass';
-      runDetail = 'The runtime completed without a reported execution error.';
+      runDetail = 'The agent finished its work.';
     } else if (status === 'failed' || status === 'rejected' || status === 'cancelled') {
       runState = 'attention';
       runDetail = status === 'rejected' ? 'This work was rejected during review.' : 'The run did not complete successfully.';
@@ -762,8 +778,8 @@
 
     var deliverableState = deliverables.length > 0 ? 'pass' : (terminal ? 'attention' : 'pending');
     var deliverableDetail = deliverables.length > 0
-      ? String(deliverables.length) + ' artifact' + (deliverables.length === 1 ? '' : 's') + ' ready to inspect.'
-      : (terminal ? 'No artifact was recorded for this run.' : 'Waiting for the first artifact.');
+      ? String(deliverables.length) + (deliverables.length === 1 ? ' piece of work' : ' pieces of work') + ' ready to read.'
+      : (terminal ? 'The agent did not produce any work.' : 'Nothing yet.');
     checks.push({ label: 'Deliverables', detail: deliverableDetail, state: deliverableState });
 
     var sawValid = false;
@@ -773,12 +789,12 @@
       if (validationState === 'pass') sawValid = true;
       if (validationState === 'attention') sawInvalid = true;
     }
-    var validationCheck = { label: 'Automatic checks', detail: 'Validation evidence has not been reported by the runtime.', state: 'unreported' };
+    var validationCheck = { label: 'Automatic checks', detail: terminal ? 'No checks were reported.' : 'Checked as the work arrives.', state: 'unreported' };
     if (sawInvalid) {
-      validationCheck.detail = 'At least one artifact reported a validation issue.';
+      validationCheck.detail = 'Some of the work did not pass its checks.';
       validationCheck.state = 'attention';
     } else if (sawValid) {
-      validationCheck.detail = 'Reported schema and artifact checks passed.';
+      validationCheck.detail = 'The work passed its checks.';
       validationCheck.state = 'pass';
     }
     checks.push(validationCheck);
@@ -792,16 +808,23 @@
       approvalState = 'attention';
       approvalDetail = 'A teammate rejected the proposed work.';
     } else if (approval === 'No approval required') {
-      approvalState = 'unreported';
-      approvalDetail = 'This run did not require a human checkpoint.';
+      approvalState = terminal ? 'unreported' : 'pending';
+      approvalDetail = terminal ? 'This run did not need your approval.' : 'You decide once the work is ready.';
     } else {
-      approvalDetail = 'The required human checkpoint was approved.';
+      approvalDetail = 'You approved the work.';
     }
     checks.push({ label: 'Human approval', detail: approvalDetail, state: approvalState });
 
     var overall = 'In progress';
     var tone = 'pending';
-    if (status === 'awaiting_approval') {
+    // Approved but not yet saved: the run is still open (awaiting_approval, or
+    // 'approved' for a moment while it resumes); it is not "In progress" and
+    // no longer waits for the reviewer.
+    var approvedOpen = !terminal && approvalState === 'pass' && (status === 'awaiting_approval' || status === 'approved');
+    if (approvedOpen) {
+      overall = 'Approved, one step left';
+      tone = 'review';
+    } else if (status === 'awaiting_approval') {
       overall = 'Ready for your review';
       tone = 'review';
     } else if (status === 'completed') {
@@ -828,7 +851,7 @@
     var verification = buildVerificationState(task);
     var html = ''
       + '<div class="atd-verification-head">'
-      +   '<div><span class="atd-verification-kicker">Outcome verification</span><h2 id="atdVerificationTitle">' + escHtml(verification.overall) + '</h2></div>'
+      +   '<div><span class="atd-verification-kicker">Where it stands</span><h2 id="atdVerificationTitle">' + escHtml(verification.overall) + '</h2></div>'
       +   '<span class="atd-verification-state atd-verification-state--' + escHtml(verification.tone) + '">' + escHtml(verification.overall) + '</span>'
       + '</div>'
       + '<div class="atd-verification-checks">';
@@ -843,8 +866,8 @@
     html += ''
       + '</div>'
       + '<div class="atd-verification-foot">'
-      +   '<p>Automatic checks reflect evidence reported by the runtime. Human decisions are recorded separately in the approval trail.</p>'
-      +   '<button type="button" data-atd-open-deliverables>Inspect ' + escHtml(String(verification.deliverable_count)) + ' deliverable' + (verification.deliverable_count === 1 ? '' : 's') + ' →</button>'
+      +   '<p>Checks run on their own; your decisions are kept in the approval history.</p>'
+      +   '<button type="button" data-atd-open-deliverables>Read the work →</button>'
       + '</div>';
     container.innerHTML = html;
     container.classList.remove('hidden');
@@ -1072,6 +1095,7 @@
       reconnectTimer: null,
       destroyed: false,
       seenEventIds: {},
+      isAgentRun: false,
       _unbindFns: []
     };
   }
@@ -1209,6 +1233,13 @@
     }
   }
 
+  // The stream sends the file names its deliverables cite before the catchup
+  // events, so a deliverable that arrives live reads like one from the page load.
+  function mergeDocumentNames(state, names) {
+    if (!state.task || !names || typeof names !== 'object') return;
+    state.task.document_names = Object.assign({}, state.task.document_names || {}, names);
+  }
+
   function syncArtifactFromEvent(state, evt) {
     if (!state.task || !evt) return;
     var content = evt.content || {};
@@ -1267,6 +1298,10 @@
 
     if (status === 'awaiting_approval') show('atdApprovalPanel');
     else hide('atdApprovalPanel');
+    // Nothing left to decide, but approved work still to save (or a save to try again).
+    if (status !== 'cancelled' && state.task && !(state.task.artifacts || []).some(isPendingArtifact) && approvedToApply(state.task).length) {
+      renderApprovalDecision(true, '', state);
+    }
 
     if (!isTerminal(status)) show('atdCancelArea');
     else hide('atdCancelArea');
@@ -1458,8 +1493,11 @@
       if (proposed.length > 0) {
         for (var i = 0; i < proposed.length; i++) {
           var change = proposed[i] || {};
+          var entity = decodeText(change.entity || 'Proposed change');
+          var prevEntity = i > 0 ? decodeText((proposed[i - 1] || {}).entity || 'Proposed change') : null;
           descriptionHtml += '<div class="atd-approval-item">';
-          descriptionHtml += '<div class="atd-approval-item-title">' + escHtml(humanizeKey(decodeText(change.entity || 'Proposed change'))) + '</div>';
+          // The title once per item it describes, not on every field.
+          if (entity !== prevEntity) descriptionHtml += '<div class="atd-approval-item-title">' + escHtml(humanizeKey(entity)) + '</div>';
           if (change.field) {
             descriptionHtml += '<div class="atd-approval-item-kind">' + escHtml(humanizeKey(decodeText(change.field))) + '</div>';
           }
@@ -1496,19 +1534,61 @@
     show('atdApprovalPanel');
   }
 
-  function renderApprovalDecision(approved, reason) {
+  // Approved work that still has somewhere to go (a document, tasks) and has not gone there yet.
+  function approvedToApply(task) {
+    return ((task && task.artifacts) || []).filter(function (artifact) {
+      var status = String((artifact && artifact.status) || '').toLowerCase();
+      return (status === 'approved' || status === 'failed_to_apply') && artifact.apply_target_type && !artifact.applied_at;
+    });
+  }
+
+  function applyLabel(artifact) {
+    if (String(artifact.status).toLowerCase() === 'failed_to_apply') return 'Try saving again';
+    if (artifact.apply_target_type === 'document.generated') return artifact.matter_id ? 'Save it to the matter' : 'Save it as a document';
+    return 'Apply';
+  }
+
+  function renderApprovalDecision(approved, reason, state) {
     var panel = el('atdApprovalPanel');
     if (!panel) return;
-    var title = approved ? 'Approved — the agent may continue' : 'Rejected — the agent will stop';
-    var detail = approved
-      ? 'Your decision was recorded in the run trail. The agent can now continue to the next safe step.'
-      : (reason ? 'Your feedback was recorded: ' + reason : 'Your decision was recorded in the run trail.');
+    var toApply = approved ? approvedToApply(state && state.task) : [];
+    var title = !approved ? 'Rejected. The agent will stop.'
+      : (toApply.length ? 'Approved. One step left.' : 'Approved. The agent may continue.');
+    var detail = !approved
+      ? (reason ? 'Your feedback was recorded: ' + reason : 'Your decision was recorded.')
+      : (toApply.length ? 'Save the approved work to finish this run.' : 'Your decision was recorded. The agent can now continue to the next safe step.');
+    var actions = '';
+    for (var i = 0; i < toApply.length; i++) {
+      actions += '<lex-btn variant="primary" size="sm" data-atd-artifact-apply="' + escHtml(toApply[i].id) + '" data-atd-artifact-run="' + escHtml(toApply[i].run_id || '') + '">' + escHtml(applyLabel(toApply[i])) + '</lex-btn>';
+    }
     panel.innerHTML = ''
       + '<div class="atd-approval-receipt atd-approval-receipt--' + (approved ? 'approved' : 'rejected') + '">'
       +   '<span class="atd-approval-receipt-icon">' + (approved ? '✓' : '×') + '</span>'
-      +   '<div><span class="atd-approval-kicker">Decision recorded</span><h2>' + escHtml(title) + '</h2><p>' + escHtml(detail) + '</p></div>'
+      +   '<div><span class="atd-approval-kicker">Decision recorded</span><h2>' + escHtml(title) + '</h2><p>' + escHtml(detail) + '</p>'
+      +   (actions ? '<div class="atd-approval-receipt-actions">' + actions + '</div>' : '') + '</div>'
       + '</div>';
     panel.classList.remove('hidden');
+  }
+
+  // Save approved work where it goes; the run is read again so the page shows where it is.
+  function applyApprovedArtifact(state, button) {
+    if (state.applyingArtifact) return Promise.resolve();
+    var id = button.getAttribute('data-atd-artifact-apply');
+    var runId = button.getAttribute('data-atd-artifact-run') || state.taskId;
+    state.applyingArtifact = true;
+    button.setAttribute('disabled', '');
+    var toast = window.Lex && window.Lex.Toast;
+    return window.api.post('/api/v1/agent-runs/' + encodeURIComponent(runId) + '/artifacts/' + encodeURIComponent(id) + '/apply', {})
+      .then(function () {
+        if (toast) toast.success('Saved.');
+      }, function (err) {
+        button.removeAttribute('disabled');
+        if (toast) toast.show('Saving it did not finish. ' + ((err && err.message) || 'Try again.'), 'error');
+      })
+      .then(function () {
+        state.applyingArtifact = false;
+        if (!state.destroyed) loadTask(state);
+      });
   }
 
   function normalizeRejectionFeedback(value) {
@@ -1524,15 +1604,62 @@
   function recordArtifactApprovalDecision(artifacts, approved) {
     var decision = approved ? 'approved' : 'rejected';
     return (artifacts || []).map(function (artifact) {
-      if (!artifact) return artifact;
-      var status = String(artifact.status || '').toLowerCase();
-      if (status !== 'proposed' && status !== 'awaiting_approval' && status !== 'pending') return artifact;
+      if (!isPendingArtifact(artifact)) return artifact;
       return Object.assign({}, artifact, {
         status: decision,
         approval_status: decision,
         decision: decision
       });
     });
+  }
+
+  function isPendingArtifact(artifact) {
+    var status = String((artifact && artifact.status) || '').toLowerCase();
+    return status === 'proposed' || status === 'awaiting_approval' || status === 'pending';
+  }
+
+  // The requests that decide this page's checkpoint. An agent run's
+  // checkpoint is its pending Core approvals (one per artifact parked for a
+  // decision), decided through the route the Approvals inbox uses, whose
+  // agent_artifact hook updates the artifact and the run. An artifact with no
+  // parked approval is decided on its run. A legacy agentic task keeps its
+  // own approve and reject routes.
+  function approvalDecisionRequests(state, approved, reason) {
+    var verb = approved ? 'approve' : 'reject';
+    if (!state || !state.isAgentRun) {
+      return [{
+        path: '/api/v1/agentic-tasks/' + state.taskId + '/' + verb,
+        body: approved ? {} : { reason: reason }
+      }];
+    }
+    var requests = [];
+    var seen = {};
+    var artifacts = (state.task && state.task.artifacts) || [];
+    for (var i = 0; i < artifacts.length; i++) {
+      var artifact = artifacts[i];
+      if (!isPendingArtifact(artifact)) continue;
+      if (artifact.approval_id) {
+        if (seen[artifact.approval_id]) continue;
+        seen[artifact.approval_id] = true;
+        requests.push({
+          path: '/api/v1/approvals/' + encodeURIComponent(artifact.approval_id) + '/' + verb,
+          body: approved ? {} : { comments: reason }
+        });
+      } else if (artifact.id) {
+        requests.push({
+          path: '/api/v1/agent-runs/' + encodeURIComponent(state.taskId) + '/artifacts/' + encodeURIComponent(artifact.id) + '/' + verb,
+          body: approved ? {} : { reason: reason }
+        });
+      }
+    }
+    return requests;
+  }
+
+  // One after another, so a refusal stops the rest.
+  function sendApprovalDecision(requests) {
+    return requests.reduce(function (previous, request) {
+      return previous.then(function () { return window.api.post(request.path, request.body); });
+    }, Promise.resolve());
   }
 
   function setRejectionFeedbackError(message) {
@@ -1679,7 +1806,12 @@
       });
   }
 
-  function renderTypedArtifactPayload(artifact) {
+  // Kinds read by js/shared/artifact-reading.js, the same reading the
+  // Approvals detail page shows; cited documents are named from the run's
+  // document_names.
+  var SHARED_READING_KINDS = { redline: true, matter_review_summary: true, missing_document_report: true };
+
+  function renderTypedArtifactPayload(artifact, documentNames) {
     var payload = parseStructuredValue(artifact && (artifact.content_jsonb || artifact.payload || artifact.content));
     if (payload == null || payload === '') return '';
     var presentation = artifactPresentation(artifact);
@@ -1687,13 +1819,15 @@
     // Any artifact that proposes tasks and notes lists them with their rule and record chips.
     var proposal = global.LanaProposalOutline ? global.LanaProposalOutline.outline(payload) : null;
     if (proposal) return renderProposalState(artifact) + global.LanaProposalOutline.html(proposal, escHtml);
+    var reading = global.LanaArtifactReading;
+    if (reading && SHARED_READING_KINDS[presentation.kind]) {
+      var readHtml = reading.html(reading.read(payload, presentation.kind, { documentNames: documentNames || {} }), escHtml);
+      if (readHtml) return '<div class="atd-outcome-reading">' + readHtml + '</div>';
+    }
     var lead = artifactLeadText(artifact, payload);
     var html = '';
     if (lead) {
       html += '<div class="atd-outcome-lead"><span>' + escHtml(outcomeGroupLabel(presentation.group)) + '</span><p>' + escHtml(lead) + '</p></div>';
-    }
-    if (presentation.kind === 'redline' && (payload.current_text || payload.proposed_text)) {
-      html += '<div class="atd-outcome-compare"><div><span>Current language</span><p>' + escHtml(payload.current_text || 'Not provided') + '</p></div><div><span>Proposed language</span><p>' + escHtml(payload.proposed_text || 'Not provided') + '</p></div></div>';
     }
     var automationTrigger = payload.trigger || (payload.config && payload.config.trigger);
     var automationActions = payload.actions || (payload.config && payload.config.actions) || [];
@@ -1753,6 +1887,14 @@
     return html;
   }
 
+  // When the work was made, for a person; the artifact id stays in the raw details.
+  function deliverableFootLabel(artifact, index) {
+    var made = artifact && artifact.created_at;
+    var fmt = global.Lex && global.Lex.Utils && global.Lex.Utils.formatDateTime;
+    if (made && typeof fmt === 'function') return 'Made ' + fmt(made);
+    return 'Deliverable ' + String(index + 1);
+  }
+
   function renderDeliverables(state, task) {
     var panel = el('atdDeliverables');
     if (!panel) return;
@@ -1791,14 +1933,14 @@
       }
       html += '</div></div>';
       if (target) {
-        html += '<div class="atd-deliverable-target"><span>Applied target</span>' + renderTargetLink(target) + '</div>';
+        html += '<div class="atd-deliverable-target"><span>Where it went</span>' + renderTargetLink(target) + '</div>';
       }
       if (artifact.approval_status || artifact.approval_state || artifact.decision) {
         html += '<div class="atd-deliverable-target"><span>Approval</span><strong>' + escHtml(humanizeValue(artifact.approval_status || artifact.approval_state || artifact.decision)) + '</strong></div>';
       }
-      html += renderTypedArtifactPayload(artifact);
+      html += renderTypedArtifactPayload(artifact, task && task.document_names);
       html += renderRawDetails('Raw artifact JSON', artifact.content_jsonb || artifact.payload || artifact.content || artifact);
-      html += '<div class="atd-deliverable-foot"><span>Artifact ' + escHtml(artifact.id || String(i + 1)) + '</span><span>Evidence and raw data remain available above</span></div>';
+      html += '<div class="atd-deliverable-foot"><span>' + escHtml(deliverableFootLabel(artifact, i)) + '</span><span>Evidence and raw data remain available above</span></div>';
       html += '</div>';
     }
     html += '</div></lex-card>';
@@ -1894,6 +2036,8 @@
       .then(function (resp) {
         if (state.destroyed) return;
         state.task = resp.data || {};
+        // Only an agent run's detail carries `run`; a legacy agentic task does not.
+        state.isAgentRun = !!resp.run;
         var loadedStatus = state.task.execution_status || 'pending';
         var events = state.task.events || [];
 
@@ -1970,6 +2114,13 @@
         if (data.execution_status) {
           updateUIForStatus(state, data.execution_status);
         }
+      } catch (err) { /* ignore */ }
+    });
+
+    state.eventSource.addEventListener('document_names', function (e) {
+      if (state.destroyed) return;
+      try {
+        mergeDocumentNames(state, JSON.parse(e.data).document_names);
       } catch (err) { /* ignore */ }
     });
 
@@ -2056,11 +2207,22 @@
       });
   }
 
+  function nothingToDecide() {
+    if (window.Lex && window.Lex.Toast) {
+      window.Lex.Toast.show('Nothing on this run is waiting for your approval.', 'info');
+    }
+  }
+
   function approveTask(state) {
+    var requests = approvalDecisionRequests(state, true, '');
+    if (requests.length === 0) {
+      nothingToDecide();
+      return Promise.resolve();
+    }
     var approveBtn = el('atdApproveBtn');
     if (approveBtn) approveBtn.setAttribute('disabled', '');
 
-    window.api.post('/api/v1/agentic-tasks/' + state.taskId + '/approve', {})
+    return sendApprovalDecision(requests)
       .then(function () {
         if (state.destroyed) return;
         var approvalEvent = {
@@ -2070,10 +2232,12 @@
         if (state.task) {
           state.task.events = state.task.events || [];
           state.task.events.push(approvalEvent);
+          state.task.artifacts = recordArtifactApprovalDecision(state.task.artifacts, true);
+          renderDeliverables(state, state.task);
         }
         appendEvent(state, approvalEvent);
         updateUIForStatus(state, 'approved');
-        renderApprovalDecision(true, '');
+        renderApprovalDecision(true, '', state);
         if (approveBtn) approveBtn.removeAttribute('disabled');
       })
       .catch(function (err) {
@@ -2095,10 +2259,15 @@
       return;
     }
     setRejectionFeedbackError('');
+    var requests = approvalDecisionRequests(state, false, reason);
+    if (requests.length === 0) {
+      nothingToDecide();
+      return Promise.resolve();
+    }
     var rejectBtn = el('atdRejectBtn');
     if (rejectBtn) rejectBtn.setAttribute('disabled', '');
 
-    window.api.post('/api/v1/agentic-tasks/' + state.taskId + '/reject', { reason: reason })
+    return sendApprovalDecision(requests)
       .then(function () {
         if (state.destroyed) return;
         var rejectionEvent = {
@@ -2113,7 +2282,7 @@
         }
         appendEvent(state, rejectionEvent);
         updateUIForStatus(state, 'rejected');
-        renderApprovalDecision(false, reason);
+        renderApprovalDecision(false, reason, state);
         if (rejectBtn) rejectBtn.removeAttribute('disabled');
       })
       .catch(function (err) {
@@ -2327,6 +2496,11 @@
         applyProposal(state, apply);
         return;
       }
+      var save = event.target.closest('[data-atd-artifact-apply]');
+      if (save) {
+        applyApprovedArtifact(state, save);
+        return;
+      }
       var filter = event.target.closest('[data-atd-outcome-filter]');
       if (filter) {
         state.activeDeliverableGroup = filter.getAttribute('data-atd-outcome-filter') || 'all';
@@ -2374,6 +2548,8 @@
     destroy: destroy,
     __test: {
       artifactValidationState: artifactValidationState,
+      mergeDocumentNames: mergeDocumentNames,
+      syncArtifactFromEvent: syncArtifactFromEvent,
       approvalStatusForTask: approvalStatusForTask,
       artifactPresentation: artifactPresentation,
       buildVerificationState: buildVerificationState,
@@ -2386,7 +2562,11 @@
       normalizeRejectionFeedback: normalizeRejectionFeedback,
       rejectionFeedbackError: rejectionFeedbackError,
       recordArtifactApprovalDecision: recordArtifactApprovalDecision,
+      approvalDecisionRequests: approvalDecisionRequests,
+      approveTask: approveTask,
+      rejectTask: rejectTask,
       renderTypedArtifactPayload: renderTypedArtifactPayload,
+      renderDeliverables: renderDeliverables,
       applyProposal: applyProposal
     }
   };

@@ -209,7 +209,9 @@ function createLocalEngineHost({ ipcMain, app, storage, getWindows, env = proces
   }
 
   function engineEnv() {
-    const extra = { LANA_ENGINE_ID: engineId() };
+    // The engine's runtime folder: it keeps the turns it has open there, so a
+    // turn a crash or restart left open is reported to Chef on the next start.
+    const extra = { LANA_ENGINE_ID: engineId(), LANA_ENGINE_STATE_DIR: cwd };
     // Phase 10: the engine's offline copy folder, in this app's own data folder.
     if (offlineKey) {extra.LANA_ENGINE_OFFLINE_DIR = path.join(cwd, 'offline');}
     for (const name of [...ENGINE_MODEL_ENV, ...DOCLING_ENV]) {
@@ -402,6 +404,8 @@ function createLocalEngineHost({ ipcMain, app, storage, getWindows, env = proces
     return statusView(state, config, currentApiBase(state), backgroundJobsView(), localAiProblem);
   }
 
+  const enabledListeners = [];
+
   function registerIpc() {
     ipcMain.on(CHANNELS.apiBaseSync, (event) => {
       try { event.returnValue = currentApiBase(); } catch (_error) { event.returnValue = null; }
@@ -416,7 +420,11 @@ function createLocalEngineHost({ ipcMain, app, storage, getWindows, env = proces
       if (typeof payload?.enabled !== 'boolean') {return { success: false, error: 'Invalid setting.' };}
       if (!config.configured) {return { success: false, error: 'No local AI service is installed on this computer.' };}
       storage.updateLocalEnginePreferences({ enabled: payload.enabled });
-      return { success: true, status: await sync() };
+      const answer = { success: true, status: await sync() };
+      enabledListeners.forEach((listener) => {
+        try { listener(payload.enabled); } catch (error) { log.warn(`[local-engine] a switch listener failed: ${error.message}`); }
+      });
+      return answer;
     });
     ipcMain.handle(CHANNELS.setBackgroundJobs, async (_event, payload) => {
       if (typeof payload?.enabled !== 'boolean') {return { success: false, error: 'Invalid setting.' };}
@@ -441,6 +449,9 @@ function createLocalEngineHost({ ipcMain, app, storage, getWindows, env = proces
     present: (server) => presentServer(server, supervisor.getState()),
     toStored: (server) => toStoredServer(server, { engineUrl: supervisor.getState().url, storedUrl: chefUrl() }),
     stop: () => supervisor.stop(),
+    // "Work offline on this computer": off only when an engine is set up and turned off.
+    isEnabled: () => { const current = engineConfig(); return !current.configured || Boolean(current.enabled); },
+    onEnabledChanged: (listener) => { enabledListeners.push(listener); },
     setModelEndpoints,
     setLocalAiProblem,
     untilReady,

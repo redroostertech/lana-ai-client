@@ -18,7 +18,8 @@ const IDS = ['calEditDrawer', 'calEventForm', 'calFieldTitle', 'calFieldLocation
   'calFieldEndTime', 'calFieldZone', 'calFieldAttendees', 'calFieldVisibility', 'calFieldDescription', 'calLinkList', 'calLinkEmpty',
   'calLinkType', 'calLinkTarget', 'calLinkAddBtn', 'calEditError', 'calDeleteBtn',
   'calFieldRepeat', 'calFieldRepeatDays', 'calFieldRepeatInterval', 'calFieldRepeatUnit', 'calFieldRepeatEnds', 'calFieldRepeatUntil',
-  'calFieldRepeatCount', 'calRepeatText', 'calRepeatIntervalRow', 'calRepeatEndsRow', 'calScopeModal', 'calScopeChoice'];
+  'calFieldRepeatCount', 'calRepeatText', 'calRepeatIntervalRow', 'calRepeatEndsRow', 'calScopeModal', 'calScopeChoice',
+  'calFindTimeBtn', 'calFindTimeNote', 'calFindTimeSlots'];
 
 function setup({ confirm = true, detail = null, newRow = null, firstConflictDate = undefined, withoutScopeModal = false } = {}) {
   const dom = new JSDOM(`<!doctype html><body>${IDS.map((id) => `<div id="${id}"></div>`).join('')}</body>`, {
@@ -317,7 +318,7 @@ describe('calendar event drawer', () => {
       drawer.save();
       await settle();
       expect(confirms[0].html).toContain('first on Tue, Dec 28, 2027');
-      expect(confirms[0].html).toContain('Ben: busy, Wed, Nov 18, 9:00 AM to 10:00 AM');
+      expect(confirms[0].html).toContain('Ben: busy, Wed, Nov 18, 2026 9:00 AM EST to 10:00 AM');
     });
   });
 

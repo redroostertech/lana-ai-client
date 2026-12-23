@@ -77,6 +77,7 @@ const STORED: Record<string, { subject: string; detail: Record<string, string>; 
   "audio.purged": { subject: "retention", detail: { parts: "4", days: "30" }, sentence: "Audio older than 30 days removed by retention, 4 files", category: "security" },
   "meeting.recorded": { subject: MEETING, detail: { audio_parts: "3", consent: "verbal_announced" }, sentence: "Recorded Social Work Practice on this computer", category: "meetings" },
   "meeting.notes_written": { subject: MEETING, detail: { key_points: "4", intents: "2" }, sentence: "Wrote the notes for Social Work Practice", category: "meetings" },
+  "meeting.deleted": { subject: MEETING, detail: { audio_parts: "3" }, sentence: "Deleted a meeting recorded on this computer", category: "meetings" },
   "meeting.updated": {
     subject: BUNDLE,
     detail: { meeting_id: MEETING, phone_device_id: PHONE, attestation_method: "qr", revision: "4", conflicts: "2" },

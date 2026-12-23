@@ -100,8 +100,3 @@
   text-decoration: underline;
 }
 
-.proposal-outline__raw summary {
-  cursor: pointer;
-  font-size: var(--lex-body-sm-size, 0.8125rem);
-  color: var(--lex-text-tertiary);
-}

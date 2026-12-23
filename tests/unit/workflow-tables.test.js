@@ -131,7 +131,7 @@ describe('renderers', () => {
 
   test('Created uses formatDateTime; executions show Failed for error', () => {
     const r = WT.executionRenderers();
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     expect(r.status('error')).toContain('label="Failed"');
     expect(r.duration_ms(2500)).toContain('2.5s');
     expect(r.records_processed(null)).toContain('—');

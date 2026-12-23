@@ -17,6 +17,17 @@
  */
 
 const LOOPBACK_HOST = '127.0.0.1';
+/**
+ * The child ledger (electron-child-ledger.js) every kept server is written in once it answers
+ * and taken out of when it exits or is stopped, so a later start can stop one a killed session
+ * left running. Set once by the main process; none in tests unless a test sets one.
+ */
+let childLedger = null;
+function useChildLedger(ledger) { childLedger = ledger || null; }
+function ledgerCall(method, role, pid) {
+  if (!childLedger || !Number.isInteger(pid)) {return;}
+  try { childLedger[method](role, pid); } catch (_error) { /* the ledger never stops a server */ }
+}
 
 const DEFAULTS = Object.freeze({
   minBackoffMs: 1000,
@@ -58,6 +69,7 @@ function createKeptProcess({ name, label, spawn, timers, now, log, openLog, onCh
   let child = null;
   let generation = 0;
   let healthFailures = 0;
+  let recordedPid = null;
   const timer = { health: null, restart: null, start: null, stable: null };
 
   const emit = () => { try { onChange({ ...state }); } catch (_error) { /* listener errors are not ours */ } };
@@ -97,6 +109,8 @@ function createKeptProcess({ name, label, spawn, timers, now, log, openLog, onCh
     if (!problem) {
       healthFailures = 0;
       const first = !state.healthy;
+      // Each process once, a restarted one too (answeredOnce outlives a restart).
+      if (state.pid && state.pid !== recordedPid) { recordedPid = state.pid; ledgerCall('record', role, state.pid); }
       Object.assign(state, { healthy: true, answeredOnce: true, lastHealthError: null });
       if (state.process === 'starting') {
         state.process = 'running';
@@ -175,6 +189,8 @@ function createKeptProcess({ name, label, spawn, timers, now, log, openLog, onCh
     spawned.on('error', (error) => log.error(`[${label}] ${role} server process error: ${error.message}`));
     spawned.on('exit', (code, signal) => {
       if (sink) {sink.end();}
+      ledgerCall('forget', role, spawned.pid);
+      if (recordedPid === spawned.pid) {recordedPid = null;}
       if (child !== spawned) {return;} // stopped or replaced on purpose
       child = null;
       clear('health');
@@ -239,4 +255,4 @@ function createKeptProcess({ name, label, spawn, timers, now, log, openLog, onCh
   return { start, stop, retry, getState: () => ({ ...state }) };
 }
 
-module.exports = { createKeptProcess, DEFAULTS };
+module.exports = { createKeptProcess, useChildLedger, DEFAULTS };

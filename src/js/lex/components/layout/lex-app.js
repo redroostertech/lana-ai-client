@@ -314,49 +314,77 @@
   // LexApp.buildTopbarMenuItems for tests)
   // ---------------------------------------------------------------------------
 
+  // The one account menu. The shell drawer, the topbar settings menu and the
+  // sub-app footer helper (sidebar-footer-hydrate.js) all build from this, so
+  // every page shows the same items in the same order. pathPrefix ('../' on
+  // pages in a subfolder) goes on every link.
   function buildUserMenuItems(options) {
     const showAdmin = !!(options && options.showAdmin);
     const isLanaOne = !!(options && options.isLanaOne);
+    const prefix = (options && typeof options.pathPrefix === 'string') ? options.pathPrefix : '';
     const menuItems = [];
     if (showAdmin) {
-      menuItems.push({ id: 'admin', label: 'Administration', icon: 'users', href: 'admin/index.html' });
+      menuItems.push({ id: 'admin', label: 'Administration', icon: 'users', href: prefix + 'admin/index.html' });
     }
     // Data Connectors is admin-only: the connector endpoints sit behind the
     // API permission middleware, so a non-admin following this link lands on
     // a page that cannot load. Gated on the same showAdmin flag as
     // Administration above.
     if (showAdmin) {
-      menuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug', href: 'data-connectors.html' });
+      menuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug', href: prefix + 'data-connectors.html' });
     }
     // Firm Handbook is for every member: members read what is published to
     // them, admins also manage it (the backend enforces both).
-    menuItems.push({ id: 'firm-handbook', label: 'Firm Handbook', icon: 'book-open', href: 'firm-handbook.html' });
+    menuItems.push({ id: 'firm-handbook', label: 'Firm Handbook', icon: 'book-open', href: prefix + 'firm-handbook.html' });
     if (isLanaOne) {
-      menuItems.push({ id: 'billing', label: 'Plan and billing', icon: 'credit-card', href: 'settings-v2.html#billing' });
+      menuItems.push({ id: 'billing', label: 'Plan and billing', icon: 'credit-card', href: prefix + 'settings-v2.html#billing' });
     }
-    menuItems.push({ id: 'settings', label: 'Settings', icon: 'settings', href: 'settings-v2.html' });
-    menuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle', href: 'help.html' });
-    menuItems.push({ id: 'tour', label: 'Replay the tour', icon: 'play', href: 'dashboard.html?tour=replay' });
+    menuItems.push({ id: 'settings', label: 'Settings', icon: 'settings', href: prefix + 'settings-v2.html' });
+    menuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle', href: prefix + 'help.html' });
+    menuItems.push({ id: 'tour', label: 'Replay the tour', icon: 'play', href: prefix + 'dashboard.html?tour=replay' });
     menuItems.push({ id: 'signout', label: 'Sign Out', icon: 'log-out', action: 'signout', danger: true });
     return menuItems;
   }
 
-  // Topbar settings menu: mirrors the sidebar user menu links.
+  // Topbar settings menu: the same links, then a divider and Sign out.
   function buildTopbarMenuItems(options) {
-    const showAdmin = !!(options && options.showAdmin);
-    const topbarMenuItems = [];
-    if (showAdmin) {
-      topbarMenuItems.push({ id: 'admin', label: 'Administration', icon: 'users' });
-    }
-    if (showAdmin) {
-      topbarMenuItems.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug' });
-    }
-    topbarMenuItems.push({ id: 'firm-handbook', label: 'Firm Handbook', icon: 'book-open' });
-    topbarMenuItems.push({ id: 'settings', label: 'Settings', icon: 'settings' });
-    topbarMenuItems.push({ id: 'help', label: 'Help & Support', icon: 'help-circle' });
-    topbarMenuItems.push({ divider: true });
-    topbarMenuItems.push({ id: 'logout', label: 'Sign out', icon: 'log-out', variant: 'danger' });
-    return topbarMenuItems;
+    const links = buildUserMenuItems(options)
+      .filter(function (item) { return item.id !== 'signout'; })
+      .map(function (item) { return { id: item.id, label: item.label, icon: item.icon, href: item.href }; });
+    return links.concat([
+      { divider: true },
+      { id: 'logout', label: 'Sign out', icon: 'log-out', variant: 'danger' }
+    ]);
+  }
+
+  // Lex.Nav.go takes page paths from the app root, so a menu link built with
+  // a pathPrefix is navigated without it.
+  function menuNavPath(href, pathPrefix) {
+    const value = href || '';
+    const prefix = pathPrefix || '';
+    return (prefix && value.indexOf(prefix) === 0) ? value.substring(prefix.length) : value;
+  }
+
+  // The prefix that takes this page back to the app root ('' or '../').
+  function menuPathPrefix() {
+    const nav = window.Lex && window.Lex.Nav;
+    if (!nav || typeof nav.href !== 'function') return '';
+    const page = 'settings-v2.html';
+    const url = String(nav.href(page) || '');
+    return (url.length > page.length && url.lastIndexOf(page) === url.length - page.length)
+      ? url.substring(0, url.length - page.length)
+      : '';
+  }
+
+  // LANA One builds say so through electronAPI.getConfig(); anything else
+  // (standard builds, no electronAPI, a failed call) is not LANA One.
+  function resolveIsLanaOne() {
+    const electronApi = window.electronAPI;
+    if (!electronApi || typeof electronApi.getConfig !== 'function') return Promise.resolve(false);
+    return Promise.resolve()
+      .then(function () { return electronApi.getConfig(); })
+      .then(function (config) { return !!(config && config.isLanaOne === true); })
+      .catch(function () { return false; });
   }
 
   // ---------------------------------------------------------------------------
@@ -368,6 +396,10 @@
     static buildUserMenuItems(options) { return buildUserMenuItems(options); }
 
     static buildTopbarMenuItems(options) { return buildTopbarMenuItems(options); }
+
+    static menuNavPath(href, pathPrefix) { return menuNavPath(href, pathPrefix); }
+
+    static resolveIsLanaOne() { return resolveIsLanaOne(); }
 
     static get properties() {
       return {
@@ -534,6 +566,7 @@
       // Listen for notification count updates from the notification panel
       this._notifCountHandler = (e) => {
         var count = (e.detail && e.detail.count) || 0;
+        window.DesktopNotifications?.handleUnreadCount?.(count);
         var topbar = this.$('lex-topbar');
         if (topbar) topbar.notificationCount = count;
       };
@@ -695,7 +728,7 @@
         if (action === 'signout') {
           this._handleSignOut();
         } else if (detail.href && window.Lex && window.Lex.Nav) {
-          window.Lex.Nav.go(detail.href);
+          window.Lex.Nav.go(menuNavPath(detail.href, menuPathPrefix()));
         }
       });
 
@@ -734,17 +767,11 @@
       // Topbar settings menu actions (sign out, settings)
       this.delegate('topbar-menu-action', 'lex-topbar', (e) => {
         var actionId = e.detail && e.detail.actionId;
-        var routes = {
-          admin: 'admin/index.html',
-          connectors: 'data-connectors.html',
-          'firm-handbook': 'firm-handbook.html',
-          settings: 'settings-v2.html',
-          help: 'help.html'
-        };
+        var item = (this._topbarMenuItems || []).find(function (entry) { return entry.id === actionId; });
         if (actionId === 'logout') {
           this._handleSignOut();
-        } else if (routes[actionId] && window.Lex && window.Lex.Nav) {
-          window.Lex.Nav.go(routes[actionId]);
+        } else if (item && item.href && window.Lex && window.Lex.Nav) {
+          window.Lex.Nav.go(menuNavPath(item.href, menuPathPrefix()));
         }
       });
     }
@@ -838,14 +865,11 @@
       if (this._editionGateStarted) return;
       this._editionGateStarted = true;
 
-      const electronApi = window.electronAPI;
-      if (!electronApi || typeof electronApi.getConfig !== 'function') return;
-
-      Promise.resolve(electronApi.getConfig()).then((config) => {
-        if (!config || config.isLanaOne !== true || this._isLanaOne) return;
+      resolveIsLanaOne().then((isLanaOne) => {
+        if (!isLanaOne || this._isLanaOne) return;
         this._isLanaOne = true;
         this._hydrateUser();
-      }).catch(function () { /* Standard client: keep LANA-ONE items hidden. */ });
+      });
     }
 
     _hydrateUser() {
@@ -956,8 +980,9 @@
         this._applyBriefsStatus();
 
         // User menu items (role-gated) and the topbar settings menu that mirrors them.
-        this.setUserMenuItems(buildUserMenuItems({ showAdmin: showAdmin, isLanaOne: this._isLanaOne }));
-        this.setTopbarMenuItems(buildTopbarMenuItems({ showAdmin: showAdmin }));
+        const menuOptions = { showAdmin: showAdmin, isLanaOne: this._isLanaOne, pathPrefix: menuPathPrefix() };
+        this.setUserMenuItems(buildUserMenuItems(menuOptions));
+        this.setTopbarMenuItems(buildTopbarMenuItems(menuOptions));
       }
     }
 
@@ -1103,13 +1128,12 @@
       } catch (_) {
         meetings = [];
       }
-      const when = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
       this._briefsMeetingItems = meetings.map((meeting) => {
         const unread = Number(meeting.unreadActions) || 0;
         return {
           id: 'briefs-meeting-' + meeting.id,
           label: meeting.title || 'Untitled meeting',
-          detail: meeting.startedAt ? when.format(new Date(meeting.startedAt)) : '',
+          detail: meeting.startedAt ? window.LanaTime.formatMoment(meeting.startedAt) : '',
           icon: 'file-text',
           badge: unread > 0 ? String(unread) : '',
           href: 'briefs/index.html?meeting=' + encodeURIComponent(meeting.id)

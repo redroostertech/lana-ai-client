@@ -482,7 +482,17 @@ function placeholderWords(text: string): Set<string> {
 
 const EMPTY_FIELDS = new Set(["none", "not specified", "unspecified", "not stated", "not said", "n/a", "na", "tbd", "unknown", "nobody", "no one"]);
 
+const isEmptyMarker = (part: string): boolean => {
+  const word = trimSpaces(part).toLowerCase().replace(/[.]$/u, "");
+  return word === "" || EMPTY_FIELDS.has(word);
+};
+
+/** A field the model left empty, also as a list of the format's own empty markers ("none, none"). */
+/** The ACTION line's example field texts: a model that copies one back left the field empty (2026-12-07 demo). */
+const FIELD_EXAMPLES = new Set(["one sentence of detail", "when", "who will do it", "client, matter or company, or none"]);
+
 function optionalField(field: string): string | undefined {
   const trimmed = trimSpaces(field);
-  return trimmed === "" || EMPTY_FIELDS.has(trimmed.toLowerCase().replace(/[.]$/u, "")) ? undefined : trimmed;
+  if (FIELD_EXAMPLES.has(trimmed.toLowerCase().replace(/\.$/u, ""))) return undefined;
+  return trimmed === "" || trimmed.split(",").every(isEmptyMarker) ? undefined : trimmed;
 }

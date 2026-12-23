@@ -1,0 +1,80 @@
+/* The connector viewer's "Use a sheet as your CRM" panel
+   (integrations/connector-viewer.html, Configuration tab; built by
+   integrations/js/connector-collection-mappings.js). */
+
+#collectionMappingsPanel {
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-card-radius);
+  container: ccm-panel / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+#collectionMappingsPanel.hidden {
+  display: none;
+}
+
+.ccm-intro,
+.ccm-hint {
+  color: var(--lex-text-secondary);
+  font-size: 0.875rem;
+  margin: 0.5rem 0 0;
+}
+
+.ccm-sheet {
+  background: var(--lex-surface-subtle);
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: var(--lex-card-radius);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.ccm-sheet-head {
+  align-items: flex-end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.ccm-sheet-head lex-select {
+  min-width: 14rem;
+}
+
+.ccm-sheet-name {
+  color: var(--lex-text-primary);
+  font-weight: 600;
+}
+
+.ccm-sheet-meta {
+  color: var(--lex-text-secondary);
+  font-size: 0.75rem;
+}
+
+.ccm-fields {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container ccm-panel (max-width: 719px) {
+  .ccm-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container ccm-panel (max-width: 479px) {
+  .ccm-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.ccm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

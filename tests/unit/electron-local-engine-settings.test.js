@@ -1,5 +1,5 @@
 /**
- * "Use local AI engine" persistence (electron-storage.js localEngine) and the
+ * "Work offline on this computer" persistence (electron-storage.js localEngine) and the
  * main-process host (electron-local-engine.js): the setting is saved, the API
  * base follows it, and the sync IPC answers the renderer.
  */
@@ -37,6 +37,12 @@ function fakeIpc() {
 
 describe('electron-storage: a hardware box Chef pin', () => {
   beforeEach(() => storage.clearAllData());
+
+  test.each([undefined, ' ', 'file:///login.html', 'invalid'])('rejects an unusable server address %p without replacing the firm', (url) => {
+    storage.saveServerConnection({ url: CHEF, orgId: 'firm' });
+    expect(storage.saveServerConnection({ url, orgId: 'other' })).toBe(false);
+    expect(storage.getSavedServer()).toMatchObject({ url: CHEF, orgId: 'firm' });
+  });
 
   test('the control plane pin is saved and the address is https', () => {
     storage.saveServerConnection({ url: 'http://10.0.0.5:8080', host: '10.0.0.5', port: 8080, orgId: 'smithlaw', chefCertSha256: 'AB'.repeat(32) });
@@ -124,6 +130,18 @@ describe('local engine host', () => {
     await host.sync();
     const result = await ipc.invoke(CHANNELS.setEnabled, { enabled: true });
     expect(result.status).toMatchObject({ enabled: true, inUse: true, apiBase: ENGINE });
+  });
+
+  test('the switch tells the host, so the local servers follow it; isEnabled() says off only when turned off', async () => {
+    await host.sync();
+    const seen = [];
+    host.onEnabledChanged((enabled) => { seen.push(enabled); });
+    expect(host.isEnabled()).toBe(true);
+    await ipc.invoke(CHANNELS.setEnabled, { enabled: false });
+    expect(host.isEnabled()).toBe(false);
+    await ipc.invoke(CHANNELS.setEnabled, { enabled: true });
+    expect(seen).toEqual([false, true]);
+    expect(host.isEnabled()).toBe(true);
   });
 
   test('a non-boolean setting is refused', async () => {

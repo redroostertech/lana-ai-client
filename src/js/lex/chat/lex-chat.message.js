@@ -80,6 +80,19 @@
     return 'other';
   }
 
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  /**
+   * True when a citation opens its source details, never the document viewer:
+   * a law citation (citationKind 'authority'), or, as the backstop, an id that
+   * is not a document's uuid (an Oracle authority id such as "ca-civ-3318").
+   */
+  function opensAsSourceDetails(citation, documentId) {
+    if (citationKind(citation) === 'authority') return true;
+    const id = String(documentId || '').trim();
+    return Boolean(id) && !UUID_RE.test(id);
+  }
+
   /**
    * The passage the answer relied on. An explicit quote from the server
    * (`quote`, or `quoted_text`) wins; without one this keeps the long-standing
@@ -142,12 +155,18 @@
    * Citation items keep their index in `citations` (inline [n] markers and
    * click handling use it); record items keep their index in `references`.
    */
-  function groupEvidence(citations, references) {
+  function groupEvidence(citations, references, sources) {
     const handbook = [];
     const docs = [];
     const authorities = [];
     const others = [];
-    (Array.isArray(citations) ? citations : []).forEach((item, index) => {
+    const list = Array.isArray(citations) ? citations : [];
+    // The server's source list is one row per source; each row opens its first
+    // citation. A turn saved without one lists its citations as they are.
+    const rows = Array.isArray(sources) && sources.length
+      ? sources.map((source) => [list[source && source.citation_index], source && source.citation_index])
+      : list.map((item, index) => [item, index]);
+    rows.forEach(([item, index]) => {
       if (!item || typeof item !== 'object') return;
       const kind = citationKind(item);
       const entry = { type: 'citation', index, item };
@@ -629,6 +648,7 @@
         tokenCount: { type: Number, default: null, attribute: 'token-count' },
         streaming:  { type: Boolean, default: false, reflect: true },
         citations:  { type: Array, default: [] },
+        sources:    { type: Array, default: [] },
         references: { type: Array, default: [] },
         coverageSummary: { type: String, default: null, attribute: 'coverage-summary' },
         artifacts:  { type: Array, default: [] },
@@ -739,6 +759,7 @@
           <div class="lex-chat-msg-agent-body">
             ${tsHtml}
             <div class="lex-chat-narrative${streamCls}" data-content-body>${formatted}</div>
+            <div data-chat-continuation-actions>${this._continuationMarkup()}</div>
           </div>
         </div>`;
     }
@@ -757,6 +778,16 @@
         });
       });
 
+      this.delegate('click', '[data-chat-continue]', (e, target) => {
+        e.preventDefault();
+        const action = this._continuationAction;
+        if (!action || action.disabled || target.hasAttribute('disabled')) return;
+        this.emit('lex-chat-continue', {
+          conversationId: action.conversationId, messageId: action.messageId,
+          continuationId: action.continuationId
+        });
+      });
+
       // Bind citation clicks via delegation
       this.delegate('click', '.lex-chat-citation-link', (e, target) => {
         e.preventDefault();
@@ -769,7 +800,7 @@
         // snapshot document 404s there), so resolve it to its citation.
         const num = parseInt(target.dataset.citationNum, 10);
         const numbered = !citation && Number.isFinite(num) && Array.isArray(this.citations) ? this.citations[num - 1] : null;
-        if (numbered && isFirmHandbookCitation(numbered)) citation = numbered;
+        if (numbered && (isFirmHandbookCitation(numbered) || citationKind(numbered) === 'authority')) citation = numbered;
         this.emit('lex-citation-click', {
           documentId: target.dataset.documentId,
           filename: target.dataset.filename,
@@ -778,6 +809,15 @@
           citationIndex: Number.isFinite(index) ? index : null,
           citation
         });
+      });
+
+      // Record links in the answer (a saved draft's view_url) open in-app.
+      this.delegate('click', '.lex-chat-view-link', (e, target) => {
+        e.preventDefault();
+        const data = Lex.Chat && Lex.Chat.SidePanelData;
+        const t = data ? data.viewUrlTarget(target.dataset.viewUrl) : null;
+        if (!t || !Lex.Nav || typeof Lex.Nav.go !== 'function') return;
+        Lex.Nav.go(t.page, t.context ? { params: t.params, context: t.context } : { params: t.params });
       });
 
       this.delegate('click', '.lex-chat-citations-more', (e) => {
@@ -906,6 +946,19 @@
       }
     }
 
+    _continuationMarkup() {
+      const action = this._continuationAction;
+      if (this.role !== 'assistant' || this.streaming || !action) return '';
+      return `<div class="lex-chat-msg-recovery-actions"><lex-btn data-chat-continue variant="secondary" size="sm"${action.disabled ? ' disabled' : ''}>Continue</lex-btn></div>`;
+    }
+
+    // Presentation state survives rerenders without rebuilding citation panels.
+    setContinuationAction(action) {
+      this._continuationAction = action ? { ...action } : null;
+      const controls = this.querySelector('[data-chat-continuation-actions]');
+      if (controls) controls.innerHTML = this._continuationMarkup();
+    }
+
     setRecoveryState(next) {
       if (!this.recovery) return;
       this.recovery = Object.assign({}, this.recovery, next || {});
@@ -967,7 +1020,7 @@
       var offline = global.LanaOfflineCopy;
       var label = offline && typeof offline.asOfLabel === 'function'
         ? offline.asOfLabel(asOf)
-        : 'From your offline copy as of ' + new Date(asOf).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        : 'From your offline copy as of ' + window.LanaTime.formatMoment(asOf);
       var badge = document.createElement('lex-badge');
       badge.className = 'lex-chat-msg-offline';
       badge.setAttribute('color', 'blue');
@@ -1017,6 +1070,7 @@
       if (metadata.messageId) this._props.messageId = metadata.messageId;
       if (metadata.timestamp) this._props.timestamp = metadata.timestamp;
       if (metadata.citations) this._props.citations = metadata.citations;
+      if (metadata.sources) this._props.sources = metadata.sources;
       if (metadata.references) this._props.references = metadata.references;
       if (metadata.coverageSummary) this._props.coverageSummary = metadata.coverageSummary;
       // Captured before the Sources panel renders so its "What I checked"
@@ -1215,7 +1269,7 @@
 
       citations = Array.isArray(citations) ? citations : [];
       const references = Array.isArray(this.references) ? this.references : [];
-      const evidence = groupEvidence(citations, references);
+      const evidence = groupEvidence(citations, references, this.sources);
       if (evidence.total === 0) return;
 
       const h = (value) => ChatFormat.escapeHtml(String(value == null ? '' : value));
@@ -1577,6 +1631,7 @@
   global.Lex.Chat.documentCitationDisplayName = documentCitationDisplayName;
   global.Lex.Chat.Evidence = {
     citationKind,
+    opensAsSourceDetails,
     isFirmHandbookCitation,
     firmHandbookCitationLabel,
     citationPassage,

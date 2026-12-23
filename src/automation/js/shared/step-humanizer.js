@@ -42,7 +42,7 @@ export function humanizeConnectorId(connectorId) {
 export function humanizeActionType(actionType) {
   const map = {
     'ai.chat': 'Ask AI',
-    'ai.generateText': 'Generate Text',
+    'ai.generateText': 'Write with LANA',
     'ai.extractEntities': 'Extract Entities',
     'ai.analyze': 'Analyze',
     'database.query': 'Read from Database',
@@ -59,6 +59,17 @@ export function humanizeActionType(actionType) {
     'iterate.forEach': 'Loop',
     'document.generateFromTemplate': 'Generate Document',
     'text.generate': 'Format Text',
+    'approval': 'Wait for Approval',
+    'require_approval': 'Wait for Approval',
+    'communications.draftEmail': 'Draft an Email',
+    'communications.sendEmail': 'Send Email',
+    'communications.sendSms': 'Send a Text',
+    'agent.run': 'Run an Agent',
+    'document.draftFromTemplate': 'Draft from Template',
+    'document.compare': 'Compare Versions',
+    'document.generateRedline': 'Draft a Redline',
+    'document.sendToClient': 'Send to Client',
+    'ai.generateJSON': 'Extract Fields',
   };
   return map[actionType] || String(actionType || 'Action');
 }
@@ -326,6 +337,11 @@ export function describeStep(action) {
         ? `Logs activity: \`${config.event_type}\``
         : 'Logs an activity event';
       if (config.event_type) details.push({ label: 'Event type', value: config.event_type });
+      break;
+
+    case 'approval':
+    case 'require_approval':
+      summary = 'Pauses the run until you approve or reject it';
       break;
 
     case 'notification.createTask':

@@ -38,6 +38,8 @@ function loadPage() {
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 describe('Active Workflows table', () => {
+  beforeEach(() => jest.useFakeTimers({ now: NOW }));
+  afterEach(() => jest.useRealTimers());
   const win = loadPage();
   const t = win.WorkflowsActiveTable;
 
@@ -69,7 +71,7 @@ describe('Active Workflows table', () => {
     const row = t.mapWorkflow({ id: 'wf-9', name: 'Alert', status: 'active', trigger_type: 'scheduled', created_at: '2026-01-20T20:16:00Z' });
     expect(r.status('paused')).toBe('<lex-badge label="Paused" color="yellow" size="sm"></lex-badge>');
     expect(r.trigger_type('scheduled')).toContain('>Scheduled<');
-    expect(r.created_at(row.created_at)).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at(row.created_at)).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.executions(null)).toBe('<span class="admin-table-muted">—</span>');
     expect(r.success_rate(92.14)).toContain('92.1%');
     expect(r.last_run('')).toContain('Never');
@@ -106,6 +108,8 @@ describe('Active Workflows table', () => {
     expect(f.success_rate.match(65, ['low'])).toBe(true);
     expect(f.created_at.single).toBe(true);
     expect(f.created_at.match(NOW.toISOString(), ['older'])).toBe(false);
+    expect(f.created_at.match('2026-09-01T15:30:00Z', ['older'])).toBe(true);
+    expect(f.created_at.match('2026-09-01T15:30:00Z', ['7d'])).toBe(false);
     expect(f.last_run.match('', ['7d'])).toBe(false);
   }
 

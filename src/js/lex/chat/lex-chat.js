@@ -12,6 +12,43 @@
   const Chat = global.Lex.Chat || {};
   if (!LexElement) { console.error('[lex-chat] LexElement not loaded'); return; }
 
+  // A runtime interaction (an approval's Approve and Decline, a "which one?"
+  // choice, a form) is drawn with the Lex block renderer and its decision and
+  // form_collect blocks. Most pages that host a chat do not load them (the
+  // matter page did not: its approval cards never showed, 2026-12-02), so the
+  // chat loads them itself the first time an interaction arrives. They sit
+  // next to this file: js/lex/lex.ai.js and js/lex/blocks/.
+  const LEX_BASE = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src)
+    ? new URL('../', document.currentScript.src).href : null;
+  const RUNTIME_BLOCKS = Object.freeze([
+    { file: 'lex.ai.js', loaded: () => Boolean(global.Lex.BlockRenderer && global.Lex.SchemaRegistry) },
+    { file: 'blocks/decision.block.js', loaded: () => Boolean(global.Lex.SchemaRegistry && global.Lex.SchemaRegistry.get('decision')) },
+    { file: 'blocks/form-collect.block.js', loaded: () => Boolean(global.Lex.SchemaRegistry && global.Lex.SchemaRegistry.get('form_collect')) }
+  ]);
+  function runtimeBlocksReady() {
+    if (!global.Lex.BlockRenderer) return false;
+    // A renderer with no registry of its own draws the blocks it is given.
+    return !global.Lex.SchemaRegistry || RUNTIME_BLOCKS.every(block => block.loaded());
+  }
+  let runtimeBlocksLoad = null;
+  function loadRuntimeBlocks() {
+    if (runtimeBlocksReady()) return Promise.resolve(true);
+    const base = Chat.assetBase || LEX_BASE;
+    if (!base || typeof document === 'undefined') return Promise.resolve(false);
+    if (!runtimeBlocksLoad) {
+      runtimeBlocksLoad = RUNTIME_BLOCKS.reduce((chain, block) => chain.then(() => (block.loaded() ? null : new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = new URL(block.file, base).href;
+        script.onload = resolve;
+        script.onerror = () => reject(new Error('Could not load ' + block.file));
+        document.head.appendChild(script);
+      }))), Promise.resolve())
+        .then(runtimeBlocksReady, (error) => { console.warn('[lex-chat]', error.message); runtimeBlocksLoad = null; return false; });
+    }
+    return runtimeBlocksLoad;
+  }
+  Chat.runtimeBlocks = { ready: runtimeBlocksReady, load: loadRuntimeBlocks };
+
   // A saved interaction is offered again only when the live read returns the
   // same interaction for the same task, still pending.
   function pendingInteractionMatches(saved, live) {
@@ -425,6 +462,15 @@
       .lex-chat-approval-values dt { font-weight: 600; margin-top: 0.5rem; }
       .lex-chat-approval-values dd { margin: 0.25rem 0 0.75rem 0.75rem; white-space: pre-wrap; }
       .lex-chat-approval-values ol { padding-left: 1.25rem; }
+      .lex-chat-approval-outcome {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+        font-size: 0.875rem;
+        color: var(--lex-text-secondary, #6b7280);
+      }
     `;
     document.head.appendChild(style);
   }
@@ -451,6 +497,7 @@
       this._source = null;
       this._documents = [];
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._streamingContent = '';
@@ -460,6 +507,8 @@
       this._activeTurnId = null;
       this._loadConversationSeq = 0;
       this._failedAttempt = null;
+      this._continuationOffer = null;
+      this._continuingResponse = false;
       this._recoveryMessageEl = null;
       this._recoverySequence = 0;
       this._activeRetryReceipt = null;
@@ -572,6 +621,10 @@
 
       this.addEventListener('lex-chat-retry', (e) => {
         this.retryLastFailed(e.detail || {});
+      });
+
+      this.addEventListener('lex-chat-continue', (e) => {
+        this.continueLatest(e.detail || {});
       });
 
       // Composer suggestion (fallback if bridge isn't loaded)
@@ -737,6 +790,7 @@
      * Set a programmatic source instance.
      */
     set sourceInstance(src) {
+      this._clearContinuation();
       if (this._source) this._source.disconnect();
       this._source = src;
     }
@@ -771,12 +825,120 @@
 
       this._failedAttempt = null;
       this._clearRetryAvailabilityTimer();
+      if (attempt.turnOnLocalAi && !(await this._turnOnLocalAi(attempt))) return false;
       this._setRecoveryState({ disabled: true, label: 'Retrying…', status: 'retrying' });
       return this._sendAttempt(
         attempt.content,
         this._cloneRetryOptions(attempt.options),
         { retry: true, optionsBuilt: true }
       );
+    }
+
+    /** local-ai-recovery.model.js, loaded the first time it is needed (desktop app only). */
+    _localAiRecovery() {
+      if (global.LexLocalAiRecovery) return Promise.resolve(global.LexLocalAiRecovery);
+      if (!LEX_BASE || typeof document === 'undefined') return Promise.resolve(null);
+      if (!this.constructor._localAiRecoveryLoad) {
+        this.constructor._localAiRecoveryLoad = new Promise((resolve) => {
+          const script = document.createElement('script');
+          script.src = new URL('chat/local-ai-recovery.model.js', LEX_BASE).href;
+          script.onload = () => resolve(global.LexLocalAiRecovery || null);
+          script.onerror = () => resolve(null);
+          document.head.appendChild(script);
+        });
+      }
+      return this.constructor._localAiRecoveryLoad;
+    }
+
+    /**
+     * A refusal that needs the AI on this computer while "Use this computer for AI" is off:
+     * offer "Turn on and retry" instead of a plain error. Returns true when offered.
+     */
+    async _offerLocalAiTurnOn(content, options, failure) {
+      const localAi = global.electronAPI && global.electronAPI.localAi;
+      if (!localAi || !this._threadEl) return false;
+      try {
+        const [model, current] = await Promise.all([this._localAiRecovery(), localAi.getState()]);
+        if (!model || !model.offersTurnOn(failure, current && current.success ? current.state : null)) return false;
+        const recoveryId = `chat-local-ai-${Date.now()}-${++this._recoverySequence}`;
+        const retryOptions = this._cloneRetryOptions(options);
+        if (failure && failure.retryGenerationId) {
+          retryOptions.retryGenerationId = failure.retryGenerationId;
+          delete retryOptions.clientRequestId;
+        }
+        this._failedAttempt = { recoveryId, content, options: retryOptions, turnOnLocalAi: true };
+        this._recoveryMessageEl = this._threadEl.addSystemMessage(model.MESSAGE, {
+          recovery: { recoveryId, label: model.LABEL, disabled: false, status: 'available' }
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    /** Turn the local AI on and wait until it is ready (a download can take a while). */
+    async _turnOnLocalAi(attempt) {
+      const localAi = global.electronAPI && global.electronAPI.localAi;
+      const model = await this._localAiRecovery();
+      if (!localAi || !model) return false;
+      this._setRecoveryState({ disabled: true, label: 'Turning on…', status: 'retrying' });
+      const outcome = await new Promise((resolve) => {
+        let stop = null;
+        const check = (state) => {
+          const result = model.turnOnOutcome(state);
+          if (result === 'working') return;
+          if (stop) stop();
+          resolve(result);
+        };
+        stop = localAi.onStateChanged(check);
+        localAi.set({ enabled: true }).then((result) => {
+          if (result && result.success) check(result.state);
+          else check(null);
+        }).catch(() => check(null));
+      });
+      if (outcome === 'ready') return true;
+      this._failedAttempt = attempt;
+      this._setRecoveryState({ disabled: false, label: model.LABEL, status: 'failed' });
+      return false;
+    }
+
+    _clearContinuation() {
+      const offer = this._continuationOffer;
+      if (offer?.message?.setContinuationAction) offer.message.setContinuationAction(null);
+      this._continuationOffer = null;
+    }
+
+    _offerContinuation(descriptor, messageId) {
+      this._clearContinuation();
+      if (descriptor?.schema_version !== 'lana_chat_continuation.v1' || descriptor.can_continue !== true ||
+          descriptor.status !== 'incomplete' || typeof descriptor.continuation_id !== 'string' ||
+          !descriptor.continuation_id.trim() || descriptor.next_turn?.suggested_message !== 'continue' ||
+          !this.conversationId || !messageId) return;
+      const message = this._threadEl?.getLastAssistantMessage();
+      if (!message || message.messageId !== messageId || !message.setContinuationAction ||
+          (this._threadEl.getLastTurnMessage && this._threadEl.getLastTurnMessage() !== message)) return;
+      this._continuationOffer = { conversationId: this.conversationId, messageId,
+        continuationId: descriptor.continuation_id, message, used: false };
+      this._updateContinuationAction();
+    }
+
+    _updateContinuationAction() {
+      const offer = this._continuationOffer;
+      if (!offer) return;
+      offer.message.setContinuationAction({ conversationId: offer.conversationId, messageId: offer.messageId,
+        continuationId: offer.continuationId, disabled: offer.used || !!this._activeTurnId || !!this._activeRetryReceipt });
+    }
+
+    async continueLatest(detail = {}) {
+      const offer = this._continuationOffer;
+      if (!offer || offer.used || !this._source || this._activeTurnId || this._activeRetryReceipt ||
+          this.conversationId !== offer.conversationId || detail.conversationId !== offer.conversationId ||
+          detail.messageId !== offer.messageId || detail.continuationId !== offer.continuationId ||
+          this._threadEl?.getLastAssistantMessage() !== offer.message || offer.message.messageId !== offer.messageId ||
+          (this._threadEl.getLastTurnMessage && this._threadEl.getLastTurnMessage() !== offer.message)) return false;
+      offer.used = true;
+      this._updateContinuationAction();
+      return this.send('continue', { continuation: { resume: true, continuation_id: offer.continuationId } });
     }
 
     async _sendAttempt(content, opts = {}, internal = {}) {
@@ -798,6 +960,8 @@
         return false;
       }
 
+      this._clearContinuation();
+
       if (!internal.retry && this._failedAttempt) {
         this._failedAttempt = null;
         this._setRecoveryState({ disabled: true, label: 'Retry unavailable', status: 'superseded' });
@@ -809,6 +973,7 @@
 
       // Reset per-message state
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._streamingContent = '';
@@ -820,6 +985,7 @@
       const sendOpts = internal.optionsBuilt
         ? this._cloneRetryOptions(opts)
         : this._buildInitialSendOptions(opts);
+      this._continuingResponse = sendOpts.continuation?.resume === true;
       const messageAttachments = this._messageAttachmentsFromSendOptions(sendOpts);
 
       // The original user bubble remains in place for a safe pre-admission
@@ -833,7 +999,7 @@
 
       // Hide suggestions after first message
       if (this._composerEl) {
-        this._composerEl.clear();
+        if (!this._continuingResponse) this._composerEl.clear();
         this._composerEl.hideSuggestions();
         this._composerEl.setGenerating(true);
       }
@@ -920,6 +1086,7 @@
           message: err && err.message ? err.message : 'The request could not be sent.',
           status: err && err.status ? Number(err.status) : null,
           details: err && err.details ? err.details : null,
+          code: err && (err.code || (err.details && err.details.code)) || null,
           type: 'send',
           generationAdmitted,
           // A failure while binding/creating the conversation precedes the
@@ -956,6 +1123,8 @@
         if (this._activityEl) this._activityEl.hide();
         if (this._composerEl) this._composerEl.setGenerating(false);
         this._activeTurnId = null;
+        this._continuingResponse = false;
+        this._updateContinuationAction();
         // Every way a turn ends (done, error, stop, a dropped stream), for
         // hosts that track the turn in progress (the dock's side panel).
         this.emit('lex-chat-turn-end', { conversationId: this.conversationId, failed: !!failure });
@@ -965,7 +1134,9 @@
         if (internal.retry) {
           this._setRecoveryState({ disabled: true, label: 'Retry failed', status: 'failed' });
         }
-        if (failure.status !== 401) {
+        if (failure.status !== 401 && await this._offerLocalAiTurnOn(content, sendOpts, failure)) {
+          // "Turn on and retry" (local-ai-recovery.model.js) took it.
+        } else if (failure.status !== 401) {
           if (this._isRetryableFailure(failure) &&
               (failure.safeFreshRetry === true || failure.retryGenerationId)) {
             this._offerRetry(content, sendOpts, failure);
@@ -995,6 +1166,12 @@
     }
 
     _buildInitialSendOptions(opts = {}) {
+      if (opts.continuation?.resume === true) {
+        // Continue the bound answer without submitting an unrelated composer
+        // draft, pending document upload, surface payload or task approval.
+        return { matterId: this.matterId, contextType: this.contextType,
+          continuation: { resume: true, continuation_id: opts.continuation.continuation_id } };
+      }
       const sendOpts = this._buildSendOptions(opts);
       return sendOpts;
     }
@@ -1165,6 +1342,7 @@
     }
 
     _watchActiveRetryReceipt(receipt) {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       const conversationId = this.conversationId;
       const generationId = receipt && receipt.generationId || null;
@@ -1343,6 +1521,7 @@
      * Load a conversation by ID.
      */
     async loadConversation(id) {
+      this._clearContinuation();
       if (this.conversationId && this.conversationId !== id) {
         this._clearActiveRetryReceipt();
         // Documents waiting on another thread's first message stay with it.
@@ -1371,16 +1550,33 @@
         const result = await this._source.loadHistory(1, this.maxHistory);
         if (!isCurrentLoad() || this._activeTurnId) return;
         let lastPersistedMessage = null;
+        let recoveryMessage = null;
         if (result && result.messages) {
           if (this._threadEl) {
             this._threadEl.clear();
             for (const m of result.messages) {
+              // A failed turn's server note (metadata.delivery set by the
+              // server) stands in for no answer: recovery still looks at the
+              // user turn above it, so Retry is offered after a reload.
+              const failedTurnNote = Boolean(m.metadata && m.metadata.host_notice === true && m.metadata.delivery);
+              recoveryMessage = failedTurnNote && lastPersistedMessage && lastPersistedMessage.role === 'user' ? lastPersistedMessage : m;
               lastPersistedMessage = m;
+              // A turn that ended without an answer keeps a short note written
+              // by the server (metadata.host_notice). It is a status line, not
+              // an answer: no feedback, copy or continue actions.
+              if (m.metadata && m.metadata.host_notice === true) {
+                this._threadEl.addSystemMessage(m.content, {
+                  messageId: m.id || m.message_id,
+                  timestamp: m.timestamp || m.created_at
+                });
+                continue;
+              }
               const messageAttachments = this._messageAttachmentsFromSendOptions({ attachments: m.attachments || [] });
               this._threadEl.addMessage(m.role, m.content, {
                 messageId: m.id || m.message_id,
                 timestamp: m.timestamp || m.created_at,
                 citations: m.citations && m.citations.length > 0 ? m.citations : undefined,
+                sources: m.sources && m.sources.length > 0 ? m.sources : undefined,
                 references: m.references && m.references.length > 0 ? m.references : undefined,
                 coverageSummary: persistedCoverageSummary(m),
                 artifacts: m.artifacts && m.artifacts.length > 0 ? m.artifacts : undefined,
@@ -1459,7 +1655,7 @@
           const status = await this._source.checkActiveGeneration(id);
           if (!isCurrentLoad() || this._activeTurnId) return;
           if (status && status.active) {
-            this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: true });
+            this._showPendingGenerationRecovery(recoveryMessage, { activeGeneration: true });
             this._watchActiveRetryReceipt({ generationId: status.generationId });
             this.dispatchEvent(new CustomEvent('lex-chat-generation-active', {
               bubbles: true,
@@ -1470,7 +1666,10 @@
             this.dispatchEvent(new CustomEvent('lex-chat-generation-active', {
               bubbles: true, composed: true, detail: { conversationId: id, active: false }
             }));
-            this._showPendingGenerationRecovery(lastPersistedMessage, { activeGeneration: false });
+            this._showPendingGenerationRecovery(recoveryMessage, { activeGeneration: false });
+            if (status.active === false && lastPersistedMessage?.role === 'assistant') {
+              this._offerContinuation(lastPersistedMessage.metadata?.continuation, lastPersistedMessage.id || lastPersistedMessage.message_id);
+            }
           } else {
             // A temporary connection failure is not evidence of completion.
             this._watchActiveRetryReceipt({ statusUnknown: true });
@@ -1494,6 +1693,7 @@
      * Clear the conversation.
      */
     clearConversation() {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       this._clearRetryAvailabilityTimer();
       this._loadConversationSeq += 1;
@@ -1505,6 +1705,7 @@
         this._source.resetConversation();
       }
       this._citations = [];
+      this._sources = [];
       this._references = [];
       this._artifacts = [];
       this._failedAttempt = null;
@@ -1584,7 +1785,7 @@
       // Accepts the workspace's code or UUID.
       if (workspaceId) params.set('workspaces', workspaceId);
       const data = await global.api.get('/api/v1/storage/library/files?' + params.toString());
-      const rows = (data && (data.files || data.documents || (data.data && (data.data.files || data.data.documents)))) || [];
+      const rows = (data && data.files) || [];
       return rows.map(toDocumentResult);
     }
 
@@ -1885,6 +2086,7 @@
 
         case 'citations':
           this._citations = event.citations || [];
+          this._sources = event.sources || [];
           break;
 
         case 'references':
@@ -1967,6 +2169,13 @@
             this._ensureAssistantMessageForArtifacts();
           }
           this.emit('lex-chat-artifacts', { artifacts: event.artifacts || [] });
+          // Work left (awaiting approval, blocked or not started): the card
+          // under the answer says so, item by item. A finished turn gets none.
+          if (event.status && event.status !== 'completed' && event.completion
+              && this._threadEl && this._threadEl._container && global.LexDynamicCardRenderer) {
+            global.LexDynamicCardRenderer.renderCard({ card_type: 'goal_completion', completion: JSON.stringify(event.completion) }, this._threadEl._container);
+            if (this._threadEl.scrollToBottom) this._threadEl.scrollToBottom();
+          }
           break;
 
         case 'agentic_error':
@@ -2092,6 +2301,7 @@
               duration,
               tokenCount: event.tokenCount || null,
               citations: this._citations.length > 0 ? this._citations : undefined,
+              sources: this._sources.length > 0 ? this._sources : undefined,
               references: this._references.length > 0 ? this._references : undefined,
               artifacts: this._artifacts.length > 0 ? this._artifacts : undefined,
               grounding: this._groundingContext || undefined,
@@ -2108,10 +2318,12 @@
             this.emit('lex-chat-conversation-created', { conversationId: event.threadId });
           }
 
+          this._offerContinuation(event.continuation, event.messageId);
+
           // The thread now has its first persisted message — flush document
           // attaches that were queued because state could not be persisted
           // on a brand-new thread (see addDocument).
-          if (this._pendingDocumentAdds && this._pendingDocumentAdds.length > 0) {
+          if (!this._continuingResponse && this._pendingDocumentAdds && this._pendingDocumentAdds.length > 0) {
             const pending = this._pendingDocumentAdds;
             this._pendingDocumentAdds = [];
             (async () => {
@@ -2142,6 +2354,7 @@
           if (this._threadEl) {
             this._threadEl.finalizeLastMessage({
               citations: this._citations.length > 0 ? this._citations : undefined,
+              sources: this._sources.length > 0 ? this._sources : undefined,
               references: this._references.length > 0 ? this._references : undefined
             });
           }
@@ -2305,7 +2518,11 @@
      */
     _insertRuntimeInteraction(interaction) {
       const container = this._threadEl?._container;
-      if (!container || !global.Lex?.BlockRenderer || !interaction?.id || !interaction.task_id) return;
+      if (!container || !interaction?.id || !interaction.task_id) return;
+      if (!Chat.runtimeBlocks.ready()) {
+        Promise.resolve(Chat.runtimeBlocks.load()).then(ok => { if (ok) this._insertRuntimeInteraction(interaction); });
+        return;
+      }
       if (!['approval', 'question', 'wizard'].includes(interaction.kind) || interaction.status !== 'pending') return;
       if (Array.from(container.querySelectorAll('[data-runtime-interaction]')).some(el => el.dataset.runtimeInteraction === interaction.id)) return;
       const host = document.createElement('div');
@@ -2324,6 +2541,7 @@
       host.appendChild(status);
       container.appendChild(host);
       let submitted = false;
+      const approvalId = interaction.kind === 'approval' ? interaction.approval?.approval_id : null;
       const submit = async (label, value) => {
         if (submitted || this._activeTurnId || this._activeRetryReceipt || this.conversationId !== conversationId) return;
         submitted = true;
@@ -2338,8 +2556,16 @@
         } finally {
           status.textContent = ok ? 'Response submitted.' : 'Response not confirmed. Check the conversation before trying again.';
           if (!ok) { submitted = false; controls.hidden = false; }
+          else if (approvalId && this._runtimeApprovals) { this._runtimeApprovals.delete(approvalId); }
         }
+        return ok;
       };
+      // The same approval decided from the Outputs panel goes through this
+      // card, so the paused answer resumes (decideRuntimeApproval).
+      if (approvalId) {
+        this._runtimeApprovals = this._runtimeApprovals || new Map();
+        this._runtimeApprovals.set(approvalId, decision => (decision === 'approve' ? submit('Approve', { decision: 'approve' }) : submit('Decline', { decision: 'reject' })));
+      }
       if (interaction.kind === 'wizard') {
         Lex.BlockRenderer.render(controls, [{ type: 'form_collect', title: interaction.title || interaction.prompt,
           fields: interaction.fields || [], submit_label: 'Continue' }]);
@@ -2387,6 +2613,20 @@
       if (!isCurrentLoad() || this._activeTurnId) return;
       if (!pendingInteractionMatches(saved, live)) return;
       this._insertRuntimeInteraction(live);
+    }
+
+    /**
+     * Decide an approval this chat is showing as a card, as if its own button
+     * was pressed. The paused answer resumes with the decision, which also
+     * runs a change the chat runtime makes itself (a calendar event); the
+     * approvals API alone records the decision but leaves that answer waiting.
+     * @returns {boolean} whether this chat had the approval
+     */
+    decideRuntimeApproval(approvalId, decision) {
+      const decide = approvalId && this._runtimeApprovals ? this._runtimeApprovals.get(approvalId) : null;
+      if (!decide) return false;
+      decide(decision);
+      return true;
     }
 
     _runtimeApprovalDetails(argumentsForApproval) {
@@ -2638,7 +2878,11 @@
       const explicitDocId = detail && (detail.documentId || citation.document_id || citation.documentId || citation.doc_id);
       const docId = explicitDocId || (sourceType === 'document' || sourceType === 'chunk' ? citation.sourceRef : null);
 
-      if (!docId || sourceType === 'domain_pack' || source === 'domain_pack') {
+      // A law citation opens its source, never the document viewer (Oracle authority ids
+      // are not document ids: GET /documents/<them> is a 404).
+      const lawSource = Evidence && typeof Evidence.opensAsSourceDetails === 'function'
+        && Evidence.opensAsSourceDetails(citation, docId);
+      if (!docId || lawSource || sourceType === 'domain_pack' || source === 'domain_pack') {
         await this._showCitationSourceDetails(detail);
         return;
       }
@@ -2848,6 +3092,12 @@
           description: 'Published by your firm. LANA treats it as how your firm works, ahead of other documents.'
         };
       }
+      if (sourceType === 'matter_note') {
+        return {
+          label: 'Matter note',
+          description: 'A note on this matter, written by your firm. LANA quotes what the author wrote; it is not a document.'
+        };
+      }
       if (source === 'domain_pack' || sourceType === 'domain_pack') {
         return {
           label: 'Legal authority',
@@ -2901,10 +3151,15 @@
         ['Date Published', citation.date_published || '']
       ].filter((row) => row[1] !== undefined && row[1] !== null && String(row[1]).trim() !== '');
 
+      // The authority's own page: https only, as a target="_blank" link, which the app's
+      // external-link path (js/shared/external-links.js) opens in the system browser.
+      const valueHtml = (row) => (row[0] === 'URL' && /^https:\/\/\S+$/i.test(String(row[1]).trim())
+        ? `<a class="lex-chat-source-url" href="${h(String(row[1]).trim())}" target="_blank" rel="noopener">${h(row[1])}</a>`
+        : h(row[1]));
       const rowHtml = rows.map((row) => `
         <div style="display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--lex-border-subtle,#eee)">
           <div style="font-size:11px;font-weight:600;color:var(--lex-chat-text-dim,#777)">${h(row[0])}</div>
-          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${h(row[1])}</div>
+          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${valueHtml(row)}</div>
         </div>
       `).join('');
 
@@ -3064,6 +3319,7 @@
               messageId: m.id,
               timestamp: m.timestamp,
               citations: m.citations,
+              sources: m.sources,
               references: m.references,
               coverageSummary: persistedCoverageSummary(m),
               artifacts: m.artifacts,
@@ -3084,6 +3340,7 @@
     }
 
     disconnected() {
+      this._clearContinuation();
       this._clearActiveRetryReceipt();
       if (this._bridge) {
         this._bridge.detach();

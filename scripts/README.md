@@ -5,7 +5,10 @@ This directory contains scripts for building and testing the Lana AI Electron de
 ## Sending a release email (`send-release-email.js`)
 
 Sends the release / pre-release email that the CLI's release-email generator
-writes to `dist/release-email-<tag>.txt`. It talks SMTP directly (Node built-in
+writes to `dist/release-email-<tag>.eml`: the house-style HTML email, a plain
+text copy of it, and the LANA AI logo inline (`cid:lanaailogo`), as one
+`multipart/related` message. The script adds From, Date and Message-ID and
+sends it unchanged. Open the `.eml` in a mail app to preview it. It talks SMTP directly (Node built-in
 `net`/`tls`), so it has **no npm dependencies** and needs no `npm install`.
 
 **Why SMTP, not the Gmail API:** the Google OAuth client was deleted, which
@@ -19,17 +22,17 @@ that OAuth client, so it keeps working.
 |-----|---------|---------|
 | `EMAIL_HOST` | SMTP host | `smtp.gmail.com` |
 | `EMAIL_PORT` | `587` (STARTTLS) or `465` (implicit TLS) | `587` |
-| `EMAIL_USER` | sending account (Gmail address) | — (required) |
-| `EMAIL_PASS` | **Gmail App Password** (not the login password) | — (required) |
+| `EMAIL_USER` | sending account (Gmail address) | none (required) |
+| `EMAIL_PASS` | **Gmail App Password** (not the login password) | none (required) |
 | `EMAIL_FROM_NAME` | display name in the `From:` header | `Michael Westbrooks` |
-| `RELEASE_EMAIL_TO` | fallback recipients (comma-separated) | — |
+| `RELEASE_EMAIL_TO` | fallback recipients (comma-separated) | none |
 
 A working credential set already lives in
 `Documents/RedRoosterTech-Web/.env` (the website mailer, sends as
 `michael.westbrooks@redroostertec.com`).
 
 ```bash
-# 1) Preview + verify SMTP login (sends nothing — this is the default):
+# 1) Verify the SMTP login (sends nothing; this is the default):
 node scripts/send-release-email.js \
   --tag v4.1.0-pre.16de7a6 \
   --env-file /Users/…/Documents/RedRoosterTech-Web/.env
@@ -44,7 +47,7 @@ node scripts/send-release-email.js \
 
 Flags: `--tag` / `--file`, `--to`, `--from`, `--subject`, `--env-file`,
 `--send` (omit for dry-run), `--help`. Recipients resolve in order:
-`--to` → the file's `To:` line → `RELEASE_EMAIL_TO`.
+`--to`, then the file's `To:` line, then `RELEASE_EMAIL_TO`.
 
 ## Version Management
 

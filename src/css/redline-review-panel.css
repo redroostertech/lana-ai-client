@@ -259,3 +259,58 @@
   --lex-color-gray-200: rgba(255, 255, 255, 0.12);
   --lex-color-gray-300: rgba(255, 255, 255, 0.18);
 }
+
+/* Flags for the attorney: suggested wording only, never a tracked change. */
+.redline-review__flags {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  border-top: 1px dashed var(--lex-border-default);
+  padding-top: 10px;
+}
+
+.redline-review__flags-heading {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+  font-weight: var(--lex-weight-semibold, 600);
+}
+
+.redline-review__flags-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.redline-review__flag {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-radius-md, 8px);
+  padding: 10px;
+}
+
+.redline-review__flag-reason {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+}
+
+.redline-review__flag-text p {
+  margin: 2px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: var(--lex-body-sm-size, 0.8125rem);
+}
+
+.redline-review__flag-label {
+  color: var(--lex-text-tertiary);
+  font-size: var(--lex-body-xs-size, 0.75rem);
+  font-weight: var(--lex-weight-semibold, 600);
+}

@@ -52,7 +52,7 @@ describe('Lex.Utils UTC API timestamp handling', () => {
 
   test('formats parsed UTC timestamps in the requested client timezone', () => {
     expect(win.Lex.Utils.formatDateTime('2026-05-11T12:30:00', { timeZone: 'America/New_York' }))
-      .toBe('5/11/2026 8:30 AM');
+      .toBe('Mon, May 11, 2026 8:30 AM EDT');
     expect(win.Lex.Utils.formatTime('2026-05-11T12:30:00', { timeZone: 'America/Los_Angeles' }))
       .toBe('5:30 AM');
   });

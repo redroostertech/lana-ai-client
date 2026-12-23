@@ -101,12 +101,19 @@
     return type ? type.label : (kind === Structured.KIND_WORK_HOURS ? 'Work hours' : 'Follow-up rule');
   }
 
+  // Which kinds a firm can add comes from the server's type list
+  // (Handbook.listTypes), not from a client-side switch.
+  function featureSwitches() {
+    return {};
+  }
+
   function loadTypes() {
-    return Handbook.listTypes().then(function (payload) {
+    var switches = window.LanaFeatures ? window.LanaFeatures.load(window.api) : Promise.resolve(null);
+    return Promise.all([Handbook.listTypes(), switches]).then(function (results) { return results[0]; }).then(function (payload) {
       state.types = payload;
       var picker = el('fhCreateKind');
       if (picker) {
-        picker.options = Structured.typeChoices(payload, state.managed).map(function (c) { return { value: c.value, label: c.label }; });
+        picker.options = Structured.typeChoices(payload, state.managed, featureSwitches()).map(function (c) { return { value: c.value, label: c.label }; });
       }
     }).catch(function () {
       // The page still reads and writes text items; the type picker keeps its built-in labels.
@@ -345,7 +352,7 @@
       show(sections[i], structured ? section === 'structured' : section === 'text');
     }
     var choice = null;
-    Structured.typeChoices(state.types, state.managed).forEach(function (c) { if (c.value === state.createKind) choice = c; });
+    Structured.typeChoices(state.types, state.managed, featureSwitches()).forEach(function (c) { if (c.value === state.createKind) choice = c; });
     setText('fhCreateKindHelp', choice ? (choice.reason || choice.description) : '');
     var title = el('fhCreateTitle');
     if (title) {
@@ -377,7 +384,7 @@
   async function submitCreateStructured() {
     var kind = state.createKind;
     var choice = null;
-    Structured.typeChoices(state.types, state.managed).forEach(function (c) { if (c.value === kind) choice = c; });
+    Structured.typeChoices(state.types, state.managed, featureSwitches()).forEach(function (c) { if (c.value === kind) choice = c; });
     if (choice && choice.disabled) { setError('fhCreateError', choice.reason); return; }
     var content = Forms.read(el('fhCreateStructured'));
     if (!content.valid) { setError('fhCreateError', content.message); return; }

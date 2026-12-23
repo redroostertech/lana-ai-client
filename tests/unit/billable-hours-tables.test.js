@@ -96,7 +96,7 @@ describe('Admin billable hours tables', () => {
     expect(att.billable_hours(10)).toContain('10.0h');
     expect(att.billable_amount(2500)).toContain('$2,500.00');
     expect(att.submitted_count(2)).toContain('<lex-badge label="2"');
-    expect(att.created_at('2026-01-20T20:16:00Z')).toContain('>1/20/2026 3:16 PM</time>');
+    expect(att.created_at('2026-01-20T20:16:00Z')).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(att.created_at('')).toContain('—');
 
     const mat = T.matterRenderers();
@@ -157,7 +157,7 @@ describe('Workspace time entries table', () => {
     expect(r.status('submitted')).toContain('label="Submitted"');
     expect(r.source('activity')).toContain('label="Auto"');
     expect(r.activity_type('case_management')).toContain('Case management');
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('1/20/2026 3:16 PM');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('Tue, Jan 20, 2026 3:16 PM EST');
     const actions = r.actions('', row);
     expect(actions).toContain('data-bh-action="approve"');
     expect(actions).toContain('data-bh-action="reject"');

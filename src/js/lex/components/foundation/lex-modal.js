@@ -41,6 +41,9 @@
 (function () {
   'use strict';
 
+  // Longest exit animation is 300ms; after this the close finishes anyway.
+  const CLOSE_FALLBACK_MS = 500;
+
   const { LexElement, defineLex, ScrollLock } = window.Lex;
 
   let stylesInjected = false;
@@ -682,8 +685,18 @@
           if (panel && !panel.classList.contains('lex-modal-panel--closing')) {
             panel.classList.add('lex-modal-panel--closing');
             if (backdrop) backdrop.classList.add('lex-modal-backdrop--closing');
-            const onEnd = () => {
+            // The exit animation's animationend hides the overlay. A timer
+            // backs it up: a hidden or occluded window can skip the event,
+            // which would leave an invisible backdrop catching clicks.
+            let fallback = null;
+            const stopPending = () => {
+              if (fallback) clearTimeout(fallback);
+              fallback = null;
               panel.removeEventListener('animationend', onEnd);
+              this._cancelPendingClose = null;
+            };
+            const onEnd = () => {
+              stopPending();
               overlay.style.display = 'none';
               panel.classList.remove('lex-modal-panel--closing');
               if (backdrop) backdrop.classList.remove('lex-modal-backdrop--closing');
@@ -693,9 +706,16 @@
               }
             };
             panel.addEventListener('animationend', onEnd);
+            fallback = setTimeout(onEnd, CLOSE_FALLBACK_MS);
+            // Reopened before the exit finished: keep it open.
+            this._cancelPendingClose = () => {
+              stopPending();
+              panel.classList.remove('lex-modal-panel--closing');
+              if (backdrop) backdrop.classList.remove('lex-modal-backdrop--closing');
+            };
             // Store for cleanup if disconnected during animation
             this._animEndCleanup = () => {
-              panel.removeEventListener('animationend', onEnd);
+              stopPending();
               if (this._scrollLocked) {
                 ScrollLock.unlock();
                 this._scrollLocked = false;
@@ -712,6 +732,7 @@
       }
 
       // Opening — store previous focus, show overlay, lock scroll, activate trap.
+      if (this._cancelPendingClose) this._cancelPendingClose();
       this._previousFocus = document.activeElement;
       if (overlay) overlay.style.display = '';
       if (!this._scrollLocked) {

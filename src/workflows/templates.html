@@ -17,6 +17,7 @@
   <script src="../js/workflows.js"></script>
   <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
   <script src="../js/shared/external-links.js"></script>
+  <link rel="stylesheet" href="../css/notification-stacks.css">
 </head>
 <body class="bg-gray-50 min-h-screen">
   <aside id="sidebar" class="fixed inset-y-0 left-0 w-64 bg-gray-900 text-white transform -translate-x-full lg:translate-x-0 transition-transform z-30 flex flex-col">
@@ -96,6 +97,7 @@
 
   <!-- Lex UI (lex-modal) — loaded after the markup so it upgrades with its children -->
   <script src="../js/lex/lex.core.js"></script>
+  <script src="../js/lex/components/foundation/lex-toast.js"></script>
   <script src="../js/lex/lex.icons.js"></script>
   <!-- lex-modal before lex-btn: the modal clones its children on upgrade, so footer lex-btns must still be un-upgraded -->
   <script src="../js/lex/components/foundation/lex-modal.js"></script>

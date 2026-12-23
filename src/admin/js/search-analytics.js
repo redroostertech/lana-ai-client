@@ -255,7 +255,7 @@ class SearchAnalytics {
       if (this.dateRange <= 1) {
         return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: Lex.Utils.getOrganizationTimezone() });
       } else {
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: Lex.Utils.getOrganizationTimezone() });
+        return window.LanaTime.formatDay(date);
       }
     });
 

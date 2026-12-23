@@ -27,6 +27,7 @@ import {
   clampBuilderStep,
   configIsValid,
   createAutomation,
+  clearBuilderToBlank,
   createBuilderState,
   generateAutomationDesign,
   getSelectedTemplate,
@@ -91,6 +92,8 @@ function readCanonicalUser() {
 
 const state = {
   token: readCanonicalToken(),
+  // Set once the user picks what to build; the saved draft is then not restored.
+  builderChoiceMade: false,
   user: readCanonicalUser(),
   apiBaseUrl: (window.api && window.api.baseUrl) || '',
   links: null,
@@ -297,14 +300,8 @@ function bindGlobalEvents() {
 
   if (els.topbar) {
     // Settings + Administration live in the host shell (LanaWorks). The
-    // topbar menu and cog route there so every sub-app reaches the same
-    // canonical pages — see LanaSidebarFooter.hydrate() for the matching
-    // user-menu items in the sidebar drawer.
-    els.topbar.menuItems = [
-      { id: 'settings', label: 'Settings', icon: 'settings' },
-      { divider: true },
-      { id: 'logout', label: 'Sign Out', icon: 'log-out', variant: 'danger' }
-    ];
+    // topbar menu is the shell's account menu (lex-app builds it with the
+    // '../' prefix); its links and the cog route to the canonical pages.
     els.topbar.addEventListener('topbar-menu-action', onTopbarMenuAction);
     els.topbar.addEventListener('topbar-settings-click', () => {
       window.location.href = '../settings-v2.html';
@@ -418,6 +415,23 @@ async function bootstrapApp() {
     window.LanaAppWalkthrough.showFirstRun('automate');
   }
 
+  // A connector page's "Create automation": ?trigger=<event>&connector=<id>
+  // opens a new automation with that trigger and connector filter.
+  const builderPreset = window.AutomationRoutes ? window.AutomationRoutes.parseBuilderPreset(window.location.search) : null;
+  if (builderPreset) {
+    if (typeof history !== 'undefined' && history.replaceState) {
+      history.replaceState(null, '', window.location.pathname);
+    }
+    gotoBuilder();
+    state.builder.triggerEvent = builderPreset.triggerEvent;
+    state.builder.triggerMode = builderPreset.triggerEvent.startsWith('schedule.') ? 'scheduled' : 'event';
+    state.builder.triggerConnectorId = builderPreset.connectorId;
+    state.builder.scopeType = 'organization';
+    syncBuilderJson(createContext());
+    renderCurrentView();
+    return;
+  }
+
   // Check for deep-link: /builder?automationId=<uuid>
   // If present, go directly to the builder in edit mode.
   const deepLinkAutomationId = parseDeepLinkAutomationId();
@@ -520,6 +534,7 @@ function setView(view, options = {}) {
       state.builder.editMode = { isEdit: false, automationId: null, originalAutomation: null, loading: false };
     }
   }
+  const changedView = state.currentView !== view;
   state.currentView = view;
   syncAutomationHistory(view, options);
   syncSidebarActive();
@@ -539,6 +554,8 @@ function setView(view, options = {}) {
     els.shell.activeNavId = state.currentView;
   }
   renderCurrentView();
+  // A different screen starts at its top, not at the last screen's scroll.
+  if (changedView) document.getElementById('lex-main-content')?.scrollTo?.(0, 0);
 }
 
 // Hash routes (js/shared/automation-routes.js): view names,
@@ -638,12 +655,13 @@ function onAutomationPopState() {
 function onTopbarMenuAction(event) {
   event.stopPropagation();
   const action = event.detail?.actionId;
-  if (action === 'settings') {
-    window.location.href = '../settings-v2.html';
-    return;
-  }
   if (action === 'signout' || action === 'logout') {
     onLogout();
+    return;
+  }
+  const item = (els.topbar?.menuItems || []).find((entry) => entry.id === action);
+  if (item && item.href) {
+    window.location.href = item.href;
   }
 }
 
@@ -1097,7 +1115,9 @@ async function onAppClick(event) {
   // Library hero buttons name the view they open.
   const automateViewButton = event.target.closest('[data-automate-view]');
   if (automateViewButton) {
-    setView(automateViewButton.dataset.automateView);
+    // "New automation" opens a fresh builder, not whatever was left in it.
+    if (automateViewButton.dataset.automateView === 'builder') gotoBuilder();
+    else setView(automateViewButton.dataset.automateView);
     return;
   }
 
@@ -1622,6 +1642,10 @@ async function onAppInput(event) {
  */
 function gotoBuilder(templateId, automationId) {
   const context = createContext();
+  // An explicit choice (editing an automation, a template, or a fresh New
+  // Automation) wins over the saved onboarding draft, which used to be merged
+  // back over it once the builder's reference data finished loading.
+  state.builderChoiceMade = true;
 
   if (automationId) {
     // Edit mode — reset to a clean base state first, then load automation async.
@@ -1643,9 +1667,11 @@ function gotoBuilder(templateId, automationId) {
     const template = getTemplateLibrary().find((entry) => entry.id === templateId);
     applyTemplate(context, template);
   } else {
-    // Fresh create — reset to default-template builder state so prior edit data
-    // (name, description, JSON config, scope, etc.) doesn't carry over.
+    // Fresh create: reset to default-template builder state so prior edit data
+    // (name, description, JSON config, scope, etc.) doesn't carry over, then
+    // clear the sample name and steps so a new automation starts empty.
     applyTemplate(context, getTemplateLibrary()[0]);
+    clearBuilderToBlank(state.builder);
   }
   state.builderStep = 1;
   // Ensure editMode is clean for create flow
@@ -1766,7 +1792,7 @@ function openCheckDataModal(templateId) {
     <span class="template-modal-app">${escapeHtml(hint)}</span>
   `).join('');
   els.checkDataModalSteps.innerHTML = [
-    `Verify connectors for ${template.trigger || template.defaults?.triggerEvent || 'the template trigger'}.`,
+    'Check that the apps this automation reads from and writes to are connected.',
     'Confirm auth and runtime readiness for each source.',
     'Return to the template library and continue to Builder.'
   ].map((step, index) => `
@@ -1788,12 +1814,14 @@ function buildTemplateSteps(template) {
     return template.workflowSteps;
   }
 
-  const trigger = template.trigger || template.defaults?.triggerEvent || 'an event';
+  const trigger = template.trigger || template.defaults?.triggerEvent || '';
   const message = template.defaults?.message || template.description || 'Run the configured automation action.';
   const scopeHint = template.scopeHint || 'Choose matter or organization scope and publish.';
+  const sentences = window.AutomationTriggerSentences;
+  const first = sentences ? sentences.triggerSentence(trigger) : 'When the chosen event happens.';
 
   return [
-    `Listen for ${trigger}.`,
+    first,
     message,
     scopeHint
   ];
@@ -2258,6 +2286,7 @@ async function loadOnboardingState() {
 }
 
 function restoreOnboardingDraft() {
+  if (state.builderChoiceMade) return;
   const draft = state.onboardingState?.builder_draft;
   if (!draft || !Object.keys(draft).length) return;
 

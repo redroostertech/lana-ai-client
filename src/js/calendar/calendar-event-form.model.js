@@ -288,12 +288,12 @@
    */
   function conflictLines(conflicts, viewerId, zone) {
     // The date as well as the time: a repeating event's clash may be months away.
-    var fmt = new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    var T = time();
     var timeFmt = new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', hour: 'numeric', minute: '2-digit' });
     return (conflicts || []).map(function (c) {
       var who = c.user_id === viewerId ? 'You' : (c.name || 'A coworker');
       var what = c.private || !c.title ? 'busy' : c.title;
-      var when = c.is_all_day ? 'all day' : fmt.format(new Date(c.start)) + ' to ' + timeFmt.format(new Date(c.end));
+      var when = c.is_all_day ? 'all day' : T.formatMoment(c.start, { timeZone: zone || 'UTC' }) + ' to ' + timeFmt.format(new Date(c.end));
       return who + ': ' + what + ', ' + when;
     });
   }
@@ -305,10 +305,8 @@
   function firstConflictText(error, zone) {
     var day = error && error.data && error.data.first_conflict_date;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) return '';
-    var T = time();
-    // Noon of the plain day in the zone: the label never slips a day.
-    var noon = new Date(T.startOfDayInTimeZone(day, zone || 'UTC').getTime() + 12 * T.MS_PER_HOUR);
-    return new Intl.DateTimeFormat('en-US', { timeZone: zone || 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(noon);
+    // A plain day never slips: "Mon, Jan 4, 2026".
+    return time().formatWeekday(String(day));
   }
 
   /**
@@ -332,8 +330,87 @@
     return (error && error.data && Array.isArray(error.data.conflicts)) ? error.data.conflicts : [];
   }
 
+  // An invitation's answer in words (calendar_event_attendees.response_status).
+  var RESPONSE_LABELS = { accepted: 'Going', tentative: 'Maybe', declined: 'Not going', needs_action: 'Not answered' };
+
+  /**
+   * Who the event is with, for the details panel: one line per invited
+   * person with their answer. The viewer reads "You"; a person who is the
+   * organizer (owner of the calendar) is marked so.
+   */
+  function attendeeLines(detail, viewerId) {
+    var rows = detail && Array.isArray(detail.attendees) ? detail.attendees : [];
+    var organizerId = detail && detail.organizer_user_id;
+    return rows.filter(function (row) { return row && (row.user_id || row.email || row.display_name); }).map(function (row) {
+      var isYou = !!(viewerId && row.user_id === viewerId);
+      var name = isYou ? 'You' : (row.display_name || row.email || 'Someone');
+      var organizer = !!(organizerId && row.user_id === organizerId);
+      return {
+        name: name,
+        answer: organizer ? 'Organizer' : (RESPONSE_LABELS[row.response_status] || RESPONSE_LABELS.needs_action),
+        status: organizer ? 'organizer' : (RESPONSE_LABELS[row.response_status] ? row.response_status : 'needs_action'),
+        isYou: isYou
+      };
+    });
+  }
+
+  /**
+   * The viewer may answer when they are invited and the event is not on
+   * their own calendar (an organizer does not RSVP to their own event).
+   */
+  function canRespond(detail) {
+    if (!detail || detail.my_response === null || detail.my_response === undefined) return false;
+    return !(detail.calendar && detail.calendar.is_mine);
+  }
+
+  /** The page a linked matter or workspace opens (its matter code), or ''. */
+  function linkHref(link) {
+    if (!link || (link.target_type !== 'matter' && link.target_type !== 'workspace') || !link.matter_id) return '';
+    return 'workspace-details.html?matter_id=' + encodeURIComponent(link.matter_id);
+  }
+
+  /**
+   * Times on one day when everyone is free, for "Find a time": starts on
+   * the half hour inside the work segments ({ top, bottom } wall minutes in
+   * `zone`) where the whole meeting fits a free gap ({ start, end } ISO)
+   * and has not started yet. At most `limit` (default 6), soonest first.
+   * Each is { start_time: "HH:MM", end_time: "HH:MM", start: ISO, label: "9:30 AM" }.
+   */
+  /** "9:30 AM" for minutes after midnight. */
+  function clockLabel(minutes) {
+    var h = Math.floor(minutes / 60) % 24;
+    var m = minutes % 60;
+    return (h % 12 === 0 ? 12 : h % 12) + ':' + pad2(m) + (h < 12 ? ' AM' : ' PM');
+  }
+
+  function freeSlots(input) {
+    var T = time();
+    var o = input || {};
+    var duration = Math.max(15, Number(o.durationMinutes) || DEFAULT_MINUTES);
+    var limit = o.limit || 6;
+    var now = o.now ? new Date(o.now).getTime() : T.nowDate().getTime();
+    var gaps = (o.free || []).map(function (g) { return { start: new Date(g.start).getTime(), end: new Date(g.end).getTime() }; });
+    var segments = (o.segments && o.segments.length) ? o.segments : [{ top: 9 * 60, bottom: 17 * 60 }];
+    var out = [];
+    segments.forEach(function (segment) {
+      for (var m = Math.ceil(segment.top / 30) * 30; m + duration <= segment.bottom && out.length < limit; m += 30) {
+        var start = T.instantFromWallClock(o.day, m, o.zone).getTime();
+        var end = start + duration * 60000;
+        if (!isFinite(start) || start < now) continue;
+        var fits = gaps.some(function (g) { return g.start <= start && end <= g.end; });
+        if (fits) out.push({ start_time: hhmm(m), end_time: hhmm(m + duration), start: new Date(start).toISOString(), label: clockLabel(m) });
+      }
+    });
+    return out.slice(0, limit);
+  }
+
   var api = {
     DEFAULT_MINUTES: DEFAULT_MINUTES,
+    RESPONSE_LABELS: RESPONSE_LABELS,
+    attendeeLines: attendeeLines,
+    canRespond: canRespond,
+    linkHref: linkHref,
+    freeSlots: freeSlots,
     LINK_TYPES: LINK_TYPES,
     hhmm: hhmm,
     minutesOf: minutesOf,

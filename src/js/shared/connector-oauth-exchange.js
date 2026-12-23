@@ -57,6 +57,28 @@
     });
   }
 
+  /**
+   * True only for the callback of the sign in a page started: its state is
+   * the one in the link that page opened. A page that started no sign in
+   * answers none. Every connector viewer listens on the same window, so
+   * without this one Google callback was exchanged as Calendar, Docs, Drive
+   * and Sheets at once and used up Drive's state (2026-12-11).
+   */
+  function callbackMatchesState(data, expectedState) {
+    if (!data || typeof data !== 'object') return false;
+    var expected = typeof expectedState === 'string' ? expectedState : '';
+    return expected !== '' && typeof data.state === 'string' && data.state === expected;
+  }
+
+  /**
+   * The sign-in used a different account than the connection holds (409
+   * CONNECTOR_ACCOUNT_CHANGED). Its message is written for people; the
+   * connection itself is unchanged.
+   */
+  function isAccountChanged(error) {
+    return !!error && error.status === 409 && error.code === 'CONNECTOR_ACCOUNT_CHANGED';
+  }
+
   /** The state parameter of an authorization URL, or ''. */
   function stateFromAuthorizationUrl(url) {
     try {
@@ -198,7 +220,9 @@
     resolveElectronAPI: resolveElectronAPI,
     isCallbackPayload: isCallbackPayload,
     exchangeCode: exchangeCode,
+    isAccountChanged: isAccountChanged,
     stateFromAuthorizationUrl: stateFromAuthorizationUrl,
+    callbackMatchesState: callbackMatchesState,
     subscribe: subscribe,
     waitForSignIn: waitForSignIn
   };

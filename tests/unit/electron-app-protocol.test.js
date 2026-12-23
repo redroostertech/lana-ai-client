@@ -160,6 +160,21 @@ describe('createAppProtocolHandler', () => {
     }
   });
 
+  test('scripts, styles and every other app file are served no-store, like pages', async () => {
+    // 2026-12-12: pages were no-store but their scripts carried no cache header,
+    // so after an update the app ran the new settings-v2.html with a cached old
+    // settings-v2-nav.js (the renamed Connectors tab got no icon). Every file
+    // is read from disk each time, so a page and its scripts are always the
+    // same release.
+    for (const name of ['app.js', 'style.css', 'data.json', 'icon.svg']) fs.writeFileSync(path.join(root, name), 'x');
+    const fetchFile = jest.fn(async () => new Response('x', { status: 200, headers: { 'cache-control': 'max-age=3600' } }));
+    const handler = createAppProtocolHandler({ appRoot: root, fetchFile, buildPolicy: () => '' });
+    for (const name of ['app.js', 'style.css', 'data.json', 'icon.svg']) {
+      const response = await handler({ url: `lana-app://app/public_html/${name}`, headers: new Map() });
+      expect([name, response.headers.get('cache-control')]).toEqual([name, 'no-store']);
+    }
+  });
+
   test('the SPA shell (app.html) also allows every page\'s inline handlers, since the router swaps their markup in', async () => {
     const spaRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lana-app-spa-'));
     fs.mkdirSync(path.join(spaRoot, 'admin'));

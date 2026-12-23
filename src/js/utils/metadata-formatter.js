@@ -164,18 +164,18 @@ function formatSummaryState(documentData) {
  * @param {string|null} dateString - ISO date string or date from database
  * @returns {string} - Formatted date
  */
+// The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+function lanaTime() {
+  const g = typeof window !== 'undefined' ? window : globalThis;
+  if (!g.LanaTime && typeof require === 'function') require('../time-utils.js');
+  return g.LanaTime;
+}
+
 function formatDate(dateString) {
   if (!dateString) return '—';
 
   try {
-    const date = new Date(dateString);
-    if (isNaN(date.getTime())) return '—';
-
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
+    return lanaTime().formatDay(dateString) || '—';
   } catch (error) {
     console.error('Error formatting date:', error);
     return '—';
@@ -206,11 +206,7 @@ function formatTimestamp(timestampString) {
     if (diffDays < 7) return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
 
     // Absolute time for older timestamps
-    return timestamp.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    });
+    return lanaTime().formatDay(timestampString) || '—';
   } catch (error) {
     console.error('Error formatting timestamp:', error);
     return '—';

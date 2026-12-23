@@ -87,6 +87,10 @@
         letter-spacing: 0.2em;
       }
       .lex-walkthrough-brand svg { display: block; }
+      .lex-walkthrough-logo { display: block; height: 24px; width: auto; }
+      .lex-walkthrough-logo-dark { display: none; }
+      html[data-lex-theme="dark"] .lex-walkthrough-logo:has(+ .lex-walkthrough-logo-dark) { display: none; }
+      html[data-lex-theme="dark"] .lex-walkthrough-logo-dark { display: block; }
       .lex-walkthrough-stage {
         flex: 1;
         display: flex;
@@ -184,6 +188,12 @@
       return {
         pages: { type: Array, default: [], attribute: false },
         brand: { type: String, default: '' },
+        // A tour for LANA itself shows the LANA AI wordmark (light and dark
+        // theme files) in place of the glyph and brand word, which stay the
+        // lockup for products (BRIEFS., AGENTS.).
+        logo: { type: String, default: '' },
+        logoDark: { type: String, default: '' },
+        logoAlt: { type: String, default: '' },
         page:  { type: Number, default: 0 },
         // false: no Skip button and Escape does nothing (a tour that must be finished).
         skippable: { type: Boolean, default: true },
@@ -219,7 +229,9 @@
       return `
         <div class="lex-walkthrough" tabindex="-1" role="dialog" aria-modal="true" aria-label="${esc(pages[0].eyebrow || 'Walkthrough')}">
           <header class="lex-walkthrough-header">
-            <span class="lex-walkthrough-brand">${mark}${esc(this.brand)}</span>
+            <span class="lex-walkthrough-brand">${this.logo
+              ? `<img class="lex-walkthrough-logo" src="${esc(this.logo)}" alt="${esc(this.logoAlt)}">${this.logoDark ? `<img class="lex-walkthrough-logo lex-walkthrough-logo-dark" src="${esc(this.logoDark)}" alt="">` : ''}`
+              : `${mark}${esc(this.brand)}`}</span>
             ${isLast || this.skippable === false ? '<span></span>' : '<lex-btn variant="ghost" size="sm" data-walkthrough="skip" title="Closes the walkthrough">Skip</lex-btn>'}
           </header>
           <div class="lex-walkthrough-stage">

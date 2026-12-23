@@ -1,3 +1,5 @@
+@import url('./notification-stacks.css');
+
 /* ==========================================================================
    Lex UI — Design Tokens
    Zero-dependency design token system for the LANA AI platform.
@@ -154,6 +156,12 @@
   --lex-text-accent:      var(--lex-color-brand-600);
   --lex-text-accent-hover:var(--lex-color-brand-700);
   --lex-text-on-accent:   var(--lex-color-white);
+  /* LANA evergreen: the filled accent for a page's lead card (the Dashboards hero). */
+  --lex-bg-evergreen:        #2F7D5F;
+  --lex-bg-evergreen-strong: #24624B;
+  --lex-text-on-evergreen:   #FFFFFF;
+  /* The default bar colour in tile charts (mini-charts.css). */
+  --lex-chart-evergreen:     #2F7D5F;
   --lex-text-link:        var(--lex-color-brand-600);
   --lex-text-link-hover:  var(--lex-color-brand-800);
 
@@ -553,6 +561,11 @@
   --lex-paper-border:    #E8E5E1;
   --lex-qr-bg:           #FFFFFF;
   --lex-qr-fg:           #000000;
+  /* Text on a filled color (calendar bars): pure black or pure white,
+     whichever reads better. With these two, one always reaches WCAG AA
+     (4.5:1) on any color. */
+  --lex-ink-on-color-dark:  #000000;
+  --lex-ink-on-color-light: #FFFFFF;
   --lex-hero-bg:         #0D0807;  /* brand-950 */
   --lex-hero-text:       #F2EEEB;  /* brand-100 */
   --lex-hero-heading:    #F7F5F3;  /* brand-50 */
@@ -658,6 +671,10 @@
     --lex-text-accent:      #67C9A0;
     --lex-text-accent-hover:#8FD9B9;
     --lex-text-on-accent:   #151715;
+    --lex-bg-evergreen:        #1F5A45;
+    --lex-bg-evergreen-strong: #184A39;
+    --lex-text-on-evergreen:   #EEF1EE;
+    --lex-chart-evergreen:     #4FB88E;
     --lex-text-link:        #67C9A0;
     --lex-text-link-hover:  #8FD9B9;
 
@@ -894,6 +911,10 @@
 .lex-border-accent   { border-color: var(--lex-border-accent); }
 .lex-border-focus    { border-color: var(--lex-border-focus); }
 .lex-divide          { border-color: var(--lex-border-subtle); }
+/* divide-y and divide-x draw their lines on the children, and a border color
+   is not inherited: without this the lines took Tailwind's base #e5e7eb, near
+   white in the dark theme. Same selector as Tailwind's divide-{color}. */
+.lex-divide > :not([hidden]) ~ :not([hidden]) { border-color: var(--lex-border-subtle); }
 
 .lex-ring-focus { box-shadow: 0 0 0 3px rgba(89, 82, 70, 0.2); }
 

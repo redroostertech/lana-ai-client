@@ -22,6 +22,16 @@
 import { sampleData, keyToLabel, destroyChart } from '../chart-utils.js';
 import { ChartTheme } from '../chart-theme.js';
 
+// Chart points (js/shared/chart-points.js, loaded as a page script) when
+// present; the same rule inline otherwise.
+function pointValue(raw) {
+  const points = typeof globalThis !== 'undefined' ? globalThis.ChartPoints : null;
+  if (points) return points.value(raw);
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 export class TimeSeriesRenderer {
   /**
    * Create a TimeSeriesRenderer instance
@@ -141,12 +151,17 @@ export class TimeSeriesRenderer {
     return this.metricKeys.map((metricKey, index) => {
       const color = this.config.colors[index % this.config.colors.length];
 
+      // The server's own name for the metric when a point carries it
+      // ("Cases Opened This Period"), else a label made from the key.
+      const named = this.timeSeries.map(point => (point.metrics || []).find(m => m.key === metricKey && m.name)).find(Boolean);
       return {
-        label: this._formatMetricLabel(metricKey),
+        label: named ? String(named.name) : this._formatMetricLabel(metricKey),
+        // A null or missing point is a gap (js/shared/chart-points.js), not 0.
         data: this.timeSeries.map(point => {
-          const metric = point.metrics.find(m => m.key === metricKey);
-          return metric ? parseFloat(metric.value) || 0 : 0;
+          const metric = (point.metrics || []).find(m => m.key === metricKey);
+          return metric ? pointValue(metric.value) : null;
         }),
+        spanGaps: false,
         borderColor: color,
         backgroundColor: color + '20', // Add transparency for fill
         borderWidth: 2,
@@ -164,6 +179,15 @@ export class TimeSeriesRenderer {
   _buildLabels() {
     return this.timeSeries.map(point => {
       try {
+        // A month or longer bucket reads "Jan 2026"; a week or day "Jan 1, 2026".
+        const dates = window.LanaTime;
+        if (dates && dates.formatMonth) {
+          const start = Date.parse(point.periodStart || point.date);
+          const end = Date.parse(point.periodEnd || '');
+          const monthly = isFinite(start) && isFinite(end) ? end - start >= 27 * 86400000 : String(point.label || '').split(' ').length === 2;
+          const shown = monthly ? dates.formatMonth(point.periodStart || point.date) : dates.formatDay(point.periodStart || point.date);
+          if (shown) return shown;
+        }
         return formatDate(point.date);
       } catch (e) {
         console.warn('[TimeSeriesRenderer] Invalid date format:', point.date);

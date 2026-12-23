@@ -356,6 +356,16 @@
       + '  margin: 0;'
       + '}'
       + 'lex-lana-side-panel .llsp-more { margin-top: 8px; padding-left: 0; }'
+      /* A pending approval's Approve and Decline, and what the decision did. */
+      + 'lex-lana-side-panel .llsp-decide { display: flex; gap: 6px; margin: 4px 0 8px 23px; }'
+      + 'lex-lana-side-panel .llsp-outcome {'
+      + '  font-size: 12px;'
+      + '  line-height: 1.5;'
+      + '  color: var(--lex-text-secondary, #6b7280);'
+      + '  margin: 4px 0 8px 23px;'
+      + '}'
+      + 'lex-lana-side-panel .llsp-outcome.is-error { color: var(--lex-danger, #b91c1c); }'
+      + 'lex-lana-side-panel .llsp-outcome-open { padding: 0; text-decoration: underline; }'
       /* Totals and "as of" lines above and below a card's rows. */
       + 'lex-lana-side-panel .llsp-totals,'
       + 'lex-lana-side-panel .llsp-meta-line {'
@@ -499,6 +509,8 @@
       this._convId = null;
       this._remote = freshRemote();
       this._live = freshLive();
+      // Approvals decided in the Outputs card, by approval id: { busy, outcome, error }.
+      this._decisions = {};
       // Turns of this session: `_turn` counts them, `_settledTurn` is the
       // last one that ended (the server holds it from then on).
       this._turn = 0;
@@ -641,6 +653,7 @@
       this._convId = id;
       this._remote = freshRemote();
       this._live = freshLive();
+      this._decisions = {};
       this._settledTurn = this._turn;
       this._turnActive = false;
       this._turnStartedAt = null;
@@ -856,6 +869,16 @@
           self._renderCard(which);
           return;
         }
+        var decide = e.target.closest('[data-decide]');
+        if (decide) {
+          self._decideApproval(decide.getAttribute('data-approval'), decide.getAttribute('data-decide'));
+          return;
+        }
+        var outcomeLink = e.target.closest('.llsp-outcome-open');
+        if (outcomeLink) {
+          self._openViewUrl(outcomeLink.getAttribute('data-view-url'));
+          return;
+        }
         var output = e.target.closest('.llsp-output[data-key]');
         if (output) { self._openOutput(output.getAttribute('data-key')); return; }
         var source = e.target.closest('.llsp-source[data-key]');
@@ -1060,6 +1083,7 @@
       if (t.documents) totals.push(plural(t.documents, 'document', 'documents'));
       if (t.approvals) totals.push(plural(t.approvals, 'approval', 'approvals'));
       var html = '<p class="llsp-totals">' + escapeHtml(totals.join(' · ')) + '</p>';
+      var self = this;
       var shown = this._expanded.outputs ? items : items.slice(0, OUTPUTS_PREVIEW);
       shown.forEach(function (item) {
         var linked = !!D.viewUrlTarget(item.viewUrl);
@@ -1075,6 +1099,7 @@
         html += linked
           ? '<button type="button" class="llsp-source llsp-output" data-key="' + escapeHtml(item.key) + '">' + inner + '</button>'
           : '<div class="llsp-source llsp-output is-static">' + inner + '</div>';
+        if (item.approvalId) html += self._decisionHtml(item);
       });
       html += this._moreHtml('outputs', items.length, OUTPUTS_PREVIEW);
       body.innerHTML = html;
@@ -1175,6 +1200,93 @@
       } else {
         global.location.href = 'workspace-details.html?id=' + encodeURIComponent(id);
       }
+    }
+
+    /**
+     * Approve and Decline under a pending approval, or what the decision did
+     * (with a link to the record it made) once it is decided here.
+     */
+    _decisionHtml(item) {
+      var state = this._decisions[item.approvalId];
+      var id = escapeHtml(item.approvalId);
+      if (state && state.outcome) {
+        var o = state.outcome;
+        var open = o.viewUrl && data() && data().viewUrlTarget(o.viewUrl)
+          ? ' <button type="button" class="llsp-link llsp-outcome-open" data-view-url="' + escapeHtml(o.viewUrl) + '">Open '
+            + escapeHtml(o.entityType ? o.entityType.split('_').join(' ') : 'record') + '</button>'
+          : '';
+        return '<p class="llsp-outcome" role="status">' + escapeHtml(o.text) + open + '</p>';
+      }
+      if (!item.decidable) return '';
+      var busy = state && state.busy ? ' disabled' : '';
+      return '<div class="llsp-decide">'
+        + '<lex-btn variant="primary" size="sm" data-decide="approve" data-approval="' + id + '"' + busy + '>Approve</lex-btn>'
+        + '<lex-btn variant="ghost" size="sm" data-decide="reject" data-approval="' + id + '"' + busy + '>Decline</lex-btn>'
+        + '</div>'
+        + (state && state.error ? '<p class="llsp-outcome is-error" role="alert">' + escapeHtml(state.error) + '</p>' : '');
+    }
+
+    /**
+     * Decide an approval in place, through the approvals API (the server runs
+     * an approved change once, however many times this is clicked), then show
+     * the outcome here and in the thread, and refresh the card.
+     */
+    _decideApproval(approvalId, decision) {
+      var D = data();
+      var api = global.api;
+      if (!approvalId || !D || !api || (this._decisions[approvalId] && (this._decisions[approvalId].busy || this._decisions[approvalId].outcome))) return;
+      var self = this;
+      var convId = this._convId;
+      // An approval the chat shows as a card is decided through that card, so
+      // the paused answer resumes (lex-chat decideRuntimeApproval).
+      var chat = this._chatEl;
+      if (chat && typeof chat.decideRuntimeApproval === 'function' && chat.decideRuntimeApproval(approvalId, decision)) {
+        this._decisions[approvalId] = { busy: true };
+        this._renderOutputs();
+        global.setTimeout(function () { if (convId === self._convId) { delete self._decisions[approvalId]; self._fetch(); } }, 4000);
+        return;
+      }
+      this._decisions[approvalId] = { busy: true };
+      this._renderOutputs();
+      D.decideApproval(api, approvalId, decision).then(function (outcome) {
+        if (convId !== self._convId) return;
+        self._decisions[approvalId] = { outcome: outcome };
+        self._renderOutputs();
+        self._showOutcomeInThread(outcome);
+        self._fetch();
+      }).catch(function () {
+        if (convId !== self._convId) return;
+        self._decisions[approvalId] = { error: 'That decision did not go through. Try again.' };
+        self._renderOutputs();
+      });
+    }
+
+    /** The decision's outcome as a line in the conversation, with a link to the record. */
+    _showOutcomeInThread(outcome) {
+      var chat = this._chatEl;
+      if (!chat || typeof chat.insertComponent !== 'function') return;
+      var line = chat.insertComponent('div', { 'class': 'lex-chat-approval-outcome', role: 'status' });
+      if (!line) return;
+      var text = global.document.createElement('span');
+      text.textContent = outcome.text;
+      line.appendChild(text);
+      var D = data();
+      if (outcome.viewUrl && D && D.viewUrlTarget(outcome.viewUrl)) {
+        var self = this;
+        var link = global.document.createElement('lex-btn');
+        link.setAttribute('variant', 'ghost');
+        link.setAttribute('size', 'sm');
+        link.textContent = 'Open ' + (outcome.entityType ? outcome.entityType.split('_').join(' ') : 'record');
+        link.addEventListener('click', function () { self._openViewUrl(outcome.viewUrl); });
+        line.appendChild(link);
+      }
+    }
+
+    _openViewUrl(viewUrl) {
+      var D = data();
+      var target = D ? D.viewUrlTarget(viewUrl) : null;
+      if (!target || !Lex.Nav || typeof Lex.Nav.go !== 'function') return;
+      Lex.Nav.go(target.page, target.context ? { params: target.params, context: target.context } : { params: target.params });
     }
 
     /** An output's record, document or approval page, through Lex.Nav. */

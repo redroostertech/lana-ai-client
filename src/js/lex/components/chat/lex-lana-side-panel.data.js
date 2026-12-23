@@ -356,6 +356,9 @@
       badge: badge,
       viewUrl: str(r.view_url) || null,
       createdAt: str(r.created_at) || null,
+      // A pending approval is decided in place, through the approvals API.
+      approvalId: kind === 'approval' ? (str(r.id) || null) : null,
+      decidable: kind === 'approval' && status === 'pending' && !!str(r.id),
       live: live === true
     };
   }
@@ -551,12 +554,62 @@
         var context = { matterId: id };
         if (sub === 'documents' && subId) return { page: 'file-viewer.html', params: { id: subId, matter_id: id }, context: context };
         if (sub === 'tasks' && subId) return { page: 'workspace-details.html', params: { id: id, task: subId }, context: context };
+        if (sub === 'artifacts' && subId) return { page: 'workspace-details.html', params: { id: id, artifact: subId }, context: context };
         if (sub === 'notes' || sub === 'comments') return { page: 'workspace-details.html', params: { id: id, tab: sub }, context: context };
         return { page: 'workspace-details.html', params: { id: id }, context: context };
       }
       default:
         return null;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Deciding an approval in place
+  // ---------------------------------------------------------------------------
+
+  /**
+   * What a decided approval did, for the Outputs card and the thread, read
+   * from the approval the server returns. The server runs an approved
+   * change and records it (payload.execution for an engine tool,
+   * execution_result for a runtime task); the client only words it.
+   * @returns {{ status: string, done: boolean, ok: boolean|null, text: string, label: string|null, viewUrl: string|null, entityType: string|null }}
+   */
+  function approvalOutcome(approval) {
+    // One wording for the panel and the Approvals page
+    // (shared/approval-detail-view.js outcome).
+    var view = global.LanaApprovalDetailView;
+    return view.outcome(approval);
+  }
+
+  function unwrapApproval(res) {
+    var r = res && typeof res === 'object' ? res : {};
+    return r.approval || (r.data && r.data.approval) || r.data || r;
+  }
+
+  /**
+   * Approve or decline an approval through the same API the approvals pages
+   * use, then read it back for its outcome. A second click while the first
+   * is out is the caller's to block; the server runs an approval once either
+   * way. A decision made elsewhere first still answers with that outcome.
+   * @param {{ get: Function, post: Function }} api
+   * @param {string} approvalId
+   * @param {'approve'|'reject'} decision
+   * @returns {Promise<Object>} approvalOutcome of the approval as it stands
+   */
+  function decideApproval(api, approvalId, decision) {
+    var base = '/api/v1/approvals/' + encodeURIComponent(approvalId);
+    var verb = decision === 'approve' ? 'approve' : 'reject';
+    var comments = decision === 'approve' ? 'Approved in LANA chat' : 'Declined in LANA chat';
+    return Promise.resolve(api.post(base + '/' + verb, { comments: comments }))
+      .catch(function (err) {
+        // Decided elsewhere already: read what stands rather than fail.
+        return api.get(base).then(function (res) {
+          if (str(unwrapApproval(res).status) === 'pending') throw err;
+          return null;
+        });
+      })
+      .then(function () { return api.get(base); })
+      .then(function (res) { return approvalOutcome(unwrapApproval(res)); });
   }
 
   Lex.Chat = Lex.Chat || {};
@@ -573,6 +626,8 @@
     applyToolEvent: applyToolEvent,
     mergeActivity: mergeActivity,
     viewUrlTarget: viewUrlTarget,
+    approvalOutcome: approvalOutcome,
+    decideApproval: decideApproval,
     formatTokens: formatTokens,
     formatPercent: formatPercent,
     formatDuration: formatDuration

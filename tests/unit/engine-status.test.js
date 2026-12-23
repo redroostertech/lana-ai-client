@@ -42,6 +42,12 @@ describe('classifyProblem', () => {
     expect(classified).toMatchObject({ state: 'chef_unavailable', retry: true, message: 'Can\'t reach your organization\'s server, retrying' });
   });
 
+  test('504 CHEF_TIMEOUT is a slow server, not an unreachable one', () => {
+    const classified = status.classifyProblem(504, { code: 'CHEF_TIMEOUT', detail: 'Your organization\'s server did not answer in time. Try again in a moment.' });
+    expect(classified).toMatchObject({ state: 'chef_slow', retry: true, message: 'Your organization\'s server did not answer in time. Try again in a moment.' });
+    expect(status.classifyProblem(504, { code: 'CHEF_TIMEOUT' }).message).toBe(status.MESSAGES.chef_slow);
+  });
+
   test('other errors are not engine problems', () => {
     expect(status.classifyProblem(503, { error: { code: 'SERVICE_UNAVAILABLE' } })).toBeNull();
     expect(status.classifyProblem(426, { code: 'SOMETHING_ELSE' })).toBeNull();
@@ -100,10 +106,26 @@ describe('controller', () => {
     expect(views.at(-1)).toMatchObject({ state: 'ok', visible: false });
   });
 
-  test('a 503 shows the retrying state', () => {
+  test.each([
+    [503, 'CHEF_UNAVAILABLE', 'chef_unavailable'],
+    [502, 'CHEF_UNREACHABLE', 'chef_unavailable'],
+    [504, 'CHEF_TIMEOUT', 'chef_slow']
+  ])('one %i %s on a request is classified but never draws the offline banner', (httpStatus, code, state) => {
     const { controller, views } = setup();
-    controller.reportProblem(503, { code: 'CHEF_UNAVAILABLE' });
+    controller.update(engineStatus());
+    expect(controller.reportProblem(httpStatus, { code: code })).toMatchObject({ state: state, retry: true });
+    expect(views.at(-1)).toMatchObject({ state: 'ok', visible: false });
+    expect(views).toHaveLength(1);
+  });
+
+  test('the offline banner comes from the engine health (several failed liveness checks), and clears when it says reachable again', () => {
+    const { controller, views } = setup();
+    const offline = engineStatus();
+    offline.health.chef.reachable_now = false;
+    controller.update(offline);
     expect(views.at(-1)).toMatchObject({ state: 'chef_unavailable', visible: true });
+    controller.update(engineStatus());
+    expect(views.at(-1)).toMatchObject({ state: 'ok', visible: false });
   });
 
   test('a non-engine error draws nothing', () => {

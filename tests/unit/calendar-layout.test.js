@@ -188,3 +188,39 @@ describe('now line', () => {
     expect(L.nowMinutes('2026-11-19', NY, now)).toBeNull();
   });
 });
+
+describe('limitDayTasks: at most three tasks a day, then "+N tasks"', () => {
+  const IND = 'America/Indiana/Indianapolis';
+  // Ids that sort after "task-more-...", so only the explicit rule can put "+N" last.
+  const task = (id, day) => ({ id: 'task-z' + id, kind: 'task', is_all_day: true, start_date: day, end_date: T.addPlainDays(day, 1),
+    start: T.startOfDayInTimeZone(day, IND).toISOString(), end: T.startOfDayInTimeZone(T.addPlainDays(day, 1), IND).toISOString() });
+  const meeting = ev('m-1', '2026-12-05T15:00:00Z', '2026-12-05T16:00:00Z');
+
+  test('a day with more than three keeps its first three in order and gets one "+N tasks" item for that day', () => {
+    const events = [meeting, ...[1, 2, 3, 4, 5].map((n) => task(n, '2026-12-05')), task(6, '2026-12-04')];
+    const shown = L.limitDayTasks(events, { timeZone: IND });
+    expect(shown.map((e) => e.id)).toEqual(['m-1', 'task-z1', 'task-z2', 'task-z3', 'task-z6', 'task-more-2026-12-05']);
+    expect(shown[shown.length - 1]).toMatchObject({ kind: 'task-more', day: '2026-12-05', count: 2, title: '+2 tasks',
+      is_all_day: true, start_date: '2026-12-05', end_date: '2026-12-06', start: '2026-12-05T05:00:00.000Z', readOnly: true });
+  });
+
+  test.each([
+    [3, []],
+    [4, ['+1 task']]
+  ])('%i tasks on a day: extra items %j (meetings never count)', (count, titles) => {
+    const events = [meeting, meeting, ...Array.from({ length: count }, (_, i) => task(i, '2026-12-05'))];
+    const more = L.limitDayTasks(events, { timeZone: IND }).filter((e) => e.kind === 'task-more');
+    expect(more.map((e) => e.title)).toEqual(titles);
+  });
+
+  test('"+N tasks" sorts after the day\'s tasks in the all-day row and in a month cell', () => {
+    const days = ['2026-12-05'];
+    const shown = L.limitDayTasks([1, 2, 3, 4].map((n) => task(n, '2026-12-05')), { timeZone: IND });
+    // Reversed input: the sort, not the input order, puts it last.
+    const bars = L.layout({ days, timeZone: IND, events: shown.slice().reverse() }).allDay;
+    expect(bars.sort((a, b) => a.lane - b.lane).map((b) => b.event.id).pop()).toBe('task-more-2026-12-05');
+    const cell = L.monthLayout({ days: Array.from({ length: 42 }, (_, i) => T.addPlainDays('2026-11-29', i)), month: '2026-12',
+      timeZone: IND, events: shown.slice().reverse(), capacity: 10 }).weeks[0][6];
+    expect(cell.items.map((i) => i.event.id).pop()).toBe('task-more-2026-12-05');
+  });
+});

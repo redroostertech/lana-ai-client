@@ -9,6 +9,13 @@
 (function () {
   'use strict';
 
+  // The firm's currency (Lex.Utils.getFirmCurrency, from /auth/me), else USD.
+  function firmCurrency() {
+    var host = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : {});
+    var utils = host.Lex && host.Lex.Utils;
+    return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
+  }
+
   // Shared with the other Reports page (reports-list.model.js).
   var ReportsList = window.ReportsList;
 
@@ -99,7 +106,7 @@
     if (value === null || value === undefined) return EMPTY;
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
-      currency: 'USD',
+      currency: firmCurrency(),
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     }).format(value);
@@ -277,22 +284,9 @@
     if (currentDataSources.length === 0) {
       list.innerHTML = '<p class="text-sm text-gray-500 text-center py-4">No data sources found</p>';
     } else {
-      currentDataSources.forEach(function (connector) {
-        var connectorCard = document.createElement('div');
-        connectorCard.className = 'flex items-center gap-3 p-3 border border-gray-200 rounded-lg bg-white hover:bg-gray-50 transition-colors';
-        connectorCard.innerHTML = '<div class="flex-shrink-0">' +
-          '<svg class="w-8 h-8 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
-          '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>' +
-          '</svg></div>' +
-          '<div class="flex-1 min-w-0">' +
-          '<p class="text-sm font-medium text-gray-900 truncate">' + (connector.name || connector.connectorType) + '</p>' +
-          '<p class="text-xs text-gray-500">' + (connector.connectorType || '') + '</p>' +
-          '</div>' +
-          '<div class="flex-shrink-0">' +
-          '<span class="inline-flex items-center px-2 py-1 text-xs font-medium rounded-full bg-green-100 text-green-800">Active</span>' +
-          '</div>';
-        list.appendChild(connectorCard);
-      });
+      // Each source leads with what it holds (its entities), then its name
+      // and its last sync (ReportBuilder.dataSourceHtml).
+      list.innerHTML = currentDataSources.map(function (source) { return window.ReportBuilder.dataSourceHtml(source); }).join('');
     }
 
     modal.classList.remove('hidden');
@@ -527,6 +521,29 @@
   // Chart Rendering
   // ==========================================================================
 
+  // A breakdown of leads by where they came from (lead_sources, leads_by_source).
+  function isLeadSourceMetric(metric) {
+    var key = String((metric && (metric.key || metric.metric_key)) || '').toLowerCase();
+    return /lead/.test(key) && /source/.test(key);
+  }
+
+  // A breakdown's rows as { label, count, pct }. Two shapes arrive: { label, count, value: percent }
+  // (lead sources) and { label, value: count, total } (matters by status and other breakdowns,
+  // which may also carry count: 0), whose share is worked out from the total. Gaps stay null.
+  function distributionRows(metric) {
+    var V = window.ChartPoints.value;
+    var rows = (Array.isArray(metric && metric.current) ? metric.current : []).filter(Boolean);
+    var withCount = rows.some(function (item) { return (V(item.count) || 0) > 0; });
+    var mapped = rows.map(function (item) {
+      return { label: item.label, count: window.ChartPoints.value(withCount ? item.count : item.value), pct: withCount ? window.ChartPoints.value(item.value) : null };
+    });
+    if (!withCount) {
+      var total = mapped.reduce(function (sum, row) { return sum + (row.count || 0); }, 0);
+      mapped.forEach(function (row) { row.pct = total > 0 && row.count !== null ? Math.round(row.count / total * 1000) / 10 : null; });
+    }
+    return mapped;
+  }
+
   function renderMetricChart(metric, canvasId) {
     if (window.AcquisitionSourcePresentation && window.AcquisitionSourcePresentation.isAcquisitionSource(metric)) return;
     if (window.OpportunityIntakePresentation && window.OpportunityIntakePresentation.isOpportunityIntake(metric)) return;
@@ -544,24 +561,28 @@
       window.metricCharts[canvasId].destroy();
     }
 
-    var sortedData = metric.current.slice().sort(function (a, b) { return (b.count || 0) - (a.count || 0); });
+    var sortedData = distributionRows(metric).sort(function (a, b) { return (b.count || 0) - (a.count || 0); });
     var labels = sortedData.map(function (item) { return item.label || 'Unknown'; });
-    var counts = sortedData.map(function (item) { return item.count || 0; });
-    var percentages = sortedData.map(function (item) { return parseFloat(item.value) || 0; });
+    // Gaps stay gaps (js/shared/chart-points.js): no bar, no made-up 0%.
+    var counts = sortedData.map(function (item) { return item.count; });
+    var percentages = sortedData.map(function (item) { return item.pct; });
 
     var backgroundColors = labels.map(function (_, i) {
       var intensity = 1 - (i / labels.length) * 0.5;
       return 'rgba(99, 102, 241, ' + intensity + ')';
     });
 
-    var maxCount = Math.max.apply(null, counts);
+    var maxCount = Math.max.apply(null, counts.map(function (n) { return n || 0; }));
+    // Only a lead-source breakdown is leads: other breakdowns (matters by status,
+    // practice areas) name the metric and open its own details, not a lead list.
+    var leadSources = isLeadSourceMetric(metric);
 
     var chart = new Chart(ctx, {
       type: 'bar',
       data: {
         labels: labels,
         datasets: [{
-          label: 'Leads',
+          label: metric.name || metric.title || '',
           data: counts,
           backgroundColor: backgroundColors,
           borderWidth: 0,
@@ -579,8 +600,8 @@
             callbacks: {
               label: function (context) {
                 var count = context.parsed.x || 0;
-                var percentage = percentages[context.dataIndex] || 0;
-                return count + ' leads (' + percentage + '%)';
+                var percentage = percentages[context.dataIndex];
+                return count + (leadSources ? ' leads' : '') + (percentage === null ? '' : ' (' + percentage + '%)');
               }
             }
           }
@@ -605,8 +626,8 @@
         onClick: function (event, elements) {
           if (elements.length > 0) {
             var index = elements[0].index;
-            var source = labels[index];
-            showLeadSourceDrilldown(metric.key, source);
+            if (leadSources) showLeadSourceDrilldown(metric.key, labels[index]);
+            else if (metric.drilldown && metric.drilldown.enabled) openGenericDrilldown(metric.key, metric.name);
           }
         }
       }
@@ -1029,18 +1050,18 @@
   function createDistributionMetricCard(metric) {
     var canvasId = 'chart-' + metric.key;
     var statusColor = metric.status || 'gray';
-    var totalCount = 0;
-    if (Array.isArray(metric.current)) {
-      totalCount = metric.current.reduce(function (sum, item) { return sum + (item.count || 0); }, 0);
-    }
+    var totalCount = distributionRows(metric).reduce(function (sum, item) { return sum + (item.count || 0); }, 0);
+    var leadSources = isLeadSourceMetric(metric);
+    var hint = leadSources ? 'Click any bar to see actual leads'
+      : (metric.drilldown && metric.drilldown.enabled ? 'Click any bar to see the records' : '');
     var statusColors = getStatusColors(statusColor);
 
     return '<div class="' + statusColors.bg + ' rounded-xl shadow-sm border ' + statusColors.border + ' p-6 hover:shadow-md transition-shadow">' +
       '<div class="flex items-start justify-between mb-4"><div class="flex-1">' +
       '<h3 class="text-sm font-medium text-gray-500 uppercase tracking-wide">' + escapeHtml(metric.name) + '</h3>' +
-      '<p class="text-xs text-indigo-600 mt-2 font-medium">Click any bar to see actual leads</p></div>' +
+      (hint ? '<p class="text-xs text-indigo-600 mt-2 font-medium">' + hint + '</p>' : '') + '</div>' +
       '<div class="flex items-center gap-2">' + infoIconButtonHTML(metric) + '</div></div>' +
-      '<div class="mb-4"><p class="text-xs text-gray-500 mb-1">Total Leads</p>' +
+      '<div class="mb-4"><p class="text-xs text-gray-500 mb-1">' + (leadSources ? 'Total Leads' : 'Total') + '</p>' +
       '<p class="text-2xl font-bold text-gray-900">' + formatNumber(totalCount, 0) + '</p></div>' +
       '<div class="mb-4"><canvas id="' + canvasId + '" class="reporting-chart-canvas"></canvas></div></div>';
   }
@@ -1458,6 +1479,20 @@
   function renderTrendChart(viz, data, uniqueId) {
     if (!data.timeSeries || data.timeSeries.length === 0) return null;
 
+    // One period has no line to draw: show its numbers instead of a lone dot.
+    var single = window.ChartPoints.singlePeriodRows(data.timeSeries, viz.metrics, data.metrics);
+    if (single) {
+      var box = document.createElement('div');
+      box.className = 'bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6';
+      box.innerHTML = '<h3 class="text-lg font-semibold text-gray-900 mb-2">' + escapeHtml(viz.title || 'Metrics Over Time') + '</h3>'
+        + '<dl class="report-single-period">' + single.map(function (row) {
+          return '<div class="report-single-period__row"><dt class="text-sm text-gray-600">' + escapeHtml(row.label) + '</dt>'
+            + '<dd class="text-2xl font-semibold text-gray-900">' + escapeHtml(row.text) + '</dd></div>';
+        }).join('') + '</dl>'
+        + '<p class="text-xs text-gray-500 mt-4">Pick a longer date range to see these over time.</p>';
+      return box;
+    }
+
     var div = document.createElement('div');
     div.className = 'bg-white rounded-xl shadow-sm border border-gray-100 p-6 mb-6';
     var canvasId = 'chart-' + uniqueId;
@@ -1510,8 +1545,9 @@
         data: {
           labels: metrics.map(function (m) { return m.name; }),
           datasets: [
-            { label: 'Current Period', data: metrics.map(function (m) { return parseFloat(m.current) || 0; }), backgroundColor: '#3b82f6', borderColor: '#2563eb', borderWidth: 1 },
-            { label: 'Prior Period', data: metrics.map(function (m) { return parseFloat(m.prior) || 0; }), backgroundColor: '#9ca3af', borderColor: '#6b7280', borderWidth: 1 }
+            // A null value draws no bar (js/shared/chart-points.js); a real 0 stays 0.
+            { label: 'Current Period', data: metrics.map(function (m) { return window.ChartPoints.value(m.current); }), backgroundColor: '#3b82f6', borderColor: '#2563eb', borderWidth: 1 },
+            { label: 'Prior Period', data: metrics.map(function (m) { return window.ChartPoints.value(m.prior); }), backgroundColor: '#9ca3af', borderColor: '#6b7280', borderWidth: 1 }
           ]
         },
         options: {
@@ -1584,21 +1620,23 @@
         if (viz.metrics.indexOf(data.metrics[i].key) !== -1) { metric = data.metrics[i]; break; }
       }
     }
-    if (!metric || !Array.isArray(metric.current)) return renderEmptyStateCard(viz.title, viz.description);
+    // The metric's list, else the slices the server put on the chart itself.
+    var slices = window.ChartPoints.chartRows(viz.data, metric ? metric.current : null);
+    if (!slices) return renderEmptyStateCard(viz.title, viz.description);
 
     var containerId = 'pie-chart-container-' + uniqueId;
     var containerDiv = document.createElement('div');
     containerDiv.id = containerId;
     containerDiv.className = 'mb-6';
 
-    if (metric.current.length === 0) {
+    if (slices.length === 0) {
       containerDiv.innerHTML = '<div class="bg-white rounded-lg shadow p-6"><h3 class="text-lg font-semibold mb-2">' + escapeHtml(viz.title || 'Distribution') + '</h3>' +
         (viz.description ? '<p class="text-sm text-gray-600 mb-4">' + escapeHtml(viz.description) + '</p>' : '') +
         '<div class="text-center py-12 text-gray-500"><p class="mt-2 text-sm">No data available for this period</p></div></div>';
       return containerDiv;
     }
 
-    var renderer = new PieChartRenderer(containerId, metric.current, {
+    var renderer = new PieChartRenderer(containerId, slices, {
       title: viz.title, description: viz.description, legendPosition: 'right',
       helpText: viz.helpText ? { content: viz.helpText } : null
     });
@@ -1954,17 +1992,18 @@
 
   function renderHorizontalBarChart(viz, data, uniqueId) {
     var metricKey = viz.metrics && viz.metrics[0];
-    if (!metricKey) return null;
-
     var metric = null;
-    if (data.metrics) {
+    if (metricKey && data.metrics) {
       for (var i = 0; i < data.metrics.length; i++) {
         if (data.metrics[i].key === metricKey) { metric = data.metrics[i]; break; }
       }
     }
-    if (!metric) return renderEmptyStateCard(viz.title, viz.description);
-
-    var chartData = Array.isArray(metric.current) ? metric.current : (Array.isArray(metric.result) ? metric.result : []);
+    // The metric's list, else the bars the server put on the chart itself
+    // (a custom query chart has data and no metrics).
+    var own = metric ? (Array.isArray(metric.current) ? metric.current : (Array.isArray(metric.result) ? metric.result : [])) : null;
+    var chartData = window.ChartPoints.chartRows(viz.data, own);
+    if (!chartData) return metricKey ? renderEmptyStateCard(viz.title, viz.description) : null;
+    metric = metric || {};
     var containerId = 'bar-chart-container-' + uniqueId;
     var containerDiv = document.createElement('div');
     containerDiv.id = containerId;
@@ -1977,25 +2016,54 @@
       return containerDiv;
     }
 
-    var renderer = new BarChartRenderer(containerDiv, {
-      labels: chartData.map(function (d) { return d.label || 'Unknown'; }),
-      values: chartData.map(function (d) { return d.value || 0; })
-    }, {
-      title: viz.title, description: viz.description, orientation: 'horizontal',
-      metricName: metric.name, unit: metric.unit,
-      isPercentage: (metric.format && metric.format.suffix === '%') || metric.unit === 'percent',
-      colorRule: viz.colorRule, colors: viz.barColors,
-      helpText: viz.helpText ? { content: viz.helpText } : null,
-      onBarClick: function (index, label) {
-        if (metric.drilldown && metric.drilldown.enabled && window.openDrilldown) {
-          window.openDrilldown(metricKey, { drill_source: label });
+    // The first rows (the server's order, by value for a ranking), the rest
+    // behind "Show N more", which redraws the chart with every row.
+    var hidden = Math.max(0, chartData.length - REPORT_BAR_LIMIT);
+    var chartBox = document.createElement('div');
+    containerDiv.appendChild(chartBox);
+    var draw = function (list) {
+      if (chartInstances[containerId] && typeof chartInstances[containerId].destroy === 'function') chartInstances[containerId].destroy();
+      chartBox.innerHTML = '';
+      var renderer = new BarChartRenderer(chartBox, {
+        labels: list.map(function (d) { return d.label || 'Unknown'; }),
+        // A null bucket (an empty average or rate) draws no bar, never a 0.
+        values: list.map(function (d) { return window.ChartPoints.value(d.value); })
+      }, {
+        title: viz.title, description: viz.description, orientation: 'horizontal',
+        metricName: metric.name || viz.title || '', unit: metric.unit,
+        isPercentage: (metric.format && metric.format.suffix === '%') || metric.unit === 'percent',
+        colorRule: viz.colorRule, colors: viz.barColors,
+        helpText: viz.helpText ? { content: viz.helpText } : null,
+        onBarClick: function (index, label) {
+          if (metricKey && metric.drilldown && metric.drilldown.enabled && window.openDrilldown) {
+            window.openDrilldown(metricKey, { drill_source: label });
+          }
         }
-      }
-    });
-    chartInstances[containerId] = renderer;
-    setTimeout(function () { renderer.render(); }, 0);
+      });
+      chartInstances[containerId] = renderer;
+      renderer.render();
+    };
+    if (hidden > 0) {
+      var more = 'Show ' + hidden + ' more';
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'report-expand__toggle';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.textContent = more;
+      toggle.addEventListener('click', function () {
+        var open = toggle.getAttribute('aria-expanded') !== 'true';
+        draw(open ? chartData : chartData.slice(0, REPORT_BAR_LIMIT));
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        toggle.textContent = open ? 'Show less' : more;
+      });
+      containerDiv.appendChild(toggle);
+    }
+    setTimeout(function () { draw(hidden > 0 ? chartData.slice(0, REPORT_BAR_LIMIT) : chartData); }, 0);
     return containerDiv;
   }
+
+  // A report bar chart shows this many rows before "Show N more".
+  var REPORT_BAR_LIMIT = 5;
 
   // Attribution summary: the visualization declares its sections
   // (sections: [{ role, metric }]). The role picks the layout below; the
@@ -2294,14 +2362,14 @@
               distributionSeries = groups.map(function (g, i) {
                 return {
                   label: g,
-                  data: rows.map(function (r) { return (r.touch_type === g) ? (parseFloat(r.count) || parseFloat(r.value) || 0) : 0; }),
+                  data: rows.map(function (r) { return (r.touch_type === g) ? window.ChartPoints.firstValue(r.count, r.value) : null; }),
                   backgroundColor: ['#6366f1', '#10b981', '#f59e0b', '#ef4444'][i % 4]
                 };
               });
             } else {
               distributionSeries = [{
                 label: soleMetric.unit || 'count',
-                data: rows.map(function (r) { return parseFloat(r.count) || parseFloat(r.value) || 0; }),
+                data: rows.map(function (r) { return window.ChartPoints.firstValue(r.count, r.value); }),
                 backgroundColor: '#6366f1'
               }];
             }
@@ -2335,7 +2403,8 @@
         : (viz.series || []).map(function (serie) {
             return {
               label: serie.label,
-              data: rows.map(function (row) { return parseFloat(row[serie.field]) || 0; }),
+              // Null (for example CAC or ROMS with no spend) draws no bar.
+              data: rows.map(function (row) { return window.ChartPoints.value(row[serie.field]); }),
               backgroundColor: serie.color, borderColor: serie.color, borderWidth: 1
             };
           });
@@ -3198,7 +3267,10 @@
       missingEntitiesBtn.dataset.bound = 'true';
       missingEntitiesBtn.addEventListener('click', openMissingEntitiesModal);
     }
-    loadReport();
+    // Whether value mappings are on decides the Open Mappings action on
+    // waiting tiles (DataState.canOpenMappings), so know it first.
+    if (window.LanaFeatures) window.LanaFeatures.load(window.api).then(loadReport);
+    else loadReport();
   }
 
   if (typeof LexRouter !== 'undefined') {

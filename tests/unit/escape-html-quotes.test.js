@@ -389,6 +389,12 @@ describe('matter page renderers (js/workspace-details.js)', () => {
       host.innerHTML = window.getActivityDescription(activity);
       expect(host.querySelector('img')).toBeNull();
     });
+
+    // Names and matter names keep their capitals; only a sentence-start word is lowered.
+    const say = (msg) => { host.innerHTML = window.getActivityDescription({ user: { first_name: 'Dana', last_name: 'Lee' }, display_message: msg }); return host.textContent; };
+    expect(say('assigned this matter to Michele Malerba')).toBe('Dana Lee assigned this matter to Michele Malerba');
+    expect(say('Created matter "ZZ Test - Assigned to" for client')).toBe('Dana Lee created matter "ZZ Test - Assigned to" for client');
+    expect(say('PDF exported')).toBe('Dana Lee PDF exported');
   });
 });
 

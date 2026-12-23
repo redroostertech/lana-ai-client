@@ -100,7 +100,7 @@ describe('Communications provider instances table', () => {
     expect(r.readiness('not_ready', row)).toContain('1 blocker');
     expect(r.auth_owner('connectors')).toContain('label="Connector auth"');
     expect(r.provider_key('microsoft365')).toContain('Microsoft 365');
-    expect(r.created_at(row.created_at)).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at(row.created_at)).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.created_at('')).toContain('—');
     const actions = r.actions('', row);
     expect(actions).toContain('data-provider-edit="p1"');
@@ -213,7 +213,7 @@ describe('Roles table', () => {
     expect(r.permissions(2)).toContain('2 permissions');
     expect(r.users(1)).toContain('1 user');
     expect(r.status('inactive')).toContain('label="Inactive"');
-    expect(r.created_at(row.created_at)).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at(row.created_at)).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.actions('', row)).toContain('data-action="edit-role"');
     expect(r.actions('', row)).toContain('data-action="delete-role"');
     expect(r.actions('', t.mapRole(Object.assign({}, role, { is_system: true })))).not.toContain('delete-role');

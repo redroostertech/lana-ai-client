@@ -25,14 +25,14 @@
   // connection details), firm_app_credentials_invalid (the firm's own OAuth
   // app: fix it in Configuration, then sign in again),
   // app_credentials_invalid (LANA's OAuth app: contact support) or
-  // not_connected (the kind is unknown: neutral copy).
+  // not_connected (never connected: authorize to connect).
   var REASON_COPY = {
     auth_expired: 'Not signed in. Sign in again to keep syncing.',
     api_key_invalid: 'The API key is missing or was not accepted.',
     credentials_invalid: 'The connection details are missing or were not accepted.',
-    firm_app_credentials_invalid: 'Your OAuth app credentials for this connector were not accepted.',
+    firm_app_credentials_invalid: 'Your firm\'s own sign-in app for this connector was not accepted.',
     app_credentials_invalid: 'The app credentials for this connector need fixing. Signing in again will not help.',
-    not_connected: 'This connection is not connected.',
+    not_connected: 'Not connected yet.',
     inactive: 'This connection is turned off.',
     sync_disabled: 'Syncing is turned off.',
     provider_unavailable: 'The provider was unavailable for several syncs, so syncing paused.',
@@ -41,8 +41,15 @@
     recent_failures: 'Some syncs failed today.',
     // The last sync skipped data the calendar needs (team members, events)
     // because the sign-in predates the permission it needs.
-    calendar_people_need_reconnect: 'Reconnect to link calendar people.'
+    calendar_people_need_reconnect: 'Reconnect to link calendar people.',
+    // Signed in, but a required after-sign-in pick (setup_needed) is empty.
+    setup_incomplete: 'Finish setup to start syncing.',
+    // A sign-in used a different account than the connection holds; the
+    // choice (js/shared/connector-account-change.js) comes before any sync.
+    account_change_pending: 'A different account signed in. Syncing is paused until you choose what to do, or until the change expires on its own 24 hours after the sign-in.'
   };
+  var ACCOUNT_CHANGE = 'account_change_pending';
+  var ACCOUNT_CHANGE_ACTION = 'Choose what to do';
   // What to do next, in the words of the connector viewer's tabs. The backend
   // lists reasons in precedence order, so the first one picks the step.
   var NEXT_STEP_COPY = {
@@ -51,14 +58,16 @@
     credentials_invalid: 'Go to Configuration and check the connection details.',
     firm_app_credentials_invalid: 'Fix the app credentials in Configuration, then sign in again.',
     app_credentials_invalid: 'Contact support to fix the app credentials.',
-    not_connected: 'Go to Configuration and check the connection.',
+    not_connected: 'Go to Configuration and authorize.',
     inactive: 'Go to Configuration and turn the connection back on.',
     sync_disabled: 'Go to Configuration and turn syncing back on.',
     provider_unavailable: 'Run a sync from the Run tab once the provider is back.',
     sync_error: 'Open Execution Logs to see what failed, then run a sync from Run.',
     stale_sync: 'Run a sync from the Run tab.',
     recent_failures: 'Open Execution Logs to see what failed.',
-    calendar_people_need_reconnect: 'Go to Configuration and sign in again, or use a new key that allows reading users, so the calendar can link its people.'
+    calendar_people_need_reconnect: 'Go to Configuration and sign in again, or use a new key that allows reading users, so the calendar can link its people.',
+    setup_incomplete: 'Finish setup from Needs attention on the Data Connectors page.',
+    account_change_pending: "Choose whether to keep, archive or delete the old account's records."
   };
   var NOT_SIGNED_IN = ['auth_expired', 'api_key_invalid', 'credentials_invalid',
     'firm_app_credentials_invalid', 'app_credentials_invalid', 'not_connected'];
@@ -69,10 +78,11 @@
     api_key_invalid: 'Check the API key',
     credentials_invalid: 'Check the connection details',
     firm_app_credentials_invalid: 'Fix the app credentials',
-    not_connected: 'Check the connection',
+    not_connected: 'Authorize',
     calendar_people_need_reconnect: 'Reconnect'
   };
   var FALLBACK_REASON = 'Something needs a look.';
+  var SETUP_FALLBACK_LABEL = 'Finish setup';
   var ATTENTION_LIST_MAX = 5;
 
   function reasonText(code) {
@@ -113,6 +123,25 @@
   }
 
   /**
+   * The first setup_needed item as { field, label, buttonLabel, text }, or
+   * null. A not-signed-in reason wins, so it gives null then.
+   */
+  function setupNeeded(connection) {
+    var list = connection && Array.isArray(connection.setup_needed) ? connection.setup_needed : [];
+    var first = list.filter(function (item) { return item && item.field; })[0];
+    if (!first) return null;
+    var reasons = Array.isArray(connection.reasons) ? connection.reasons : [];
+    if (NOT_SIGNED_IN.some(function (code) { return reasons.indexOf(code) !== -1; })) return null;
+    var buttonLabel = first.button_label || SETUP_FALLBACK_LABEL;
+    return {
+      field: String(first.field),
+      label: first.label || String(first.field),
+      buttonLabel: buttonLabel,
+      text: buttonLabel + ' to start syncing.'
+    };
+  }
+
+  /**
    * The health payload ({ success, data } or data) as what the page shows.
    * Only connections the backend marked needs_attention become items.
    */
@@ -124,7 +153,15 @@
       return c && c.id && c.status === 'needs_attention';
     }).map(function (c) {
       var reasons = Array.isArray(c.reasons) ? c.reasons : [];
+      // A pending account change is said first and decides the button.
+      var accountChange = reasons.indexOf(ACCOUNT_CHANGE) !== -1;
+      if (accountChange) reasons = [ACCOUNT_CHANGE].concat(reasons.filter(function (r) { return r !== ACCOUNT_CHANGE; }));
+      var setup = accountChange ? null : setupNeeded(c);
       var copy = reasonList(reasons);
+      if (setup) {
+        copy = copy.filter(function (text) { return text !== REASON_COPY.setup_incomplete; });
+        copy.unshift(setup.text);
+      }
       return {
         id: String(c.id),
         connectorId: c.connector_id || '',
@@ -133,7 +170,9 @@
         reasons: copy,
         reasonText: copy.join(' '),
         nextStep: nextStepText(reasons),
-        action: actionText(reasons)
+        action: accountChange ? ACCOUNT_CHANGE_ACTION : (setup ? setup.buttonLabel : actionText(reasons)),
+        accountChange: accountChange,
+        setup: setup ? { field: setup.field, label: setup.label, buttonLabel: setup.buttonLabel } : null
       };
     });
     var attention = {};
@@ -141,6 +180,13 @@
     items.forEach(function (item) {
       attention[item.id] = true;
       byId[item.id] = item;
+    });
+    // Signed in and never synced: not a warning, just "not synced yet".
+    var firstSyncPending = {};
+    connections.forEach(function (c) {
+      if (c && c.id && c.status !== 'needs_attention' && c.first_sync_pending === true) {
+        firstSyncPending[String(c.id)] = c.name || c.connector_id || 'Connection';
+      }
     });
     var needsAttention = typeof summary.needs_attention === 'number' ? summary.needs_attention : items.length;
     return {
@@ -150,6 +196,7 @@
       items: items,
       attention: attention,
       byId: byId,
+      firstSyncPending: firstSyncPending,
       checkedAt: data.checked_at || null
     };
   }
@@ -171,12 +218,94 @@
     return null;
   }
 
-  /** What the connector viewer shows for its source: { name, reason, nextStep } or null when healthy. */
+  /**
+   * The viewer's own flagged connection of a connector, or null. Health lists
+   * only the viewer's own personal connections, so a personal row can take it
+   * even when the row does not carry that connection's id.
+   */
+  function personalAttention(view, connectorId) {
+    if (!view || !Array.isArray(view.items) || !connectorId) return null;
+    var key = String(connectorId).toLowerCase();
+    for (var i = 0; i < view.items.length; i += 1) {
+      var item = view.items[i];
+      if (item.scope === 'personal' && String(item.connectorId).toLowerCase() === key) return item;
+    }
+    return null;
+  }
+
+  var FIRST_SYNC_COPY = {
+    reason: 'The first sync has not run yet.',
+    nextStep: 'Run a sync from the Run tab to bring in the data now.'
+  };
+
+  /**
+   * What the connector viewer shows for its source: { kind, name, reason,
+   * nextStep }, or null when there is nothing to say. kind 'attention' is a
+   * health warning; kind 'first_sync' is a new connection that has not synced
+   * yet (2026-12-11: it used to read "No successful sync in the last day").
+   */
   function viewerNotice(view, sourceId) {
     if (!sourceId) return null;
     var item = rowAttention(view, [sourceId]);
-    if (!item) return null;
-    return { name: item.name, reason: item.reasonText, nextStep: item.nextStep };
+    if (item && item.accountChange) {
+      return {
+        kind: 'attention', name: item.name, reason: item.reasonText, nextStep: item.nextStep,
+        openTab: null, setup: null, accountChange: true
+      };
+    }
+    if (item && item.setup) {
+      // The pick is on this viewer's Configuration tab: name it and open it.
+      var step = item.setup.buttonLabel !== SETUP_FALLBACK_LABEL ? item.setup.buttonLabel : 'Choose ' + item.setup.label;
+      return {
+        kind: 'attention', name: item.name, reason: step + ' in Configuration to start syncing.', nextStep: null,
+        openTab: { tab: 'configuration', label: 'Open Configuration' }, setup: item.setup
+      };
+    }
+    if (item) return { kind: 'attention', name: item.name, reason: item.reasonText, nextStep: item.nextStep, setup: null };
+    var pending = view && view.firstSyncPending && view.firstSyncPending[String(sourceId)];
+    if (!pending) return null;
+    return { kind: 'first_sync', name: pending, reason: FIRST_SYNC_COPY.reason, nextStep: FIRST_SYNC_COPY.nextStep };
+  }
+
+  // ── Connection state in the connector viewer ───────────────────────
+
+  var NOT_CONNECTED = 'Not connected yet';
+
+  /**
+   * The one state the connector viewer shows in Setup, Authentication and
+   * Overview, so a connector never says three different things at once.
+   * @param {Object} input
+   * @param {boolean} input.oauth - signs in with OAuth
+   * @param {boolean} input.configured - the firm has saved settings
+   * @param {boolean} input.authorized - OAuth sign-in done
+   * @param {boolean} [input.lanaManaged] - LANA's own sign-in app is used
+   * @param {string[]} [input.reasons] - health reason codes from the server
+   * @returns {{ label, authLabel, badge, message, overviewTitle, overviewText, connected }}
+   */
+  function connectionState(input) {
+    var i = input || {};
+    var reasons = Array.isArray(i.reasons) ? i.reasons : [];
+    var connected = i.configured && (!i.oauth || i.authorized);
+    if (connected && reasons.indexOf('not_connected') === -1) {
+      return { label: 'Connected', authLabel: 'Connected', badge: 'badge-green', message: 'Connected to LANA.', overviewTitle: 'Connected', overviewText: 'Connected to LANA.', connected: true };
+    }
+    var message;
+    var overview;
+    if (!i.configured || reasons.indexOf('not_connected') !== -1) {
+      if (i.oauth && (i.lanaManaged || i.configured)) {
+        message = 'Authorize to connect.';
+        overview = 'Open Configuration and click Authorize.';
+      } else if (i.oauth) {
+        message = 'Add your firm\'s sign-in app details, then authorize.';
+        overview = 'Open Configuration, add your firm\'s sign-in app details, then click Authorize.';
+      } else {
+        message = 'Add the connection details to connect.';
+        overview = 'Open Configuration and add the connection details.';
+      }
+      return { label: NOT_CONNECTED, authLabel: NOT_CONNECTED, badge: 'badge-yellow', message: message, overviewTitle: NOT_CONNECTED, overviewText: overview, connected: false };
+    }
+    message = 'Your settings are saved. Authorize to finish connecting.';
+    return { label: 'Sign-in needed', authLabel: 'Sign-in needed', badge: 'badge-yellow', message: message, overviewTitle: 'Sign-in needed', overviewText: 'Open Configuration and click Authorize.', connected: false };
   }
 
   // ── Google write permission (write_access.needs_reauth) ────────────
@@ -335,8 +464,11 @@
       return '<li class="dc-attention-item"' + hidden + '>' +
         '<div class="dc-attention-text"><strong class="dc-attention-name">' + esc(item.name) + '</strong>' +
         '<span class="dc-attention-reason">' + esc(item.reasons.join(' ')) + '</span></div>' +
-        '<lex-btn variant="secondary" size="sm" data-dc-health-open="' + esc(item.id) + '"' +
-        ' data-dc-health-connector="' + esc(item.connectorId) + '">' + esc(item.action) + '</lex-btn>' +
+        '<lex-btn variant="secondary" size="sm" ' +
+        (item.accountChange ? 'data-dc-health-account-change="' : 'data-dc-health-open="') + esc(item.id) + '"' +
+        ' data-dc-health-connector="' + esc(item.connectorId) + '"' +
+        (item.setup ? ' data-dc-health-setup="' + esc(item.setup.field) + '"' : '') +
+        '>' + esc(item.action) + '</lex-btn>' +
         '</li>';
     }).join('');
     return '<div class="dc-attention-head">' +
@@ -354,12 +486,17 @@
   /** The connector viewer's notice for a flagged source, or ''. */
   function viewerNoticeMarkup(notice) {
     if (!notice) return '';
-    return '<div class="connector-health-notice" role="status">' +
-      '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>' +
+    var badge = notice.kind === 'first_sync'
+      ? '<lex-badge label="Not synced yet" color="gray" size="sm"></lex-badge>'
+      : '<lex-badge label="Needs attention" color="yellow" size="sm"></lex-badge>';
+    return '<div class="connector-health-notice" role="status">' + badge +
       '<div class="connector-health-notice-text">' +
       '<p class="connector-health-notice-reason">' + esc(notice.reason || FALLBACK_REASON) + '</p>' +
       (notice.nextStep ? '<p class="connector-health-notice-step">' + esc(notice.nextStep) + '</p>' : '') +
-      '</div></div>';
+      '</div>' +
+      (notice.openTab ? '<lex-btn variant="secondary" size="sm" data-health-open-tab="' + esc(notice.openTab.tab) + '">' + esc(notice.openTab.label) + '</lex-btn>' : '') +
+      (notice.accountChange ? '<lex-btn variant="secondary" size="sm" data-health-account-change>' + ACCOUNT_CHANGE_ACTION + '</lex-btn>' : '') +
+      '</div>';
   }
 
   /** The permission notices, or '' when there are none. */
@@ -378,17 +515,21 @@
 
   var moduleApi = {
     REASON_COPY: REASON_COPY,
+    FIRST_SYNC_COPY: FIRST_SYNC_COPY,
     NEXT_STEP_COPY: NEXT_STEP_COPY,
     CAPABILITY_COPY: CAPABILITY_COPY,
     DISMISS_STORAGE_KEY: DISMISS_STORAGE_KEY,
     reasonText: reasonText,
     reasonList: reasonList,
     healthView: healthView,
+    setupNeeded: setupNeeded,
     rowNeedsAttention: rowNeedsAttention,
     rowAttention: rowAttention,
+    personalAttention: personalAttention,
     nextStepText: nextStepText,
     actionText: actionText,
     viewerNotice: viewerNotice,
+    connectionState: connectionState,
     viewerNoticeMarkup: viewerNoticeMarkup,
     capabilityText: capabilityText,
     reauthNotices: reauthNotices,

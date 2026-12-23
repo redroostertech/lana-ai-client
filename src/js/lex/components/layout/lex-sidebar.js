@@ -2035,6 +2035,8 @@
         path.indexOf('admin/dashboard-detail.html') !== -1 ||
         path.indexOf('/admin/dashboard-builder.html') !== -1 ||
         path.indexOf('admin/dashboard-builder.html') !== -1 ||
+        path.indexOf('/admin/metric_detail.html') !== -1 ||
+        path.indexOf('admin/metric_detail.html') !== -1 ||
         path.indexOf('/admin/reports-list.html') !== -1 ||
         path.indexOf('admin/reports-list.html') !== -1 ||
         path.indexOf('/admin/report.html') !== -1 ||
@@ -2392,14 +2394,9 @@
     // -----------------------------------------------------------------------
 
     _renderUserOverlay() {
-      const menuItems = this.userMenuItems && this.userMenuItems.length > 0
-        ? this.userMenuItems
-        : [
-            { id: 'connectors', label: 'Data Connectors', icon: 'plug', href: 'data-connectors.html' },
-            { id: 'settings', label: 'Settings', icon: 'settings', action: 'settings' },
-            { id: 'help', label: 'Help & Support', icon: 'help-circle', action: 'help' },
-            { id: 'signout', label: 'Sign Out', icon: 'log-out', action: 'signout', danger: true }
-          ];
+      // Only what the shell's menu builder (LexApp.buildUserMenuItems) set;
+      // no built-in default list, so nothing shows before it is set.
+      const menuItems = Array.isArray(this.userMenuItems) ? this.userMenuItems : [];
 
       let menuHtml = '';
       for (const item of menuItems) {
@@ -2697,8 +2694,11 @@
 
     _openTask(taskId) {
       const task = this._findSidebarTask(taskId);
+      // A workspace task is read with its workspace id; without it the server
+      // looks only among tasks that have no workspace and finds nothing.
+      const matterId = String((task && (task.matter_id || (task.matter && task.matter.id))) || '');
       if (window.LanaTaskDetails) {
-        if (typeof window.LanaTaskDetails.openById === 'function' && window.LanaTaskDetails.openById(taskId)) {
+        if (typeof window.LanaTaskDetails.openById === 'function' && window.LanaTaskDetails.openById(taskId, matterId ? { matterId } : undefined)) {
           return;
         }
         if (task && typeof window.LanaTaskDetails.open === 'function' && window.LanaTaskDetails.open(task)) {
@@ -2706,14 +2706,15 @@
         }
       }
 
-      const href = 'my-tasks.html' + (taskId ? '?task=' + encodeURIComponent(taskId) : '');
+      const params = taskId ? (matterId ? { task: taskId, matter_id: matterId } : { task: taskId }) : null;
+      const href = 'my-tasks.html' + (params ? '?' + new URLSearchParams(params).toString() : '');
       const currentPage = ((window.location && window.location.pathname) || '').split('/').pop();
       if (currentPage === 'my-tasks.html') {
         window.location.href = this._getAppPrefix() + href;
         return;
       }
       if (window.Lex && window.Lex.Nav && typeof window.Lex.Nav.go === 'function') {
-        window.Lex.Nav.go('my-tasks.html', taskId ? { params: { task: taskId } } : undefined);
+        window.Lex.Nav.go('my-tasks.html', params ? { params } : undefined);
       } else {
         window.location.href = this._getAppPrefix() + href;
       }
@@ -2824,20 +2825,25 @@
     }
 
     async _loadPinnedWorkspaces(client) {
+      // The first page names the total; the other pages (at most 10 in all)
+      // are read at most 3 at a time and kept in page order.
       const pageSize = 100;
-      const rows = [];
-      let page = 1;
-      let total = 0;
-
-      do {
-        const result = await client.getPinnedMatters(page, pageSize, { status: 'active' });
-        const batch = (result.matters || result.data || result.items || []).filter(Boolean);
-        rows.push(...batch);
-        total = Number(result.total || result.count || (result.pagination && result.pagination.total) || rows.length);
-        if (!batch.length || rows.length >= total) break;
-        page += 1;
-      } while (page <= 10);
-
+      const rowsOf = (result) => ((result && (result.matters || result.data || result.items)) || []).filter(Boolean);
+      const first = await client.getPinnedMatters(1, pageSize, { status: 'active' });
+      const rows = rowsOf(first);
+      const total = Number((first && (first.total || first.count || (first.pagination && first.pagination.total))) || rows.length);
+      const pages = Math.min(Math.ceil(total / pageSize), 10);
+      if (!rows.length || pages <= 1) return rows;
+      const results = [];
+      let nextPage = 2;
+      const reader = async () => {
+        while (nextPage <= pages) {
+          const page = nextPage++;
+          results[page] = await client.getPinnedMatters(page, pageSize, { status: 'active' });
+        }
+      };
+      await Promise.all([reader(), reader(), reader()]);
+      for (let page = 2; page <= pages; page += 1) rows.push(...rowsOf(results[page]));
       return rows;
     }
 

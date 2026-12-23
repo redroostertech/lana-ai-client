@@ -88,6 +88,22 @@
       ]
     },
     {
+      "id": "microsoft-vc-runtime",
+      "section": "runtime",
+      "name": "Microsoft Visual C++ 2015-2022 runtime (Windows, beside the app)",
+      "version": "14.44.35211",
+      "license": "LicenseRef-Microsoft-VC-Redist",
+      "licenseName": "Microsoft Software License Terms, Microsoft Visual C++ 2015-2022 Runtime",
+      "copyright": "Copyright (c) Microsoft Corporation",
+      "attribution": "On Windows the app ships vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll, the Microsoft Visual C++ 2015-2022 x64 runtime, beside its program file, so the app and its local engine start on a computer without the Visual C++ redistributable installed.",
+      "source": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist",
+      "purl": "pkg:generic/microsoft/vc-redist-x64",
+      "notes": "Unmodified Microsoft-signed files from VC_redist.x64.exe 14.44.35211, pinned by sha256 in vc-runtime/vc-runtime-pin.json. Windows installers only.",
+      "texts": [
+        { "title": "Microsoft Visual C++ 2015-2022 Runtime, license terms", "file": "scripts/licenses/texts/microsoft-vc-runtime-LICENSE.txt" }
+      ]
+    },
+    {
       "id": "model-nomic-embed-text",
       "section": "models",
       "name": "Nomic Embed Text v1.5 (search embeddings)",

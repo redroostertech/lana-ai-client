@@ -29,6 +29,12 @@
 import { destroyChart } from '../chart-utils.js';
 import { ChartTheme } from '../chart-theme.js';
 
+// The firm's currency (Lex.Utils.getFirmCurrency, from /auth/me), else USD.
+function firmCurrency() {
+  const utils = globalThis.Lex && globalThis.Lex.Utils;
+  return utils && typeof utils.getFirmCurrency === 'function' ? utils.getFirmCurrency() : 'USD';
+}
+
 /**
  * MetricGridRenderer class
  * Renders a grid of metric cards with status indicators, values, and drilldown integration
@@ -298,11 +304,8 @@ export class MetricGridRenderer {
     const canvasId = `chart-${metric.key}-${this.config.uniqueId}`;
     const statusColor = metric.status === 'error' ? 'gray' : (metric.status || 'gray');
 
-    // Calculate total count
-    let totalCount = 0;
-    if (Array.isArray(metric.current)) {
-      totalCount = metric.current.reduce((sum, item) => sum + (item.count || 0), 0);
-    }
+    // The total is the server's (metadata.total); row counts are not summed here.
+    const serverTotal = metric.metadata ? Number(metric.metadata.total) : NaN;
 
     card.innerHTML = `
       <!-- Metric Header -->
@@ -317,7 +320,9 @@ export class MetricGridRenderer {
       <!-- Total Count -->
       <div class="mb-4">
         <p class="text-xs text-gray-500 mb-1">Total Leads</p>
-        <p class="text-2xl font-bold text-gray-900">${this.formatNumber(totalCount, 0)}</p>
+        ${Number.isFinite(serverTotal)
+          ? `<p class="text-2xl font-bold text-gray-900">${this.formatNumber(serverTotal, 0)}</p>`
+          : '<lex-empty size="inline" message="Total not available" description="The server does not report a total for this breakdown."></lex-empty>'}
       </div>
 
       <!-- Pie Chart -->
@@ -382,7 +387,7 @@ export class MetricGridRenderer {
       data: {
         labels: labels,
         datasets: [{
-          label: 'Leads',
+          label: metric.name || metric.title || '',
           data: counts,
           backgroundColor: backgroundColors,
           borderWidth: 0,
@@ -403,7 +408,10 @@ export class MetricGridRenderer {
               label: (context) => {
                 const count = context.parsed.x || 0;
                 const percentage = sortedData[context.dataIndex]?.value || 0;
-                return `${count} leads (${percentage}%)`;
+                // Only a lead-source breakdown counts leads.
+                const key = String(metric.key || metric.metric_key || '').toLowerCase();
+                const noun = /lead/.test(key) && /source/.test(key) ? ' leads' : '';
+                return `${count}${noun} (${percentage}%)`;
               }
             }
           }
@@ -638,7 +646,7 @@ export class MetricGridRenderer {
     }
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
-      currency: 'USD',
+      currency: firmCurrency(),
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     }).format(value);

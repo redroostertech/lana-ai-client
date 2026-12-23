@@ -40,6 +40,7 @@
         'js/lex/components/foundation/lex-metric.js',
         'js/lex/components/foundation/lex-detail-panel.js',
         'js/lex/components/foundation/lex-badge.js',
+        'js/lex/components/foundation/lex-text.js',
         'js/lex/components/foundation/lex-card.js',
         'js/lex/components/foundation/lex-drawer.js',
         'js/lex/components/foundation/lex-tabs.js',
@@ -91,7 +92,9 @@
         'js/components/note-list.component.js',
         'js/components/note-editor.component.js',
         'js/shared/safe-url.js',
-        'js/components/task-detail-drawer.js',
+        'js/tasks/task-fields.model.js',
+        'js/tasks/task-drawer.model.js',
+        'js/tasks/task-drawer.js',
         'js/components/workspace-artifacts-view.js',
         'js/matter-notes.js',
         'js/vendor/pdf.min.js',
@@ -106,9 +109,31 @@
         'js/shared/library-column-filters.js',
         'js/admin/admin-table-kit.js',
         'js/shared/workspace-details-tables.js',
+        'js/shared/feature-flags.js',
+        'js/shared/engagement-letters.js',
+        'js/components/engagement-letters-section.js',
+        'js/shared/client-share.js',
+        'js/components/client-share.js',
+        'js/shared/client-share-fields.js',
+        'js/components/client-share-fields.js',
+        'js/components/engagement-template-setup.js',
+        'js/components/template-upload.js',
+        'js/shared/matter-assignee.js',
+        'js/shared/task-assignee-access.js',
+        'js/shared/data-fixes.js',
+        'js/user-picker-modal.js',
+        'js/shared/matter-payments.js',
+        'js/components/matter-payments-section.js',
+        'js/services/calendar-api.service.js',
+        'js/matter-events.js',
+        'js/shared/matter-delete-refusal.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
+        'css/task-drawer.css',
+        'css/components/engagement-letters.css',
+        'css/components/client-share.css',
+        'css/components/matter-assignee.css',
         'css/components/document-metadata.css',
         'css/document-create-modal.css',
         'css/docx-template-modal.css',
@@ -118,18 +143,10 @@
         'css/matter-object-types.css',
         'css/matter-runnables.css',
         'css/workspace-summary.css',
+        'css/matter-events.css',
         'css/title-switcher.css',
         'css/lana-ask-btn.css'
       ]
-    },
-
-    'matters/timeline.html': {
-      title: 'Matter Timeline',
-      activeNav: 'workspaces',
-      scripts: [
-        'js/lex/components/form/lex-select.js'
-      ],
-      stylesheets: []
     },
 
     'document-library.html': {
@@ -244,11 +261,18 @@
         'js/lex/components/foundation/lex-modal.js',
         'js/file-editor/writer-tools.js',
         'js/file-editor/collaboration-tools.js',
+        'js/file-editor/comment-mentions.js',
         'js/file-editor/sheet-engine.js',
         'js/services/document-review-api.service.js',
         'js/services/file-editor-collaboration-api.service.js',
         'js/services/file-editor-content-api.service.js',
         'js/shared/document-type-names.js',
+        'js/lex/components/form/lex-toggle.js',
+        'js/lex/components/form/lex-textarea.js',
+        'js/shared/client-share.js',
+        'js/components/client-share.js',
+        'js/shared/client-share-fields.js',
+        'js/components/client-share-fields.js',
         'js/file-editor.js',
         'js/companion-bridge-consent.js',
         'js/shared/safe-url.js',
@@ -276,6 +300,7 @@
       stylesheets: [
         'css/lex-chat.css',
         'css/file-editor.css',
+        'css/components/client-share.css',
         'css/companion-bridge-consent.css'
       ]
     },
@@ -298,6 +323,7 @@
         'js/shared/document-library-mapper.js',
         'js/shared/brainchild-promote-builder.js',
         'js/library/brainchild-scope.js',
+        'js/shared/matter-delete-refusal.js',
         // Page controller
         'js/drive.js'
       ],
@@ -511,7 +537,12 @@
         'js/shared/data-state.js',
         'js/admin/report-metric-card.js',
         'js/shared/dashboard-tiles.js',
+        'js/shared/chart-points.js',
         'js/admin/report-builder.js',
+        'js/lex/components/foundation/lex-drawer.js',
+        'js/shared/report-objects.js',
+        'js/shared/data-fixes.js',
+        'js/shared/report-object-panel.js',
         'js/admin/reports-list.model.js',
         'js/shared/title-switcher.js',
         'js/admin/report.js'
@@ -520,7 +551,8 @@
         'insights/raw-data-viewer.css',
         'css/title-switcher.css',
         'css/detail-page.css',
-        'css/admin/report.css'
+        'css/admin/report.css',
+        'css/report-object-panel.css'
       ]
     },
 
@@ -549,6 +581,9 @@
         'js/shared/metric-tables.js',
         'js/admin/dashboard-catalog.js',
         'js/shared/data-state.js',
+        'js/lex/components/foundation/lex-breadcrumb.js',
+        'js/shared/insights-breadcrumbs.js',
+        'js/shared/dashboard-library-columns.js',
         'js/admin/dashboard-library.js'
       ],
       stylesheets: [
@@ -559,20 +594,80 @@
     'admin/dashboard-detail.html': {
       title: 'Dashboard',
       activeNav: 'insights-dashboards',
+      // Light and dark: the dashboard CSS reads only Lex tokens.
+      themed: true,
       scripts: [
         'js/shared/current-pipeline-presentation.js',
         'js/shared/acquisition-source-presentation.js',
         'js/shared/opportunity-intake-presentation.js',
+        'js/vendor/lottie_light.min.js',
+        'js/lex/brand/lex-brand-animations.js',
+        'js/lex/components/foundation/lex-brand-mark.js',
         'js/dashboard/metric-goal-comparison.js',
         'js/shared/data-state.js',
         'js/shared/dashboard-tiles.js',
+        'js/shared/dashboard-period.js',
+        'js/shared/load-state.js',
+        'js/shared/metric-card-view.js',
+        'js/shared/mini-charts.js',
+        'js/shared/dashboard-layout.js',
+        'js/shared/dashboard-cards.js',
+        'js/shared/card-visuals.js',
+        'js/shared/as-of-cards.js',
+        'js/shared/lineage-view.js',
+        'js/shared/insights-breadcrumbs.js',
+        'js/settings-mappings.model.js',
+        'js/shared/feature-flags.js',
+        'js/shared/setup-banner.js',
+        'js/shared/metric-detail-view.js',
+        'js/lex/components/foundation/lex-drawer.js',
+        'js/shared/report-objects.js',
+        'js/shared/data-fixes.js',
+        'js/shared/report-object-panel.js',
         'js/shared/title-switcher.js',
         'js/admin/dashboard-detail.js'
       ],
       stylesheets: [
         'css/admin/insights-dashboard.css',
         'css/title-switcher.css',
-        'css/detail-page.css'
+        'css/detail-page.css',
+        'css/lex-motion.css',
+        'css/mini-charts.css',
+        'css/setup-banner.css',
+        'css/report-object-panel.css'
+      ]
+    },
+
+    'admin/metric_detail.html': {
+      title: 'Metric Detail',
+      // Opened from a dashboard: keep the Insights context with All dashboards lit.
+      activeNav: 'insights-dashboards',
+      scripts: [
+        'js/lex/components/foundation/lex-tabs.js',
+        'js/lex/components/foundation/lex-badge.js',
+        'js/lex/components/form/lex-input.js',
+        'js/lex/components/form/lex-select.js',
+        'js/lex/components/data/lex-table.js',
+        'js/shared/library-column-filters.js',
+        'js/shared/metric-tables.js',
+        'js/shared/data-state.js',
+        'js/dashboard/metric-goal-comparison.js',
+        'js/shared/metric-card-view.js',
+        'js/shared/mini-charts.js',
+        'js/shared/metric-detail-view.js',
+        'js/shared/dashboard-period.js',
+        'js/shared/lineage-view.js',
+        'js/shared/insights-breadcrumbs.js',
+        'js/lex/components/foundation/lex-drawer.js',
+        'js/shared/report-objects.js',
+        'js/shared/data-fixes.js',
+        'js/shared/report-object-panel.js',
+        'js/admin/metric-detail.js'
+      ],
+      stylesheets: [
+        'css/admin/insights-dashboard.css',
+        'css/mini-charts.css',
+        'css/report-object-panel.css'
       ]
     },
 
@@ -612,7 +707,7 @@
       activeNav: 'admin',
       scripts: [
         'js/vendor/chart.js',
-        'js/search-analytics.js'
+        'admin/js/search-analytics.js'
       ],
       stylesheets: []
     },
@@ -621,7 +716,7 @@
       title: 'Relevance Labeling',
       activeNav: 'admin',
       scripts: [
-        'js/relevance-labeling.js'
+        'admin/js/relevance-labeling.js'
       ],
       stylesheets: []
     },

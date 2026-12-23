@@ -30,11 +30,16 @@
     return typeof value === 'number' && isFinite(value) && value >= 0 ? Math.floor(value) : 0;
   }
 
+  // The app's date formats (LanaTime, js/time-utils.js); under Node it is required.
+  function lanaTime() {
+    var g = typeof window !== 'undefined' ? window : globalThis;
+    if (!g.LanaTime && typeof require === 'function') require('./time-utils.js');
+    return g.LanaTime;
+  }
+
+  // "Mon, Jan 7, 2026 12:08 PM EST" (locale is no longer used; one format app-wide).
   function formatWhen(iso, locale) {
-    if (!iso) return '';
-    var date = new Date(iso);
-    if (isNaN(date.getTime())) return '';
-    return date.toLocaleString(locale || undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return iso ? lanaTime().formatMoment(iso) : '';
   }
 
   function stateOf(data) {

@@ -671,7 +671,7 @@ class DocumentMetadataViewer {
           ${lifecycle.summaryState === 'pending' ? `
             <div class="metadata-field">
               <div class="metadata-field__label">Summary:</div>
-              <div class="metadata-field__value" style="color: #d97706;">
+              <div class="metadata-field__value" style="color: var(--lex-status-warning-text);">
                 Summary pending
               </div>
             </div>
@@ -679,7 +679,7 @@ class DocumentMetadataViewer {
           ${this.metadata.processing_status === 'failed' && this.metadata.processing_error ? `
             <div class="metadata-field">
               <div class="metadata-field__label">Error:</div>
-              <div class="metadata-field__value" style="color: #dc2626;">
+              <div class="metadata-field__value" style="color: var(--lex-status-danger-text);">
                 ${this.escapeHtml(this.metadata.processing_error)}
               </div>
             </div>

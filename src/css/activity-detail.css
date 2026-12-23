@@ -101,8 +101,8 @@ button.atd-banner-action {
   background: var(--lex-bg-secondary);
   padding: 10px;
 }
-.atd-summary-block span,
-.atd-deliverable-target span {
+.atd-summary-block > span,
+.atd-deliverable-target > span {
   display: block;
   margin-bottom: 4px;
   color: var(--lex-text-tertiary);
@@ -1651,38 +1651,9 @@ button.atd-banner-action {
   font-size: 0.6rem;
 }
 
-.atd-outcome-compare {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+/* An agent's work read in plain words (css/artifact-reading.css). */
+.atd-outcome-reading {
   margin: 15px 16px 0;
-}
-
-.atd-outcome-compare > div {
-  padding: 13px;
-  border: 1px solid var(--lex-border-subtle);
-  border-radius: 10px;
-  background: #fbf5f5;
-}
-
-.atd-outcome-compare > div:last-child {
-  background: #f2f8f4;
-}
-
-.atd-outcome-compare span {
-  color: var(--lex-text-tertiary);
-  font-size: 0.59rem;
-  font-weight: 750;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.atd-outcome-compare p {
-  margin: 7px 0 0;
-  white-space: pre-line;
-  color: var(--lex-text-primary);
-  font-size: 0.72rem;
-  line-height: 1.55;
 }
 
 .atd-outcome-automation {
@@ -1774,3 +1745,10 @@ button.atd-banner-action {
   }
 }
 
+
+.atd-approval-receipt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}

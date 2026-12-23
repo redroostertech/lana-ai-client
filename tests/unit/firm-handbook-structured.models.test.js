@@ -120,3 +120,66 @@ describe('follow-up rule', () => {
     expect(M.evidenceLines(null)).toEqual([]);
   });
 });
+
+describe('payment schedules (one item per product)', () => {
+  const type = { kind: 'payment_schedules', edit_roles: ['system_admin', 'org_admin'], options: {
+    products: [{ value: 'estate_planning', label: 'Estate planning', parent: null }, { value: 'revocable_trust', label: 'Revocable trust', parent: 'estate_planning' }, { value: 'will', label: 'Will', parent: 'estate_planning' }],
+    triggers: [{ value: 'engagement_signed', label: 'Engagement', source_kind: 'detected' }, { value: 'design_meeting', label: 'Design meeting', source_kind: 'person_marks' },
+      { value: 'plan_signed', label: 'Plan signing', source_kind: 'person_marks' }, { value: 'on_date', label: 'A set date', source_kind: 'date' }],
+    amount_rules: [{ value: 'fixed', label: 'A set amount' }, { value: 'percent', label: 'A percent of the total fee' }, { value: 'remainder', label: 'The rest' }, { value: 'from_letter', label: 'From the signed letter' }] } };
+  const steps = [
+    { name: 'Deposit', amountKind: 'from_letter', amountValue: '', trigger: 'engagement_signed', offsetDays: '' },
+    { name: 'Design payment', amountKind: 'percent', amountValue: '40', trigger: 'design_meeting', offsetDays: '7' },
+    { name: 'Final payment', amountKind: 'remainder', amountValue: '', trigger: 'plan_signed', offsetDays: '' }];
+
+  test('the product picker groups products under their parent', () => {
+    expect(M.productOptions(type)).toEqual([
+      { value: 'estate_planning', label: 'Estate planning', group: 'Products' },
+      { value: 'revocable_trust', label: 'Revocable trust', group: 'Estate planning' },
+      { value: 'will', label: 'Will', group: 'Estate planning' }]);
+  });
+
+  test('triggers carry a hint by how LANA learns of them', () => {
+    expect(M.triggerOptions(type).map((t) => t.description)).toEqual(['LANA detects this', 'A person marks this on the matter', 'A person marks this on the matter', 'On a set date']);
+    expect(M.isDateTrigger(type, 'on_date')).toBe(true);
+    expect(M.isDateTrigger(type, 'design_meeting')).toBe(false);
+  });
+
+  test('a valid schedule becomes the item data, step_index following the order', () => {
+    const result = M.buildScheduleData({ productKey: 'revocable_trust', label: 'Revocable trust payments', steps }, type);
+    expect(result.valid).toBe(true);
+    expect(result.data).toEqual({ product_key: 'revocable_trust', label: 'Revocable trust payments', steps: [
+      { step_index: 0, name: 'Deposit', amount_rule: { kind: 'from_letter' }, trigger: 'engagement_signed' },
+      { step_index: 1, name: 'Design payment', amount_rule: { kind: 'percent', value: 40 }, trigger: 'design_meeting', offset_days: 7 },
+      { step_index: 2, name: 'Final payment', amount_rule: { kind: 'remainder' }, trigger: 'plan_signed' }] });
+  });
+
+  test.each([
+    ['no product', { productKey: '' }, 'Choose the product this schedule is for.'],
+    ['no steps', { steps: [] }, 'Add at least one payment step.'],
+    ['a step with no name', { steps: [Object.assign({}, steps[0], { name: ' ' })] }, 'Give step 1 a name.'],
+    ['two remainders', { steps: [steps[2], Object.assign({}, steps[2], { name: 'Also the rest' })] }, 'Only one step can be "the rest".'],
+    ['percents over 100', { steps: [Object.assign({}, steps[1], { amountValue: '60' }), Object.assign({}, steps[1], { name: 'More', amountValue: '50' })] }, 'The percents add up to 110%. They can total 100% at most.'],
+    ['a percent over 100', { steps: [Object.assign({}, steps[1], { amountValue: '120' })] }, 'Step 1: a percent is 100 or less.'],
+    ['a set amount with no value', { steps: [Object.assign({}, steps[0], { amountKind: 'fixed', amountValue: '' })] }, 'Step 1: enter the amount.'],
+    ['days after a set date', { steps: [Object.assign({}, steps[0], { trigger: 'on_date', offsetDays: '5' })] }, 'Step 1: a set date has no "days after".'],
+    ['no trigger', { steps: [Object.assign({}, steps[0], { trigger: '' })] }, 'Step 1: choose when it is due.'],
+  ])('refuses %s, as the server does', (name, change, message) => {
+    const result = M.buildScheduleData(Object.assign({ productKey: 'will', label: 'Will payments', steps }, change), type);
+    expect(result).toEqual({ valid: false, message });
+  });
+
+  test('a plain summary line', () => {
+    const data = M.buildScheduleData({ productKey: 'will', label: 'Will', steps }, type).data;
+    expect(M.scheduleSummary(data, type, (n) => '$' + n.toLocaleString('en-US')))
+      .toBe('Deposit from the signed letter at engagement; 40% 7 days after design meeting; the rest at plan signing');
+    const fixed = { steps: [{ step_index: 0, name: 'Retainer', amount_rule: { kind: 'fixed', value: 1500 }, trigger: 'on_date' }] };
+    expect(M.scheduleSummary(fixed, type, (n) => '$' + n.toLocaleString('en-US'))).toBe('$1,500 on a set date');
+  });
+
+  test('item data back to the form', () => {
+    const data = M.buildScheduleData({ productKey: 'will', label: 'Will', steps }, type).data;
+    expect(M.toScheduleForm(data)).toEqual({ productKey: 'will', label: 'Will', steps });
+    expect(M.toScheduleForm(null)).toEqual({ productKey: '', label: '', steps: [] });
+  });
+});

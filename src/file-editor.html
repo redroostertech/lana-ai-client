@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/lex-chat.css">
   <link rel="stylesheet" href="css/file-editor.css">
+  <link rel="stylesheet" href="css/components/client-share.css">
   <link rel="stylesheet" href="css/tailwind-output.css">
   <link rel="stylesheet" href="css/companion-bridge-consent.css">
   <script src="js/tailwind-loader.js"></script>
@@ -62,6 +63,7 @@
             <button id="officeSignaturesTab" type="button" role="tab" data-panel="signatures" aria-selected="false" aria-controls="officeSignaturePanel" tabindex="-1">Sign</button>
           </div>
           <div id="officeContextToolbarHost" class="office-context-toolbar-host" aria-label="Editor tools"></div>
+          <div id="officeRemoteDraftBanner" class="office-remote-draft-banner" role="status" hidden></div>
         </header>
 
         <section class="office-editor" aria-label="Office editor">
@@ -152,16 +154,25 @@
   <script src="js/lex/lex-page-init.js"></script>
   <script src="js/file-editor/writer-tools.js"></script>
   <script src="js/file-editor/collaboration-tools.js"></script>
+  <script src="js/file-editor/comment-mentions.js"></script>
   <script src="js/file-editor/sheet-engine.js"></script>
   <script src="js/services/document-review-api.service.js"></script>
   <script src="js/services/file-editor-collaboration-api.service.js"></script>
   <script src="js/services/file-editor-content-api.service.js"></script>
   <script src="js/services/rich-document-guard.js"></script>
   <script src="js/shared/document-type-names.js"></script>
+  <script src="js/lex/components/form/lex-input.js"></script>
+  <script src="js/lex/components/form/lex-toggle.js"></script>
+  <script src="js/lex/components/form/lex-textarea.js"></script>
+  <script src="js/shared/client-share.js"></script>
+  <script src="js/components/client-share.js"></script>
+  <script src="js/shared/client-share-fields.js"></script>
+  <script src="js/components/client-share-fields.js"></script>
   <script src="js/file-editor.js"></script>
   <script src="js/companion-bridge-consent.js"></script>
   <script src="js/shared/safe-url.js"></script>
   <script src="js/shared/safe-html.js"></script>
+  <script src="js/shared/page-fit.js"></script>
   <script src="js/lex/chat/lex-chat.format.js"></script>
   <script src="js/lex/chat/lex-chat.conversations-api.js"></script>
   <script src="js/lex/chat/lex-chat.source.js"></script>

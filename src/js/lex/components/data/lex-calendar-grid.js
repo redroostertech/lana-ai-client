@@ -13,9 +13,17 @@
      grid.days = ['2026-11-15', ..., '2026-11-21'];
      grid.items = [{ id, start, end, is_all_day, start_date, end_date, title,
                      variant: 'mine'|'coworker'|'busy', colorSlot, badge: { label, kind }|null,
-                     readOnly, organizer, status, recurring, recurrenceText }];
+                     readOnly, organizer, status, recurring, recurrenceText,
+                     kind: 'task' (a task's due date, not a meeting)|undefined,
+                     detail: a second label, such as the task's matter,
+                     sourceSlot: the color slot of the calendar it comes from
+                     (lex-cal-src-<slot>, LanaCalendarSources) }];
+     Month view: day numbers at the top center (today filled), all-day and
+     multi-day items as bars spanning their days, other items as one line
+     (dot, "8am", title), past days and items faded, "+N more" when a day is full.
      A repeating event's occurrence shows a small repeat marker; its rule in
-     words is in the tooltip and the label.
+     words is in the tooltip and the label. A task shows a check marker and
+     its own style (lex-cal-event--task).
 
    Events:
      lex-calendar-open { item }    an event is chosen (click, Enter or Space)
@@ -23,8 +31,10 @@
                                    an editable timed event was dragged (or its
                                    bottom edge, to resize); start/end are ISO
      lex-calendar-create { day, minutes|null, allDay }
-                                   an empty time slot (or a month day) was chosen
-     lex-calendar-day { day }      "more" in a month cell was chosen
+                                   an empty time slot (or a month day's empty space) was chosen
+     lex-calendar-day { day }      a month day's number or "more", or a day's
+                                   "+N tasks" (more than three tasks on a day
+                                   outside the day view), was chosen
    Requires: js/time-utils.js (LanaTime), js/calendar/calendar-layout.js.
 */
 
@@ -59,9 +69,23 @@
       };
     }
 
+    // The items drawn: the day view lists every task; the other views show
+    // the first few tasks of a day and a "+N tasks" item for the rest.
+    _shownItems() {
+      const L = window.LanaCalendarLayout;
+      const items = this.items || [];
+      return this.view === 'day' ? items : L.limitDayTasks(items, { timeZone: this.timeZone || 'UTC' });
+    }
+
     _layout() {
       const L = window.LanaCalendarLayout;
-      return L.layout({ days: this.days || [], timeZone: this.timeZone || 'UTC', events: this.items || [] });
+      return L.layout({ days: this.days || [], timeZone: this.timeZone || 'UTC', events: this._shownItems() });
+    }
+
+    // A day's "+N tasks": opens that day (lex-calendar-day, as "more" does).
+    _moreTasks(item, extra, attrs = '') {
+      return `<button type="button" class="lex-cal-event lex-cal-event--task lex-cal-task-more ${extra}" data-cal-more="${this.escapeHtml(item.day)}"${attrs}
+          aria-label="${this.escapeHtml(item.title + ' on ' + this._dayHeading(item.day).full)}">${this.escapeHtml(item.title)}</button>`;
     }
 
     _dayHeading(day) {
@@ -81,13 +105,16 @@
 
     _eventClasses(item, extra) {
       const classes = ['lex-cal-event', 'lex-cal-event--' + (item.variant || 'mine'), 'lex-cal-person-' + (Number(item.colorSlot) || 0)];
+      // The calendar it comes from sets its color (LanaCalendarSources), so the list of calendars matches the grid.
+      if (Number.isInteger(item.sourceSlot) && item.sourceSlot >= 0) classes.push('lex-cal-src-' + item.sourceSlot);
       if (item.readOnly) classes.push('lex-cal-event--readonly');
       if (item.status === 'no_show' || item.status === 'completed') classes.push('lex-cal-event--past-status');
+      if (item.kind === 'task') classes.push('lex-cal-event--task');
       return classes.concat(extra || []).join(' ');
     }
 
     _eventLabel(item, when) {
-      const parts = [item.title, when];
+      const parts = [item.kind === 'task' ? 'Task: ' + item.title : item.title, item.detail, when];
       if (item.badge) parts.push(item.badge.label);
       if (item.recurring) parts.push(item.recurrenceText || 'repeats');
       if (item.organizer) parts.push('Organizer ' + item.organizer);
@@ -97,7 +124,20 @@
 
     // Native tooltip: the full title and time, for titles cut short.
     _tooltip(item, when) {
-      return this.escapeHtml([item.title, when, item.recurring ? item.recurrenceText : ''].filter(Boolean).join(', '));
+      return this.escapeHtml([item.title, item.detail, when, item.recurring ? item.recurrenceText : ''].filter(Boolean).join(', '));
+    }
+
+    // A task's check marker before the title.
+    _taskMarker(item) {
+      if (item.kind !== 'task') return '';
+      const icons = window.Lex && window.Lex.Icons;
+      const svg = icons && icons.has && icons.has('square-check') ? String(icons['square-check'].size(12)) : '';
+      return `<span class="lex-cal-task-mark" aria-hidden="true">${svg}</span>`;
+    }
+
+    // The second label (a task's matter) after the title.
+    _detail(item) {
+      return item.detail ? `<span class="lex-cal-event-detail">${this.escapeHtml(item.detail)}</span>` : '';
     }
 
     // The small marker on an occurrence of a repeating event.
@@ -113,37 +153,55 @@
       return `<span class="lex-cal-badge lex-cal-badge--${this.escapeHtml(item.badge.kind)}">${this.escapeHtml(item.badge.label)}</span>`;
     }
 
+    // One entry of a month cell: a bar piece (all-day or several days) or a
+    // one-line timed row (dot, "8am", title). Covered days of a bar draw nothing.
+    _monthEntry(entry, key) {
+      const item = entry.event;
+      const lane = ` data-lane="${entry.lane}"`;
+      if (entry.bar && !entry.segment) return '';
+      const past = entry.past ? 'lex-cal-month-item--past' : '';
+      if (item.kind === 'task-more') {
+        return this._moreTasks(item, `lex-cal-month-item lex-cal-month-item--bar ${past}`, `${lane} data-span="${entry.segment ? entry.segment.span : 1}"`);
+      }
+      this._byKey[key] = item;
+      const when = item.is_all_day ? 'all day' : this._timeRange(item);
+      const attrs = `data-cal-key="${key}"${lane} title="${this._tooltip(item, when)}" aria-label="${this.escapeHtml(this._eventLabel(item, when))}"`;
+      if (entry.bar) {
+        const seg = entry.segment;
+        return `<button type="button" class="${this._eventClasses(item, ['lex-cal-month-item', 'lex-cal-month-item--bar', past])}" ${attrs} data-span="${seg.span}">
+          ${seg.continuesBefore ? '<span class="lex-cal-continues" aria-hidden="true">&lsaquo;</span>' : ''}
+          ${!item.is_all_day && !seg.continuesBefore ? `<span class="lex-cal-event-time">${this.escapeHtml(window.LanaCalendarLayout.shortTime(item.start, this.timeZone))}</span>` : ''}
+          ${this._taskMarker(item)}${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>${this._detail(item)}
+          ${seg.continuesAfter ? '<span class="lex-cal-continues" aria-hidden="true">&rsaquo;</span>' : ''}
+        </button>`;
+      }
+      return `<button type="button" class="${this._eventClasses(item, ['lex-cal-month-item', 'lex-cal-month-item--row', past])}" ${attrs}>
+        <span class="lex-cal-month-dot" aria-hidden="true"></span>
+        <span class="lex-cal-event-time">${this.escapeHtml(window.LanaCalendarLayout.shortTime(item.start, this.timeZone))}</span>
+        ${this._taskMarker(item)}${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>
+      </button>`;
+    }
+
     _renderMonth(days) {
       const L = window.LanaCalendarLayout;
-      const T = window.LanaTime;
       const month = days[Math.min(days.length - 1, 7)];
-      const result = L.monthLayout({ days, month, timeZone: this.timeZone || 'UTC', events: this.items || [],
+      const result = L.monthLayout({ days, month, timeZone: this.timeZone || 'UTC', events: this._shownItems(),
         capacity: this.monthCapacity > 0 ? this.monthCapacity : undefined });
       this._byKey = {};
       const weekdays = days.slice(0, 7).map((day) => `<div class="lex-cal-month-weekday" role="columnheader">${this.escapeHtml(this._dayHeading(day).weekday)}</div>`).join('');
-      const today = T.dayInTimeZone(T.nowDate(), this.timeZone || 'UTC');
       const weeks = result.weeks.map((week, w) => {
         const cells = week.map((cell, d) => {
-          const items = cell.items.map((entry, i) => {
-            const key = 'm' + w + '-' + d + '-' + i;
-            this._byKey[key] = entry.event;
-            const item = entry.event;
-            const when = item.is_all_day ? 'all day' : this._timeRange(item);
-            const startLabel = item.is_all_day || entry.continuesBefore ? '' : new Intl.DateTimeFormat('en-US', { timeZone: this.timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(item.start));
-            return `<button type="button" class="${this._eventClasses(item, ['lex-cal-month-item', item.is_all_day || entry.continuesBefore || entry.continuesAfter ? 'lex-cal-month-item--bar' : ''])}" data-cal-key="${key}"
-                title="${this._tooltip(item, when)}" aria-label="${this.escapeHtml(this._eventLabel(item, when))}">
-              ${startLabel ? `<span class="lex-cal-event-time">${this.escapeHtml(startLabel)}</span>` : ''}
-              ${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>
-            </button>`;
-          }).join('');
-          const more = cell.more ? `<button type="button" class="lex-cal-month-more" data-cal-more="${this.escapeHtml(cell.day)}">${cell.more} more</button>` : '';
+          const items = cell.items.map((entry, i) => this._monthEntry(entry, 'm' + w + '-' + d + '-' + i)).join('');
+          const more = cell.more
+            ? `<button type="button" class="lex-cal-month-more" data-cal-more="${this.escapeHtml(cell.day)}" data-lane="${cell.limit}">+${cell.more} more</button>` : '';
           const heading = this._dayHeading(cell.day);
           const classes = ['lex-cal-month-cell'];
           if (cell.outside) classes.push('lex-cal-month-cell--outside');
-          if (cell.day === today) classes.push('lex-cal-month-cell--today');
+          if (cell.today) classes.push('lex-cal-month-cell--today');
+          if (cell.past) classes.push('lex-cal-month-cell--past');
           return `<div class="${classes.join(' ')}" role="gridcell" data-day="${this.escapeHtml(cell.day)}">
-            <button type="button" class="lex-cal-month-date" data-cal-new-day="${this.escapeHtml(cell.day)}" aria-label="${this.escapeHtml('New event on ' + heading.full)}">${this.escapeHtml(heading.date)}</button>
-            <div class="lex-cal-month-items">${items}${more}</div>
+            <button type="button" class="lex-cal-month-date" data-cal-more="${this.escapeHtml(cell.day)}"${cell.today ? ' aria-current="date"' : ''} aria-label="${this.escapeHtml('Open ' + heading.full)}">${this.escapeHtml(heading.date)}</button>
+            <div class="lex-cal-month-items" data-cal-new-day="${this.escapeHtml(cell.day)}">${items}${more}</div>
           </div>`;
         }).join('');
         return `<div class="lex-cal-month-week" role="row">${cells}</div>`;
@@ -180,11 +238,14 @@
         const key = 'a' + i;
         this._byKey[key] = bar.event;
         const item = bar.event;
+        if (item.kind === 'task-more') {
+          return this._moreTasks(item, 'lex-cal-allday-bar', ` data-col="${bar.firstColumn}" data-span="${bar.span}" data-lane="${bar.lane}"`);
+        }
         return `<button type="button" class="${this._eventClasses(item, ['lex-cal-allday-bar'])}" data-cal-key="${key}"
             data-col="${bar.firstColumn}" data-span="${bar.span}" data-lane="${bar.lane}"
             title="${this._tooltip(item, 'all day')}" aria-label="${this.escapeHtml(this._eventLabel(item, 'all day'))}">
           ${bar.continuesBefore ? '<span class="lex-cal-continues" aria-hidden="true">&lsaquo;</span>' : ''}
-          ${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>
+          ${this._taskMarker(item)}${this._repeatMarker(item)}<span class="lex-cal-event-title">${this.escapeHtml(item.title)}</span>${this._detail(item)}
           ${bar.continuesAfter ? '<span class="lex-cal-continues" aria-hidden="true">&rsaquo;</span>' : ''}
         </button>`;
       }).join('');
@@ -208,7 +269,7 @@
               data-top="${seg.top}" data-bottom="${seg.bottom}" data-column="${seg.column}" data-columns="${seg.columns}" data-span="${seg.span || 1}"
               data-day-index="${dayIndex}"${draggable ? ' data-draggable="true"' : ''}
               title="${this._tooltip(item, when)}" aria-label="${this.escapeHtml(this._eventLabel(item, when))}">
-            <span class="lex-cal-event-title">${this._repeatMarker(item)}${this.escapeHtml(item.title)}</span>
+            <span class="lex-cal-event-title">${this._taskMarker(item)}${this._repeatMarker(item)}${this.escapeHtml(item.title)}</span>${short ? '' : this._detail(item)}
             <span class="lex-cal-event-time">${this.escapeHtml(when)}</span>${short ? '' : this._badge(item)}
             ${draggable && !seg.continuesAfter ? '<span class="lex-cal-resize" data-cal-resize aria-hidden="true"></span>' : ''}
           </button>`;
@@ -244,8 +305,17 @@
       if (!grid) return;
       this.delegate('click', '[data-cal-key]', this._onOpen);
       this.delegate('click', '[data-cal-more]', (e, target) => this.emit('lex-calendar-day', { day: target.getAttribute('data-cal-more') }));
-      this.delegate('click', '[data-cal-new-day]', (e, target) => this.emit('lex-calendar-create', { day: target.getAttribute('data-cal-new-day'), minutes: null, allDay: false }));
+      // A month day's empty space: a new event that day (not a click on an entry).
+      this.delegate('click', '[data-cal-new-day]', (e, target) => {
+        if (e.target !== target) return;
+        this.emit('lex-calendar-create', { day: target.getAttribute('data-cal-new-day'), minutes: null, allDay: false });
+      });
       if (this.view === 'month') {
+        this.querySelectorAll('.lex-cal-month-items [data-lane]').forEach((node) => {
+          node.style.setProperty('--cal-lane', String(Number(node.getAttribute('data-lane')) + 1));
+          if (node.hasAttribute('data-span')) node.style.setProperty('--cal-col-span', String(Number(node.getAttribute('data-span')) || 1));
+        });
+        this._applyInk();
         this._measureMonth();
         return;
       }
@@ -281,6 +351,30 @@
         node.style.setProperty('--cal-lane', String(Number(node.getAttribute('data-lane')) + 1));
       });
       this._scrollToMorning();
+    }
+
+    connected() {
+      this._onThemeChange = () => this._applyInk();
+      document.addEventListener('lex-theme-change', this._onThemeChange);
+    }
+
+    disconnected() {
+      if (this._onThemeChange) document.removeEventListener('lex-theme-change', this._onThemeChange);
+    }
+
+    // A filled bar's text: dark or light ink, whichever reads better on the
+    // bar's actual color (js/calendar/calendar-contrast.js). Read from the
+    // browser, so past fading and the dark theme are included.
+    _applyInk() {
+      const Contrast = window.LanaCalendarContrast;
+      if (!Contrast) return;
+      const own = window.getComputedStyle(this);
+      const inks = { dark: own.getPropertyValue('--cal-ink-dark').trim(), light: own.getPropertyValue('--cal-ink-light').trim() };
+      this.querySelectorAll('.lex-cal-month-item--bar').forEach((node) => {
+        const choice = Contrast.ink(window.getComputedStyle(node).backgroundColor, inks);
+        if (choice) node.setAttribute('data-ink', choice);
+        else node.removeAttribute('data-ink');
+      });
     }
 
     // How many event rows a month cell really holds; a change draws again so

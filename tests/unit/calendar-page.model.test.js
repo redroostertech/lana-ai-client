@@ -132,3 +132,45 @@ describe('navigation and labels', () => {
     expect(M.zoneNote({ time_zone: 'America/Denver', time_zone_source: 'firm' })).toContain('firm time zone');
   });
 });
+
+
+describe('tasks on the calendar', () => {
+  const withTasks = {
+    time_zone: 'America/Indiana/Indianapolis',
+    events: [],
+    tasks: [
+      { id: 'T-1', title: 'Draft the Pour-Over Will', status: 'pending', start: '2026-12-05T05:00:00.000Z', end: '2026-12-06T05:00:00.000Z',
+        is_all_day: true, start_date: '2026-12-05', end_date: '2026-12-06', matter: { id: 'm-1', matter_id: 'MATT-00025', name: 'Ellis estate' } },
+      { id: 'T-2', title: 'File the deed', status: 'complete', start: '2026-12-06T05:00:00.000Z', end: '2026-12-07T05:00:00.000Z',
+        is_all_day: true, start_date: '2026-12-06', end_date: '2026-12-07', matter: null }
+    ]
+  };
+
+  test('each task is a read-only all-day item styled as a task, with its matter as the second label', () => {
+    const [draft, deed] = M.taskGridItems(withTasks);
+    expect(draft).toMatchObject({ id: 'task-T-1', kind: 'task', taskId: 'T-1', title: 'Draft the Pour-Over Will',
+      detail: 'Ellis estate', is_all_day: true, start_date: '2026-12-05', end_date: '2026-12-06',
+      readOnly: true, badge: { label: 'Task', kind: 'task' }, status: null, eventId: null });
+    // A done task is drawn struck through, like a completed event.
+    expect(deed).toMatchObject({ detail: '', status: 'completed', taskStatus: 'complete' });
+    // Events and tasks never share a key, so the grid keeps both.
+    expect(M.toGridItems(withTasks, VIEWER)).toEqual([]);
+  });
+
+  // Michael on the demo, 2026-12-17 and 12-18: a task opened from the calendar
+  // must not leave the page, and should show its full details. It opens the
+  // shared task drawer by id, scoped to its matter.
+  test('a task opens in the task drawer by id, scoped to its matter; an event never takes the task path', () => {
+    const [draft, deed] = M.taskGridItems(withTasks);
+    expect(M.taskOpenRequest(draft)).toEqual({ taskId: 'T-1', matterId: 'MATT-00025' });
+    expect(M.taskOpenRequest(deed)).toEqual({ taskId: 'T-2', matterId: '' });
+    expect(M.taskOpenRequest(M.toGridItems(agenda, VIEWER)[0])).toBeNull();
+    expect(M.taskPanel).toBeUndefined();
+    expect(M.taskHref).toBeUndefined();
+  });
+
+  test('an agenda from a server without tasks maps to no task items', () => {
+    expect(M.taskGridItems({ events: [] })).toEqual([]);
+    expect(M.taskGridItems(null)).toEqual([]);
+  });
+});

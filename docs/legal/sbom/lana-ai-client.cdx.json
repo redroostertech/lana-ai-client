@@ -15,7 +15,7 @@
       "type": "application",
       "bom-ref": "lana:lana-ai-client",
       "name": "LANA AI client",
-      "version": "4.1.0",
+      "version": "4.4.0",
       "description": "LANA AI desktop client (Electron) for macOS, Windows and Linux.",
       "supplier": {
         "name": "RedRooster Technologies Inc."
@@ -118,6 +118,27 @@
         {
           "type": "website",
           "url": "https://github.com/KhronosGroup/Vulkan-Loader"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "lana:microsoft-vc-runtime",
+      "name": "Microsoft Visual C++ 2015-2022 runtime (Windows, beside the app)",
+      "version": "14.44.35211",
+      "purl": "pkg:generic/microsoft/vc-redist-x64@14.44.35211",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms, Microsoft Visual C++ 2015-2022 Runtime"
+          }
+        }
+      ],
+      "copyright": "Copyright (c) Microsoft Corporation",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
         }
       ]
     },
@@ -586,7 +607,7 @@
       "type": "library",
       "bom-ref": "lana:lana-editor",
       "name": "LANA document editor (lana-editor)",
-      "version": "974d0a2091092be4cdc9f9429b21cbc6280e1dae",
+      "version": "bee60a1c1be0f94891d02e27f5a696d12ce8feb6",
       "licenses": [
         {
           "license": {

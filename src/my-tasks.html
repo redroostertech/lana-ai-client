@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/lex-tokens.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/my-tasks.css">
+  <link rel="stylesheet" href="css/task-drawer.css">
   <link rel="stylesheet" href="css/tailwind-output.css">
   <link rel="stylesheet" href="css/companion-bridge-consent.css">
   <script src="js/tailwind-loader.js"></script>
@@ -107,127 +108,7 @@
         aria-label="My tasks"
       ></lex-table>
 
-      <lex-modal
-        id="myTaskDetailsModal"
-        class="my-task-details-modal"
-        heading="Task Details"
-        size="full"
-        hide-actions
-        close-on-overlay
-        header-actions="<div class=&quot;my-task-header-actions&quot; data-task-actions-wrap></div>"
-      >
-        <div id="myTaskDetailsContent"></div>
-      </lex-modal>
     </main>
-
-    <lex-modal
-      id="myTaskCloseoutModal"
-      heading="Complete Task"
-      size="md"
-      hide-actions
-      data-hoist
-      footer-content="<lex-btn id=&quot;myTaskCloseoutSkipBtn&quot; variant=&quot;secondary&quot; size=&quot;md&quot;>Skip</lex-btn><lex-btn id=&quot;myTaskCloseoutSaveBtn&quot; variant=&quot;primary&quot; size=&quot;md&quot;>Complete Task</lex-btn>">
-      <div class="p-5 space-y-4">
-        <div>
-          <p class="text-sm font-medium" style="color: var(--lex-text-primary)">Completion notes</p>
-          <p class="text-xs" style="color: var(--lex-text-secondary)">Optional context for reporting, retrospectives, and follow-up planning.</p>
-        </div>
-        <lex-textarea id="myTaskCloseoutReason" label="Why is this being completed?" rows="2" placeholder="Outcome, decision, or reason..."></lex-textarea>
-        <lex-textarea id="myTaskCloseoutWentWell" label="What went well?" rows="2" placeholder="Wins or useful signals..."></lex-textarea>
-        <lex-textarea id="myTaskCloseoutCouldImprove" label="What could be better?" rows="2" placeholder="Risks, misses, or improvements..."></lex-textarea>
-        <lex-textarea id="myTaskCloseoutActionItems" label="Action items" rows="2" placeholder="One follow-up per line..."></lex-textarea>
-      </div>
-    </lex-modal>
-
-    <lex-modal
-      id="myTaskCreateModal"
-      heading="Create Task"
-      size="lg"
-      hide-actions
-      data-hoist
-      footer-content="<lex-btn id=&quot;myTaskCancelBtn&quot; variant=&quot;secondary&quot; size=&quot;md&quot;>Cancel</lex-btn><lex-btn id=&quot;myTaskSaveBtn&quot; variant=&quot;primary&quot; size=&quot;md&quot;>Create Task</lex-btn>">
-      <lex-form id="myTaskCreateForm">
-        <div class="my-task-form-grid">
-          <lex-input
-            id="myTaskTitle"
-            name="title"
-            label="Title"
-            placeholder="Review intake summary"
-            required
-          ></lex-input>
-          <lex-select
-            id="myTaskPriority"
-            name="priority"
-            label="Priority"
-            value="medium"
-            options='[{"value":"low","label":"Low"},{"value":"normal","label":"Normal"},{"value":"medium","label":"Medium"},{"value":"high","label":"High"}]'
-          ></lex-select>
-          <div class="my-task-scope-field my-task-picker-field">
-            <label class="my-task-picker-label" for="myTaskMatterPickBtn">
-              Matter / Workspace <span class="my-task-picker-optional">(optional)</span>
-            </label>
-            <div class="my-task-picker-frame">
-              <button
-                type="button"
-                id="myTaskMatterPickBtn"
-                class="my-task-picker-trigger"
-                aria-haspopup="dialog"
-              >
-                <span id="myTaskMatterPickLabel" class="my-task-picker-trigger__label is-placeholder">
-                  Select a matter — or leave blank for a workspace task
-                </span>
-              </button>
-              <button
-                type="button"
-                id="myTaskMatterClearBtn"
-                class="my-task-picker-trigger__clear hidden"
-                aria-label="Clear matter selection"
-                title="Clear matter selection"
-              >&times;</button>
-              <span class="my-task-picker-trigger__hint" aria-hidden="true">Browse</span>
-            </div>
-            <input type="hidden" id="myTaskMatterId" name="matter_id" />
-          </div>
-          <lex-input
-            id="myTaskDueDate"
-            name="due_date"
-            label="Due Date"
-            type="date"
-          ></lex-input>
-          <lex-select
-            id="myTaskTargetType"
-            name="target_type"
-            label="Assign to"
-            value="unassigned"
-            options='[{"value":"unassigned","label":"Unassigned / Org-level"},{"value":"user","label":"Individual User"},{"value":"organization","label":"Entire Organization"}]'
-          ></lex-select>
-          <div id="myTaskTargetUserField" class="my-task-scope-field my-task-picker-field hidden">
-            <label class="my-task-picker-label" for="myTaskUserPickBtn">User</label>
-            <button
-              type="button"
-              id="myTaskUserPickBtn"
-              class="my-task-picker-trigger"
-              aria-haspopup="dialog"
-            >
-              <span id="myTaskUserPickLabel" class="my-task-picker-trigger__label is-placeholder">
-                Select a user…
-              </span>
-              <span class="my-task-picker-trigger__hint" aria-hidden="true">Browse</span>
-            </button>
-            <input type="hidden" id="myTaskAssignee" name="assignee" />
-          </div>
-        </div>
-
-        <lex-textarea
-          id="myTaskDescription"
-          name="description"
-          label="Description"
-          placeholder="Optional context, scope, or success criteria"
-          rows="4"
-          auto-resize
-        ></lex-textarea>
-      </lex-form>
-    </lex-modal>
 
     <lex-modal
       id="myTaskPlanCreateModal"
@@ -323,6 +204,7 @@
   <script src="js/lex/components/foundation/lex-banner.js"></script>
   <script src="js/lex/components/foundation/lex-card.js"></script>
   <script src="js/lex/components/foundation/lex-modal.js"></script>
+  <script src="js/lex/components/foundation/lex-drawer.js"></script>
   <script src="js/lex/components/foundation/lex-tabs.js"></script>
   <script src="js/lex/components/form/lex-form.js"></script>
   <script src="js/lex/components/form/lex-input.js"></script>
@@ -341,6 +223,9 @@
 
   <script src="js/lex/lex-page-init.js"></script>
   <script src="js/shared/task-priority.js"></script>
+  <script src="js/tasks/task-fields.model.js"></script>
+  <script src="js/tasks/task-drawer.model.js"></script>
+  <script src="js/tasks/task-drawer.js"></script>
   <script src="js/pages/my-tasks.js"></script>
   <script src="js/companion-bridge-consent.js"></script>
   <script src="js/auth-guard.js"></script>

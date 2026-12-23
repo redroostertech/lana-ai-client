@@ -35,6 +35,16 @@ test('progress steps after Stop and Import', () => {
     .toEqual([['Reading the recording', 'active', 0.4], ['Transcribing and telling the speakers apart', 'waiting', null], ['Writing key points, decisions, open questions and actions', 'waiting', null]]);
   expect(R.progressSteps(view('transcribing', { progress: 0.5 })).map((step) => step.state)).toEqual(['done', 'active', 'waiting']);
   expect(R.progressSteps(view('done')).map((step) => step.state)).toEqual(['done', 'done', 'done']);
+  // 2026-12-07 demo finding #9: notes given up showed a check under "Writing notes".
+  expect(R.progressSteps(view('done', { stopped: 'writingNotes' })).map((step) => step.state)).toEqual(['done', 'done', 'stopped']);
+  expect(R.progressSteps(view('done', { stopped: 'transcribing' })).map((step) => step.state)).toEqual(['done', 'stopped', 'stopped']);
+});
+
+test('the progress overline says how it ended', () => {
+  expect(R.progressOverline(view('writingNotes'))).toBe('Writing notes');
+  expect(R.progressOverline(view('done', { stopped: null }))).toBe('Notes ready');
+  expect(R.progressOverline(view('done', { stopped: 'writingNotes' }))).toBe('Transcript ready, no notes yet');
+  expect(R.progressOverline(view('done', { stopped: 'transcribing' }))).toBe('Meeting saved');
 });
 
 test('meters keep the last readings and say whether sound is heard', () => {

@@ -18,6 +18,13 @@
 (function (global) {
   'use strict';
 
+  function skipLocalAiAction() {
+    return `<div class="fl-skip-local-ai">
+        <lex-btn id="fl-skip-local-ai" variant="secondary" size="md" leading-icon="cloud">Skip local AI for now</lex-btn>
+        <p>LANA will use your organization's AI instead. You can turn this on later in Settings.</p>
+      </div>`;
+  }
+
   function welcome(hasFound) {
     return {
       id: 'welcome',
@@ -49,7 +56,7 @@
       illustration: '<lex-brand-mark class="lex-pop" animation="sync" size="112"></lex-brand-mark>',
       content: `<div class="app-tour-card fl-card">
           <lex-radio id="fl-found-choice" name="found"></lex-radio>
-        </div>`
+        </div>${skipLocalAiAction()}`
     };
   }
 
@@ -59,7 +66,8 @@
         <div id="fl-extras"></div>
       </div>
       <p id="fl-disk" class="fl-disk"></p>
-      <p id="fl-choose-error" class="fl-error" role="alert" hidden></p>`;
+      <p id="fl-choose-error" class="fl-error" role="alert" hidden></p>
+      ${skipLocalAiAction()}`;
     if (choice.chat.cloud) {
       return {
         id: 'chat',
@@ -144,9 +152,14 @@
     return list;
   }
 
-  /** The tour itself: the app walkthroughs' look, and no Skip (setup must be finished). */
-  // Every move forward is a button: no Skip, and no arrow, Return or Escape keys.
-  const TOUR = Object.freeze({ className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false });
+  /** The tour itself: the app walkthroughs' look, with a product-specific local AI choice. */
+  // Every move forward is a button: no generic Skip, and no arrow, Return or Escape keys.
+  // The header shows the LANA AI wordmark (the sidebar's images), not the
+  // glyph-and-word lockup that product tours use.
+  const TOUR = Object.freeze({
+    className: 'app-tour fl-tour', brand: 'LANA.', skippable: false, keyboardNav: false,
+    logo: 'img/logo-dark.png', logoDark: 'img/logo-light.png', logoAlt: 'LANA AI'
+  });
 
   const api = { pages, exitFor, TOUR };
   global.LanaFirstLaunchPages = api;

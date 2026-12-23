@@ -20,9 +20,11 @@
     const style = document.createElement('style');
     style.id = 'lex-chat-activity-styles';
     style.textContent = `
+      /* Same side padding as lex-chat-composer, so the activity row lines
+         up with the composer's leading edge. */
       lex-chat-activity {
         display: block;
-        padding: 0 0 6px;
+        padding: 0 16px 6px;
       }
       lex-chat-activity[hidden] {
         display: none !important;

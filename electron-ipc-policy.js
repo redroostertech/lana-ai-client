@@ -80,6 +80,7 @@ const IPC_POLICY = Object.freeze({
   'first-launch:choose': invoke(obj()),
   'first-launch:find-existing': none,
   'first-launch:continue': invoke(obj()),
+  'first-launch:skip-local-ai': invoke([], { pages: ['first-launch.html'], gesture: true }),
   'first-launch:pause': none,
   'first-launch:resume': none,
   'first-launch:status': none,
@@ -88,6 +89,12 @@ const IPC_POLICY = Object.freeze({
   'first-launch:switch-chat': invoke(obj()),
   // Try again on a stopped local server (Settings > Capabilities; the first-launch screen).
   'first-launch:retry-server': invoke(obj(), { pages: ['settings-v2.html', 'first-launch.html'] }),
+
+  // "Use this computer for AI" (electron-local-ai-ipc.js)
+  'local-ai:state': none,
+  'local-ai:set': invoke(obj()),
+  'local-ai:retry': none,
+  'local-ai:disk-use': none,
 
   // Settings > Screen diction
   'capabilities:list': none,
@@ -173,6 +180,7 @@ const EVENT_CHANNELS = Object.freeze([
   'engine:state',
   'appearance:changed',
   'first-launch:status-changed',
+  'local-ai:state-changed',
   'update-available',
   'update-downloaded',
   'update-progress',

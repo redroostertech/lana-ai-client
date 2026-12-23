@@ -142,7 +142,7 @@ describe('Approvals inbox table', () => {
     expect(r.matter_id('m-uuid')).toContain('data-matter-id="m-uuid"');
     expect(r.matter_id('m-uuid')).toContain('Smith v. Jones');
     expect(r.matter_id('')).toContain('—');
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.title('')).toContain('Untitled approval');
   });
 
@@ -215,7 +215,7 @@ describe('Recordings table', () => {
     expect(r.owner_id('u', row)).toContain('>Ann Lee<');
     expect(r.duration_ms(3725000)).toContain('>1:02:05<');
     expect(r.duration_ms(null)).toContain('—');
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
   });
 
   test('every column has a header filter with capitalised labels', () => {

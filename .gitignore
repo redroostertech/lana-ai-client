@@ -327,6 +327,7 @@ build/briefs/
 build/redactor/
 build/pip/
 build/engine/
+build/vc-runtime/
 # The LANA document editor (scripts/fetch-lana-editor.js)
 build/lana-editor/
 build/lana-editor.partial/

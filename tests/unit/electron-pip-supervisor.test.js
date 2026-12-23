@@ -59,6 +59,7 @@ function harness({ env = {}, binary = BINARY, busyPorts = [], accepts = {}, prop
   const files = {};
   const addresses = [];
   const serving = {}; // port -> model file name /health reports
+  const slots = {}; // port -> what /slots reports
   const down = new Set(); // ports that refuse connections
   const logs = [];
   const warnings = [];
@@ -88,6 +89,7 @@ function harness({ env = {}, binary = BINARY, busyPorts = [], accepts = {}, prop
       if (down.has(port) || !serving[port]) {throw new Error('connect ECONNREFUSED');}
       const where = new URL(url).pathname;
       if (where === '/props') {return { ok: true, status: 200, json: async () => props[port] || null };}
+      if (where === '/slots') {return { ok: true, status: 200, json: async () => slots[port] || [] };}
       if (where === '/metrics') {return { ok: true, status: 200, text: async () => (typeof metrics[port] === 'function' ? metrics[port]() : metrics[port] || '') };}
       return { ok: true, status: 200, json: async () => ({ status: 'ok', model_file: { name: serving[port] }, ...(health[port] || {}) }) };
     }),
@@ -104,7 +106,7 @@ function harness({ env = {}, binary = BINARY, busyPorts = [], accepts = {}, prop
   const serveFromSettings = () => {
     for (const settings of Object.values(files)) {serving[settings.port] = path.basename(settings.model);}
   };
-  return { pip, children, spawns, spawnOptions, infos, files, addresses, serving, down, logs, warnings, problems, versionRuns, serveFromSettings };
+  return { pip, slots, children, spawns, spawnOptions, infos, files, addresses, serving, down, logs, warnings, problems, versionRuns, serveFromSettings };
 }
 
 const settle = async (ms = DEFAULTS.healthIntervalStartingMs) => {
@@ -202,6 +204,14 @@ describe('this computer\'s speed settings (electron-pip-levers.js)', () => {
     expect(h.spawns[0].args).toEqual(['serve', '--config', CHAT]);
     expect(h.files[CHAT]).toMatchObject({ parallel: 2, kv_type: 'f16', gpu_inexact: true, batch_decode: 2, prefix_share_mb: 512, ctx_pool: 65536, ctx_chunk: 4096, ubatch: 2048, threads: 4, gpu_output: true });
     expect(h.files[CHAT]).not.toHaveProperty('adaptive_prefill');
+  });
+
+  test('the plan\'s shared-prompt budget reaches the settings file', async () => {
+    const h = harness({ accepts: NEW });
+    const r = metal(2);
+    r.plan.chat.prefixShareMb = 768;
+    await h.pip.apply(r, MODELS);
+    expect(h.files[CHAT]).toMatchObject({ parallel: 2, prefix_share_mb: 768 });
   });
 
   test('a true single slot: no batching settings and no --flash-attn', async () => {
@@ -698,4 +708,55 @@ test('the engine is told the model Pip answers as (the file name) and the runtim
   expect(PIP_RUNTIME_ID).toMatch(/^\S+$/);
   expect(engineEndpoints({ chat: 'http://127.0.0.1:8081', embedding: null })).not.toHaveProperty('LLM_MODEL');
   expect(engineEndpoints({ chat: null, embedding: 'http://127.0.0.1:8082', chatModelFile: '/m/chat.gguf' })).not.toHaveProperty('LLAMACPP_MAIN_RUNTIME_ID');
+});
+
+describe('turning the local AI off (electron-local-ai-switch.js)', () => {
+  test('waitIdle answers at once when no server is writing a reply', async () => {
+    const h = harness({ health: {} });
+    await h.pip.apply(result(), MODELS);
+    h.serveFromSettings();
+    await settle();
+    h.slots[8081] = [{ busy: false }];
+    h.slots[8082] = [{ busy: false }];
+    await expect(h.pip.waitIdle({ timeoutMs: 5000 })).resolves.toEqual({ idle: true });
+  });
+
+  test('waitIdle waits for a reply being written, then answers', async () => {
+    const h = harness();
+    await h.pip.apply(result(), MODELS);
+    h.serveFromSettings();
+    await settle();
+    h.slots[8081] = [{ busy: true }];
+    let done = null;
+    h.pip.waitIdle({ timeoutMs: 10000 }).then((value) => { done = value; });
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(done).toBeNull();
+    h.slots[8081] = [{ busy: false }];
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(done).toEqual({ idle: true });
+  });
+
+  test('waitIdle gives up after its time limit, so off is never stuck', async () => {
+    const h = harness();
+    await h.pip.apply(result(), MODELS);
+    h.serveFromSettings();
+    await settle();
+    h.slots[8081] = [{ busy: true }];
+    let done = null;
+    h.pip.waitIdle({ timeoutMs: 3000 }).then((value) => { done = value; });
+    await jest.advanceTimersByTimeAsync(3500);
+    expect(done).toEqual({ idle: false });
+  });
+
+  test('after stop, a late Vulkan retry does not start Pip again', async () => {
+    const h = harness();
+    await h.pip.apply(result(), MODELS);
+    const spawned = h.spawns.length;
+    await h.pip.stop();
+    // A health check that was already running when Pip stopped asks for the processor-only retry.
+    h.pip._vulkanFallbackForTests('no device');
+    await settle(2000);
+    expect(h.spawns.length).toBe(spawned);
+    expect(h.pip.getState().servers).toEqual({ chat: null, embedding: null });
+  });
 });

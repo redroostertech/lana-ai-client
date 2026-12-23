@@ -74,7 +74,7 @@ function renderApprovalDetailsPanel(context) {
   return `
     <lex-drawer
       heading="${escapeAttribute(approval.title || approvalType || 'Approval')}"
-      subtitle="${escapeAttribute(id)}"
+      subtitle="${escapeAttribute(sourceLabel(sourceType))}"
       side="right"
       width="xl"
       open
@@ -84,11 +84,9 @@ function renderApprovalDetailsPanel(context) {
 
       <div class="badge-row">
         ${badge(formatLabel(status || 'pending'), statusClass(status))}
-        ${badge(formatLabel(sourceType || 'automation'))}
-        ${badge(formatLabel(approvalType || 'review'))}
       </div>
 
-      ${approval.description ? `<p>${escapeHtml(approval.description)}</p>` : ''}
+      ${approval.description ? `<p class="approval-detail-description">${escapeHtml(approval.description)}</p>` : ''}
 
       ${drawerSection({
         title: 'Decision',
@@ -117,12 +115,11 @@ function renderApprovalDetailsPanel(context) {
       ${drawerSection({
         title: 'Request',
         body: drawerStatGrid([
-          { label: 'Requester', value: approval.requester_name || approval.requesterName || 'Unknown' },
-          { label: 'Assigned To', value: approval.assigned_to_name || approval.assignedToName || 'Unassigned' },
+          { label: 'Requested by', value: personName(approval, 'requested_by') || 'LANA' },
+          { label: 'Assigned to', value: personName(approval, 'assigned_to') || 'Unassigned' },
           { label: 'Priority', value: formatLabel(approval.priority || 'normal') },
           { label: 'Created', value: formatDate(approval.created_at || approval.createdAt) },
-          { label: 'Expires', value: formatDate(approval.expires_at || approval.expiresAt) },
-          { label: 'Source ID', value: approval.source_id || approval.sourceId || '--' }
+          { label: 'Expires', value: formatDate(approval.expires_at || approval.expiresAt) }
         ])
       })}
 
@@ -133,6 +130,32 @@ function renderApprovalDetailsPanel(context) {
       </div>
     </lex-drawer>
   `;
+}
+
+// The API sends people as <field>_first_name / _last_name / _email.
+export function personName(approval, field) {
+  const full = [approval?.[`${field}_first_name`], approval?.[`${field}_last_name`]].filter(Boolean).join(' ');
+  return full || approval?.[`${field}_email`] || '';
+}
+
+const SOURCE_LABELS = {
+  automation_execution: 'From an automation',
+  agent_artifact: 'From an agent'
+};
+
+export function sourceLabel(sourceType) {
+  return SOURCE_LABELS[sourceType] || '';
+}
+
+// Short words for the queue columns.
+const COLUMN_LABELS = {
+  automation_execution: 'Automation',
+  agent_artifact: 'Agent',
+  automation_action: 'Automation step'
+};
+
+export function columnLabel(value) {
+  return COLUMN_LABELS[value] || '';
 }
 
 // Rows keep raw values; the renderers format them.
@@ -172,7 +195,7 @@ export function invalidateApprovalsTable(context) {
 
 function cellRenderers() {
   const Q = Queries();
-  const label = (value) => (value ? textCell(Q.humanizeLabel(value)) : mutedCell());
+  const label = (value) => (value ? textCell(columnLabel(value) || Q.humanizeLabel(value)) : mutedCell());
   return {
     title: (value, row) => nameCell(value, row.description),
     source_type: label,
@@ -293,8 +316,8 @@ export function renderApprovals(context) {
   context.els.viewContent.innerHTML = `
     ${sectionIntro({
       eyebrow: 'Human Review',
-      title: 'Approvals stay clear and close to the work.',
-      copy: 'This queue should remain simple: what needs attention, how urgent it is, and what decision has to be made.',
+      title: 'Approvals',
+      copy: 'Work from automations and agents that waits for your OK.',
       badges: [bannerBadge(store)]
     })}
 

@@ -27,7 +27,9 @@ describe('live status', () => {
     ['no row', [], 'not_connected'],
     ['a connected row', [{ connector_type: 'stripe', status: 'connected' }], 'connected'],
     ['auth_status connected', [{ connector_id: 'stripe', auth_status: 'connected' }], 'connected'],
-    ['a row with saved config', [{ connector_type: 'stripe', config: { account_id: 'acct_1' } }], 'connected'],
+    ['saved config, signed in before, not now', [{ connector_type: 'stripe', status: 'reauthorization_required', config: { account_id: 'acct_1' } }], 'reauthorization_required'],
+    ['saved config, the backend says not connected', [{ connector_type: 'stripe', status: 'not_connected', config: { account_id: 'acct_1' } }], 'not_connected'],
+    ['one instance needs a reconnect, one is disconnected', [{ connector_type: 'stripe', status: 'disconnected' }, { connector_type: 'stripe', status: 'reauthorization_required' }], 'reauthorization_required'],
     ['a row with only operational config', [{ connector_type: 'stripe', config: { sync_frequency: 'manual', api_key_configured: true } }], 'not_connected'],
     ['a disconnected row', [{ connector_type: 'stripe', status: 'disconnected' }], 'disconnected'],
     ['another connector only', [{ connector_type: 'hubspot', status: 'connected' }], 'not_connected'],
@@ -62,14 +64,14 @@ describe('live status', () => {
     const rows = [
       { id: 'stripe', connector_id: 'stripe', name: 'Stripe' },
       { id: 'stripe', connector_id: 'stripe', name: 'Stripe', status: 'connected' },
-      { id: 'stripe', connector_id: 'stripe', name: 'Stripe', config: { account_id: 'acct_1' } },
+      { id: 'stripe', connector_id: 'stripe', name: 'Stripe', status: 'reauthorization_required', config: { account_id: 'acct_1' } },
       { id: 'stripe', connector_id: 'stripe', name: 'Stripe', config: { sync_frequency: 'hourly' } },
       { id: 'stripe', connector_id: 'stripe', name: 'Stripe', status: 'disconnected' }
     ];
     rows.forEach((row) => {
       const route = table.connectorOpenRoute(row, []);
       const status = model.connectorStatus([row], 'stripe').status;
-      expect([route, status]).toEqual(route === 'wizard' ? ['wizard', 'not_connected'] : ['viewer', expect.stringMatching(/^(connected|disconnected)$/)]);
+      expect([route, status]).toEqual(route === 'wizard' ? ['wizard', 'not_connected'] : ['viewer', expect.stringMatching(/^(connected|reauthorization_required|disconnected)$/)]);
     });
   });
 });
@@ -80,6 +82,9 @@ describe('action', () => {
     ['not connected, admin, wizard off', stripe, 'not_connected', true, false, { action: 'navigate', label: 'Set up Stripe' }],
     ['connected, admin', stripe, 'connected', true, true, { action: 'open', label: 'Open Stripe' }],
     ['disconnected, admin', stripe, 'disconnected', true, true, { action: 'open', label: 'Open Stripe' }],
+    ['reconnect needed, admin', stripe, 'reauthorization_required', true, true, { statusLabel: 'Reconnect needed', action: 'open', label: 'Reconnect Stripe' }],
+    ['reconnect needed, org connector, not an admin', stripe, 'reauthorization_required', false, true, { action: 'none', label: '', note: 'Ask an admin to reconnect Stripe.' }],
+    ['reconnect needed, user connector, not an admin', drive, 'reauthorization_required', false, true, { action: 'open', label: 'Reconnect Google Drive' }],
     ['org connector, not an admin', stripe, 'not_connected', false, true, { action: 'ask_admin', label: '', note: 'Ask an admin to connect Stripe.' }],
     ['org connector connected, not an admin', stripe, 'connected', false, true, { action: 'none', label: '', note: 'Stripe is connected.' }],
     ['user connector, not an admin', drive, 'not_connected', false, true, { action: 'setup', label: 'Set up Google Drive' }],

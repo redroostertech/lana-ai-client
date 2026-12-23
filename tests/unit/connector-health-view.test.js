@@ -352,6 +352,29 @@ describe('the reason on a row and in the viewer', () => {
     expect(H.viewerNoticeMarkup(null)).toBe('');
   });
 
+  // 2026-12-11: Gmail, signed in a minute earlier, read "Needs attention: No
+  // successful sync in the last day". A new connection says it has not synced.
+  test('a healthy connection that has never synced says so, without a warning (controls: synced, flagged)', () => {
+    const NEW = '44444444-5555-4666-8777-888888888888';
+    const OLD = '55555555-6666-4777-8888-999999999999';
+    const FLAGGED = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+    const view = H.healthView({ data: { connections: [
+      { id: NEW, name: 'Gmail', status: 'healthy', reasons: [], first_sync_pending: true },
+      { id: OLD, name: 'Drive', status: 'healthy', reasons: [], first_sync_pending: false },
+      { id: FLAGGED, name: 'Sheets', status: 'needs_attention', reasons: ['auth_expired'], first_sync_pending: true }
+    ] } });
+    const notice = H.viewerNotice(view, NEW);
+    expect(notice).toEqual({ kind: 'first_sync', name: 'Gmail', reason: H.FIRST_SYNC_COPY.reason, nextStep: H.FIRST_SYNC_COPY.nextStep });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('<lex-badge label="Not synced yet" color="gray" size="sm"></lex-badge>');
+    expect(html).not.toContain('Needs attention');
+    expect(H.viewerNotice(view, OLD)).toBeNull();
+    // a flagged connection keeps its warning
+    expect(H.viewerNotice(view, FLAGGED)).toMatchObject({ kind: 'attention', reason: H.reasonText('auth_expired') });
+    // and the page summary counts only the flagged one
+    expect(view.items.map((item) => item.id)).toEqual([FLAGGED]);
+  });
+
   test('viewer notice text is escaped', () => {
     expect(H.viewerNoticeMarkup({ reason: '<b>x</b>', nextStep: '' })).not.toContain('<b>');
   });
@@ -398,9 +421,9 @@ describe('not signed in, by backend reason code', () => {
       'Contact support to fix the app credentials.', 'Open'],
     ['credentials_invalid', 'The connection details are missing or were not accepted.',
       'Go to Configuration and check the connection details.', 'Check the connection details'],
-    ['firm_app_credentials_invalid', 'Your OAuth app credentials for this connector were not accepted.',
+    ['firm_app_credentials_invalid', "Your firm's own sign-in app for this connector was not accepted.",
       'Fix the app credentials in Configuration, then sign in again.', 'Fix the app credentials'],
-    ['not_connected', 'This connection is not connected.', 'Go to Configuration and check the connection.', 'Check the connection'],
+    ['not_connected', 'Not connected yet.', 'Go to Configuration and authorize.', 'Authorize'],
     ['provider_unavailable', 'The provider was unavailable for several syncs, so syncing paused.',
       'Run a sync from the Run tab once the provider is back.', 'Open']
   ])('%s', (code, reason, step, action) => {
@@ -412,5 +435,346 @@ describe('not signed in, by backend reason code', () => {
       // Not being signed in already explains the missing sync.
       expect(view.items[0].reasons).toEqual([reason]);
     }
+  });
+});
+
+// Signed in, but a required after-sign-in picker field is empty: the backend
+// adds the reason setup_incomplete and lists the field in setup_needed. The
+// summary offers that field's button, which opens the wizard's picker.
+describe('setup needed', () => {
+  const SHAREPOINT = '77777777-8888-4999-8aaa-bbbbbbbbbbbb';
+  const conn = (setupNeeded, reasons) => ({
+    id: SHAREPOINT, connector_id: 'microsoft-sharepoint', name: 'SharePoint', scope: 'organization',
+    status: 'needs_attention', reasons: reasons || ['setup_incomplete'], setup_needed: setupNeeded
+  });
+  const viewOf = (c) => H.healthView({ data: { summary: { needs_attention: 1 }, connections: [c] } });
+
+  test('the button label from setup_needed names the step and opens the picker for that field', () => {
+    const view = viewOf(conn([{ field: 'site_id', label: 'SharePoint Site ID', button_label: 'Choose a site' }]));
+    expect(view.items[0]).toMatchObject({
+      reasons: ['Choose a site to start syncing.'],
+      action: 'Choose a site',
+      setup: { field: 'site_id', label: 'SharePoint Site ID', buttonLabel: 'Choose a site' }
+    });
+    const html = H.attentionMarkup(view);
+    expect(html).toContain('Choose a site to start syncing.');
+    expect(html).toContain(`data-dc-health-open="${SHAREPOINT}" data-dc-health-connector="microsoft-sharepoint" data-dc-health-setup="site_id">Choose a site</lex-btn>`);
+    expect(H.viewerNotice(view, SHAREPOINT).reason).toBe('Choose a site in Configuration to start syncing.');
+  });
+
+  test('a null button_label falls back to Finish setup', () => {
+    const view = viewOf(conn([{ field: 'site_id', label: 'SharePoint Site ID', button_label: null }]));
+    expect(view.items[0]).toMatchObject({ reasons: ['Finish setup to start syncing.'], action: 'Finish setup' });
+    expect(H.attentionMarkup(view)).toContain('data-dc-health-setup="site_id">Finish setup</lex-btn>');
+  });
+
+  test('control: an empty setup_needed shows nothing new', () => {
+    const view = viewOf(conn([], ['stale_sync']));
+    expect(view.items[0].setup).toBeNull();
+    const html = H.attentionMarkup(view);
+    expect(html).not.toContain('data-dc-health-setup');
+    expect(html).not.toContain('to start syncing');
+    expect(html).toContain('>Open</lex-btn>');
+  });
+
+  test('control: a signed-out reason keeps winning', () => {
+    const view = viewOf(conn([{ field: 'site_id', label: 'Site', button_label: 'Choose a site' }], ['auth_expired', 'setup_incomplete']));
+    expect(view.items[0].setup).toBeNull();
+    expect(view.items[0].action).toBe('Sign in again');
+    expect(H.attentionMarkup(view)).not.toContain('data-dc-health-setup');
+  });
+
+  test('the page opens the wizard on the pick step for the field', async () => {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.LanaConfig = { CONNECT_WIZARD_ENABLED: true };
+    const row = { id: SHAREPOINT, connector_id: 'microsoft-sharepoint', name: 'SharePoint', status: 'connected' };
+    win.ConnectorRegistry = { isConnectorInstalled: () => true, getCatalog: () => Promise.resolve({ connectors: [] }) };
+    win.Lex.Toast = { error: () => {}, warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.Lex.ConnectWizard = { open: jest.fn() };
+    win.addEventListener = () => {};
+    const el = () => ({ classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, removeAttribute: () => {} });
+    const mounts = { connectorsLoading: el(), connectorsContent: el() };
+    const doc = { getElementById: (id) => mounts[id] || null, querySelectorAll: () => [], addEventListener: () => {} };
+    const connectors = { getHealth: () => Promise.resolve({ data: { connections: [] } }), getAll: () => Promise.resolve({ connectors: [row] }) };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, connectors, {}, win.Lex, win.console
+    );
+    await win.DataConnectorsTable.reloadConnectionsOnce();
+    win.DataConnectorsTable.openSetupPicker(SHAREPOINT, 'microsoft-sharepoint', 'site_id');
+    expect(win.Lex.ConnectWizard.open).toHaveBeenCalledTimes(1);
+    expect(win.Lex.ConnectWizard.open.mock.calls[0][0]).toMatchObject({
+      connectorType: 'microsoft-sharepoint', startStep: 'pick', pickField: 'site_id', source: { id: SHAREPOINT }
+    });
+  });
+
+  test('the summary click wiring routes data-dc-health-setup to the picker', () => {
+    expect(read('js/data_connectors.js')).toMatch(/getAttribute\('data-dc-health-setup'\)/);
+  });
+});
+
+describe('connectionState: one state for every panel of the connector viewer', () => {
+  const V = require('../../src/js/shared/connector-health-view');
+
+  test('a never-connected OAuth connector says the same thing in Setup, Authentication and Overview', () => {
+    const s = V.connectionState({ oauth: true, configured: false, authorized: false, lanaManaged: true });
+    expect(s.label).toBe('Not connected yet');
+    expect(s.authLabel).toBe('Not connected yet');
+    // Shown under the label, so together they read "Not connected yet. Authorize to connect."
+    expect(s.message).toBe('Authorize to connect.');
+    expect(s.overviewTitle).toBe('Not connected yet');
+    expect(s.overviewText).toBe('Open Configuration and click Authorize.');
+    expect(s.connected).toBe(false);
+  });
+
+  test('the server reason not_connected gives the same state even when settings exist', () => {
+    const s = V.connectionState({ oauth: true, configured: true, authorized: false, reasons: ['not_connected'] });
+    expect(s.label).toBe('Not connected yet');
+  });
+
+  test('a firm using its own OAuth app is told to add its app details first, in plain words', () => {
+    const s = V.connectionState({ oauth: true, configured: false, authorized: false, lanaManaged: false });
+    expect(s.label).toBe('Not connected yet');
+    expect(s.overviewText).toMatch(/Configuration/);
+  });
+
+  test('saved but not signed in is a separate state from never connected', () => {
+    const s = V.connectionState({ oauth: true, configured: true, authorized: false, lanaManaged: true });
+    expect(s.label).toBe('Sign-in needed');
+    expect(s.authLabel).toBe('Sign-in needed');
+  });
+
+  test('connected', () => {
+    const s = V.connectionState({ oauth: true, configured: true, authorized: true });
+    expect(s).toMatchObject({ label: 'Connected', connected: true, badge: 'badge-green' });
+  });
+
+  test('not_connected copy says to authorize; auth_expired keeps its reconnect copy', () => {
+    const view = { attention: [] };
+    expect(V.nextStepText(['not_connected'])).toBe('Go to Configuration and authorize.');
+    expect(V.actionText(['not_connected'])).toBe('Authorize');
+    expect(V.nextStepText(['auth_expired'])).toBe('Go to Configuration and sign in again.');
+    expect(V.actionText(['auth_expired'])).toBe('Sign in again');
+    void view;
+  });
+
+  test('no copy in the shared view or the viewer uses dashes or developer words', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const root = path.join(__dirname, '../../src');
+    const states = [
+      V.connectionState({ oauth: true, configured: false, lanaManaged: true }),
+      V.connectionState({ oauth: true, configured: false, lanaManaged: false }),
+      V.connectionState({ oauth: false, configured: false }),
+      V.connectionState({ oauth: true, configured: true, authorized: false })
+    ];
+    for (const s of states) {
+      expect(`${s.label} ${s.message} ${s.overviewText}`).not.toMatch(/[–—]|OAuth app|API-flow|opinionated/);
+    }
+    const viewer = fs.readFileSync(path.join(root, 'integrations/connector-viewer.html'), 'utf8');
+    expect(viewer).not.toMatch(/API-flow|opinionated/);
+    expect(viewer).not.toMatch(/just authorize/);
+    expect(viewer).not.toMatch(/shared UI contract|read-time overlay|current payload|payload paths|validate that the connector/);
+  });
+});
+
+// Inside the connector viewer the pick is on this same viewer's Configuration
+// tab, so the notice names the field and opens that tab. (Michael's Sheets test,
+// 2026-12-17: "Finish setup from Needs attention on the Data Connectors page"
+// sent him away from the picker.) The Data Connectors list keeps "Finish setup".
+describe('setup needed, inside the connector viewer', () => {
+  const SHEETS = '12121212-3434-4565-8787-909090909090';
+  const viewOf = (setupNeeded, reasons) => H.healthView({ data: { summary: { needs_attention: 1 }, connections: [{
+    id: SHEETS, connector_id: 'google-sheets', name: 'Google Sheets', scope: 'organization',
+    status: 'needs_attention', reasons: reasons || ['setup_incomplete'], setup_needed: setupNeeded
+  }] } });
+
+  test('names the field and points to Configuration, with a button that opens it', () => {
+    const notice = H.viewerNotice(viewOf([{ field: 'spreadsheet_ids', label: 'Spreadsheets', button_label: null }]), SHEETS);
+    expect(notice).toMatchObject({
+      kind: 'attention',
+      reason: 'Choose Spreadsheets in Configuration to start syncing.',
+      nextStep: null,
+      openTab: { tab: 'configuration', label: 'Open Configuration' },
+      setup: { field: 'spreadsheet_ids', label: 'Spreadsheets' }
+    });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('Choose Spreadsheets in Configuration to start syncing.');
+    expect(html).toContain('data-health-open-tab="configuration">Open Configuration</lex-btn>');
+    expect(html).not.toContain('Data Connectors page');
+  });
+
+  test('a package button label is used as the step', () => {
+    const notice = H.viewerNotice(viewOf([{ field: 'site_id', label: 'SharePoint sites', button_label: 'Choose a site' }]), SHEETS);
+    expect(notice.reason).toBe('Choose a site in Configuration to start syncing.');
+  });
+
+  test('the Data Connectors list keeps Finish setup', () => {
+    const view = viewOf([{ field: 'spreadsheet_ids', label: 'Spreadsheets', button_label: null }]);
+    expect(view.items[0]).toMatchObject({ reasons: ['Finish setup to start syncing.'], action: 'Finish setup' });
+  });
+
+  test('control: other notices have no button and keep their next step', () => {
+    const notice = H.viewerNotice(viewOf([], ['stale_sync']), SHEETS);
+    expect(notice.openTab).toBeUndefined();
+    expect(notice.setup).toBeNull();
+    expect(H.viewerNoticeMarkup(notice)).not.toContain('data-health-open-tab');
+    expect(notice.nextStep).toBe('Run a sync from the Run tab.');
+  });
+});
+
+// MacBook Pro demo, 2026-12-17: Michael's own Gmail had syncing turned off
+// (health: personal, sync_disabled) while the firm's shared Gmail was healthy.
+// The table's "Personal" Gmail row said Connected next to a summary card naming
+// it, because the row did not carry the personal connection's id. A personal
+// row now also takes the viewer's own flagged connection of the same connector
+// (health only ever lists the viewer's own personal connections).
+describe('Data Connectors: a personal row and the viewer\'s own flagged connection', () => {
+  const MINE = 'a61c7f74-0000-4000-8000-000000000001';
+  const FIRM = 'a61a8d77-0000-4000-8000-000000000002';
+  const health = (connections) => Promise.resolve({ data: { summary: { needs_attention: 1 }, connections } });
+  const flaggedMine = { id: MINE, connector_id: 'gmail', name: 'Gmail', scope: 'personal', status: 'needs_attention', reasons: ['sync_disabled'] };
+
+  function loadPage(getHealth) {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.ConnectorRegistry = { isConnectorInstalled: () => true };
+    win.Lex.Toast = { error: () => {}, warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.addEventListener = () => {};
+    const doc = { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, { getHealth }, {}, win.Lex, win.console
+    );
+    return win.DataConnectorsTable;
+  }
+
+  test('a personal Gmail row without that id still shows Needs attention and the reason', async () => {
+    const page = loadPage(() => health([flaggedMine]));
+    await page.loadConnectorHealth();
+    const row = { id: 'gmail', connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'user' };
+    expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'needs_attention', needs_attention: 'yes' });
+    expect(page.mapConnectorRow(row, [row], []).attention_reason).toMatch(/Syncing is turned off/);
+  });
+
+  test('control: a firm row is not flagged by the viewer\'s personal connection', async () => {
+    const page = loadPage(() => health([flaggedMine]));
+    await page.loadConnectorHealth();
+    const firm = { id: FIRM, connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'org' };
+    expect(page.mapConnectorRow(firm, [firm], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
+  });
+
+  test('control: a flagged firm connection does not flag the personal row', async () => {
+    const page = loadPage(() => health([{ ...flaggedMine, id: FIRM, scope: 'organization' }]));
+    await page.loadConnectorHealth();
+    const row = { id: 'gmail', connector_id: 'gmail', name: 'Gmail', status: 'connected', connector_scope: 'user' };
+    expect(page.mapConnectorRow(row, [row], [])).toMatchObject({ status: 'connected', needs_attention: 'no' });
+  });
+});
+
+// A sign-in with a different account (health reason account_change_pending):
+// the choice is made in a modal, and syncing waits for it.
+describe('a pending account change', () => {
+  const PENDING_HEALTH = { data: { connections: [
+    { id: SOURCE_A, name: 'Google Drive', connector_id: 'google_drive', status: 'needs_attention', reasons: ['account_change_pending', 'stale_sync'] }
+  ] } };
+
+  test('the row says so, in plain words, and its button is Choose what to do', () => {
+    const view = H.healthView(PENDING_HEALTH);
+    const item = view.byId[SOURCE_A];
+    expect(item.accountChange).toBe(true);
+    expect(item.reasons[0]).toBe('A different account signed in. Syncing is paused until you choose what to do, or until the change expires on its own 24 hours after the sign-in.');
+    expect(item.action).toBe('Choose what to do');
+    const html = H.attentionMarkup(view);
+    expect(html).toContain('data-dc-health-account-change="' + SOURCE_A + '"');
+    expect(html).not.toContain('data-dc-health-open="' + SOURCE_A + '"');
+  });
+
+  test('the viewer notice opens the choice and tells Run to wait', () => {
+    const notice = H.viewerNotice(H.healthView(PENDING_HEALTH), SOURCE_A);
+    expect(notice).toMatchObject({ kind: 'attention', accountChange: true, setup: null, openTab: null });
+    const html = H.viewerNoticeMarkup(notice);
+    expect(html).toContain('data-health-account-change');
+    expect(html).toContain('>Choose what to do</lex-btn>');
+  });
+
+  test('control: other reasons keep their usual button', () => {
+    const view = H.healthView(HEALTH);
+    expect(view.items.every((item) => item.accountChange === false)).toBe(true);
+    expect(H.attentionMarkup(view)).not.toContain('data-dc-health-account-change');
+  });
+});
+
+describe('Data Connectors: Choose what to do on a pending account change', () => {
+  function loadPage() {
+    const win = { localStorage: { getItem: () => null, setItem: () => {} }, Intl, Date, setTimeout, clearTimeout, console: { warn: () => {}, error: () => {}, log: () => {} } };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/time-utils.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', read('js/lex/lex.utils.js'))(win, { createTextNode: (t) => ({ textContent: String(t) }) });
+    win.LanaConnectorHealthView = H;
+    win.LanaConfig = {};
+    win.ConnectorRegistry = { isConnectorInstalled: () => true, getCatalog: () => Promise.resolve({ connectors: [] }) };
+    win.Lex.Toast = { success: jest.fn(), info: jest.fn(), error: jest.fn(), warning: () => {} };
+    win.Lex.Auth = { isAdmin: () => true };
+    win.addEventListener = () => {};
+    const el = () => ({ classList: { add: () => {}, remove: () => {} }, setAttribute: () => {}, removeAttribute: () => {} });
+    const mounts = { connectorsLoading: el(), connectorsContent: el() };
+    const doc = { getElementById: (id) => mounts[id] || null, querySelectorAll: () => [], addEventListener: () => {} };
+    const connectors = { getHealth: jest.fn(() => Promise.resolve({ data: { connections: [] } })), getAll: () => Promise.resolve({ connectors: [] }) };
+    const api = { marker: 'api' };
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/shared/dom-actions.js'))(win);
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'document', 'ConnectorRegistry', 'Connectors', 'api', 'Lex', 'console', read('js/data_connectors.js'))(
+      win, doc, win.ConnectorRegistry, connectors, api, win.Lex, win.console
+    );
+    return { win, api, connectors };
+  }
+
+  test('opens the choice for that connection, then says what happened and reloads health', async () => {
+    const { win, api, connectors } = loadPage();
+    let options = null;
+    win.LanaAccountChange = { openPending: jest.fn((o) => { options = o; return Promise.resolve({}); }) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(options).toMatchObject({ api, sourceId: SOURCE_A });
+    const before = connectors.getHealth.mock.calls.length;
+    options.onDone({ decision: 'archive', message: 'Archived.' });
+    expect(win.Lex.Toast.success).toHaveBeenCalledWith('Archived.');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(connectors.getHealth.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  test('a failed read says so instead of failing quietly', async () => {
+    const { win } = loadPage();
+    win.LanaAccountChange = { openPending: () => Promise.reject(new Error('offline')) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(win.Lex.Toast.error).toHaveBeenCalledWith("The account change couldn't be loaded. Try again in a moment.");
+    const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+    win.LanaAccountChangeModel = require('../../src/js/shared/connector-account-change.model.js');
+    win.LanaAccountChange = { openPending: () => Promise.reject(denied) };
+    await win.DataConnectorsTable.openAccountChange(SOURCE_A);
+    expect(win.Lex.Toast.error).toHaveBeenLastCalledWith('Only the person who connected it, or a connector admin for a firm connection, can do this.');
+  });
+
+  test('the summary click wiring routes data-dc-health-account-change to it, and the page loads the screens', () => {
+    expect(read('js/data_connectors.js')).toMatch(/closest\('\[data-dc-health-account-change\]'\)/);
+    const html = read('data-connectors.html');
+    ['js/shared/connector-account-change.model.js', 'js/services/connector-account-change-api.service.js',
+      'js/shared/connector-account-change.js', 'css/connector-account-change.css'].forEach((file) => expect(html).toContain(file));
   });
 });

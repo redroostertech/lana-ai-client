@@ -15,6 +15,8 @@
  *                    that match the plan's files and their pins (electron-model-reuse.js).
  *   accept(opts)     the person pressed Continue: notes it and starts. Nothing is downloaded
  *                    before this. { useExisting: true } puts the found files in place first.
+ *   skipLocalAi()    accepts onboarding without downloading or starting local AI. Automatic
+ *                    setup stays deferred until Settings turns local AI on.
  *   resume()         at launch: runs start() whenever setup was accepted. Files in place are
  *                    skipped, so a finished setup goes straight to onReady and Pip starts.
  *   start()          downloads this computer's model files in order (embedding, chat, image
@@ -59,7 +61,9 @@ const LOCAL_KINDS = new Set(['embedding', 'chat', 'vision', 'docling']);
  * @param {string} [deps.home] - the person's home folder, where other apps keep model files
  * @param {Object} [deps.io] - { readHardware, loadModelCatalog, localModels, reuse, docling, platformKey, now } for tests
  */
-function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, io = {} }) {
+const PROGRESS_EVERY_MS = 250;
+
+function createFirstLaunch({ userDataDir, state, env = process.env, home = require('os').homedir(), redactorMemoryBytes = 0, doclingMemoryBytes = 0, doclingProvided = () => false, onStatus = () => {}, onReady = () => {}, onDoclingReady = () => {}, localAiEnabled = () => true, setLocalAiEnabled = () => {}, io = {} }) {
   const read = io.readHardware || readHardware;
   const loadCatalog = io.loadModelCatalog || loadModelCatalog;
   const models = io.localModels || localModels;
@@ -77,9 +81,28 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   let found = [];
   let useFound = false;
 
+  // Byte counts arrive with every piece of the download (hundreds a second on a fast
+  // connection), and each update goes to every window and redraws Settings. They are sent at
+  // most every PROGRESS_EVERY_MS, latest count first; anything else (phase, file, error) goes
+  // out at once and carries the latest count with it.
+  const nowMs = io.nowMs || (() => Date.now());
+  const timers = { set: io.setTimeout || setTimeout, clear: io.clearTimeout || clearTimeout };
+  let lastSentAt = -Infinity;
+  let pendingSend = null;
+
+  function send() {
+    if (pendingSend) {timers.clear(pendingSend); pendingSend = null;}
+    lastSentAt = nowMs();
+    onStatus(status);
+  }
+
   function publish(changes) {
     status = { ...status, ...changes };
-    onStatus(status);
+    const progressOnly = Object.keys(changes).every((key) => key === 'receivedBytes');
+    if (!progressOnly) {send(); return;}
+    const wait = PROGRESS_EVERY_MS - (nowMs() - lastSentAt);
+    if (wait <= 0) {send(); return;}
+    if (!pendingSend) {pendingSend = timers.set(send, wait);}
   }
 
   /** Every entry the plan can name, by id. */
@@ -131,7 +154,7 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   function view(result) {
     const { entries: _entries, hardware: _hardware, ...rest } = result;
     const saved = state.read();
-    return { ...rest, status, chosenChatId: saved.chatId, acceptedAt: saved.acceptedAt, completedAt: saved.completedAt };
+    return { ...rest, status, chosenChatId: saved.chatId, acceptedAt: saved.acceptedAt, skippedAt: saved.skippedAt, completedAt: saved.completedAt };
   }
 
   function choose(chatId) {
@@ -169,7 +192,9 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     controller = new AbortController();
     await placeAgreed();
     const result = await plan();
-    const local = result.download.files.filter((file) => LOCAL_KINDS.has(file.kind));
+    // "Use this computer for AI" off (electron-local-ai-switch.js): no chat, image or search model
+    // is downloaded; Docling still is.
+    const local = result.download.files.filter((file) => LOCAL_KINDS.has(file.kind) && (file.kind === 'docling' || localAiEnabled()));
     // Docling needs more disk than it downloads (its archive unpacks); progress counts downloads.
     const fetched = (file) => file.downloadBytes || file.bytes;
     const totalBytes = local.reduce((sum, file) => sum + fetched(file), 0);
@@ -222,6 +247,14 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
 
   /** Download what this computer still needs. Calling it while it runs returns the same run. */
   function start() {
+    // A direct start comes from an explicit setup action, such as turning local AI on in
+    // Settings. It ends a skip.
+    if (!running && state.read().skippedAt) {state.write({ skippedAt: null });}
+    return begin();
+  }
+
+  /** Run the setup with local AI as it is now: when it is off, only the document reader. */
+  function begin() {
     if (!running) {
       running = run()
         .catch((error) => {
@@ -257,17 +290,31 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
   /** The person pressed Continue. useExisting: put the files findExisting found in place first. */
   function accept({ useExisting = false } = {}) {
     useFound = Boolean(useExisting);
-    state.write({ acceptedAt: now().toISOString() });
+    state.write({ acceptedAt: now().toISOString(), skippedAt: null });
     return start();
   }
 
+  /**
+   * Skip local AI: no chat model and no local server. Like turning local AI off in Settings,
+   * the document reader still downloads and Briefs still gets its speech models.
+   */
+  async function skipLocalAi() {
+    const skippedAt = now().toISOString();
+    useFound = false;
+    await setLocalAiEnabled(false, skippedAt);
+    const saved = state.write({ acceptedAt: skippedAt, skippedAt, completedAt: null });
+    begin();
+    return saved;
+  }
+
   function resume() {
-    return state.read().acceptedAt ? start() : Promise.resolve(null);
+    return state.read().acceptedAt ? begin() : Promise.resolve(null);
   }
 
   /** The Briefs speech models (ModelService ids) the plan says to install; none before Continue. */
   async function speechModels() {
-    if (!state.read().acceptedAt) {return [];}
+    const saved = state.read();
+    if (!saved.acceptedAt) {return [];}
     const result = await plan();
     const ids = [];
     if (result.plan.speech.install) {ids.push('transcription');}
@@ -275,7 +322,21 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     return ids;
   }
 
-  return { plan: async () => view(await plan()), choose, switchChat, accept, findExisting, resume, start, pause, speechModels, status: () => status };
+  /**
+   * Every chat, image and search model LANA could have downloaded, with its kind: what
+   * electron-local-ai-switch.js may delete when the person asks.
+   */
+  async function modelEntries() {
+    const catalog = await loadCatalog({ cacheFile });
+    const embedding = models.embeddingModel();
+    return [
+      { entry: embedding, kind: 'embedding' },
+      ...catalog.chat.map((entry) => ({ entry, kind: 'chat' })),
+      ...catalog.vision.map((entry) => ({ entry, kind: 'vision' }))
+    ];
+  }
+
+  return { plan: async () => view(await plan()), modelEntries, modelsDir, choose, switchChat, accept, skipLocalAi, findExisting, resume, start, pause, speechModels, status: () => status, _publishForTests: publish };
 }
 
 module.exports = { createFirstLaunch };

@@ -83,7 +83,7 @@ const CATEGORIES = {
   },
   'Financial Management': {
     icon: 'dollar-sign',
-    description: 'Time tracking, invoicing, payments, disbursements, expenses, budgets, and trust accounting.',
+    description: 'Time tracking, invoicing, payments, estimates, and budgets.',
     tables: [
       'time_entries'
     ]
@@ -550,44 +550,6 @@ const VIRTUAL_ENTITIES = [
     ]
   },
   {
-    name: 'Disbursements',
-    tableName: 'disbursements',
-    category: 'Financial Management',
-    description: 'Disbursements and expense reimbursements.',
-    endpoints: [
-      { method: 'GET', path: '/api/v1/matters/:matter_id/disbursements', desc: 'List disbursements' },
-      { method: 'POST', path: '/api/v1/matters/:matter_id/disbursements', desc: 'Create disbursement' },
-      { method: 'GET', path: '/api/v1/disbursements/:id', desc: 'Get disbursement' },
-      { method: 'PATCH', path: '/api/v1/disbursements/:id', desc: 'Update disbursement' },
-      { method: 'DELETE', path: '/api/v1/disbursements/:id', desc: 'Delete disbursement' },
-    ]
-  },
-  {
-    name: 'Trust Entries',
-    tableName: 'trust_entries',
-    category: 'Financial Management',
-    description: 'Trust account deposits, withdrawals, and transfers.',
-    endpoints: [
-      { method: 'GET', path: '/api/v1/matters/:matter_id/trust-entries', desc: 'List trust entries' },
-      { method: 'POST', path: '/api/v1/matters/:matter_id/trust-entries', desc: 'Create trust entry' },
-      { method: 'GET', path: '/api/v1/trust-entries/:id', desc: 'Get trust entry' },
-      { method: 'PATCH', path: '/api/v1/trust-entries/:id', desc: 'Update trust entry' },
-    ]
-  },
-  {
-    name: 'Expenses',
-    tableName: 'expenses',
-    category: 'Financial Management',
-    description: 'Matter-related expense tracking.',
-    endpoints: [
-      { method: 'GET', path: '/api/v1/matters/:matter_id/expenses', desc: 'List expenses' },
-      { method: 'POST', path: '/api/v1/matters/:matter_id/expenses', desc: 'Create expense' },
-      { method: 'GET', path: '/api/v1/expenses/:id', desc: 'Get expense' },
-      { method: 'PATCH', path: '/api/v1/expenses/:id', desc: 'Update expense' },
-      { method: 'DELETE', path: '/api/v1/expenses/:id', desc: 'Delete expense' },
-    ]
-  },
-  {
     name: 'Estimates',
     tableName: 'estimates',
     category: 'Financial Management',
@@ -781,6 +743,11 @@ function readSchemas() {
 // HTML Generator
 // ---------------------------------------------------------------------------
 
+function holdsEncryptedSecret(columnName) {
+  const name = String(columnName);
+  return name.endsWith('_enc') || name.endsWith('_encrypted');
+}
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str)
@@ -902,7 +869,11 @@ function generateEntityHtml(tableName, schema, endpoints, isVirtual) {
 
   // Schema section
   if (schema && schema.columns) {
-    const columns = Object.entries(schema.columns);
+    // A column that holds an encrypted secret (the schema names them
+    // *_enc / *_encrypted: service keys, tokens, MFA secrets) is left out of
+    // the published page; no page names the firm's service keys
+    // (tests/unit/ipc-allowlist.test.js).
+    const columns = Object.entries(schema.columns).filter(([colName]) => !holdsEncryptedSecret(colName));
     html += `
       <div class="entity-section">
         <h4 class="section-title">Schema <span class="column-count">${columns.length} columns</span></h4>
@@ -951,7 +922,7 @@ function generateEntityHtml(tableName, schema, endpoints, isVirtual) {
             <span class="index-meta">
               ${idx.unique ? '<span class="badge badge-unique">UNIQUE</span>' : ''}
               ${idx.using ? `<span class="badge badge-using">${escapeHtml(idx.using.toUpperCase())}</span>` : ''}
-              <span class="index-cols">(${escapeHtml(idx.columns.join(', '))})</span>
+              <span class="index-cols">(${escapeHtml(Array.isArray(idx.columns) ? idx.columns.join(', ') : idx.expr)})</span>
             </span>
           </div>`;
       }
@@ -1346,6 +1317,8 @@ function generateHtml(schemas) {
       .entity-card { break-inside: avoid; }
     }
   </style>
+  <!-- target="_blank" links open through the guarded channel (js/shared/external-links.js). -->
+  <script src="../js/shared/external-links.js"></script>
 </head>
 <body>
   <!-- Top Bar -->

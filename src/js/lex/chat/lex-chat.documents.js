@@ -125,7 +125,42 @@
 
       .lex-chat-docs-actions {
         display: flex;
+        align-items: center;
         gap: 2px;
+      }
+
+      /* Folded: the header row only, so the conversation gets the height. */
+      .lex-chat-docs-fold {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px; height: 22px;
+        padding: 0;
+        border: none;
+        background: none;
+        border-radius: var(--lex-radius-md, 6px);
+        color: var(--lex-chat-text-muted);
+        cursor: pointer;
+      }
+      .lex-chat-docs-fold:hover {
+        background: var(--lex-chat-bg-elevated);
+        color: var(--lex-chat-text);
+      }
+      .lex-chat-docs-fold svg {
+        width: 14px; height: 14px;
+        transform: rotate(-90deg);
+        transition: transform var(--lex-transition-fast, 0.15s ease);
+      }
+      .lex-chat-docs-fold[aria-expanded="true"] svg {
+        transform: rotate(0deg);
+      }
+      .lex-chat-docs-banner--folded {
+        padding-top: 8px;
+        padding-bottom: 8px;
+      }
+      .lex-chat-docs-banner--folded .lex-chat-docs-chips,
+      .lex-chat-docs-banner--folded .lex-chat-docs-hint {
+        display: none;
       }
 
       .lex-chat-docmgr {
@@ -208,6 +243,7 @@
 
   const DOC_ICON = `<svg class="lex-chat-docs-title-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>`;
   const CHIP_DOC_ICON = `<svg class="lex-chat-doc-chip-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>`;
+  const CHEVRON_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
   const CLOSE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>`;
 
   class LexChatDocuments extends LexElement {
@@ -215,7 +251,9 @@
     static get properties() {
       return {
         documents:    { type: Array, default: [] },
-        maxDocuments: { type: Number, default: 3, attribute: 'max-documents' }
+        maxDocuments: { type: Number, default: 3, attribute: 'max-documents' },
+        // Folded to its header row (full screen folds it; the chevron opens it).
+        collapsed:    { type: Boolean, default: false, reflect: true }
       };
     }
 
@@ -244,8 +282,10 @@
           </div>`;
       }).join('');
 
+      const folded = Boolean(this.collapsed);
+      const foldLabel = folded ? 'Show chat documents' : 'Hide chat documents';
       return `
-        <div class="lex-chat-docs-banner">
+        <div class="lex-chat-docs-banner${folded ? ' lex-chat-docs-banner--folded' : ''}">
           <div class="lex-chat-docs-header">
             <div class="lex-chat-docs-title">
               ${DOC_ICON}
@@ -255,6 +295,7 @@
             <div class="lex-chat-docs-actions">
               <button class="lex-chat-docs-exit" data-manage>Manage</button>
               <button class="lex-chat-docs-exit" data-exit>Clear</button>
+              <button type="button" class="lex-chat-docs-fold" data-fold aria-label="${foldLabel}" aria-expanded="${folded ? 'false' : 'true'}">${CHEVRON_ICON}</button>
             </div>
           </div>
           <div class="lex-chat-docs-chips">${chips}</div>
@@ -277,6 +318,16 @@
         e.preventDefault();
         this.emit('lex-document-exit');
       });
+
+      this.delegate('click', '[data-fold]', (e) => {
+        e.preventDefault();
+        this.setCollapsed(!this.collapsed);
+      });
+    }
+
+    /** Fold to the header row, or open again. Hosts call this too. */
+    setCollapsed(next) {
+      this.collapsed = Boolean(next);
     }
   }
 

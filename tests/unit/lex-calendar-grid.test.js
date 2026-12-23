@@ -21,7 +21,7 @@ async function mount(props) {
   });
   const w = dom.window;
   opened.push(w);
-  ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/calendar/calendar-layout.js', 'js/lex/components/data/lex-calendar-grid.js']
+  ['js/time-utils.js', 'js/lex/lex.core.js', 'js/lex/lex.utils.js', 'js/calendar/calendar-layout.js', 'js/calendar/calendar-contrast.js', 'js/lex/components/data/lex-calendar-grid.js']
     .forEach((rel) => w.eval(read(rel)));
   const grid = w.document.getElementById('g');
   Object.assign(grid, props);
@@ -258,5 +258,125 @@ describe('lex-calendar-grid', () => {
       expect(labels.slice(0, 2)).toEqual(['12 AM', '1 AM']);
       expect(labels[8]).toBe('8 AM');
     });
+  });
+});
+
+describe('lex-calendar-grid tasks', () => {
+  const task = (n, day) => ({ id: 'task-' + n, kind: 'task', title: 'Task ' + n, detail: 'Ellis estate', is_all_day: true,
+    start_date: day, end_date: '2026-11-19', readOnly: true, variant: 'mine', badge: { label: 'Task', kind: 'task' } });
+  const week = ['2026-11-15', '2026-11-16', '2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21'];
+
+  test('the week shows three of a day\'s five tasks, styled as tasks, and "+2 tasks" opens that day', async () => {
+    const { w, grid } = await mount({ timeZone: 'UTC', view: 'week', days: week,
+      items: [1, 2, 3, 4, 5].map((n) => task(n, '2026-11-18')) });
+    expect(grid.querySelectorAll('.lex-cal-allday-bar.lex-cal-event--task[data-cal-key]')).toHaveLength(3);
+    expect(grid.querySelector('.lex-cal-allday-bar .lex-cal-event-detail').textContent).toBe('Ellis estate');
+    const more = grid.querySelector('.lex-cal-task-more');
+    expect(more.textContent.trim()).toBe('+2 tasks');
+    expect(more.style.getPropertyValue('--cal-col-start')).toBe('4');
+    const days = [];
+    grid.addEventListener('lex-calendar-day', (e) => days.push(e.detail.day));
+    more.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    expect(days).toEqual(['2026-11-18']);
+  });
+
+  test('the day view lists every task; the month view keeps the same "+N tasks" rule', async () => {
+    const items = [1, 2, 3, 4, 5].map((n) => task(n, '2026-11-18'));
+    const day = await mount({ timeZone: 'UTC', view: 'day', days: ['2026-11-18'], items });
+    expect(day.grid.querySelectorAll('.lex-cal-event--task[data-cal-key]')).toHaveLength(5);
+    expect(day.grid.querySelector('.lex-cal-task-more')).toBeNull();
+    const monthDays = Array.from({ length: 42 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10));
+    const month = await mount({ timeZone: 'UTC', view: 'month', days: monthDays, items, monthCapacity: 10 });
+    const cell = month.grid.querySelector('.lex-cal-month-cell[data-day="2026-11-18"], [role="gridcell"][data-day="2026-11-18"]');
+    expect(cell.querySelectorAll('.lex-cal-event--task[data-cal-key]')).toHaveLength(3);
+    expect(cell.querySelector('.lex-cal-task-more').getAttribute('data-cal-more')).toBe('2026-11-18');
+  });
+});
+
+describe('month view drawn like a wall calendar', () => {
+  const monthDays = Array.from({ length: 42 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10));
+
+  async function mountMonth(items, now) {
+    const result = await mount({ timeZone: 'UTC', days: [] });
+    result.w.LanaTime.nowDate = () => new Date(now || '2026-11-18T12:00:00Z');
+    Object.assign(result.grid, { view: 'month', days: monthDays, items, monthCapacity: 4 });
+    await new Promise((resolve) => result.w.setTimeout(resolve, 0));
+    return result;
+  }
+
+  test('a multi-day item is one bar spanning its days; a timed item is a dot, a short time and the title', async () => {
+    const { grid } = await mountMonth([
+      { id: 'trial', title: 'Trial', is_all_day: true, start_date: '2026-11-19', end_date: '2026-11-22', variant: 'mine', sourceSlot: 3 },
+      { id: 'call', title: 'Client call', start: '2026-11-20T08:00:00Z', end: '2026-11-20T08:30:00Z', variant: 'mine', sourceSlot: 0 }
+    ]);
+    const bars = grid.querySelectorAll('.lex-cal-month-item--bar');
+    expect(bars).toHaveLength(1);
+    expect(bars[0].closest('[data-day]').getAttribute('data-day')).toBe('2026-11-19');
+    expect(bars[0].style.getPropertyValue('--cal-col-span')).toBe('3');
+    expect(bars[0].classList.contains('lex-cal-src-3')).toBe(true);
+    const row = grid.querySelector('.lex-cal-month-item--row');
+    expect(row.querySelector('.lex-cal-month-dot')).not.toBeNull();
+    expect(row.querySelector('.lex-cal-event-time').textContent).toBe('8am');
+    expect(row.querySelector('.lex-cal-event-title').textContent).toBe('Client call');
+    // The row sits under the bar, on the second lane.
+    expect(row.style.getPropertyValue('--cal-lane')).toBe('2');
+  });
+
+  test('the text on a bar is dark or light from its actual color, and again when the theme changes', async () => {
+    const { w, grid } = await mountMonth([
+      { id: 'amber', title: 'Filing', is_all_day: true, start_date: '2026-11-19', end_date: '2026-11-20', variant: 'mine', sourceSlot: 4 },
+      { id: 'violet', title: 'Trial', is_all_day: true, start_date: '2026-11-23', end_date: '2026-11-24', variant: 'mine', sourceSlot: 3 }
+    ]);
+    // The browser's computed colors (jsdom does not resolve custom properties).
+    let fills = { 4: 'rgb(247, 144, 9)', 3: 'color(srgb 0.486 0.227 0.929)' };
+    const real = w.getComputedStyle.bind(w);
+    w.getComputedStyle = (node) => {
+      const slot = [...node.classList].map((c) => /^lex-cal-src-(\d)$/.exec(c)).filter(Boolean)[0];
+      if (slot) return { backgroundColor: fills[slot[1]], getPropertyValue: () => '' };
+      if (node === grid) return { getPropertyValue: (name) => ({ '--cal-ink-dark': ' #000000', '--cal-ink-light': ' #FFFFFF' })[name] || '' };
+      return real(node);
+    };
+    grid.items = grid.items.slice();
+    await new Promise((resolve) => w.setTimeout(resolve, 0));
+    const ink = (slot) => grid.querySelector('.lex-cal-month-item--bar.lex-cal-src-' + slot).getAttribute('data-ink');
+    expect(ink(4)).toBe('dark');
+    expect(ink(3)).toBe('light');
+    // Dark mode swaps the palette; the grid reads the colors again.
+    fills = { 4: 'rgb(30, 33, 30)', 3: 'rgb(253, 176, 34)' };
+    w.document.dispatchEvent(new w.CustomEvent('lex-theme-change', { detail: { theme: 'dark' } }));
+    expect(ink(4)).toBe('light');
+    expect(ink(3)).toBe('dark');
+  });
+
+  test('today is marked; past days and ended items are faded', async () => {
+    const { grid } = await mountMonth([
+      { id: 'old', title: 'Done', start: '2026-11-17T09:00:00Z', end: '2026-11-17T10:00:00Z', variant: 'mine' },
+      { id: 'new', title: 'Later', start: '2026-11-18T15:00:00Z', end: '2026-11-18T16:00:00Z', variant: 'mine' }
+    ]);
+    const today = grid.querySelector('.lex-cal-month-cell--today');
+    expect(today.getAttribute('data-day')).toBe('2026-11-18');
+    expect(today.querySelector('.lex-cal-month-date').getAttribute('aria-current')).toBe('date');
+    expect(grid.querySelector('[data-day="2026-11-17"]').classList.contains('lex-cal-month-cell--past')).toBe(true);
+    const titles = (sel) => Array.from(grid.querySelectorAll(sel)).map((n) => n.querySelector('.lex-cal-event-title').textContent);
+    expect(titles('.lex-cal-month-item--past')).toEqual(['Done']);
+  });
+
+  test('a day number opens that day, empty space asks for a new event, an item opens itself', async () => {
+    const { w, grid } = await mountMonth([{ id: 'call', title: 'Call', start: '2026-11-20T08:00:00Z', end: '2026-11-20T09:00:00Z', variant: 'mine' }]);
+    const seen = [];
+    ['lex-calendar-day', 'lex-calendar-create', 'lex-calendar-open'].forEach((type) => grid.addEventListener(type, (e) => seen.push([type, e.detail.day || e.detail.item.id])));
+    const cell = grid.querySelector('[data-day="2026-11-20"]');
+    cell.querySelector('.lex-cal-month-date').click();
+    cell.querySelector('.lex-cal-month-items').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    cell.querySelector('.lex-cal-month-item').click();
+    expect(seen).toEqual([['lex-calendar-day', '2026-11-20'], ['lex-calendar-create', '2026-11-20'], ['lex-calendar-open', 'call']]);
+  });
+
+  test('a full day shows "+N more"', async () => {
+    const items = ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => ({ id, title: id, start: `2026-11-20T1${i}:00:00Z`, end: `2026-11-20T1${i}:30:00Z`, variant: 'mine' }));
+    const { grid } = await mountMonth(items);
+    const cell = grid.querySelector('[data-day="2026-11-20"]');
+    expect(cell.querySelectorAll('.lex-cal-month-item')).toHaveLength(3);
+    expect(cell.querySelector('.lex-cal-month-more').textContent).toBe('+3 more');
   });
 });

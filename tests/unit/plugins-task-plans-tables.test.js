@@ -71,7 +71,7 @@ describe('Installed plugins table', () => {
     const row = t.mapPlugin({ id: 'p1', name: 'x', version: '2', status: 'active' });
     expect(r.status('active')).toBe('<lex-badge label="Active" color="green" size="sm"></lex-badge>');
     expect(r.status('disabled')).toContain('label="Disabled"');
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.created_at('')).toContain('—');
     expect(r.version('2')).toContain('v2');
     const actions = r.actions('', row);
@@ -134,7 +134,7 @@ describe('Task plans table', () => {
     expect(r.workspace('')).toContain('—');
     expect(r.source_type('lana_draft')).toContain('Lana draft');
     expect(r.source_type('heartbeat_alert')).toContain('Heartbeat alert');
-    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>1/20/2026 3:16 PM</time>');
+    expect(r.created_at('2026-01-20T20:16:00Z')).toContain('>Tue, Jan 20, 2026 3:16 PM EST</time>');
     expect(r.assigned('organization')).toContain('Entire organization');
     expect(r.assigned('unassigned')).toContain('Unassigned');
   });

@@ -34,21 +34,9 @@ function opportunityIntakePresentation(metric) {
   if (!isOpportunityIntake(metric)) { return null; }
   const receipt = metric.metadata?.observation_receipt;
   const unavailable = { receipt: null, status: 'unverified' };
-  if (metric.error || metric.override || metric.manual_override || metric.metadata?.override || metric.metadata?.manual_override
-    || metric.metadata?.canonical_metric_key !== INTAKE || metric.metadata?.definition_version !== 'opportunity-intake-closed-win-rate-v1'
-    || metric.metadata?.provenance !== 'calculated' || metric.metadata?.organization_id !== receipt?.organization_id
-    || metric.currency !== null || metric.unit !== 'percent' || metric.format !== 'distribution'
-    || metric.aggregation !== 'report_window' || !validReceipt(receipt) || metric.status !== receipt.status) { return unavailable; }
-  const fields = ['value', 'current'].filter(field => Object.prototype.hasOwnProperty.call(metric, field));
-  if (!fields.length || fields.some(field => {
-    const rows = metric[field];
-    return !Array.isArray(rows) || rows.length !== receipt.observations.length || rows.some((row, index) => {
-      const source = receipt.observations[index];
-      return !row || row.key !== source.source_key || row.label !== source.label || row.source_kind !== source.source_kind
-        || row.count !== source.record_count || row.value !== source.rate
-        || ['won_count', 'lost_count', 'closed_count', 'nonclosed_count', 'unknown_status_count'].some(key => row[key] !== source[key]);
-    });
-  })) { return unavailable; }
+  // Core checked this result against its governed contract and says so in
+  // presentation_status (LANA-AI governed-presentation.model.js); the browser only renders.
+  if (metric.presentation_status !== 'verified' || !receipt) { return unavailable; }
   return { receipt, status: receipt.status };
 }
 const showRate = value => value === null ? 'Unavailable' : escapeHtml(String(value)) + '%';

@@ -214,6 +214,7 @@
             content: m.content,
             timestamp: m.created_at || m.timestamp,
             citations: (m.metadata && m.metadata.citations) || m.citations || [],
+            sources: (m.metadata && m.metadata.sources) || [],
             references: (m.metadata && m.metadata.references) || m.references || [],
             artifacts: (m.metadata && (m.metadata.artifacts || m.metadata.agentic_artifacts)) || m.artifacts || [],
             attachments: (m.metadata && m.metadata.attachments) || m.attachments || [],
@@ -281,6 +282,12 @@
           if (options.contextType) body.context_type = options.contextType;
           if (options.runtimeReply && options.runtimeTaskId) {
             body.context = { task_id: options.runtimeTaskId, reply: options.runtimeReply };
+          }
+          if (options.continuation?.resume === true &&
+              typeof options.continuation.continuation_id === 'string' && options.continuation.continuation_id.trim()) {
+            body.context = { ...(body.context || {}), continuation: {
+              resume: true, continuation_id: options.continuation.continuation_id
+            } };
           }
           response = await this._conversationsApi.streamMessage(
             conversationId,
@@ -671,7 +678,8 @@
           return { type: 'offline_draft', draft: { draft_id: data.draft_id || null, tool_id: data.tool_id || null, summary: data.summary || '', needs_approval: data.needs_approval !== false, outcome: 'waiting' } };
 
         case 'citations':
-          return { type: 'citations', citations: data.citations || data.sources || [] };
+          // sources: the server's one row per source, beside the per-statement citations.
+          return { type: 'citations', citations: data.citations || data.sources || [], sources: data.citations && Array.isArray(data.sources) ? data.sources : [] };
 
         // LANA went as far as she honestly could and stopped to ask.
         //
@@ -765,7 +773,9 @@
           };
 
         case 'agentic_complete':
-          return { type: 'agentic_complete', artifacts: data.artifacts || [] };
+          // status is 'incomplete' with the completion ledger while requested
+          // work is left (backend agentic-terminal.js, E2).
+          return { type: 'agentic_complete', artifacts: data.artifacts || [], status: data.status || 'completed', completion: data.completion || null };
 
         case 'agentic_error':
           return {
@@ -868,7 +878,8 @@
             processingTimeMs: data.processing_time_ms || data.generation_time_ms || null,
             matterId: data.matter_id || null,
             references: data.references || [],
-            offlineAsOf: data.offline_copy && data.offline_copy.as_of ? data.offline_copy.as_of : null
+            offlineAsOf: data.offline_copy && data.offline_copy.as_of ? data.offline_copy.as_of : null,
+            continuation: data.continuation || null
           };
 
         case 'block_hints':

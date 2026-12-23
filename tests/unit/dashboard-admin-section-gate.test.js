@@ -116,11 +116,12 @@ describe('Data Connectors is admin-only in every menu', () => {
   test('settings dropdown and topbar menu gate it on showAdmin', () => {
     const app = read('src/js/lex/components/layout/lex-app.js');
 
-    // Both pushes must sit inside a showAdmin branch.
+    // The push must sit inside a showAdmin branch. The topbar menu derives
+    // from the same builder (behavior covered in
+    // lex-app-firm-handbook-menu.test.js).
     const sidebarPush = /if \(showAdmin\) \{\s*(?:\/\/[^\n]*\n\s*)*menuItems\.push\(\{ id: 'connectors'/;
-    const topbarPush = /if \(showAdmin\) \{\s*topbarMenuItems\.push\(\{ id: 'connectors'/;
 
     expect(app).toMatch(sidebarPush);
-    expect(app).toMatch(topbarPush);
+    expect(app).toMatch(/function buildTopbarMenuItems\(options\) \{\s*const links = buildUserMenuItems\(options\)/);
   });
 });

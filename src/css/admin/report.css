@@ -346,3 +346,66 @@
 .reporting-info__pre--tall {
   max-height: 240px;
 }
+
+/* Report data sources (ReportBuilder.dataSourceHtml): what each source
+   holds first, then its name and last sync. */
+.report-source {
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--lex-border-default, #e5e7eb);
+  border-radius: var(--lex-radius-md, 8px);
+  background: var(--lex-bg-primary, #ffffff);
+}
+
+.report-source + .report-source {
+  margin-top: 0.5rem;
+}
+
+.report-source__lead {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-primary, #111827);
+  overflow-wrap: anywhere;
+}
+
+.report-source__meta {
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+  color: var(--lex-text-tertiary, #6b7280);
+}
+
+/* A trend chart over one period: its numbers side by side, no lone dot. */
+.report-single-period {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  margin: 0.5rem 0 0;
+}
+
+.report-single-period__row dd {
+  margin: 0.25rem 0 0;
+}
+
+/* A bar chart's first rows, the rest behind "Show N more". */
+.report-expand__toggle {
+  display: inline-flex;
+  margin: 0.5rem 0 0 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--lex-text-link, var(--lex-color-primary, #1d4ed8));
+  cursor: pointer;
+}
+
+.report-expand__toggle:hover {
+  text-decoration: underline;
+}
+
+.report-expand__toggle:focus-visible {
+  outline: 2px solid var(--lex-focus-ring, currentColor);
+  outline-offset: 2px;
+  border-radius: var(--lex-radius-sm, 0.25rem);
+}

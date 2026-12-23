@@ -108,7 +108,9 @@
         loadDockScript('lex-spinner', 'lex/components/foundation/lex-spinner.js'),
         loadDockScript('lex-progress-bar', 'lex/components/foundation/lex-progress-bar.js'),
         loadDockScript(function () { return !!(window.Lex && window.Lex.Chat && window.Lex.Chat.SidePanelData); },
-          'lex/components/chat/lex-lana-side-panel.data.js')
+          'lex/components/chat/lex-lana-side-panel.data.js'),
+        // Approval outcome wording, shared with the Approvals page.
+        loadDockScript(function () { return !!window.LanaApprovalDetailView; }, 'shared/approval-detail-view.js')
       ]).then(function () {
         return loadDockScript('lex-lana-side-panel', 'lex/components/chat/lex-lana-side-panel.js');
       }).catch(function (err) {
@@ -293,6 +295,7 @@
       /* The Scope card shows the workspace, so the header chip steps aside. */
       + 'lex-lana-dock[data-fullscreen="true"] .lld-convo-ws { display: none !important; }'
       + 'lex-lana-dock[data-fullscreen="true"] .lex-chat-thread-container,'
+      + 'lex-lana-dock[data-fullscreen="true"] lex-chat-activity,'
       + 'lex-lana-dock[data-fullscreen="true"] lex-chat-composer {'
       + '  padding-left: 24px;'
       + '  padding-right: 24px;'
@@ -765,13 +768,7 @@
       var self = this;
       setTimeout(function () {
         var t = self._panelEl && self._panelEl._threadsEl;
-        if (!t) return;
-        t._props.collapsed = true;
-        if (typeof t._reflectToAttribute === 'function') t._reflectToAttribute('collapsed', true);
-        var list = t.querySelector('.lct-list');
-        var chevron = t.querySelector('.lct-chevron');
-        if (list) list.classList.add('collapsed');
-        if (chevron) chevron.classList.remove('open');
+        if (t && typeof t.setCollapsed === 'function') t.setCollapsed(true);
       }, 150);
     }
 
@@ -1751,7 +1748,12 @@
         btn.title = label;
         btn.innerHTML = on ? RESTORE_SVG : MAXIMIZE_SVG;
       }
-      if (on) this._mountSidePanel();
+      if (on) {
+        this._mountSidePanel();
+        // Full screen gives the conversation the height: RECENTS folds to
+        // its header, which still opens on click.
+        this._collapseRecentsDropdown();
+      }
       if (this._sidePanelEl && typeof this._sidePanelEl.setActive === 'function') this._sidePanelEl.setActive(on);
       if (!(opts && opts.silent)) this.emit('lex-lana-dock-fullscreen', { fullscreen: on });
     }

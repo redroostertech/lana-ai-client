@@ -314,3 +314,47 @@ describe('workspaces.html applies a link\'s status and sort', () => {
     expect(Object.keys(helpers.MATTER_SORT_BY_COLUMN).sort()).toEqual(options('mattersSort').sort());
   });
 });
+
+// ── The old Matter Timeline page (matters/timeline.html) ──
+// It listed built-in sample matters and events and never asked the server; the
+// "View All" of the Recent Matter Activity panel was its only link. It is
+// retired the same way: an old link or a saved last page opens the list.
+
+describe('matters/timeline.html is retired', () => {
+  test('the page is gone and only the redirects name it', () => {
+    expect(fs.existsSync(path.join(SRC, 'matters/timeline.html'))).toBe(false);
+    const files = new Set();
+    for (const file of [...walk(SRC), path.join(ROOT, 'electron-main.js')]) {
+      if (fs.readFileSync(file, 'utf8').includes('matters/timeline.html')) files.add(path.relative(ROOT, file));
+    }
+    expect([...files].sort()).toEqual(['electron-main.js', 'src/js/lex/lex-nav.js']);
+  });
+
+  test('the Recent Matter Activity panel has no link out', () => {
+    const tag = read('src/workspaces.html').match(/<lex-detail-panel id="recentActivityPanel"[^>]*>/);
+    expect(tag).not.toBeNull();
+    expect(tag[0]).not.toMatch(/action-(label|href)/);
+  });
+
+  test.each(['/matters/timeline.html', 'matters/timeline.html?id=M1'])('the renderer opens the list for %s and drops its params', async (asked) => {
+    const win = loadRenderer();
+    await win.LexRouter.navigate(asked);
+    expect(win.location.href).toBe('workspaces.html');
+    expect(Object.keys(win.Lex.Nav.getDeepLinkRegistry())).not.toContain('matters/timeline.html');
+  });
+
+  test('a lana-ai:// link to it opens the list', () => {
+    const { sanitizeClientRoute, DEEP_LINK_CLIENT_ROUTES } = loadDeepLinkRouting();
+    expect(sanitizeClientRoute('/matters/timeline.html')).toBe('workspaces.html');
+    expect(Object.keys(DEEP_LINK_CLIENT_ROUTES)).not.toContain('matters/timeline.html');
+    // The old link's ?id= named a matter for the sample page; the list takes no id.
+    expect(DEEP_LINK_CLIENT_ROUTES['workspaces.html']).not.toContain('id');
+  });
+
+  test('no page builds its content from a built-in sample list', () => {
+    const offenders = walk(SRC)
+      .filter((file) => /\.html$/.test(file) && /\b(const|let|var)\s+mock[A-Z]\w*\s*=\s*[[{]/.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => path.relative(ROOT, file));
+    expect(offenders).toEqual([]);
+  });
+});

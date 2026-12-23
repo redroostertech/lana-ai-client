@@ -110,7 +110,7 @@ describe("notes after Stop", () => {
     await record(service(new NotesWriter(rig.store, new Scripted([REPLY]), rig.log), events));
     const views = events.flatMap((event) => (event.type === "recording" ? [event.view] : [])) as RecordingView[];
     expect(views.map((view) => view.phase)).toEqual(expect.arrayContaining(["transcribing", "writingNotes", "done"]));
-    expect(views.at(-1)).toMatchObject({ phase: "done", message: null });
+    expect(views.at(-1)).toMatchObject({ phase: "done", message: null, stopped: null });
     expect(rig.store.shared.current(views.at(-1)!.meetingID as never).notes.keyPoints).toHaveLength(2);
   });
 
@@ -120,7 +120,7 @@ describe("notes after Stop", () => {
     const target = service(broken, events);
     await record(target);
     const last = events.flatMap((event) => (event.type === "recording" ? [event.view] : [])).at(-1)!;
-    expect(last).toMatchObject({ phase: "done" });
+    expect(last).toMatchObject({ phase: "done", stopped: "writingNotes" });
     expect(last.message).toContain("Write notes");
     const id = last.meetingID!;
     expect(rig.store.shared.current(id as never).transcript).toHaveLength(3);

@@ -12,6 +12,13 @@
 
 'use strict';
 
+  // The run's title: the task, cut at a whole word (Lex.Utils.truncateAtWord).
+  function runTitle(text) {
+    var utils = (window.Lex && window.Lex.Utils) || {};
+    return typeof utils.truncateAtWord === 'function' ? utils.truncateAtWord(text, 100) : String(text || '').slice(0, 100);
+  }
+
+
 (function (global) {
   global.LanaAgentsApp = global.LanaAgentsApp || {};
   global.LanaAgentsApp.Views = global.LanaAgentsApp.Views || {};
@@ -536,7 +543,7 @@
   function buildRunPayload(input, matterId, scope, definitionId) {
     var value = String(input || '').trim();
     var resolvedScope = scope || (matterId ? 'workspace' : 'system');
-    var payload = { input: { goal: value }, title: value.slice(0, 100), scope: resolvedScope };
+    var payload = { input: { goal: value }, title: runTitle(value), scope: resolvedScope };
     if (resolvedScope === 'workspace' && matterId) payload.matter_id = matterId;
     if (definitionId) payload.definition_id = definitionId;
     return payload;
@@ -2135,14 +2142,36 @@
       .catch(function (err) {
         if (state.destroyed) return;
         if (modal) modal.loading = false;
+        var failure = runStartFailure(err);
+        if (failure.activeRunId) {
+          // Already working on this workspace: say so and open that run.
+          if (modal) modal.open = false;
+          if (window.Lex && window.Lex.Toast) window.Lex.Toast.info(failure.message);
+          ctx.app.setView('agentRun', { runId: failure.activeRunId });
+          return;
+        }
         console.error('[agent-detail] Run start failed:', err);
-        var status = err && (err.status || (err.response && err.response.status));
-        var msg = 'Unable to start run';
-        if (status === 401) msg = 'Your session expired. Please sign in again.';
-        else if (status === 403) msg = 'You do not have permission to run this agent.';
-        else if (status === 404) msg = 'This agent no longer exists.';
-        if (window.Lex && window.Lex.Toast) window.Lex.Toast.error(msg);
+        if (window.Lex && window.Lex.Toast) window.Lex.Toast.error(failure.message);
       });
+  }
+
+  /**
+   * What to tell the person when a start is refused. A 409 ACTIVE_RUN_EXISTS
+   * names the run already going on that workspace (a run waiting for approval
+   * counts); the person is taken to it instead of a bare "Unable to start run".
+   */
+  function runStartFailure(err) {
+    var status = err && (err.status || (err.response && err.response.status));
+    var body = (err && err.data) || {};
+    var activeRunId = status === 409 ? (body.active_run_id || (body.error && body.error.active_run_id) || null) : null;
+    if (activeRunId) {
+      return { activeRunId: activeRunId, message: 'This agent is already working on this workspace. Here is that run; finish or cancel it to start another.' };
+    }
+    var msg = 'Unable to start run';
+    if (status === 401) msg = 'Your session expired. Please sign in again.';
+    else if (status === 403) msg = 'You do not have permission to run this agent.';
+    else if (status === 404) msg = 'This agent no longer exists.';
+    return { activeRunId: null, message: msg };
   }
 
   // =========================================================================
@@ -2343,6 +2372,7 @@
       defaultRunScope: defaultRunScope,
       contextProviderLabel: contextProviderLabel,
       buildRunPayload: buildRunPayload,
+      runStartFailure: runStartFailure,
       exposureForAgent: exposureForAgent,
       canEditExposure: canEditExposure,
       switchTab: switchTab

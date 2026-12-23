@@ -285,6 +285,17 @@ describe('createAppLinkRouter', () => {
     expect(deps.calls.opened).toEqual([`accept-invite.html?token=${TOKEN}`]);
   });
 
+  test('no saved firm: a leftover session is dropped before the link\'s firm is connected', async () => {
+    const found = { url: 'https://100.64.0.9:8080', orgId: 'smith', orgName: 'Smith LLP', domain: 'smith.lanaai.io' };
+    const deps = fakeDeps({ saved: null, signedIn: true, discovered: found });
+    const router = createAppLinkRouter(deps);
+    expect(await router.handleUrl(`lana-ai://shared?token=${TOKEN}&domain=smith.lanaai.io`)).toBe('sign-in');
+    expect(deps.calls.signOut).toBe(1);
+    expect(deps.calls.connected).toEqual([found]);
+    expect(deps.calls.opened).toEqual([]);
+    expect(deps.calls.signIn).toBe(1);
+  });
+
   test('the link\'s org is what discovery is asked for', async () => {
     const found = { url: 'https://100.64.0.9:8080', orgId: 'smith-law', domain: 'smithlaw.com' };
     const deps = fakeDeps({ saved: null, signedIn: false, discovered: found });

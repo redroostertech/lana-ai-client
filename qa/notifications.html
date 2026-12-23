@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>LANA notifications preview</title>
+  <link rel="stylesheet" href="../src/css/lex-tokens.css">
+  <link rel="stylesheet" href="../src/css/tailwind-output.css">
+  <link rel="stylesheet" href="notifications.css">
+</head>
+<body>
+  <main>
+    <h1>Notifications</h1>
+    <lex-btn id="show">Show popups</lex-btn>
+    <lex-btn id="bell" variant="secondary">Open panel</lex-btn>
+    <lex-btn id="theme" variant="ghost">Switch theme</lex-btn>
+  </main>
+  <script src="../src/js/time-utils.js"></script>
+  <script src="../src/js/lex/lex.core.js"></script>
+  <script src="../src/js/lex/lex.forms.js"></script>
+  <script src="../src/js/lex/lex.utils.js"></script>
+  <script src="../src/js/lex/lex.icons.js"></script>
+  <script src="../src/js/lex/components/foundation/lex-btn.js"></script>
+  <script src="../src/js/lex/components/foundation/lex-toast.js"></script>
+  <script src="../src/js/lex/components/foundation/lex-empty.js"></script>
+  <script src="../src/js/lex/components/form/lex-segmented.js"></script>
+  <script src="../src/js/notifications.js"></script>
+  <script src="../src/js/lex/components/layout/lex-notification-panel.js"></script>
+  <lex-notification-panel></lex-notification-panel>
+  <script src="notifications.js"></script>
+</body>
+</html>

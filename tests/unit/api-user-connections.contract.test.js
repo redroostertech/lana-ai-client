@@ -98,75 +98,60 @@ describe('ApiClient user connection OAuth contract', () => {
   });
 });
 
-describe('Plugins settings never hardcodes an OAuth redirect target', () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, '../../src/js/settings-v2.js'),
-    'utf8'
-  );
+// The person's own connectors moved from settings-v2.js (Plugins) into
+// pages/settings-connectors.js (Settings > Connectors) on 2026-12-12.
+const CONNECTORS_PAGE = path.join(__dirname, '../../src/js/pages/settings-connectors.js');
 
-  test('settings-v2.js does not define a custom-scheme redirect URI', () => {
+describe('Settings > Connectors never hardcodes an OAuth redirect target', () => {
+  const source = fs.readFileSync(CONNECTORS_PAGE, 'utf8');
+
+  test('settings-connectors.js does not define a custom-scheme redirect URI', () => {
     expect(source).not.toContain('lana-ai://oauth/callback');
     expect(source).not.toContain('USER_CONNECTION_REDIRECT_URI');
   });
 
-  test('settings-v2.js does not send redirect_uri on user connection calls', () => {
+  test('settings-connectors.js does not send redirect_uri on user connection calls', () => {
     expect(source).not.toContain('redirect_uri');
   });
 });
 
-describe('settings-v2 connect button state', () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, '../../src/js/settings-v2.js'),
-    'utf8'
-  );
+describe('Settings > Connectors connect button state', () => {
+  const source = fs.readFileSync(CONNECTORS_PAGE, 'utf8');
 
   /**
-   * settings-v2.js is a self-executing IIFE that calls init() on load, so it
-   * cannot be required in isolation. Assert on the structure of the one
-   * function instead, which is the same approach the redirect_uri tests above
-   * take with this file.
+   * settings-connectors.js is a self-executing IIFE that runs init() on load,
+   * so it cannot be required in isolation. Assert on the structure of the one
+   * function instead.
    */
-  function connectUserConnectorBody() {
-    const start = source.indexOf('function connectUserConnector(');
+  function connectBody() {
+    const start = source.indexOf('function connect(');
     expect(start).toBeGreaterThan(-1);
     const next = source.indexOf('\n  function ', start + 1);
     return source.slice(start, next === -1 ? source.length : next);
   }
 
-  test('every branch after the connect call clears the button spinner', () => {
-    const body = connectUserConnectorBody();
-
-    // One set, and one clear per outcome: authorization URL returned (browser
-    // opened), no authorization URL returned, and request rejected.
+  test('the spinner is cleared once, in the step after every outcome', () => {
+    const body = connectBody();
+    // One set, and one clear in the step that runs after success, a missing
+    // authorization URL and a rejected request alike. Without it the row spins
+    // forever whenever no deep link ever arrives: the provider refused before
+    // redirecting, the user closed the tab, or the deep link failed to route.
     expect(body.match(/btn\.loading = true/g)).toHaveLength(1);
-    expect(body.match(/btn\.loading = false/g)).toHaveLength(3);
-  });
-
-  test('the spinner clears on the branch that opens the browser', () => {
-    const body = connectUserConnectorBody();
-    const opened = body.indexOf('openExternalUrl(');
-    const elseBranch = body.indexOf('} else {', opened);
-
-    expect(opened).toBeGreaterThan(-1);
-    expect(elseBranch).toBeGreaterThan(opened);
-
-    // The clear must land between opening the browser and the else branch.
-    // Without it the row spins forever whenever no deep link ever arrives: the
-    // provider refused before redirecting, the user closed the tab, or the deep
-    // link failed to route.
-    const openedBranch = body.slice(opened, elseBranch);
-    expect(openedBranch).toContain('btn.loading = false');
+    expect(body.match(/btn\.loading = false/g)).toHaveLength(1);
+    const clear = body.indexOf('btn.loading = false');
+    const settle = body.lastIndexOf('.then(function ()');
+    expect(body.lastIndexOf('.catch(')).toBeLessThan(settle);
+    expect(settle).toBeLessThan(clear);
   });
 
   test('the pending OAuth state survives the spinner reset', () => {
-    const body = connectUserConnectorBody();
-    const assignPending = body.indexOf('_pendingUserConnectionOAuth = {');
-    const opened = body.indexOf('openExternalUrl(');
-
+    const body = connectBody();
+    const assignPending = body.indexOf('pendingOAuth = {');
+    const opened = body.indexOf('openExternal(');
     // The spinner is presentation. Clearing it must not discard the flow state,
     // or a deep link arriving late would be dropped.
     expect(assignPending).toBeGreaterThan(-1);
     expect(assignPending).toBeLessThan(opened);
-    expect(body).not.toContain('_pendingUserConnectionOAuth = null');
+    expect(body).not.toContain('pendingOAuth = null');
   });
 });

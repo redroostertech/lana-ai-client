@@ -228,7 +228,7 @@
       return [
         '<div class="flex-shrink-0 w-56 rounded-lg border p-4 cursor-pointer hover:shadow-md transition-shadow relative group" style="background: var(--lex-bg-primary); border-color: var(--lex-border-default)"' + act('click', 'viewMatter', [matter.matter_id]) + '>',
         '  <button' + act('click', 'togglePin', [matter.matter_id, matter.source || 'lana', true], { stop: true }),
-        '          class="pin-button absolute top-2 right-2 text-yellow-500 hover:text-yellow-600 transition-colors" data-matter-id="' + escapedMatterId + '" title="Unpin">',
+        '          class="pin-button absolute top-2 right-2 text-yellow-500 hover:text-yellow-600 transition-colors" data-matter-id="' + escapedMatterId + '" title="Unpin matter" aria-label="Unpin matter">',
         '    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M16 12V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v8l-2 2v2h5v6l1 1 1-1v-6h5v-2l-2-2z"/></svg>',
         '  </button>',
         '  <div class="flex items-start justify-between gap-1">',
@@ -429,7 +429,7 @@
             pinnedSection.style.opacity = '1';
             pinnedSection.style.maxHeight = '';
             pinnedCardsEl.innerHTML = allPinnedMatters.map(function (m) { return renderPinnedCard(m); }).join('');
-            if (pinnedCountEl) pinnedCountEl.textContent = formatNumber(totalPinnedCount) + ' items';
+            if (pinnedCountEl) pinnedCountEl.textContent = formatNumber(totalPinnedCount) + (totalPinnedCount === 1 ? ' item' : ' items');
           } else {
             pinnedSection.classList.add('hidden');
             pinnedSection.style.opacity = '0';
@@ -1100,7 +1100,7 @@
     let allWorkspaces = [];
     async function loadWorkspaces() {
       try {
-        const result = await api.getMatters(1, 500, 'workspace'); // Get all workspaces
+        const result = await api.getMatters(1, 500);
         allWorkspaces = result.matters || [];
         console.log('[loadWorkspaces] Loaded workspaces:', allWorkspaces.length);
       } catch (error) {
@@ -1136,12 +1136,22 @@
         panel.setAttribute('aria-pressed', String(selected));
       });
 
+      // Creating: the title and save button name what is being made.
+      if (!document.getElementById('matterId').value) {
+        const isMatter = matterType === 'matter';
+        document.getElementById('matterModal').heading = isMatter ? 'New matter' : 'New workspace';
+        const saveBtn = document.getElementById('saveMatterBtn');
+        if (saveBtn) saveBtn.label = isMatter ? 'Save matter' : 'Save workspace';
+      }
+
       if (matterType === 'matter') {
-        // Show workspace selector for Client Matters
+        // Show workspace selector and client for Client Matters
         workspaceSelectorSection.classList.remove('hidden');
+        document.getElementById('clientNameField').classList.remove('hidden');
       } else {
-        // Hide workspace selector for Workspaces
+        // Hide workspace selector and client for Workspaces
         workspaceSelectorSection.classList.add('hidden');
+        document.getElementById('clientNameField').classList.add('hidden');
         // Reset selection
         document.getElementById('workspaceSelector').value = '';
       }
@@ -1301,11 +1311,11 @@
 
     var _createMatterBtn = document.getElementById('createMatterBtn');
     if (_createMatterBtn) _createMatterBtn.addEventListener('click', () => {
-      document.getElementById('matterModal').heading = 'Create Workspace';
       document.getElementById('matterId').value = '';
       document.getElementById('matterIdDisplay').classList.add('hidden');
       document.getElementById('shareWithSection').classList.remove('hidden');
       document.getElementById('matterEditOnlyFields').classList.add('hidden');
+      document.getElementById('clientNameField').classList.add('hidden');
       form.reset();
       // Reset Lex components (not affected by native form.reset())
       ['matterName', 'clientName', 'matterDescription'].forEach(id => {
@@ -1361,6 +1371,8 @@
         const permissions = permResult.permissions || [];
 
         document.getElementById('matterModal').heading = 'Edit Matter';
+        const editSaveBtn = document.getElementById('saveMatterBtn');
+        if (editSaveBtn) editSaveBtn.label = 'Save changes';
         document.getElementById('matterId').value = matter.matter_id;
         document.getElementById('matterIdDisplay').classList.remove('hidden');
         const matterIdValueEl = document.getElementById('matterIdValue');
@@ -1375,6 +1387,7 @@
         // Hide matter type section when editing (type is immutable)
         document.getElementById('matterTypeSection').classList.add('hidden');
         document.getElementById('matterEditOnlyFields').classList.remove('hidden');
+        document.getElementById('clientNameField').classList.remove('hidden');
 
         // Show workspace selector for editing if matter is a client matter
         if (matter.matter_type === 'matter') {
@@ -1620,6 +1633,13 @@
           Lex.Toast.success('Matter deleted');
           loadMatters();
         } catch (error) {
+          if (window.MatterDeleteRefusal && MatterDeleteRefusal.isRefusal(error)) {
+            MatterDeleteRefusal.show(error, { api, onArchived: function () {
+              Lex.Toast.success('Workspace archived');
+              loadMatters();
+            } });
+            return;
+          }
           if (window.analytics) {
             window.analytics.trackError(error, { action: 'matter.delete', matter_id: matterId });
           }
@@ -1784,6 +1804,12 @@
               Lex.Toast.warning(`Deleted ${result.soft_deleted + result.hard_deleted} matters, ${result.errors.length} failed`);
             } else {
               Lex.Toast.success(`Successfully deleted ${result.soft_deleted + result.hard_deleted} matter(s)`);
+            }
+            if (window.MatterDeleteRefusal) {
+              MatterDeleteRefusal.showKept(result, function (id) {
+                var kept = currentMatters.find(function (m) { return m.matter_id === id; });
+                return kept ? (kept.name || kept.matter_name) : null;
+              });
             }
 
             // Clear selection and reload

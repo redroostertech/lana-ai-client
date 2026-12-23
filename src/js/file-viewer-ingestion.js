@@ -196,7 +196,7 @@
     }
     var trace = el('ingestionTrace');
     if (trace) {
-      trace.live = !Model.isTerminal(progress.status);
+      trace.live = !Model.isTerminal(progress.status) || Model.awaitsDetails(progress);
       trace.steps = Model.traceSteps(progress);
     }
     var note = el('ingestionNote');
@@ -264,7 +264,9 @@
         parsed.events.forEach(function (event) {
           if (!current(run)) return;
           if (event.type === 'progress' || Model.isTerminal(event.type)) {
-            state.reconnects = 0;
+            // A finished job still waiting on its details says the same thing on
+            // every connection: it does not reset the reconnect budget.
+            if (!Model.awaitsDetails(event)) state.reconnects = 0;
             setProgress(event);
             if (Model.isTerminal(event.type)) ended = true;
           }
@@ -275,7 +277,10 @@
     } finally {
       if (state.controller === controller) state.controller = null;
     }
-    if (!ended && !controller.signal.aborted) scheduleReconnect(run);
+    // A ready file whose details are still being read keeps listening: a
+    // dropped stream after "completed" left the panel on "Still finding key
+    // details" with the details already read (2026-12-09).
+    if (!controller.signal.aborted && (!ended || Model.awaitsDetails(state.progress))) scheduleReconnect(run);
   }
 
   async function follow(run) {
@@ -299,7 +304,8 @@
     // A ready file opens plain, unless it is one of a set just uploaded.
     if (!state.lastShown && !Model.shouldShow(progress) && !inUploadSet()) return;
     setProgress(progress);
-    if (!Model.isTerminal(progress.status)) streamJob(run, progress.job_id);
+    // A ready file whose details are still being read keeps listening for them.
+    if (!Model.isTerminal(progress.status) || Model.awaitsDetails(progress)) streamJob(run, progress.job_id);
   }
 
   async function retry() {

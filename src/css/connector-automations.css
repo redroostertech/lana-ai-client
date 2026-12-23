@@ -1,0 +1,100 @@
+/* The Automations section of a connector page (js/shared/connector-automations.js):
+   Settings > Connectors drawer and the firm connector page's Automations tab.
+   Tokens only, so light and dark follow lex-tokens.css. */
+
+.conn-auto {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.conn-auto-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conn-auto-h {
+  margin: 0;
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size);
+  font-weight: 600;
+}
+
+.conn-auto-sub,
+.conn-auto-empty {
+  margin: 0;
+  color: var(--lex-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.conn-auto-h4 {
+  margin: 6px 0 0;
+  color: var(--lex-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.conn-auto-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.conn-auto-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--lex-border-subtle);
+}
+
+.conn-auto-row:first-child {
+  border-top: 0;
+}
+
+.conn-auto-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.conn-auto-name {
+  color: var(--lex-text-primary);
+  font-size: var(--lex-body-sm-size);
+  font-weight: 500;
+}
+
+.conn-auto-trigger {
+  color: var(--lex-text-primary);
+  font-size: 0.8125rem;
+}
+
+.conn-auto-meta {
+  color: var(--lex-text-secondary);
+  font-size: 0.75rem;
+}
+
+.conn-auto-switch {
+  flex-shrink: 0;
+}
+
+.conn-auto-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.conn-auto-loading {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+}

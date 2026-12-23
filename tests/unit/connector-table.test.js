@@ -133,7 +133,7 @@ describe('LanaConnectorTable renderers', () => {
     expect(renderers.created_at('')).toContain('—');
     const created = renderers.created_at('2026-10-20T19:16:00Z');
     expect(created).toContain('datetime="2026-10-20T19:16:00Z"');
-    expect(created).toContain('10/20/2026 3:16 PM');
+    expect(created).toContain('Tue, Oct 20, 2026 3:16 PM EDT');
   });
 
   test('pin and actions cells', () => {
@@ -411,5 +411,20 @@ describe('Data Connectors row mapping', () => {
     Object.values(page.CONNECTOR_STATUSES).forEach((s) => {
       expect(s.label.charAt(0)).toBe(s.label.charAt(0).toUpperCase());
     });
+  });
+});
+
+// "Reconnect needed" wrapped onto two lines in the 132px Status column while
+// every other badge was one line. Measured in Chrome: 136px on one line.
+describe('connector table badges stay on one line', () => {
+  const css = read('css/connector-table.css');
+
+  test('a badge in the table does not wrap', () => {
+    expect(css).toMatch(/\.connector-table td lex-badge\s*\{[^}]*white-space:\s*nowrap/);
+  });
+
+  test('the Status column fits the longest status label', () => {
+    const width = Number((css.match(/\.connector-table th:nth-child\(6\)\s*\{\s*width:\s*(\d+)px/) || [])[1]);
+    expect(width).toBeGreaterThanOrEqual(152);
   });
 });

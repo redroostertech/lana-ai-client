@@ -1460,30 +1460,14 @@ class NoteListComponent {
    * Show error message
    */
   showError(message) {
-    // Use Tailwind-styled toast
-    const toast = document.createElement('div');
-    toast.className = 'fixed bottom-4 right-4 bg-red-600 text-white px-4 py-3 rounded-lg shadow-lg z-50 animate-slide-up';
-    toast.textContent = message;
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      toast.remove();
-    }, 3000);
+    Lex.Toast.error(message, { duration: 3000 });
   }
 
   /**
    * Show success message
    */
   showSuccess(message) {
-    // Use Tailwind-styled toast
-    const toast = document.createElement('div');
-    toast.className = 'fixed bottom-4 right-4 bg-green-600 text-white px-4 py-3 rounded-lg shadow-lg z-50 animate-slide-up';
-    toast.textContent = message;
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      toast.remove();
-    }, 2000);
+    Lex.Toast.success(message, { duration: 2000 });
   }
 
   /**

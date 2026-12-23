@@ -36,6 +36,16 @@
     );
   }
 
+  /**
+   * The document whose LANA redlines the Redlines tab lists. Chef files a
+   * review under the document whose bytes it was made against (a released
+   * version keeps its own reviews), so this is the document being viewed,
+   * never the original it was released from.
+   */
+  function redlineReviewDocumentId(file) {
+    return file && file.id ? String(file.id) : '';
+  }
+
   function isReleasedArtifact(file) {
     var sourceId = explicitSourceDocumentId(file);
     var fileId = file && file.id ? String(file.id) : '';
@@ -222,6 +232,20 @@
     return proposed;
   }
 
+  // Edit-script operation names (replaceText, insertText...) in words a person reads.
+  var OPERATION_LABELS = {
+    replace: 'Replacement', replacetext: 'Replacement',
+    insert: 'Insertion', inserttext: 'Insertion', insertparagraph: 'New paragraph',
+    delete: 'Deletion', deletetext: 'Deletion', deleteparagraph: 'Paragraph removed'
+  };
+
+  function operationLabel(operation) {
+    var key = String(operation || '').replace(/[\s_-]/g, '').toLowerCase();
+    if (OPERATION_LABELS[key]) return OPERATION_LABELS[key];
+    var words = String(operation || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+    return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Change';
+  }
+
   function changeLabel(item) {
     if (item && item.operation === 'replace') return 'Replacement';
     var structureLabel = structureChangeLabel(item);
@@ -234,9 +258,7 @@
         ? FORMAT_PROPERTY_LABELS[details.properties[0]]
         : 'Formatting';
     }
-    if (item && item.operation) {
-      return String(item.operation).charAt(0).toUpperCase() + String(item.operation).slice(1);
-    }
+    if (item && item.operation) return operationLabel(item.operation);
     if (item && item.type === 'replace') return 'Replacement';
     if (item && item.type === 'del') return 'Deletion';
     if (item && item.type === 'ins') return 'Insertion';
@@ -734,6 +756,19 @@
     var replayScripts = batch && batch.review_metadata && Array.isArray(batch.review_metadata.replay_scripts)
       ? batch.review_metadata.replay_scripts
       : [];
+    // Who made each saved change, by edit group: replay scripts saved before
+    // they carried an author take it from the matching change.
+    var provenanceByGroup = {};
+    (batch && Array.isArray(batch.changes) ? batch.changes : []).forEach(function (change) {
+      var saved = change && (change.edit_script || change.editScript);
+      var savedGroup = saved && (saved.group_id || saved.groupId);
+      var savedAuthor = (saved && saved.author) || (change.metadata && change.metadata.author);
+      if (!savedGroup || !savedAuthor || provenanceByGroup[savedGroup]) return;
+      provenanceByGroup[savedGroup] = {
+        author: String(savedAuthor),
+        date: (saved && saved.date) || (change.metadata && change.metadata.date) || null
+      };
+    });
     var normalizedReplayScripts = [];
     for (var replayIndex = 0; replayIndex < replayScripts.length; replayIndex++) {
       var replayScript = replayScripts[replayIndex];
@@ -741,14 +776,18 @@
         ? replayScript.ops.filter(Boolean)
         : [];
       if (!replayOps.length) continue;
-      var normalizedReplay = {
-        version: '0',
-        author: replayScript.author ? String(replayScript.author) : 'Reviewer',
-        date: replayScript.date
-          ? String(replayScript.date)
-          : new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-        ops: replayOps
-      };
+      var groupIdsInScript = [replayScript.group_id || replayScript.groupId]
+        .concat(Array.isArray(replayScript.op_group_ids) ? replayScript.op_group_ids : []);
+      var provenance = null;
+      for (var g = 0; g < groupIdsInScript.length && !provenance; g++) {
+        provenance = groupIdsInScript[g] ? provenanceByGroup[groupIdsInScript[g]] || null : null;
+      }
+      var normalizedReplay = { version: '0', ops: replayOps };
+      // No known author: leave it out and the editor attributes it as before.
+      var replayAuthor = replayScript.author || (provenance && provenance.author);
+      if (replayAuthor) normalizedReplay.author = String(replayAuthor);
+      var replayDate = replayScript.date || (provenance && provenance.date);
+      if (replayDate) normalizedReplay.date = String(replayDate);
       var replayGroupId = replayScript.group_id || replayScript.groupId;
       if (replayGroupId) normalizedReplay.group_id = String(replayGroupId);
       if (Array.isArray(replayScript.op_group_ids) && replayScript.op_group_ids.length === replayOps.length) {
@@ -1571,9 +1610,12 @@
     if (!documentId) throw new Error('saveDraftBatch requires a documentId.');
     var response;
     if (batch && batch.id && isActiveDraftBatch(batch)) {
+      // The server refuses the save (409 draft_changed) when someone else
+      // saved the draft after this copy was read, instead of replacing it.
+      var body = batch.updated_at ? Object.assign({}, payload, { expected_updated_at: new Date(batch.updated_at).toISOString() }) : payload;
       response = await api.patch(
         documentBatchEndpoint(matterId, documentId, '/' + encodeURIComponent(batch.id)),
-        payload
+        body
       );
     } else {
       response = await api.post(
@@ -1582,6 +1624,32 @@
       );
     }
     return responseData(response);
+  }
+
+  /** True when a save was refused because someone else saved the draft first. */
+  function isDraftChangedError(error) {
+    var data = error && error.data;
+    var details = data && ((data.error && data.error.details) || data.details);
+    return Boolean(error && error.status === 409 && details && details.reason === 'draft_changed');
+  }
+
+  /**
+   * Whether the document's active draft was saved by someone other than
+   * `viewerId` since `known` (the batch this editor holds) was read.
+   * Resolves { changed, batch } with the newest active draft.
+   */
+  async function draftSavedByOthers(options) {
+    var response = await options.api.get(
+      documentBatchEndpoint(options.matterId, String(options.documentId || ''), '?limit=5&sort_by=updated_at&sort_dir=desc')
+    );
+    var list = responseData(response);
+    var latest = activeDraftBatchFromList(Array.isArray(list) ? list : (list && list.data) || []);
+    var known = options.known || null;
+    if (!latest) return { changed: false, batch: null };
+    var newer = !known || String(latest.id) !== String(known.id)
+      || new Date(latest.updated_at).getTime() !== new Date(known.updated_at).getTime();
+    var byOther = String(latest.updated_by || '') !== String(options.viewerId || '');
+    return { changed: Boolean(newer && byOther), batch: latest };
   }
 
   /** Request a release of the given batch with the edited document bytes. */
@@ -1956,6 +2024,7 @@
 
   var api = {
     explicitSourceDocumentId: explicitSourceDocumentId,
+    redlineReviewDocumentId: redlineReviewDocumentId,
     isReleasedArtifact: isReleasedArtifact,
     matterEndpoint: matterEndpoint,
     reviewItemText: reviewItemText,
@@ -2025,6 +2094,8 @@
     loadWorkflow: loadWorkflow,
     loadReleaseChangeGroups: loadReleaseChangeGroups,
     saveDraftBatch: saveDraftBatch,
+    isDraftChangedError: isDraftChangedError,
+    draftSavedByOthers: draftSavedByOthers,
     releaseBatch: releaseBatch,
     bytesToBase64: bytesToBase64,
     bytesToUtf8: bytesToUtf8,

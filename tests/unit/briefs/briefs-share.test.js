@@ -43,7 +43,8 @@ describe('Share popover phone rows', () => {
 
   test('marks a phone holding the meeting as Sent, with when it last synced', () => {
     const at = '2026-11-02T15:30:00.000Z';
-    const expected = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(at));
+    // The app's moment format, in the person's zone (none here: UTC).
+    const expected = 'Mon, Nov 2, 2026 3:30 PM UTC';
     expect(B.phoneRow(phone({ shared: true, lastSyncedAt: at }))).toEqual({ title: "Mike's iPhone", status: `Last synced ${expected}`, action: 'sent' });
     expect(B.phoneRow(phone({ shared: true }))).toEqual({ title: "Mike's iPhone", status: 'Shared', action: 'sent' });
     expect(B.phoneRow(phone({ shared: true, lastSyncedAt: 'not a date' })).status).toBe('Shared');
