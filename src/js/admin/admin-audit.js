@@ -57,6 +57,7 @@
     'document_modification',
     'document_access',
     'folder.permanently_deleted',
+    'trash.emptied',
     'chat_stream',
     'rag_query',
     'search_query',
