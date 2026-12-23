@@ -131,6 +131,29 @@ The owner should never have to ask "are you sure?". If a follow-up question make
 - Check the target of every pull request. GitHub's default branch may still be `development`.
 - The record of this layout is `_coordination/branch-consolidation-2026-12-23.md` in the `lana-app` workspace folder.
 
+### Track and commit only your own work
+
+- Keep a running list of what is yours: the files you changed and the branches, worktrees and pull requests you created. That list is what you commit, report and clean up.
+- Stage files by name. Never `git add -A`, `git add .` or `git commit -a`. Check `git diff --cached` before every commit: everything staged must be on your list.
+- A changed or untracked file that you did not change belongs to another agent or to the owner. Do not stage, commit, revert, reformat, stash, move or delete it. You still list it when you report (see "Report the full scope").
+- **The one exception is when your work explicitly touches another agent's work:** the card says so, or your change cannot work without changing theirs. Then change only what is needed, name it in the commit and the pull request ("touches X's work on Y, because Z"), and tell that agent or the coordinator before it merges. If their work is still uncommitted, do not commit it for them: stop and coordinate.
+- Work on your own branch in your own worktree, so your changes and theirs never share a working tree.
+- If someone else's uncommitted change blocks you, stop and report it. Do not work around it by committing or discarding it.
+
+### Team flow: plan, build, QA, pull request, merge
+
+Work moves through these steps in order. Each hand-off is written on the card and on the pull request.
+
+1. **Plan (Staff Engineer and Technical Writer).** The Staff Engineer owns the technical plan: architecture, system design rules, dependencies, acceptance criteria and the target branch, and enforces them through to merge. The Technical Writer owns the sequence, the release plan, the wording of the cards and which documents must change. No build starts without a plan that has acceptance criteria.
+2. **Build (Developer).** One card, one dedicated branch, one pull request. Branch from the target the plan names, in your own worktree, with a name that says what it does (`feat/...`, `fix/...`, `docs/...`). Build to the plan. If the plan is wrong, take it back to the Staff Engineer; do not redesign silently. Run the tests, then open a pull request that says what changed, how it was tested, which card it belongs to and anything that touches another agent's work.
+3. **QA (QA Engineer).** Review the pull request itself, not a description of it: check out the branch in your own worktree, run the suites, test every acceptance criterion, look for regressions and check the change against this guide. QA does not fix the code. The result is either a pass or a numbered list of issues with steps to reproduce, written on the pull request and the card and sent back to the Developer. The Developer fixes on the same branch and QA checks again, until it passes.
+4. **Sign-off (Staff Engineer).** After QA passes, the Staff Engineer confirms the change follows the architecture and dependency rules, and the Technical Writer confirms the documents are updated.
+5. **Merge.** A pull request merges only after QA has passed it and the Staff Engineer has signed off. Nobody merges their own pull request without both. After the merge, remove the worktree and the branch (see "Clean up after yourself").
+
+In this repository, pull requests target `current_release` for work in the current release and `next_release` for work queued for the following one. The plan names which. Never open a pull request into `production` unless it is a hotfix.
+
+No direct commits to a main-line branch. The only exception is the owner directly telling you to commit to a named branch. A hotfix into `production` still goes through a branch and a pull request. A session working alone follows the same flow: branch, pull request, then a review by the owner or another session before the merge.
+
 ### Pressure-test the owner's ask and return a refined approach
 
 When the owner suggests a feature, approach or idea, do not just execute it as written and do not just discuss it.
