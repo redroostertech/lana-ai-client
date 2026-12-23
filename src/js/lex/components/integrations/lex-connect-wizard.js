@@ -50,6 +50,8 @@
       this._createdInstanceId = '';
       this._oauth = null;
       this._syncFrequency = 'daily';
+      this._pickOptions = {};
+      this._pickLoading = '';
       this._copyValues = [];
       this._links = [];
       this._focusTitle = false;
@@ -65,15 +67,25 @@
      * @param {Function} [ctx.onAdvanced] - ({ sourceId }) open the connector viewer
      * @param {Function} [ctx.onOpenConnector] - ({ sourceId }) after done
      * @param {Function} [ctx.onClose] - close the wizard
+     * @param {Function} [ctx.onAccountChanged] - a sign-in used a different account and a choice is waiting ({ pending, message })
+     * @param {Function} [ctx.onSignedIn] - a sign-in finished ({ sourceId })
+     * @param {String} [ctx.startStep] - step id to open on (for example 'pick'
+     *   when health says setup is needed); unknown ids start at the first step
+     * @param {String} [ctx.pickField] - on the pick step, load this field's choices
      */
     start(ctx) {
       this._ctx = ctx || {};
       this._options = Object.assign({}, (ctx && ctx.options) || {});
       this._buildModel();
       this._sourceId = this._model.sourceId || '';
-      this._index = 0;
-      this._furthest = 0;
+      Object.assign(this._values, Model().savedPicks(this._model));
+      var startIndex = this._ctx.startStep ? Model().stepIndex(this._model, this._ctx.startStep) : -1;
+      this._index = startIndex === -1 ? 0 : startIndex;
+      this._furthest = this._index;
       this._scheduleUpdate();
+      if (startIndex !== -1 && this.currentStep.kind === 'pick' && this._ctx.pickField) {
+        this._discover(String(this._ctx.pickField));
+      }
     }
 
     get model() {
@@ -144,11 +156,19 @@
         method.value = this._model.method;
       }
 
+      this.querySelectorAll('[data-cw-pick]').forEach(function (el) {
+        var name = el.getAttribute('data-cw-pick');
+        el.options = self._pickOptions[name] || [];
+        if (Object.prototype.hasOwnProperty.call(self._values, name)) el.value = self._values[name];
+      });
+
       var ownApp = this.querySelector('[data-cw-own-app]');
       if (ownApp) ownApp.checked = !!this._model.useOwnApp;
 
       this.delegate('lex-input', '[data-cw-field]', this._onFieldInput);
       this.delegate('lex-change', '[data-cw-field]', this._onFieldInput);
+      this.delegate('lex-change', '[data-cw-pick]', this._onPickChange);
+      this.delegate('click', '[data-cw-discover]', this._onDiscover);
       this.delegate('lex-change', '[data-cw-method]', this._onMethodChange);
       this.delegate('lex-change', '[data-cw-own-app]', this._onOwnAppChange);
       this.delegate('lex-change', '[data-cw-sync-frequency]', function (event) {
@@ -179,6 +199,7 @@
         case 'details': return this._renderDetails(step);
         case 'connect': return this._renderConnect(step);
         case 'result': return this._renderResult();
+        case 'pick': return this._renderPick(step);
         case 'sync': return this._renderSync();
         case 'done': return this._renderDone();
         default: return '';
@@ -305,6 +326,9 @@
       if (step.branch === 'none') {
         return this._p('LANA saves these settings for ' + name + '.');
       }
+      if (this._model.serverConnect) {
+        return this._p('LANA saves the details of your firm\'s ' + name + ' app, connects with them, then checks that they work. There is no sign in page.');
+      }
       return this._p('LANA saves your details for ' + name + ', then checks that they work.');
     }
 
@@ -320,6 +344,37 @@
         html += '<p class="lex-cw-result">' + this.escapeHtml(result.message || 'Saved.') + '</p>';
       }
       return html;
+    }
+
+    _renderPick(step) {
+      var self = this;
+      return this._p('Now that ' + this._model.connectorName + ' is signed in, choose what LANA should connect to.') +
+        '<div class="lex-cw-fields">' + step.pickers.map(function (picker) {
+          var name = self.escapeHtml(picker.name);
+          var options = self._pickOptions[picker.name];
+          var loading = self._pickLoading === picker.name;
+          var list = '';
+          if (options && options.length) {
+            list = '<lex-select data-cw-pick="' + name + '" name="' + name + '"' +
+              ' label="' + self.escapeHtml(picker.label) + '"' +
+              (picker.help ? ' help="' + self.escapeHtml(picker.help) + '"' : '') +
+              (picker.required ? ' required' : '') +
+              (picker.multiple ? ' multiple="true"' : '') +
+              ' searchable="true"></lex-select>';
+          } else if (options) {
+            list = self._p('Nothing was found to choose from. Check access in ' + self._model.connectorName + ', then try again.', 'lex-cw-text lex-cw-muted');
+          }
+          return '<div class="lex-cw-picker">' +
+            '<h5 class="lex-cw-subtitle">' + self.escapeHtml(picker.label) + (picker.required ? '' : ' (optional)') + '</h5>' +
+            '<div class="lex-cw-link-row">' +
+              '<lex-btn variant="secondary" size="sm" data-cw-discover="' + name + '"' +
+                (loading ? ' loading' : '') + (self._busy && !loading ? ' disabled' : '') + '>' +
+                self.escapeHtml(picker.buttonLabel) +
+              '</lex-btn>' +
+            '</div>' +
+            list +
+          '</div>';
+        }).join('') + '</div>';
     }
 
     _renderSync() {
@@ -378,6 +433,90 @@
       var name = el.getAttribute('data-cw-field');
       var detail = event.detail || {};
       this._values[name] = detail.value;
+    }
+
+    _onPickChange(event, el) {
+      var name = el.getAttribute('data-cw-pick');
+      var value = event.detail && event.detail.value;
+      if (this._values[name] === value) return;
+      this._values[name] = value;
+      // A later source may depend on this pick: its options and value go stale.
+      var pickers = this._model.pickers;
+      var at = pickers.map(function (p) { return p.name; }).indexOf(name);
+      var cleared = false;
+      for (var i = at + 1; i > 0 && i < pickers.length; i++) {
+        var later = pickers[i].name;
+        if (this._pickOptions[later] || Object.prototype.hasOwnProperty.call(this._values, later)) cleared = true;
+        delete this._pickOptions[later];
+        delete this._values[later];
+      }
+      if (cleared) this._scheduleUpdate();
+    }
+
+    _onDiscover(event, el) {
+      this._discover(el.getAttribute('data-cw-discover'));
+    }
+
+    _discover(name) {
+      var self = this;
+      var request = Model().discoveryRequest(this._model, this._values, name);
+      if (!request || this._busy) return;
+      if (!this._sourceId) {
+        this._showError('LANA could not find the connection to look up. Use Advanced setup to finish.', -1);
+        return;
+      }
+      this._busy = true;
+      this._pickLoading = name;
+      this._error = null;
+      this._scheduleUpdate();
+      this._services().discover(this._sourceId, request.sourceName, request.config).then(function (res) {
+        self._busy = false;
+        self._pickLoading = '';
+        self._pickOptions[name] = ((res && res.options) || []).filter(function (o) { return o && o.value != null; }).map(function (o) {
+          return { value: String(o.value), label: String(o.label == null ? o.value : o.label) };
+        });
+        self._scheduleUpdate();
+      }).catch(function (error) {
+        self._pickLoading = '';
+        self._showError(self._errorMessage(error, 'Could not load the choices.'), -1);
+      });
+    }
+
+    _savePicks() {
+      var self = this;
+      var M = Model();
+      var missing = M.missingPicks(this._model, this._values);
+      if (missing.length) {
+        this._showError('Choose ' + this._pickLabels(missing) + ' to finish connecting.', -1);
+        return;
+      }
+      var over = M.overLimitPicks(this._model, this._values)[0];
+      if (over) {
+        this._showError('Choose up to ' + over.maxItems + ' for ' + over.label + '.', -1);
+        return;
+      }
+      var config = M.buildPickPayload(this._model, this._values, null, this._pickOptions);
+      if (!Object.keys(config).length) {
+        this._goTo(this._index + 1);
+        return;
+      }
+      this._busy = true;
+      this._error = null;
+      this._scheduleUpdate();
+      this._services().patchConfig(this._sourceId, config).then(function () {
+        self._busy = false;
+        self._goTo(self._index + 1);
+      }).catch(function (error) {
+        self._showError(self._errorMessage(error, 'Could not save your choice.'), -1);
+      });
+    }
+
+    _pickLabels(names) {
+      var pickers = this._model.pickers;
+      return names.map(function (n) {
+        var picker = pickers.filter(function (p) { return p.name === n; })[0];
+        return picker ? picker.label : n;
+      }).join(', ');
     }
 
     _onMethodChange(event) {
@@ -465,6 +604,10 @@
 
     _next() {
       var step = this.currentStep;
+      if (step.kind === 'pick') {
+        this._savePicks();
+        return;
+      }
       var missing = Model().missingRequiredFields(this._model, this._values, [step.id]);
       if (missing.length) {
         this._showError('Fill in ' + this._fieldLabels(missing) + ' to continue.', -1);
@@ -562,6 +705,9 @@
       var self = this;
       var services = this._services();
       return this._save().then(function (sourceId) {
+        if (!self._model.serverConnect) return sourceId;
+        return services.connectServer(sourceId).then(function () { return sourceId; });
+      }).then(function (sourceId) {
         if (self._model.branch === 'none' || self._model.testKind === 'none') {
           return { code: 'TEST_NOT_DEFINED' };
         }
@@ -579,8 +725,17 @@
     _runOrgOAuth() {
       var self = this;
       var services = this._services();
+      // A reconnect starts from a connection that already works: its status says connected
+      // whatever this sign-in's outcome (a refused one keeps the old tokens), so only the
+      // sign-in result (callback and exchange) decides. A first sign-in may also finish on
+      // the poll, for when the callback never reaches the app.
+      var reconnect = false;
       return this._save().then(function (sourceId) {
-        return services.authorize(sourceId);
+        return services.authStatus(sourceId).then(function (status) {
+          reconnect = Model().isAuthorized(status);
+        }, function () { /* unknown: treat as a first sign-in */ }).then(function () {
+          return services.authorize(sourceId);
+        });
       }).then(function (auth) {
         var url = auth && auth.authorization_url;
         if (!url) throw new Error('The sign in link was not returned. Try again.');
@@ -595,6 +750,7 @@
             });
           },
           poll: function () {
+            if (reconnect) return Promise.resolve(null);
             return services.authStatus(self._sourceId).then(function (status) {
               return Model().isAuthorized(status) ? { sourceId: self._sourceId } : null;
             });
@@ -672,7 +828,18 @@
         onError: function (error) {
           if (self._oauth !== oauth) return;
           self._stopOAuth();
-          self._showError(self._errorMessage(error, 'Could not finish signing in.'), Model().firstFieldStepIndex(self._model));
+          // A different account with a choice waiting (account_change_id): the host
+          // opens the choice (js/shared/connector-account-change.js).
+          var changes = window.LanaAccountChangeModel;
+          var pending = window.ConnectorOAuth.isAccountChanged(error) && changes ? changes.fromConflict(error) : null;
+          // Only where the choice screens are loaded; elsewhere the message stays.
+          if (pending && window.LanaAccountChange && self._ctx && typeof self._ctx.onAccountChanged === 'function') {
+            self._call('onAccountChanged', { pending: pending, message: self._errorMessage(error, '') });
+            return;
+          }
+          // A different account than the connection holds: its message as is, and the
+          // person stays where they are (nothing about the connection changed).
+          self._showError(self._errorMessage(error, 'Could not finish signing in.'), window.ConnectorOAuth.isAccountChanged(error) ? -1 : Model().firstFieldStepIndex(self._model));
         },
         onTimeout: function () {
           if (self._oauth !== oauth) return;
@@ -694,6 +861,8 @@
     _oauthConnected(sourceId) {
       this._stopOAuth();
       if (sourceId) this._sourceId = sourceId;
+      // The host asks the server whether a different account is waiting on a choice.
+      this._call('onSignedIn', { sourceId: this._sourceId || '' });
       this._succeed({ outcome: 'connected', message: '', identity: null });
     }
 

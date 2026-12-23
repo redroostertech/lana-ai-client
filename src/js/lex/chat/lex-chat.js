@@ -825,12 +825,81 @@
 
       this._failedAttempt = null;
       this._clearRetryAvailabilityTimer();
+      if (attempt.turnOnLocalAi && !(await this._turnOnLocalAi(attempt))) return false;
       this._setRecoveryState({ disabled: true, label: 'Retrying…', status: 'retrying' });
       return this._sendAttempt(
         attempt.content,
         this._cloneRetryOptions(attempt.options),
         { retry: true, optionsBuilt: true }
       );
+    }
+
+    /** local-ai-recovery.model.js, loaded the first time it is needed (desktop app only). */
+    _localAiRecovery() {
+      if (global.LexLocalAiRecovery) return Promise.resolve(global.LexLocalAiRecovery);
+      if (!LEX_BASE || typeof document === 'undefined') return Promise.resolve(null);
+      if (!this.constructor._localAiRecoveryLoad) {
+        this.constructor._localAiRecoveryLoad = new Promise((resolve) => {
+          const script = document.createElement('script');
+          script.src = new URL('chat/local-ai-recovery.model.js', LEX_BASE).href;
+          script.onload = () => resolve(global.LexLocalAiRecovery || null);
+          script.onerror = () => resolve(null);
+          document.head.appendChild(script);
+        });
+      }
+      return this.constructor._localAiRecoveryLoad;
+    }
+
+    /**
+     * A refusal that needs the AI on this computer while "Use this computer for AI" is off:
+     * offer "Turn on and retry" instead of a plain error. Returns true when offered.
+     */
+    async _offerLocalAiTurnOn(content, options, failure) {
+      const localAi = global.electronAPI && global.electronAPI.localAi;
+      if (!localAi || !this._threadEl) return false;
+      try {
+        const [model, current] = await Promise.all([this._localAiRecovery(), localAi.getState()]);
+        if (!model || !model.offersTurnOn(failure, current && current.success ? current.state : null)) return false;
+        const recoveryId = `chat-local-ai-${Date.now()}-${++this._recoverySequence}`;
+        const retryOptions = this._cloneRetryOptions(options);
+        if (failure && failure.retryGenerationId) {
+          retryOptions.retryGenerationId = failure.retryGenerationId;
+          delete retryOptions.clientRequestId;
+        }
+        this._failedAttempt = { recoveryId, content, options: retryOptions, turnOnLocalAi: true };
+        this._recoveryMessageEl = this._threadEl.addSystemMessage(model.MESSAGE, {
+          recovery: { recoveryId, label: model.LABEL, disabled: false, status: 'available' }
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    /** Turn the local AI on and wait until it is ready (a download can take a while). */
+    async _turnOnLocalAi(attempt) {
+      const localAi = global.electronAPI && global.electronAPI.localAi;
+      const model = await this._localAiRecovery();
+      if (!localAi || !model) return false;
+      this._setRecoveryState({ disabled: true, label: 'Turning on…', status: 'retrying' });
+      const outcome = await new Promise((resolve) => {
+        let stop = null;
+        const check = (state) => {
+          const result = model.turnOnOutcome(state);
+          if (result === 'working') return;
+          if (stop) stop();
+          resolve(result);
+        };
+        stop = localAi.onStateChanged(check);
+        localAi.set({ enabled: true }).then((result) => {
+          if (result && result.success) check(result.state);
+          else check(null);
+        }).catch(() => check(null));
+      });
+      if (outcome === 'ready') return true;
+      this._failedAttempt = attempt;
+      this._setRecoveryState({ disabled: false, label: model.LABEL, status: 'failed' });
+      return false;
     }
 
     _clearContinuation() {
@@ -1017,6 +1086,7 @@
           message: err && err.message ? err.message : 'The request could not be sent.',
           status: err && err.status ? Number(err.status) : null,
           details: err && err.details ? err.details : null,
+          code: err && (err.code || (err.details && err.details.code)) || null,
           type: 'send',
           generationAdmitted,
           // A failure while binding/creating the conversation precedes the
@@ -1064,7 +1134,9 @@
         if (internal.retry) {
           this._setRecoveryState({ disabled: true, label: 'Retry failed', status: 'failed' });
         }
-        if (failure.status !== 401) {
+        if (failure.status !== 401 && await this._offerLocalAiTurnOn(content, sendOpts, failure)) {
+          // "Turn on and retry" (local-ai-recovery.model.js) took it.
+        } else if (failure.status !== 401) {
           if (this._isRetryableFailure(failure) &&
               (failure.safeFreshRetry === true || failure.retryGenerationId)) {
             this._offerRetry(content, sendOpts, failure);
@@ -1713,7 +1785,7 @@
       // Accepts the workspace's code or UUID.
       if (workspaceId) params.set('workspaces', workspaceId);
       const data = await global.api.get('/api/v1/storage/library/files?' + params.toString());
-      const rows = (data && (data.files || data.documents || (data.data && (data.data.files || data.data.documents)))) || [];
+      const rows = (data && data.files) || [];
       return rows.map(toDocumentResult);
     }
 
@@ -2806,7 +2878,11 @@
       const explicitDocId = detail && (detail.documentId || citation.document_id || citation.documentId || citation.doc_id);
       const docId = explicitDocId || (sourceType === 'document' || sourceType === 'chunk' ? citation.sourceRef : null);
 
-      if (!docId || sourceType === 'domain_pack' || source === 'domain_pack') {
+      // A law citation opens its source, never the document viewer (Oracle authority ids
+      // are not document ids: GET /documents/<them> is a 404).
+      const lawSource = Evidence && typeof Evidence.opensAsSourceDetails === 'function'
+        && Evidence.opensAsSourceDetails(citation, docId);
+      if (!docId || lawSource || sourceType === 'domain_pack' || source === 'domain_pack') {
         await this._showCitationSourceDetails(detail);
         return;
       }
@@ -3075,10 +3151,15 @@
         ['Date Published', citation.date_published || '']
       ].filter((row) => row[1] !== undefined && row[1] !== null && String(row[1]).trim() !== '');
 
+      // The authority's own page: https only, as a target="_blank" link, which the app's
+      // external-link path (js/shared/external-links.js) opens in the system browser.
+      const valueHtml = (row) => (row[0] === 'URL' && /^https:\/\/\S+$/i.test(String(row[1]).trim())
+        ? `<a class="lex-chat-source-url" href="${h(String(row[1]).trim())}" target="_blank" rel="noopener">${h(row[1])}</a>`
+        : h(row[1]));
       const rowHtml = rows.map((row) => `
         <div style="display:grid;grid-template-columns:110px 1fr;gap:10px;padding:6px 0;border-bottom:1px solid var(--lex-border-subtle,#eee)">
           <div style="font-size:11px;font-weight:600;color:var(--lex-chat-text-dim,#777)">${h(row[0])}</div>
-          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${h(row[1])}</div>
+          <div style="font-size:12px;color:var(--lex-chat-text,#222)">${valueHtml(row)}</div>
         </div>
       `).join('');
 

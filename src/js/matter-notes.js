@@ -215,28 +215,14 @@ class MatterNotesController {
    * Show error toast
    */
   showError(message) {
-    const toast = document.createElement('div');
-    toast.className = 'note-toast error';
-    toast.textContent = message;
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      toast.remove();
-    }, 3000);
+    Lex.Toast.error(message, { duration: 3000 });
   }
 
   /**
    * Show success toast
    */
   showSuccess(message) {
-    const toast = document.createElement('div');
-    toast.className = 'note-toast success';
-    toast.textContent = message;
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      toast.remove();
-    }, 2000);
+    Lex.Toast.success(message, { duration: 2000 });
   }
 
   /**

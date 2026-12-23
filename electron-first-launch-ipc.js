@@ -9,6 +9,7 @@
  *   first-launch:choose    keep the person's chat choice (null is LANA's default); returns the new plan view
  *   first-launch:find-existing  model files already on this computer that LANA can use (checked)
  *   first-launch:continue  the person pressed Continue ({ useExisting }): downloads start in the background
+ *   first-launch:skip-local-ai  finish onboarding with local AI off and no setup downloads
  *   first-launch:pause     stop after the bytes received are on disk
  *   first-launch:resume    pick up again (also Try again after a failure)
  *   first-launch:status    the download status now
@@ -30,6 +31,7 @@ const CHANNELS = Object.freeze({
   choose: 'first-launch:choose',
   findExisting: 'first-launch:find-existing',
   continue: 'first-launch:continue',
+  skipLocalAi: 'first-launch:skip-local-ai',
   pause: 'first-launch:pause',
   resume: 'first-launch:resume',
   status: 'first-launch:status',
@@ -123,6 +125,13 @@ function registerFirstLaunchIpc({ ipcMain, firstLaunch, servers = async () => nu
     // Downloads run in the background; the page follows them through status-changed.
     void firstLaunch.accept({ useExisting: Boolean(payload && payload.useExisting === true) });
     return { success: true, status: firstLaunch.status() };
+  });
+
+  ipcMain.handle(CHANNELS.skipLocalAi, async () => {
+    try {
+      await firstLaunch.skipLocalAi();
+      return { success: true };
+    } catch (error) { log(error); return failure(error); }
   });
 
   ipcMain.handle(CHANNELS.pause, async () => {

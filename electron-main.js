@@ -17,6 +17,10 @@ const Store = require('electron-store');
 const packageJson = require('./package.json');
 const { resolveAppName } = require('./electron-app-name');
 app.setName(resolveAppName(packageJson));
+// The name fixes userData: clear the saved sessionStorage before any window
+// opens (electron-session-storage-reset.js).
+const { resetSessionStorage } = require('./electron-session-storage-reset');
+resetSessionStorage(app.getPath('userData'));
 app.setVersion(packageJson.version);
 
 // Which product this is: the LANA client ("lana") or LANA One ("lana-one").
@@ -74,7 +78,7 @@ const { createChefStorage } = require('./electron-chef-storage');
 const chefPin = require('./electron-chef-pin');
 const { decideWindowOpen } = require('./electron-window-open-policy');
 const { createAppLinkRouter, createFirmSignOut, oldSessionNotice, registerAppLinkIpc, createColdStartQueue, deepLinkFromArgv, connectLinkOrgId, createConnectOrgQueue } = require('./electron-app-links');
-const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, locationPersistence, appearancePersistence } = require('./electron-storage');
+const { getSavedServer, saveServerConnection, clearSavedServer, updateLastVerified, saveBrainchildLink, getBrainchildLink, clearBrainchildLink, setBrainchildAutoBindDisabled, isBrainchildAutoBindDisabled, authTokenPersistence, offlineKeyPersistence, getLocalEnginePreferences, updateLocalEnginePreferences, firstLaunchPersistence, localAiPersistence, locationPersistence, appearancePersistence } = require('./electron-storage');
 chefPin.configure({ getSavedServer });
 const { createLocalEngineHost } = require('./electron-local-engine');
 const { createTokenStore, registerTokenIpc, hasLiveSession } = require('./electron-token-store');
@@ -129,6 +133,12 @@ const { pickLoopbackPort } = require('./electron-local-engine');
 // sets its memory aside and the engine is given its address.
 const { createRedactor, resolveRedactorCommand, redactorEndpoints, REDACTOR_MEMORY_BYTES } = require('./electron-redactor');
 const redactorCommand = process.env.REDACTOR_URL ? null : resolveRedactorCommand({ env: process.env, resourcesPath: process.resourcesPath, isPackaged: app.isPackaged, home: app.getPath('home'), fileExists: (file) => fs.existsSync(file) });
+// "Use this computer for AI" (electron-local-ai-switch.js), made below once setup and Pip exist.
+let localAi = null;
+// "Work offline on this computer" (electron-local-services.js): whether Pip, the redactor and
+// Docling may run. Made below once they exist; asked before each of them starts.
+let localServices = null;
+const mayStart = (name) => !localServices || localServices.allowed()[name];
 const pipBinary = resolvePipBinary({ env: process.env, resourcesPath: process.resourcesPath, isPackaged: app.isPackaged, fileExists: (file) => fs.existsSync(file) });
 const pip = createPip({
   binary: pipBinary,
@@ -149,6 +159,7 @@ const pip = createPip({
     logInfo(`[pip] addresses: chat ${addresses.chat || 'none'}, embedding ${addresses.embedding || 'none'}`);
     localServers.pip = engineEndpoints(addresses);
     pushLocalServers();
+    if (localAi) {void localAi.pipReady(addresses).catch((error) => logError('[local-ai] Pip answered but could not be finished', error));}
   }
 });
 
@@ -238,6 +249,24 @@ function pushLocalServers() {
     .catch((error) => logError('[electron-main] Local AI engine did not restart for its local servers', error));
 }
 
+// A system notification when the local AI's download finishes or stops
+// (electron-model-download-notice.js); clicking it opens Settings > Capabilities.
+const modelDownloadNotice = require('./electron-model-download-notice').createDownloadNotice({
+  notify: ({ title, body }) => {
+    logInfo(`[local-ai] download notice: ${title}`);
+    if (!Notification.isSupported()) {return;}
+    const notification = new Notification({ title, body, silent: false });
+    notification.on('click', () => {
+      if (!mainWindow || mainWindow.isDestroyed()) {return;}
+      if (mainWindow.isMinimized()) {mainWindow.restore();}
+      mainWindow.show();
+      mainWindow.focus();
+      void mainWindow.loadURL(appPageUrl('settings-v2.html#capabilities')).catch(() => {});
+    });
+    notification.show();
+  }
+});
+
 // First-launch local AI setup (first-launch plan, phases B and C): sizes this computer and
 // downloads its model files after the person presses Continue on the setup screen (phase D).
 // Every launch after that runs setup again (files in place are skipped) and starts Pip.
@@ -258,6 +287,7 @@ const firstLaunch = createFirstLaunch({
     return Boolean(found && found.source !== 'runtime');
   },
   onDoclingReady: () => {
+    if (!mayStart('docling')) {return;}
     logInfo('[first-launch] Docling is in place; starting it');
     void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
   },
@@ -265,13 +295,29 @@ const firstLaunch = createFirstLaunch({
   onStatus: (status) => {
     if (status.phase === 'failed') {logWarn(`[first-launch] setup stopped: ${status.error && status.error.code}`);}
     broadcastFirstLaunchStatus(BrowserWindow.getAllWindows(), status);
+    // A download resumed at launch: the switch says setting up, not on.
+    if (localAi) {localAi.setupChanged(status);}
+    modelDownloadNotice.observe(status);
   },
+  // "Use this computer for AI" off: no chat, image or search model is downloaded or started.
+  localAiEnabled: () => localAiPersistence.read().enabled,
+  // By the time a person can click the onboarding action, the Settings switch below exists.
+  // Use its normal path so its in-memory state, persistence and any running Pip process agree.
+  setLocalAiEnabled: (enabled, changedAt) => localAi
+    ? localAi.setEnabled(enabled)
+    : localAiPersistence.write({ enabled, changedAt }),
   onReady: (result) => {
-    logInfo('[first-launch] every local model file is in place; starting Pip');
-    pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
-      .catch((error) => logError('[electron-main] Pip did not start', error));
+    if (localAiPersistence.read().enabled && !mayStart('pip')) {
+      logInfo('[first-launch] setup is done; offline work is off on this computer (Settings), so Pip stays stopped');
+    } else if (localAiPersistence.read().enabled) {
+      logInfo('[first-launch] every local model file is in place; starting Pip');
+      pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
+        .catch((error) => logError('[electron-main] Pip did not start', error));
+    } else {
+      logInfo('[first-launch] setup is done; the local AI is off on this computer (Settings), so Pip stays stopped');
+    }
     // Setup is done: a Docling found on this computer may start now (electron-docling.js).
-    void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
+    if (mayStart('docling')) {void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));}
   }
 });
 registerFirstLaunchIpc({
@@ -283,6 +329,49 @@ registerFirstLaunchIpc({
   retryServer: (id) => (id === 'docling' ? docling.retry() : null),
   log: (error) => logError('[first-launch] the setup screen call failed', error)
 });
+
+// "Use this computer for AI" (Settings): off stops Pip and frees its memory; the engine then
+// uses the organization's server for chat and search. On downloads what is missing, starts Pip
+// and warms it (electron-local-ai-switch.js).
+{
+  const { createLocalAiSwitch, createModelFiles } = require('./electron-local-ai-switch');
+  const { registerLocalAiIpc, broadcastLocalAiState } = require('./electron-local-ai-ipc');
+  const modelFiles = createModelFiles({ modelsDir: firstLaunch.modelsDir, entries: () => firstLaunch.modelEntries() });
+  const postJson = (url, body, timeoutMs) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
+    .then((response) => { if (!response.ok) {throw new Error(`answered ${response.status}`);} });
+  localAi = createLocalAiSwitch({
+    persistence: localAiPersistence,
+    pip,
+    firstLaunch,
+    modelFiles,
+    // One short request each, so the first real reply does not pay for loading.
+    warm: async (addresses) => {
+      if (addresses.chat) {await postJson(`${addresses.chat}/v1/chat/completions`, { messages: [{ role: 'user', content: 'Hi' }], max_tokens: 1 }, 120000);}
+      if (addresses.embedding) {await postJson(`${addresses.embedding}/v1/embeddings`, { input: 'warm' }, 30000);}
+    },
+    log: { info: logInfo, warn: logWarn },
+    onState: (state) => broadcastLocalAiState(BrowserWindow.getAllWindows(), state)
+  });
+  registerLocalAiIpc({ ipcMain: ipc, localAi, modelFiles, log: (error) => logError('[local-ai] the Settings call failed', error) });
+}
+
+// "Work offline on this computer" (Settings, the local engine switch): off stops Pip, the
+// redactor and Docling so they stop using memory; on starts them again (electron-local-services.js).
+{
+  const { createLocalServices } = require('./electron-local-services');
+  localServices = createLocalServices({
+    engineOn: () => localEngine.isEnabled(),
+    localAiOn: () => localAiPersistence.read().enabled,
+    doclingAllowed: () => shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) }),
+    pip,
+    redactor,
+    docling,
+    // Setup skips files in place; its onReady starts Pip.
+    startPip: () => firstLaunch.start(),
+    log: { info: logInfo, warn: logWarn }
+  });
+  localEngine.onEnabledChanged(() => { void localServices.apply(); });
+}
 
 // Settings > General > Appearance: the one Light / Dark / System setting. Applied before
 // any window opens, so nativeTheme (and prefers-color-scheme in every page) agrees from
@@ -708,7 +797,6 @@ const DEEP_LINK_CLIENT_ROUTES = Object.freeze({
   'integrations/integration-config.html': ['connectorId', 'sourceId'],
   'integrations/leadly.html': ['matter_id', 'source'],
   'integrations/sync-status.html': ['connectorId', 'sourceId', 'status'],
-  'matters/timeline.html': ['id'],
   'my-tasks.html': ['task', 'task_id', 'status', 'assignee', 'matter_id'],
   'notifications.html': ['id', 'filter', 'type'],
   'document-library.html': [],
@@ -817,6 +905,7 @@ const RETIRED_CLIENT_ROUTES = Object.freeze({
   'insights/predictions.html': 'admin/analytics.html',
   'matter-skills.html': 'automation/index.html',
   'matters.html': 'workspaces.html',
+  'matters/timeline.html': 'workspaces.html',
   'skills-marketplace.html': 'automation/index.html',
   'skills.html': 'automation/index.html'
 });
@@ -824,7 +913,8 @@ const RETIRED_CLIENT_ROUTES = Object.freeze({
 // What a retired page's link keeps (as Lex.Nav.redirectFor): the old Reports
 // pages' report (?module= or ?report=) carries as ?report=; the other old Insights (Dashboard, Predictions),
 // Management Boards and Skills pages' params named their own records, so the
-// replacement opens on its home or list. Other routes keep their params.
+// replacement opens on its home or list; the old Matter Timeline page showed
+// sample data only, so its link opens the list too. Other routes keep their params.
 function retiredPageParams(route, params) {
   const asked = stripLeadingSlashes(route).trim();
   if (asked === 'matters.html' || asked === 'admin/dashboard.html') return params;
@@ -883,8 +973,13 @@ function addSafeDeepLinkParams(target, sourceParams, allowedKeys) {
 }
 
 async function navigateClientDeepLink(urlObj) {
+  const savedServer = getSavedServer();
+  if (!savedServer) {
+    await openAppLinkSignIn();
+    return false;
+  }
   if (!mainWindow || mainWindow.isDestroyed()) {
-    createWindow();
+    createWindow(savedServer.url);
   }
 
   let route = urlObj.searchParams.get('route');
@@ -2334,9 +2429,9 @@ app.whenReady().then(async () => {
   }
 
   // Model downloads cut off last time pick up again in the background.
-  void redactor.start().catch((error) => logError('[electron-main] The redactor did not start', error));
+  if (mayStart('redactor')) {void redactor.start().catch((error) => logError('[electron-main] The redactor did not start', error));}
   // Docling waits for first-launch setup unless it is set up another way (electron-docling.js).
-  if (shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) })) {
+  if (mayStart('docling') && shouldStartDocling(resolveDocling(), { setupDone: Boolean(firstLaunchPersistence.read().completedAt) })) {
     void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));
   }
   void editorService.start().catch((error) => logError('[electron-main] The LANA document editor did not start', error));
@@ -2556,8 +2651,7 @@ app.whenReady().then(async () => {
     const startFacts = {
       savedServer: effectiveServer,
       reachable: isReachable,
-      liveSession: hasLiveSession(authTokenStore.get(), Date.now()),
-      offlineReady: localEngine.canOpenOffline()
+      liveSession: hasLiveSession(authTokenStore.get(), Date.now())
     };
     const firstPage = startPage({ ...startFacts, acceptedAt: firstLaunchPersistence.read().acceptedAt });
     if (pageAfterSetup(startFacts) === 'app') {
@@ -2565,10 +2659,9 @@ app.whenReady().then(async () => {
         logInfo('[electron-main] Saved server is reachable, loading main app...');
         updateLastVerified();
       } else {
-        // Phase 10: offline. Keep the saved server and open with the local
-        // engine, which answers the person's own chats and documents from the
-        // offline copy until the server is back.
-        logInfo('[electron-main] Saved server is not reachable; opening with the local engine and its offline copy');
+        // Keep the firm connection while Chef restarts. The renderer opens in
+        // its offline state and its normal health checks retry the saved Chef.
+        logInfo('[electron-main] Saved server is not reachable; keeping it and opening the app while it retries');
       }
       await localEngine.sync().catch((error) => logError('[electron-main] Local AI engine did not start', error));
       await localEngine.untilReady();
@@ -2583,16 +2676,17 @@ app.whenReady().then(async () => {
       syncBriefs(effectiveServer);
       return;
     } else {
-      logInfo('[electron-main] Saved server is not reachable, clearing saved server and showing login...');
-      clearSavedServer();
+      logInfo('[electron-main] Saved server is not reachable and there is no live session; keeping the firm and showing login...');
       syncScreenVoiceEntitlement();
-      syncBriefs(null);
+      syncBriefs(effectiveServer);
     }
   } else {
     logInfo('[electron-main] No saved server found, showing login...');
+    // A session with no saved firm belongs to no known firm; never reuse it.
+    authTokenStore.clear();
   }
 
-  // No saved server or unreachable - show login page
+  // No saved server, or an unreachable saved server without a live session: show sign in.
   startupDone = true;
   createLoginWindow();
 

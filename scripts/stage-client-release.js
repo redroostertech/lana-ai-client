@@ -88,6 +88,17 @@ function mergeFeeds(feeds) {
   return merged;
 }
 
+/** The bucket key of one file of a version: client/<version>/<file>, the file under its built name. */
+function versionKey(version, fileName) {
+  return `${PREFIX}/${version}/${fileName}`;
+}
+
+/** The public download URL of a bucket key (the key with client/ swapped for PUBLIC_BASE). */
+function publicUrl(key) {
+  const rest = key.slice(`${PREFIX}/`.length);
+  return PUBLIC_BASE + rest.split('/').map(encodeURIComponent).join('/');
+}
+
 function stableNameFor(fileName) {
   const hit = STABLE_NAMES.find((s) => s.test.test(fileName));
   return hit ? hit.name : null;
@@ -141,7 +152,7 @@ function planRelease(distDir, versionArg) {
     if (merged.path) names.add(merged.path);
     names.forEach((name) => {
       [name, `${name}.blockmap`].forEach((n) => {
-        if (byName.has(n)) copies.push({ from: byName.get(n), key: `${PREFIX}/${version}/${n}` });
+        if (byName.has(n)) copies.push({ from: byName.get(n), key: versionKey(version, n) });
         else if (n === name) throw new Error(`${feedName} lists ${name} but it is not in ${distDir}`);
       });
     });
@@ -152,7 +163,7 @@ function planRelease(distDir, versionArg) {
   files.forEach((f) => {
     const name = path.basename(f);
     if (!name.includes(String(version)) || !/\.(dmg|zip|exe|AppImage|deb|rpm)$/.test(name)) return;
-    const key = `${PREFIX}/${version}/${name}`;
+    const key = versionKey(version, name);
     if (!copies.some((c) => c.key === key)) copies.push({ from: f, key });
   });
 
@@ -223,6 +234,8 @@ module.exports = {
   rewriteFeed,
   mergeFeeds,
   stableNameFor,
+  versionKey,
+  publicUrl,
   planRelease,
   writeStage,
   printUploadPlan

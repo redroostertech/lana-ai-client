@@ -80,7 +80,7 @@ describe('task workspace in the sidebar', () => {
   });
 
   test('the drawer, My Tasks and the dashboard use the shared rule and no longer parse titles', () => {
-    for (const rel of ['src/js/components/task-detail-drawer.js', 'src/js/pages/my-tasks.js', 'src/js/dashboard/dashboard.js',
+    for (const rel of ['src/js/tasks/task-drawer.js', 'src/js/pages/my-tasks.js', 'src/js/dashboard/dashboard.js',
       'src/js/lex/components/layout/lex-sidebar.js']) {
       const source = read(rel);
       expect(source).toContain('Lex.Utils.taskWorkspaceName(task)');
@@ -93,7 +93,7 @@ describe('task drawer without Lex.Utils', () => {
   // The drawer guards every other Lex call (esc, icons); a page that loads it
   // before Lex.Utils must still render the task as organization-level.
   test('taskMatterName answers empty instead of throwing', () => {
-    const source = read('src/js/components/task-detail-drawer.js');
+    const source = read('src/js/tasks/task-drawer.js');
     const start = source.indexOf('function taskMatterName(task) {');
     const end = source.indexOf('function currentUserName()');
     expect(start).toBeGreaterThan(-1);
@@ -103,5 +103,38 @@ describe('task drawer without Lex.Utils', () => {
     expect(make({})({ matter_name: 'Smith Estate' })).toBe('');
     // Control arm: with Lex.Utils, the shared rule answers.
     expect(make(loadLex())({ matter_name: 'Smith Estate' })).toBe('Smith Estate');
+  });
+});
+
+// Regression: a workspace task clicked in the sidebar opened "This task could
+// not be opened": the drawer asked for it by id alone, and the server looks
+// only among tasks with no workspace unless the workspace id comes along.
+describe('opening a sidebar task', () => {
+  function loadOpenTask() {
+    const source = read('src/js/lex/components/layout/lex-sidebar.js');
+    const start = source.indexOf('_openTask(taskId) {');
+    const end = source.indexOf('\n    _', start + 5);
+    // eslint-disable-next-line no-new-func
+    return new Function('window', 'return function ' + source.slice(start, end) + ';');
+  }
+
+  function run(task) {
+    const calls = [];
+    const window = {
+      LanaTaskDetails: { openById: (id, options) => { calls.push({ id, options }); return true; } },
+      location: { pathname: '/dashboard.html' }
+    };
+    const self = { _findSidebarTask: () => task };
+    loadOpenTask()(window).call(self, task.id);
+    return calls;
+  }
+
+  test('a workspace task is opened with its workspace id', () => {
+    expect(run({ id: 't1', matter_id: 'm1' })).toEqual([{ id: 't1', options: { matterId: 'm1' } }]);
+    expect(run({ id: 't2', matter: { id: 'm2' } })).toEqual([{ id: 't2', options: { matterId: 'm2' } }]);
+  });
+
+  test('an organization task is opened by id alone', () => {
+    expect(run({ id: 't3' })).toEqual([{ id: 't3', options: undefined }]);
   });
 });

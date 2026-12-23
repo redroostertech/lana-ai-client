@@ -90,27 +90,42 @@
   .lana-engine-banner__indicator { animation: none !important; }
 }
 
-/* Dark surfaces */
+/* Dark surfaces. The dark theme flips the color scale (700 is the light
+   end, 50 is a faint tint), so the banner mixes a solid background from the
+   page color and the state's mid tone, and uses the light end for text. */
 [data-lex-theme="dark"] .lana-engine-banner {
-  background: var(--lex-color-warning-700);
-  color: var(--lex-color-warning-50);
-  border-bottom-color: var(--lex-color-warning-600);
+  background: color-mix(in srgb, var(--lex-color-warning-600) 24%, var(--lex-bg-primary, #151715));
+  color: var(--lex-color-warning-700);
+  border-bottom-color: color-mix(in srgb, var(--lex-color-warning-600) 40%, var(--lex-bg-primary, #151715));
 }
 
-[data-lex-theme="dark"] .lana-engine-banner[data-state="restarting"] {
-  background: var(--lex-color-info-700);
-  color: var(--lex-color-info-50);
-  border-bottom-color: var(--lex-color-info-600);
+[data-lex-theme="dark"] .lana-engine-banner[data-state="restarting"],
+[data-lex-theme="dark"] .lana-engine-banner[data-state="offline_copy"] {
+  background: color-mix(in srgb, var(--lex-color-info-600) 24%, var(--lex-bg-primary, #151715));
+  color: var(--lex-color-info-700);
+  border-bottom-color: color-mix(in srgb, var(--lex-color-info-600) 40%, var(--lex-bg-primary, #151715));
 }
 
 [data-lex-theme="dark"] .lana-engine-banner[data-state="version_refused"] {
-  background: var(--lex-color-danger-700);
-  color: var(--lex-color-danger-50);
-  border-bottom-color: var(--lex-color-danger-600);
+  background: color-mix(in srgb, var(--lex-color-danger-600) 24%, var(--lex-bg-primary, #151715));
+  color: var(--lex-color-danger-700);
+  border-bottom-color: color-mix(in srgb, var(--lex-color-danger-600) 40%, var(--lex-bg-primary, #151715));
 }
 
 [data-lex-theme="dark"] .lana-engine-banner__indicator {
   background: currentColor;
+}
+
+/* While the banner shows, the shell moves down by its height so it never
+   covers the page title or the sidebar. engine-status.js keeps
+   --lana-engine-banner-h in step with the banner's real height. */
+html[data-lana-engine-banner] .lex-sidebar-root {
+  top: var(--lana-engine-banner-h, 2.25rem);
+}
+
+html[data-lana-engine-banner] lex-body {
+  margin-top: var(--lana-engine-banner-h, 2.25rem);
+  height: calc(100vh - var(--lana-engine-banner-h, 2.25rem));
 }
 
 /* While this banner explains the state, lex-app's generic reachability
@@ -119,8 +134,3 @@ html[data-lana-engine-banner] .lex-app-offline-banner {
   display: none;
 }
 
-[data-lex-theme="dark"] .lana-engine-banner[data-state="offline_copy"] {
-  background: var(--lex-color-info-700);
-  color: var(--lex-color-info-50);
-  border-bottom-color: var(--lex-color-info-600);
-}

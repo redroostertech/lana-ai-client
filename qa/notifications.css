@@ -1,0 +1,2 @@
+body { min-height: 100vh; padding: 32px; background: var(--lex-bg-secondary); color: var(--lex-text-primary); font-family: var(--lex-font-sans); }
+h1 { font-size: 24px; font-weight: 600; margin-bottom: 16px; }

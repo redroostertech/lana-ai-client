@@ -98,6 +98,10 @@ describe('integration-tables: connected sources and field mappings', () => {
     expect(map.records.match(null, ['none'])).toBe(true);
     expect(map.actions).toBeUndefined();
     expect(kit.renderersFor({ columns: cols }).actions('', { id: 'a1' })).toContain('data-row-action="sync"');
+    // A connector whose package cannot sync offers no Sync now.
+    const actions = cols.find((c) => c.key === 'actions').render;
+    expect(actions('', tables.connectorSourceRow({ id: 'b2', supports_sync: false }))).toBe('');
+    expect(actions('', tables.connectorSourceRow({ id: 'b3', supports_sync: true }))).toContain('data-row-action="sync"');
   });
 
   test('field mappings', () => {

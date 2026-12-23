@@ -1,398 +1,250 @@
-/* Lex UI — Toast Component
-   Notification toasts with auto-dismiss, icons, close button, and CTA actions.
-   Always anchored to the top-right corner.
-
-   Imperative Usage:
-     Lex.Toast.success('Saved successfully');
-     Lex.Toast.error('Something went wrong');
-     Lex.Toast.info('Processing...', { duration: 5000 });
-     Lex.Toast.warning('Rate limit approaching', {
-       action: { label: 'Upgrade', onClick: () => navigate('/plans') }
-     });
-
-   Options:
-     duration   — auto-dismiss in ms (0 = persistent). Default 4000
-     action     — { label: String, onClick: Function }
-     dismissible — show close button (default true)
-     icon       — custom SVG string (overrides default type icon)
-
-   Declarative Usage:
-     <lex-toast message="Saved" type="success" duration="3000"></lex-toast>
-*/
-
+/* Lex.Toast.show(message, type, { duration, action, dismissible, icon, title, groupKey })
+   duration 0 keeps a notice until dismissed. Supply a groupKey for related
+   messages with different text. Otherwise only matching messages stack. */
 (function () {
   'use strict';
 
   const { LexElement, defineLex } = window.Lex;
-
-  // Global toast container
-  let container = null;
-  let stylesInjected = false;
-
-  function escapeHtml(text) {
-    if (text === null || text === undefined) return '';
-    return window.Lex.escapeHtml(String(text));
-  }
-
-  // -----------------------------------------------------------------------
-  // Inject styles once
-  // -----------------------------------------------------------------------
-
-  function injectStyles() {
-    if (stylesInjected) return;
-    stylesInjected = true;
-
-    const style = document.createElement('style');
-    style.id = 'lex-toast-styles';
-    style.textContent = `
-      #lex-toast-container {
-        position: fixed;
-        top: 1rem;
-        right: 1rem;
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        z-index: var(--lex-z-toast, 50);
-        pointer-events: none;
-        max-width: 420px;
-        width: 100%;
-      }
-
-      .lex-toast {
-        pointer-events: auto;
-        display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        padding: 0.875rem 1rem;
-        border-radius: var(--lex-radius-lg);
-        border-left: 4px solid var(--_toast-accent);
-        background: var(--lex-bg-primary);
-        box-shadow: 0 4px 12px rgba(0,0,0,0.08), 0 1px 3px rgba(0,0,0,0.06);
-        transform: translateX(calc(100% + 2rem));
-        transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-        opacity: 1;
-        max-width: 100%;
-      }
-
-      .lex-toast.lex-toast-visible {
-        transform: translateX(0);
-      }
-
-      .lex-toast.lex-toast-exit {
-        transform: translateX(calc(100% + 2rem));
-        opacity: 0;
-      }
-
-      .lex-toast-icon {
-        flex-shrink: 0;
-        width: 20px;
-        height: 20px;
-        color: var(--_toast-accent);
-        margin-top: 1px;
-      }
-
-      .lex-toast-body {
-        flex: 1;
-        min-width: 0;
-      }
-
-      .lex-toast-message {
-        font-size: var(--lex-body-sm-size, 0.875rem);
-        font-weight: var(--lex-weight-medium, 500);
-        line-height: 1.4;
-        color: var(--lex-text-primary);
-      }
-
-      .lex-toast-action {
-        display: inline-block;
-        margin-top: 0.375rem;
-        font-size: var(--lex-form-font-size, 0.8125rem);
-        font-weight: var(--lex-weight-semibold, 600);
-        color: var(--_toast-accent);
-        background: none;
-        border: none;
-        padding: 0;
-        cursor: pointer;
-        text-decoration: none;
-        transition: opacity 0.15s;
-      }
-      .lex-toast-action:hover {
-        opacity: 0.75;
-      }
-
-      .lex-toast-close {
-        flex-shrink: 0;
-        width: 28px;
-        height: 28px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: var(--lex-radius-md);
-        border: none;
-        background: none;
-        color: var(--lex-text-tertiary);
-        cursor: pointer;
-        padding: 0;
-        margin: -2px -4px -2px 0;
-        transition: background 0.15s, color 0.15s;
-      }
-      .lex-toast-close:hover {
-        background: var(--lex-bg-tertiary);
-        color: var(--lex-text-primary);
-      }
-
-      /* Progress bar (auto-dismiss timer) */
-      .lex-toast-progress {
-        position: absolute;
-        bottom: 0;
-        left: 4px;
-        right: 0;
-        height: 2px;
-        background: var(--_toast-accent);
-        opacity: 0.3;
-        transform-origin: left;
-        border-radius: 0 0 var(--lex-radius-lg) 0;
-      }
-    `;
-    document.head.appendChild(style);
-  }
-
-  // -----------------------------------------------------------------------
-  // Ensure container
-  // -----------------------------------------------------------------------
-
-  function ensureContainer() {
-    if (!container || !document.body.contains(container)) {
-      container = document.createElement('div');
-      container.id = 'lex-toast-container';
-      // The container itself is presentational; individual toasts carry role/live.
-      container.setAttribute('aria-label', 'Notifications');
-      document.body.appendChild(container);
-    }
-    return container;
-  }
-
-  // -----------------------------------------------------------------------
-  // Type config
-  // -----------------------------------------------------------------------
-
-  const TYPES = {
-    success: {
-      accent: 'var(--lex-color-success-500)',
-      icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>'
-    },
-    error: {
-      accent: 'var(--lex-color-danger-500)',
-      icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"/>'
-    },
-    warning: {
-      accent: 'var(--lex-color-warning-500)',
-      icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>'
-    },
-    info: {
-      accent: 'var(--lex-color-info-500)',
-      icon: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>'
-    }
+  const paths = {
+    success: 'M5 12l4 4L19 6',
+    warning: 'M12 9v4m0 4h.01M10.3 4a2 2 0 013.4 0l8 14a2 2 0 01-1.7 3H4a2 2 0 01-1.7-3z',
+    error: 'M12 8v5m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0',
+    info: 'M18 8a6 6 0 00-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2.4 2.4 0 004 0',
+    close: 'M6 6l12 12M18 6L6 18',
+    expand: 'M6 9l6 6 6-6'
   };
 
-  // -----------------------------------------------------------------------
-  // Close icon SVG
-  // -----------------------------------------------------------------------
+  function svg(name) {
+    return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="' + paths[name] + '"/></svg>';
+  }
 
-  const CLOSE_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>';
+  function node(tag, name, text) {
+    const el = document.createElement(tag);
+    el.className = name;
+    if (tag === 'button') el.type = 'button';
+    if (text) el.textContent = text;
+    return el;
+  }
 
-  // -----------------------------------------------------------------------
-  // LexToast component
-  // -----------------------------------------------------------------------
+  // One card shape for saved notifications and transient feedback. Only
+  // developer-supplied SVG can be markup. All notification copy is plain text.
+  function card({ type, title, message, time, icon, unread, onOpen }) {
+    const el = node(onOpen ? 'button' : 'div', 'lana-notice');
+    el.dataset.tone = type || 'info';
+    el.dataset.testid = 'notice.card';
+    const tile = node('span', 'lana-notice-icon');
+    tile.setAttribute('aria-hidden', 'true');
+    tile.innerHTML = icon || svg(Object.hasOwn(paths, type) ? type : 'info');
+    const content = node('span', 'lana-notice-content');
+    const line = node('span', 'lana-notice-line');
+    if (unread) {
+      const dot = node('span', 'lana-notice-unread');
+      dot.setAttribute('aria-label', 'Unread');
+      dot.setAttribute('role', 'img');
+      line.append(dot);
+    }
+    line.append(node('span', 'lana-notice-title', title || message));
+    if (time) line.append(node('span', 'lana-notice-time', time));
+    content.append(line);
+    if (title && message && message !== title) content.append(node('span', 'lana-notice-body', message));
+    el.append(tile, content);
+    if (onOpen) el.addEventListener('click', onOpen);
+    return el;
+  }
+
+  // A collapsed stack has one accessible control. Opening the stack never
+  // invokes the top notification, changes its read state or discards actions.
+  function stack(cards, { expanded = false, onToggle, onClear, unread = 0 } = {}) {
+    const root = node('div', 'lana-stack');
+    root.dataset.testid = 'notice.stack';
+    const contents = node('div', 'lana-stack-cards');
+    contents.append(...cards);
+    root.append(contents);
+    if (cards.length === 1) return root;
+
+    // A read top card can still cover unread notifications.
+    if (unread && !cards[0].querySelector('.lana-notice-unread')) {
+      const marker = node('span', 'lana-notice-unread lana-stack-unread');
+      cards[0].querySelector('.lana-notice-line').prepend(marker);
+    }
+
+    const toggle = node('button', 'lana-stack-toggle');
+    toggle.dataset.testid = 'notice.toggle';
+    const count = cards.length + ' notifications';
+    const text = node('span', 'lana-stack-label');
+    toggle.append(text);
+    const arrow = node('span', 'lana-stack-arrow');
+    arrow.innerHTML = svg('expand');
+    toggle.append(arrow);
+    root.prepend(toggle);
+    if (onClear) {
+      const clear = node('button', 'lana-stack-clear', 'Clear all');
+      clear.dataset.testid = 'notice.clear';
+      clear.setAttribute('aria-label', 'Clear all ' + count);
+      clear.addEventListener('click', onClear);
+      root.prepend(clear);
+    }
+    function update() {
+      root.classList.toggle('is-closed', !expanded);
+      root.classList.toggle('is-open', expanded);
+      contents.inert = !expanded;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      text.textContent = expanded ? 'Show less' : cards.length;
+      const summary = cards[0].querySelector('.lana-notice-title').textContent;
+      const status = unread ? ', ' + unread + ' unread' : '';
+      toggle.setAttribute('aria-label', (expanded ? 'Collapse ' : 'Show ') + count + status + ', latest: ' + summary);
+      if (expanded) {
+        root.prepend(node('span', 'lana-stack-heading', count + status));
+      } else {
+        root.querySelector('.lana-stack-heading')?.remove();
+      }
+    }
+    root.addEventListener('click', event => {
+      if (!expanded && event.target === root) toggle.click();
+    });
+    toggle.addEventListener('click', () => {
+      expanded = !expanded;
+      update();
+      onToggle?.(expanded);
+    });
+    update();
+    return root;
+  }
+
+  window.Lex.NoticeStack = { card, stack };
+
+  let container;
+  const groups = new Map();
+  function ensureContainer() {
+    if (container?.isConnected) return;
+    groups.clear();
+    container = node('div', 'lana-toast-tray');
+    container.id = 'lex-toast-container';
+    container.setAttribute('aria-label', 'Notifications');
+    container.setAttribute('role', 'region');
+    document.body.append(container);
+  }
+
+  class ToastGroup {
+    constructor(key) {
+      this.key = key;
+      this.entries = [];
+      this.host = node('div', 'lana-toast-group');
+      this.host.addEventListener('mouseenter', () => this.pause());
+      this.host.addEventListener('mouseleave', () => this.resume());
+      this.host.addEventListener('focusin', () => this.pause());
+      this.host.addEventListener('focusout', () => queueMicrotask(() => this.resume()));
+    }
+
+    pause() {
+      for (const entry of this.entries) {
+        if (!entry.timer) continue;
+        clearTimeout(entry.timer);
+        entry.timer = null;
+        entry.left = Math.max(0, entry.left - (performance.now() - entry.start));
+      }
+    }
+
+    resume() {
+      if (this.host.matches(':hover, :focus-within')) return;
+      for (const entry of this.entries) {
+        if (!entry.duration || entry.timer) continue;
+        entry.start = performance.now();
+        entry.timer = setTimeout(() => this.dismiss(entry), entry.left);
+      }
+    }
+
+    add(entry) {
+      this.pause();
+      this.entries.unshift(entry);
+      // Keep a burst together for a full reading interval from the latest arrival.
+      for (const item of this.entries) item.left = item.duration;
+      container.prepend(this.host);
+      this.render();
+    }
+
+    dismiss(entry) {
+      this.pause();
+      this.entries = entry ? this.entries.filter(item => item !== entry) : [];
+      if (!this.entries.length) {
+        groups.delete(this.key);
+        this.host.remove();
+        return;
+      }
+      this.render();
+    }
+
+    render() {
+      const hadFocus = this.host.matches(':focus-within');
+      const cards = this.entries.map(entry => entry.el);
+      if (cards.length === 1) this.expanded = false;
+      this.host.replaceChildren(stack(cards, {
+        expanded: this.expanded,
+        onToggle: open => { this.expanded = open; },
+        onClear: this.entries.every(entry => entry.dismissible) ? () => this.dismiss() : null
+      }));
+      if (hadFocus) this.host.querySelector('.lana-stack-toggle, .lex-toast-close, .lex-toast-action')?.focus();
+      this.resume();
+    }
+  }
 
   class LexToast extends LexElement {
     static get properties() {
       return {
-        message:  { type: String, default: '' },
-        type:     { type: String, default: 'info' },
+        message: { type: String, default: '' },
+        type: { type: String, default: 'info' },
         duration: { type: Number, default: 4000 }
       };
     }
 
     connected() {
-      if (this.message) {
-        LexToast.show(this.message, this.type, { duration: this.duration });
-      }
+      if (this.message) LexToast.show(this.message, this.type, { duration: this.duration });
     }
-
     render() { return ''; }
 
-    // --- Static API ---
-
-    /**
-     * Show a toast notification.
-     * @param {string} message - The text to display
-     * @param {string} type - success | error | warning | info
-     * @param {object} opts - { duration, action: { label, onClick }, dismissible, icon }
-     */
     static show(message, type = 'info', opts = {}) {
-      injectStyles();
-      const c = ensureContainer();
-
-      // Support legacy call: show(message, type, duration)
-      if (typeof opts === 'number') {
-        opts = { duration: opts };
+      ensureContainer();
+      if (typeof opts === 'number') opts = { duration: opts };
+      const { duration = 4000, dismissible = true, action, icon, title, time, groupKey, onOpen } = opts;
+      const tone = ['success', 'warning', 'error'].includes(type) ? type : 'info';
+      const key = JSON.stringify([tone, groupKey ?? null, groupKey == null ? (title || String(message).trim()) : null]);
+      if (!groups.has(key)) groups.set(key, new ToastGroup(key));
+      const group = groups.get(key);
+      const el = card({ type: tone, message, title, icon, time });
+      el.classList.add('lex-toast');
+      el.setAttribute('role', tone === 'error' ? 'alert' : 'status');
+      el.setAttribute('aria-live', tone === 'error' ? 'assertive' : 'polite');
+      const entry = { el, duration: Math.max(0, Number(duration)), dismissible };
+      const close = () => group.dismiss(entry);
+      if (onOpen) {
+        const open = node('button', 'lex-toast-open');
+        open.setAttribute('aria-label', String(title || message));
+        open.addEventListener('click', () => { close(); onOpen(); });
+        el.append(open);
       }
-
-      const {
-        duration = 4000,
-        action = null,
-        dismissible = true,
-        icon = null
-      } = opts;
-
-      const typeConfig = TYPES[type] || TYPES.info;
-
-      // Build icon SVG
-      const iconSvg = icon
-        ? icon
-        : `<svg class="lex-toast-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">${typeConfig.icon}</svg>`;
-
-      // Build action button
-      const actionHtml = action && action.label
-        ? `<button class="lex-toast-action">${escapeHtml(action.label)}</button>`
-        : '';
-
-      // Build close button
-      const closeHtml = dismissible
-        ? `<button class="lex-toast-close" aria-label="Dismiss">${CLOSE_ICON}</button>`
-        : '';
-
-      // Build progress bar
-      const progressHtml = duration > 0
-        ? `<div class="lex-toast-progress" style="animation:lex-toast-countdown ${duration}ms linear forwards;"></div>`
-        : '';
-
-      // Create toast element.
-      // Errors use role="alert" (assertive) so screen readers interrupt immediately.
-      // All other types use role="status" (polite) to announce without interruption.
-      const toast = document.createElement('div');
-      toast.className = 'lex-toast';
-      toast.style.setProperty('--_toast-accent', typeConfig.accent);
-      toast.style.position = 'relative';
-      toast.style.overflow = 'hidden';
-      if (type === 'error') {
-        toast.setAttribute('role', 'alert');
-        toast.setAttribute('aria-live', 'assertive');
-      } else {
-        toast.setAttribute('role', 'status');
-        toast.setAttribute('aria-live', 'polite');
+      if (action?.label) {
+        const button = node('button', 'lex-toast-action', action.label);
+        button.addEventListener('click', () => { close(); action.onClick?.(); });
+        el.querySelector('.lana-notice-content').append(button);
       }
-
-      toast.innerHTML = `
-        ${iconSvg}
-        <div class="lex-toast-body">
-          <div class="lex-toast-message">${escapeHtml(message)}</div>
-          ${actionHtml}
-        </div>
-        ${closeHtml}
-        ${progressHtml}
-      `;
-
-      // Wire up close button
       if (dismissible) {
-        const closeBtn = toast.querySelector('.lex-toast-close');
-        if (closeBtn) {
-          closeBtn.addEventListener('click', () => dismissToast(toast, timer));
-        }
+        const button = node('button', 'lex-toast-close');
+        button.setAttribute('aria-label', 'Dismiss');
+        button.dataset.testid = 'notice.dismiss';
+        button.innerHTML = svg('close');
+        button.addEventListener('click', close);
+        el.append(button);
       }
-
-      // Wire up action button
-      if (action && action.onClick) {
-        const actionBtn = toast.querySelector('.lex-toast-action');
-        if (actionBtn) {
-          actionBtn.addEventListener('click', () => {
-            action.onClick();
-            dismissToast(toast, timer);
-          });
-        }
-      }
-
-      c.appendChild(toast);
-
-      // Animate in
-      requestAnimationFrame(() => {
-        toast.classList.add('lex-toast-visible');
-      });
-
-      // Auto dismiss timer
-      let timer = null;
-      if (duration > 0) {
-        timer = setTimeout(() => dismissToast(toast, null), duration);
-      }
-
-      // Pause timer on hover — track remaining time
-      if (duration > 0) {
-        let startTime = Date.now();
-        let remaining = duration;
-
-        toast.addEventListener('mouseenter', () => {
-          if (timer) {
-            clearTimeout(timer);
-            timer = null;
-            remaining = Math.max(0, remaining - (Lex.Utils.millisecondsSince(startTime)));
-          }
-          const progress = toast.querySelector('.lex-toast-progress');
-          if (progress) progress.style.animationPlayState = 'paused';
-        });
-
-        toast.addEventListener('mouseleave', () => {
-          startTime = Date.now();
-          timer = setTimeout(() => dismissToast(toast, null), remaining);
-          const progress = toast.querySelector('.lex-toast-progress');
-          if (progress) {
-            progress.style.animation = 'none';
-            progress.offsetHeight; // force reflow
-            progress.style.animation = `lex-toast-countdown ${remaining}ms linear forwards`;
-            progress.style.animationPlayState = 'running';
-          }
-        });
-      }
-
-      return toast;
+      group.add(entry);
+      return el;
     }
 
     static success(message, opts) { return LexToast.show(message, 'success', opts); }
-    static error(message, opts)   { return LexToast.show(message, 'error', opts); }
+    static error(message, opts) { return LexToast.show(message, 'error', opts); }
+    static info(message, opts) { return LexToast.show(message, 'info', opts); }
     static warning(message, opts) { return LexToast.show(message, 'warning', opts); }
-    static info(message, opts)    { return LexToast.show(message, 'info', opts); }
   }
-
-  // -----------------------------------------------------------------------
-  // Dismiss helper
-  // -----------------------------------------------------------------------
-
-  function dismissToast(toast, timer) {
-    if (timer) clearTimeout(timer);
-    toast.classList.remove('lex-toast-visible');
-    toast.classList.add('lex-toast-exit');
-    setTimeout(() => toast.remove(), 300);
-  }
-
-  // -----------------------------------------------------------------------
-  // Inject countdown keyframe
-  // -----------------------------------------------------------------------
-
-  (function injectCountdownKeyframe() {
-    if (document.getElementById('lex-toast-keyframes')) return;
-    const style = document.createElement('style');
-    style.id = 'lex-toast-keyframes';
-    style.textContent = `
-      @keyframes lex-toast-countdown {
-        from { transform: scaleX(1); }
-        to   { transform: scaleX(0); }
-      }
-    `;
-    document.head.appendChild(style);
-  })();
 
   defineLex('lex-toast', LexToast);
-
-  // Expose static API globally
   window.Lex.Toast = LexToast;
 })();

@@ -53,7 +53,7 @@ describe('Firm Handbook citations', () => {
     const { context } = harness();
     const Evidence = context.Lex.Chat.Evidence;
     const result = Evidence.groupEvidence([
-      { source: 'documents', source_type: 'document', document_id: 'd1', label: 'Engagement letter.pdf' },
+      { source: 'documents', source_type: 'document', document_id: '44444444-4444-4444-8444-444444444444', label: 'Engagement letter.pdf' },
       handbookCitation
     ], []);
     expect(result.groups.map((g) => [g.label, g.items.map((i) => i.index)]))
@@ -84,7 +84,7 @@ describe('Firm Handbook citations', () => {
 
   test('ordinary document citations still open the file viewer path', async () => {
     const { chat } = harness();
-    await chat._openCitationSource({ citation: { source_type: 'document', document_id: 'd1' } });
+    await chat._openCitationSource({ citation: { source_type: 'document', document_id: '44444444-4444-4444-8444-444444444444' } });
     expect(chat._openCitationDocument).toHaveBeenCalled();
   });
 
@@ -102,7 +102,7 @@ describe('Firm Handbook citations', () => {
     message.querySelector = () => null;
     message.querySelectorAll = () => [];
     message.emit = jest.fn();
-    Object.defineProperty(message, 'citations', { value: [{ source_type: 'document', document_id: 'd1' }, handbookCitation] });
+    Object.defineProperty(message, 'citations', { value: [{ source_type: 'document', document_id: '44444444-4444-4444-8444-444444444444' }, handbookCitation] });
     message.updated();
     const click = (dataset) => handlers['.lex-chat-citation-link']({ preventDefault() {} }, { dataset });
 
@@ -110,8 +110,8 @@ describe('Firm Handbook citations', () => {
     expect(message.emit).toHaveBeenLastCalledWith('lex-citation-click', expect.objectContaining({ citation: handbookCitation }));
 
     // Document markers keep their old shape (no citation object), unchanged.
-    click({ citationNum: '1', documentId: 'd1', page: '1' });
-    expect(message.emit).toHaveBeenLastCalledWith('lex-citation-click', expect.objectContaining({ citation: null, documentId: 'd1' }));
+    click({ citationNum: '1', documentId: '44444444-4444-4444-8444-444444444444', page: '1' });
+    expect(message.emit).toHaveBeenLastCalledWith('lex-citation-click', expect.objectContaining({ citation: null, documentId: '44444444-4444-4444-8444-444444444444' }));
   });
 });
 

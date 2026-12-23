@@ -94,6 +94,8 @@ describe('drawer details', () => {
 
   test('account, connected date and last sync', () => {
     expect(details.title).toBe('Gmail connector');
+    // The line under the name says which account is connected.
+    expect(details.meta).toMatch(/^Connected as .+ · Synced /);
     expect(details.facts).toEqual([
       { label: 'Account', value: 'e2e@example.test' },
       { label: 'Connected', value: 'Dec 10, 2026' },
@@ -123,5 +125,95 @@ describe('drawer details', () => {
   test('the schedule the person chose is the current value', () => {
     expect(details.schedule.value).toBe('daily');
     expect(details.schedule.options.map((option) => option.value)).toEqual(['manual', 'hourly', 'daily', 'weekly']);
+  });
+});
+
+describe('connector logos', () => {
+  const svg = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64');
+
+  test('the package logo sent inline reaches the list row and the panel', () => {
+    const rows = M.rows({ available: [{ connector_id: 'gmail', name: 'Gmail', status: 'available', icon: svg }], connections: [] });
+    expect(M.rowView(rows[0], { now: Date.now() }).icon).toBe(svg);
+    expect(M.details(rows[0], { now: Date.now() }).icon).toBe(svg);
+  });
+
+  test('anything but an inline PNG or SVG falls back to the letter', () => {
+    expect(M.iconOf('https://cdn.example.test/gmail.svg')).toBe('');
+    expect(M.iconOf('ui/assets/gmail-icon.svg')).toBe('');
+    expect(M.iconOf('data:text/html;base64,PHNjcmlwdD4=')).toBe('');
+    expect(M.iconOf('data:image/svg+xml;base64,PHN2Zz4="onload=x')).toBe('');
+    expect(M.iconOf(null)).toBe('');
+  });
+});
+
+describe('last sync result', () => {
+  const base = { connector_id: 'gmail', name: 'Gmail', status: 'connected', source_id: 's-1' };
+  const withSync = (fields) => M.rows({ available: [base], connections: [Object.assign({ id: 's-1', connector_id: 'gmail' }, fields)] })[0];
+
+  test('a sync that saved nothing because data types failed says so, with the reason', () => {
+    const row = withSync({ sync_status: 'idle', last_sync_status: 'completed_with_warnings', last_records_synced: 0,
+      last_sync_message: '3 data type(s) did not sync completely: email (failed: ...)' });
+    expect(M.syncResult(row)).toEqual({ tone: 'warning', text: 'Last sync finished with problems · 0 records',
+      detail: '3 data type(s) did not sync completely: email (failed: ...)' });
+    expect(M.details(row, { now: Date.now() }).syncResult.tone).toBe('warning');
+  });
+
+  test('running, finished and failed syncs', () => {
+    expect(M.syncResult(withSync({ sync_status: 'running' })).text).toBe('Syncing now...');
+    expect(M.isSyncing(withSync({ sync_status: 'running' }))).toBe(true);
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 1 })).text)
+      .toBe('Last sync finished · 1 record');
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'failed', last_sync_message: 'Sign in again.' })))
+      .toEqual({ tone: 'danger', text: 'Last sync failed', detail: 'Sign in again.' });
+  });
+
+  test('the newer of the two sync times is shown', () => {
+    const row = M.rows({ available: [Object.assign({ last_synced_at: '2026-12-13T10:00:00Z' }, base)],
+      connections: [{ id: 's-1', connector_id: 'gmail', last_sync_at: '2026-12-19T14:42:46Z' }] })[0];
+    expect(row.last_synced_at).toBe('2026-12-19T14:42:46Z');
+  });
+});
+
+describe('files the last sync skipped', () => {
+  const base = { connector_id: 'onedrive', name: 'OneDrive', status: 'connected', source_id: 's-2' };
+  const withSync = (fields) => M.rows({ available: [base], connections: [Object.assign({ id: 's-2', connector_id: 'onedrive' }, fields)] })[0];
+
+  test('skips are said in plain words; unchanged files are not called skipped', () => {
+    const row = withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 3,
+      last_sync_skipped: { unsupported_type: 2, unchanged: 5, too_large: 1 } });
+    const result = M.syncResult(row);
+    expect(result.tone).toBe('success');
+    expect(result.detail).toMatch(/2 files skipped: /);
+    expect(result.detail).toMatch(/1 file skipped: /);
+    expect(result.detail).not.toMatch(/unchanged/i);
+  });
+
+  test('a problem message and the skips both show; no skips adds nothing', () => {
+    const row = withSync({ sync_status: 'idle', last_sync_status: 'completed_with_warnings',
+      last_sync_message: 'One folder could not be read', last_sync_skipped: { unsupported_type: 1 } });
+    expect(M.syncResult(row).detail).toMatch(/^One folder could not be read\. 1 file skipped: /);
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_sync_skipped: null })).detail).toBe('');
+  });
+});
+
+describe('a last sync limited by run options', () => {
+  const base = { connector_id: 'hubspot', name: 'HubSpot', status: 'connected', source_id: 's-3' };
+  const withSync = (fields) => M.rows({ available: [base], connections: [Object.assign({ id: 's-3', connector_id: 'hubspot' }, fields)] })[0];
+
+  test('says so on the run\'s own line, finished or finished with problems', () => {
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 4, last_sync_narrowed: true })).text)
+      .toBe('Last sync finished · 4 records · Limited run (run options)');
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed_with_warnings', last_records_synced: 1, last_sync_narrowed: true })).text)
+      .toBe('Last sync finished with problems · 1 record · Limited run (run options)');
+  });
+
+  test('control: a normal run, or anything but true, says nothing extra', () => {
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 4 })).text).toBe('Last sync finished · 4 records');
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'completed', last_records_synced: 4, last_sync_narrowed: 'true' })).text).toBe('Last sync finished · 4 records');
+  });
+
+  test('a failed or running sync is not called limited', () => {
+    expect(M.syncResult(withSync({ sync_status: 'idle', last_sync_status: 'failed', last_sync_narrowed: true })).text).toBe('Last sync failed');
+    expect(M.syncResult(withSync({ sync_status: 'running', last_sync_narrowed: true })).text).toBe('Syncing now...');
   });
 });

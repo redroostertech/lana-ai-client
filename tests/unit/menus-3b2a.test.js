@@ -190,7 +190,9 @@ describe('page menus use lex-dropdown-btn', () => {
     const js = read('js/dashboard/dashboard.js');
     pageLoadsDropdown(html);
     expect(js).toMatch(/<lex-dropdown-btn class="cc-task-status-pill" data-task-status-pill="1"/);
-    expect(js).toMatch(/<lex-dropdown-btn class="cc-task-header-actions" data-task-actions-menu/);
+    // A task opens in the shared drawer, whose Actions menu is a lex-dropdown-btn.
+    expect(html).toContain('<script src="js/tasks/task-drawer.js"></script>');
+    expect(read('js/tasks/task-drawer.js')).toMatch(/<lex-dropdown-btn class="task-drawer__actions" data-task-actions-menu/);
     expect(js).not.toMatch(/ccTaskStatusMenu|data-task-actions-toggle|cc-task-actions-menu/);
   });
 
@@ -201,7 +203,7 @@ describe('page menus use lex-dropdown-btn', () => {
     expect(html).toMatch(/<lex-dropdown-btn id="myTasksNewBtn"/);
     expect(html).not.toContain('myTasksNewMenu');
     expect(js).toMatch(/newBtn\.addEventListener\('lex-select'/);
-    expect(js).toMatch(/<lex-dropdown-btn data-task-actions-menu/);
+    expect(read('js/tasks/task-drawer.js')).toMatch(/<lex-dropdown-btn class="task-drawer__actions" data-task-actions-menu/);
     expect(js).not.toMatch(/my-task-actions-menu|toggleNewMenu|newMenuOpen/);
   });
 

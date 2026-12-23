@@ -2,7 +2,7 @@
  * LANA AI Version Information
  *
  * AUTO-GENERATED - DO NOT EDIT MANUALLY
- * Generated: 2026-12-08T15:37:14.755Z
+ * Generated: 2026-12-23T12:54:16.013Z
  *
  * To update version:
  * 1. Edit package.json (version, buildNumber, releaseType)
@@ -10,11 +10,11 @@
  */
 
 module.exports = {
-  version: '4.3.0',
+  version: '4.4.0',
   buildNumber: '1',
   releaseType: 'stable',
-  displayVersion: '4.3.0',
-  buildDate: '2026-12-08T15:37:14.755Z',
+  displayVersion: '4.4.0',
+  buildDate: '2026-12-23T12:54:16.013Z',
 
   /**
    * Get full version string

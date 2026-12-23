@@ -83,7 +83,7 @@
     'approvals.html':                         { status: 'string', priority: 'string', source: 'string', q: 'string' },
     'article.html':                           { section: 'string', id: 'string' },
     'auth_error.html':                        { type: 'string', message: 'string', return: 'string' },
-    'automation/index.html':                  { automationId: 'string' },
+    'automation/index.html':                  { automationId: 'string', trigger: 'string', connector: 'string' },
     'brainchild/index.html':                  { vault: 'string', path: 'string' },
     'calendar.html':                          { view: 'string', date: 'string', event: 'string', 'new': 'string', link_matter: 'string', link_label: 'string' },
     'dashboard.html':                         { tour: 'string' },
@@ -113,7 +113,6 @@
     'integrations/leadly.html':               { matter_id: 'string', source: 'string' },
     'integrations/sync-status.html':          { connectorId: 'string', sourceId: 'string', status: 'string' },
     'login.html':                             { return: 'string' },
-    'matters/timeline.html':                  { id: 'string' },
     'my-tasks.html':                          { task: 'string', task_id: 'string', status: 'string', assignee: 'string', matter_id: 'string' },
     'notifications.html':                     { id: 'string', filter: 'string', type: 'string' },
     'onboarding.html':                        { token: 'string' },
@@ -359,6 +358,7 @@
     'insights/predictions.html': 'admin/analytics.html',
     'matter-skills.html': 'automation/index.html',
     'matters.html': 'workspaces.html',
+    'matters/timeline.html': 'workspaces.html',
     'skills-marketplace.html': 'automation/index.html',
     'skills.html': 'automation/index.html'
   };
@@ -400,6 +400,8 @@
    * admin/reporting.html ?report=) open that report's page, else the list.
    * The other old Insights (Dashboard, Predictions), Management Boards and Skills pages' params named
    * their own records, so their replacement opens on its home or list.
+   * The old Matter Timeline page (matters/timeline.html) showed sample data
+   * only: a link to it opens workspaces.html and its params are dropped.
    * @param {string} pageKey - e.g. 'matters.html'
    * @param {Object} [params] - the link's query values
    * @returns {{page: string, params: Object|null}|null} params null keeps the link's own params

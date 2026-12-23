@@ -12,6 +12,7 @@ const os = require('os');
 const { logInfo, logError } = require('./electron-logger');
 const { openSettingsStore, stableKey } = require('./electron-settings-file');
 const { normalizeHexPin, chefUrlFor } = require('./electron-chef-pin');
+const { originOf } = require('./electron-api-base');
 
 // Config version - increment this when making breaking changes to storage format
 const CONFIG_VERSION = 2;
@@ -137,6 +138,7 @@ function saveServerConnection(server) {
       lastVerified: new Date().toISOString()
     };
 
+    if (!originOf(connectionData.url)) return false;
     store.set('server', connectionData);
     store.set('lastConnected', new Date().toISOString());
 
@@ -156,7 +158,7 @@ function getSavedServer() {
   try {
     const server = store.get('server');
     
-    if (!server) {
+    if (!originOf(server?.url)) {
       logInfo('[electron-storage] No saved server found');
       return null;
     }
@@ -463,15 +465,47 @@ function updateLocalEnginePreferences(changes = {}) {
   return next;
 }
 
+// "Use this computer for AI" (Settings): whether this computer runs its own chat and search
+// models (Pip). Per computer, kept apart from the saved server so signing out keeps it.
+//   enabled:   true (default) | false. Off stops Pip and the engine uses the firm's server.
+//   changedAt: when it last changed (ISO), or null
+const LOCAL_AI_KEY = 'localAi';
+const LOCAL_AI_DEFAULTS = Object.freeze({ enabled: true, changedAt: null });
+
+/** Read and write the "Use this computer for AI" setting (electron-local-ai-switch.js). */
+const localAiPersistence = {
+  read() {
+    try {
+      const value = store.get(LOCAL_AI_KEY, null);
+      const saved = { ...LOCAL_AI_DEFAULTS, ...(value && typeof value === 'object' ? value : {}) };
+      return { enabled: saved.enabled !== false, changedAt: typeof saved.changedAt === 'string' ? saved.changedAt : null };
+    } catch (error) {
+      logError('[electron-storage] Failed to read the local AI setting', error);
+      return { ...LOCAL_AI_DEFAULTS };
+    }
+  },
+  write(changes = {}) {
+    const next = { ...localAiPersistence.read() };
+    if (Object.prototype.hasOwnProperty.call(changes, 'enabled')) {next.enabled = changes.enabled !== false;}
+    if (Object.prototype.hasOwnProperty.call(changes, 'changedAt')) {
+      next.changedAt = typeof changes.changedAt === 'string' ? changes.changedAt : null;
+    }
+    store.set(LOCAL_AI_KEY, next);
+    return next;
+  }
+};
+
 // First-launch local AI setup (docs/plans/first-launch-local-ai-plan.md, D8): what the person
 // chose and whether this computer's model files are all in place. Kept apart from the saved
 // server, so signing out does not start setup again.
 //   chatId:      the chat model the person chose, or null for LANA's default
 //   acceptedAt:  when the person pressed Continue on the setup screen (ISO), or null. Nothing
 //                is downloaded before this.
+//   skippedAt:   when the person deferred local AI setup (ISO), or null. Automatic setup stays
+//                off until the person turns local AI on later.
 //   completedAt: when every local model file was in place and checked (ISO), or null
 const FIRST_LAUNCH_KEY = 'firstLaunch';
-const FIRST_LAUNCH_DEFAULTS = Object.freeze({ chatId: null, acceptedAt: null, completedAt: null });
+const FIRST_LAUNCH_DEFAULTS = Object.freeze({ chatId: null, acceptedAt: null, skippedAt: null, completedAt: null });
 
 /** Read and write the first-launch state (electron-first-launch.js). */
 const firstLaunchPersistence = {
@@ -489,7 +523,7 @@ const firstLaunchPersistence = {
     if (Object.prototype.hasOwnProperty.call(changes, 'chatId')) {
       next.chatId = typeof changes.chatId === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(changes.chatId) ? changes.chatId : null;
     }
-    for (const key of ['acceptedAt', 'completedAt']) {
+    for (const key of ['acceptedAt', 'skippedAt', 'completedAt']) {
       if (Object.prototype.hasOwnProperty.call(changes, key)) {
         next[key] = typeof changes[key] === 'string' ? changes[key] : null;
       }
@@ -577,6 +611,7 @@ module.exports = {
   getLocalEnginePreferences,
   updateLocalEnginePreferences,
   firstLaunchPersistence,
+  localAiPersistence,
   locationPersistence,
   appearancePersistence,
   getAllData,

@@ -272,40 +272,10 @@
     };
   }
 
-  function connectorHasMeaningfulConfig(connector) {
-    var config = connector && connector.config && typeof connector.config === 'object'
-      ? connector.config
-      : {};
-    var operationalKeys = {
-      sync_frequency: true,
-      scheduled_sync_time: true,
-      sync_interval_minutes: true,
-      last_sync: true,
-      guided_connect_pending: true
-    };
-
-    return Object.keys(config).some(function (key) {
-      if (!key || key.slice(-11) === '_configured' || operationalKeys[key]) {
-        return false;
-      }
-
-      var value = config[key];
-      if (value == null) return false;
-      if (typeof value === 'string') return value.trim() !== '';
-      if (Array.isArray(value)) return value.length > 0;
-      if (typeof value === 'object') return Object.keys(value).length > 0;
-      return true;
-    });
-  }
-
   function connectorRequiresSavedCredentialOrConfig(connector) {
     var normalized = normalizeConnector(connector);
     var authType = String(normalized.auth_type || '').toLowerCase();
     return authType === 'oauth2' || authType === 'oauth2_or_api_key' || authType === 'api_key';
-  }
-
-  function connectorHasConnectionEvidence(connector) {
-    return Boolean(connectorHasMeaningfulConfig(connector));
   }
 
   function getConnectorStatusKey(connector, installedConnectors) {
@@ -313,15 +283,11 @@
     var rawStatus = normalized.status;
 
     if (rawStatus === 'coming_soon') return 'coming_soon';
+    // The backend's status (LANA-AI connector-health.model connectionStatus)
+    // decides; a saved setting alone is no connection.
     if (rawStatus === 'connected') return 'connected';
+    if (rawStatus === 'reauthorization_required') return 'reauthorization_required';
     if (rawStatus === 'disconnected') return 'disconnected';
-    if (connectorHasConnectionEvidence(normalized.raw)) return 'connected';
-
-    var installed = installedConnectors || currentInstalledConnectors;
-    if (ConnectorRegistry.isConnectorInstalled(normalized.id, installed)) {
-      return 'not_connected';
-    }
-
     return 'not_connected';
   }
 
@@ -437,6 +403,15 @@
 
   function escapeAttribute(value) {
     return escapeHtml(value).replace(/'/g, '&#39;');
+  }
+
+  /**
+   * A lapsed sign-in (status reauthorization_required) is reconnected. The
+   * list's primary button and the details window take this one label and run
+   * the same openConnectorEntry. The status alone decides it.
+   */
+  function reconnectLabel(status) {
+    return status === 'reauthorization_required' ? 'Reconnect' : '';
   }
 
   function getConnectorAction(connector, installedConnectors) {
@@ -596,6 +571,7 @@
   var CONNECTOR_STATUSES = {
     connected:       { label: 'Connected',       color: 'green' },
     needs_attention: { label: 'Needs attention', color: 'yellow' },
+    reauthorization_required: { label: 'Reconnect needed', color: 'yellow' },
     not_connected: { label: 'Not connected', color: 'gray' },
     disconnected:  { label: 'Disconnected',  color: 'red' },
     coming_soon:   { label: 'Coming soon',   color: 'yellow' }
@@ -620,7 +596,12 @@
     var raw = normalized.raw || {};
     var pinKey = getConnectorPinKey(connector);
     var category = String(normalized.category || '').toLowerCase();
-    var attention = healthModule() ? healthModule().rowAttention(connectorHealth, [normalized.id, raw.id]) : null;
+    var health = healthModule();
+    var attention = health ? health.rowAttention(connectorHealth, [normalized.id, raw.id]) : null;
+    // A personal row stands for the viewer's own connection of that connector.
+    if (!attention && health && normalized.connector_scope === 'user' && typeof health.personalAttention === 'function') {
+      attention = health.personalAttention(connectorHealth, raw.connector_id || raw.connector_type || normalized.id);
+    }
     var status = getConnectorStatusKey(connector, installedConnectors);
     if (status === 'connected' && attention) status = 'needs_attention';
     return {
@@ -645,19 +626,22 @@
     };
   }
 
-  /** Actions cell: Set up / Open / View details, plus Update for packages. */
+  /** Actions cell: Set up / Open (Reconnect for a lapsed sign-in) / View details, plus Update for packages. */
   function connectorActionsCell(row) {
     var safeName = escapeAttribute(row.name);
     if (isMcpConnector(row._raw)) {
       return '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openMcpServerPanel', [String(row.id), window.LanaDomActions.EVENT]) + '>Manage</lex-btn>';
     }
     var action = getConnectorAction(row._raw, currentInstalledConnectors);
+    var reconnect = reconnectLabel(row.status);
     var details = '<lex-btn variant="ghost" size="sm" icon="true"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + ' aria-label="View details of ' + safeName + '" title="View details">' + INFO_ICON + '</lex-btn>';
     var html;
     if (action === 'install') {
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'installConnector', [String(row.id), window.LanaDomActions.EVENT]) + '>Set up</lex-btn>' + details;
     } else if (action === 'details') {
       html = '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'showConnectorDetails', [String(row.id), window.LanaDomActions.EVENT]) + '>View details</lex-btn>';
+    } else if (reconnect) {
+      html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorEntry', [String(row.id)]) + '>' + reconnect + '</lex-btn>' + details;
     } else {
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorManage', [String(row.id)]) + '>Open</lex-btn>' + details;
     }
@@ -763,10 +747,49 @@
     });
   }
 
+  /**
+   * A pending account change (health reason account_change_pending): read
+   * it and open the choice (js/shared/connector-account-change.js). After a
+   * choice, say what happened and read health again.
+   */
+  function openAccountChange(sourceId) {
+    var screens = window.LanaAccountChange;
+    if (!screens || !sourceId) return Promise.resolve(null);
+    return Promise.resolve().then(function () {
+      return screens.openPending({
+        api: api,
+        sourceId: sourceId,
+        onDone: function (result) {
+          if (result && result.message) Lex.Toast.success(result.message);
+          loadConnectorHealth();
+        }
+      });
+    }).catch(function (error) {
+      console.warn('Account change could not be loaded:', error && error.message);
+      var model = window.LanaAccountChangeModel;
+      Lex.Toast.error(error && error.status === 403 && model ? model.failureText(error) : "The account change couldn't be loaded. Try again in a moment.");
+      return null;
+    });
+  }
+
   /** Reconnect / Open from the summary or a notice: the row's own open flow. */
   function openConnectionById(sourceId, connectorSlug) {
     var target = findConnectorById(sourceId) ? sourceId : connectorSlug;
     if (target) openConnectorManage(target);
+  }
+
+  /**
+   * Setup needed (health setup_needed): the wizard's pick step for that field.
+   * Without the wizard, the row's own open flow.
+   */
+  function openSetupPicker(sourceId, connectorSlug, field) {
+    var target = findConnectorById(sourceId) ? sourceId : connectorSlug;
+    if (!target) return;
+    if (!isConnectWizardEnabled() || !findConnectorById(target)) {
+      openConnectionById(sourceId, connectorSlug);
+      return;
+    }
+    openConnectWizard(target, { startStep: 'pick', pickField: field });
   }
 
   function dismissReauthNotice(key) {
@@ -1036,7 +1059,7 @@
   // Guided Connect (CONNECT_WIZARD_ENABLED). The wizard creates the source
   // row itself, on manual sync, so ensureConnectorIntegrationSource's silent
   // configure is not used on this path.
-  function openConnectWizard(connectorId) {
+  function openConnectWizard(connectorId, startAt) {
     var connector = findConnectorById(connectorId);
     if (!connector) return;
     var normalized = normalizeConnector(connector);
@@ -1054,8 +1077,11 @@
         connectorName: normalized.name,
         source: source,
         onDone: loadConnectors,
+        onAccountChanged: loadConnectors,
         onAdvanced: openViewer,
-        onOpenConnector: openViewer
+        onOpenConnector: openViewer,
+        startStep: (startAt && startAt.startStep) || '',
+        pickField: (startAt && startAt.pickField) || ''
       });
     } catch (error) {
       console.error('Failed to open the connect wizard:', error && error.message);
@@ -1231,13 +1257,16 @@
       actionBtn.style.display = 'none';
     } else {
       actionBtn.style.display = 'block';
-      if (nc.status === 'connected' || nc.status === 'active') {
-        actionBtn.textContent = 'Manage Connector';
+      var actionLabel = 'Connect';
+      if (nc.status === 'connected') {
+        actionLabel = 'Manage Connector';
+      } else if (reconnectLabel(nc.status)) {
+        actionLabel = reconnectLabel(nc.status);
       } else if (nc.status === 'installed') {
-        actionBtn.textContent = 'Configure';
-      } else {
-        actionBtn.textContent = 'Connect';
+        actionLabel = 'Configure';
       }
+      // lex-btn draws its button inside itself: textContent would wipe it.
+      Lex.Utils.setLexButtonText(actionBtn, actionLabel);
       actionBtn.onclick = function () {
         closeDetailsModal();
         openConnectorEntry(nc.id);
@@ -2104,7 +2133,16 @@
     trackDocListener('click', function (event) {
       var el = event.target && event.target.closest ? event.target : null;
       if (!el) return;
+      var accountChange = el.closest('[data-dc-health-account-change]');
+      if (accountChange) {
+        openAccountChange(accountChange.getAttribute('data-dc-health-account-change'));
+        return;
+      }
       var open = el.closest('[data-dc-health-open]');
+      if (open && open.getAttribute('data-dc-health-setup')) {
+        openSetupPicker(open.getAttribute('data-dc-health-open'), open.getAttribute('data-dc-health-connector'), open.getAttribute('data-dc-health-setup'));
+        return;
+      }
       if (open) {
         openConnectionById(open.getAttribute('data-dc-health-open'), open.getAttribute('data-dc-health-connector'));
         return;
@@ -2216,6 +2254,7 @@
     exposeGlobal('confirmDeleteConnector', confirmDeleteConnector);
     exposeGlobal('installConnector', installConnector);
     exposeGlobal('openConnector', openConnector);
+    exposeGlobal('openConnectorEntry', openConnectorEntry);
     exposeGlobal('openConnectorManage', openConnectorManage);
     exposeGlobal('openFirmAccount', openFirmAccount);
     exposeGlobal('openCustomConnectorUI', openCustomConnectorUI);
@@ -2278,7 +2317,6 @@
   window.DataConnectorsTable = {
     CONNECTOR_STATUSES: CONNECTOR_STATUSES,
     connectorOpenRoute: connectorOpenRoute,
-    connectorHasMeaningfulConfig: connectorHasMeaningfulConfig,
     mapConnectorRow: mapConnectorRow,
     connectorActionsCell: connectorActionsCell,
     buildCombinedConnectorList: buildCombinedConnectorList,
@@ -2291,6 +2329,8 @@
     findInstalledSourceForSlug: findInstalledSourceForSlug,
     isFirmAccountOfPersonalPackage: isFirmAccountOfPersonalPackage,
     loadConnectorHealth: loadConnectorHealth,
+    openSetupPicker: openSetupPicker,
+    openAccountChange: openAccountChange,
     reloadConnectionsOnce: reloadConnectionsOnce,
     canAddInstance: canAddInstance
   };
@@ -2304,8 +2344,10 @@
 window.LanaDomActions.registerGlobals([
   'installConnector',
   'openAddInstanceModal',
+  'openConnectorEntry',
   'openConnectorManage',
   'openConnectorUpdateModal',
+  'openFirmAccount',
   'openMcpServerPanel',
   'setConnectorDefault',
   'showConnectorDetails'

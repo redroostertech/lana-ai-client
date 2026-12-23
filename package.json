@@ -5,13 +5,13 @@
   "name": "lana-ai",
   "productName": "Lana AI",
   "lanaFlavor": "lana",
-  "version": "4.3.0",
+  "version": "4.4.0",
   "buildNumber": "1",
   "releaseType": "stable",
   "description": "Lana AI - Enterprise AI Platform",
   "main": "src/index.js",
   "author": {
-    "name": "Red Rooster Technologies",
+    "name": "LANA AI",
     "email": "support@redroostertec.com"
   },
   "license": "Proprietary",

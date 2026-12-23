@@ -258,20 +258,7 @@ class RelevanceLabeling {
   }
 
   showSuccessMessage() {
-    // Create a temporary success toast
-    const toast = document.createElement('div');
-    toast.className = 'fixed top-20 right-8 bg-green-600 text-white px-6 py-3 rounded-lg shadow-lg z-50 flex items-center gap-2';
-    toast.innerHTML = `
-      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-      </svg>
-      <span>Labels saved successfully!</span>
-    `;
-    document.body.appendChild(toast);
-
-    setTimeout(() => {
-      toast.remove();
-    }, 2000);
+    Lex.Toast.success('Labels saved', { duration: 2000 });
   }
 
   updateProgress() {

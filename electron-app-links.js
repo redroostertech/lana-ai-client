@@ -442,6 +442,9 @@ function createAppLinkRouter(deps) {
     if (decision === 'resolve') {
       const server = await discover(link);
       if (!server) {return waitForFirm(link);}
+      // With no saved firm, a stored session belongs to no known firm: drop it
+      // so it is never sent to the link's firm.
+      if (deps.isSignedIn()) {await deps.signOut();}
       await deps.connect(server);
       return continueWith(link);
     }

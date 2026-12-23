@@ -42,7 +42,22 @@
     return '#library';
   }
 
-  var moduleApi = { parseAutomationHash: parseAutomationHash, buildAutomationHash: buildAutomationHash };
+  // ?trigger=<event>&connector=<connector id>: open a new automation with
+  // that trigger and connector filter (a connector page's "Create
+  // automation"). Event and connector ids are dotted / dashed names only.
+  var EVENT_NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/;
+  var CONNECTOR_NAME = /^[a-z0-9][a-z0-9_-]*$/i;
+
+  function parseBuilderPreset(search) {
+    var params;
+    try { params = new URLSearchParams(String(search || '')); } catch (_error) { return null; }
+    var triggerEvent = String(params.get('trigger') || '').trim();
+    if (!EVENT_NAME.test(triggerEvent)) return null;
+    var connectorId = String(params.get('connector') || '').trim();
+    return { triggerEvent: triggerEvent, connectorId: CONNECTOR_NAME.test(connectorId) ? connectorId : '' };
+  }
+
+  var moduleApi = { parseAutomationHash: parseAutomationHash, buildAutomationHash: buildAutomationHash, parseBuilderPreset: parseBuilderPreset };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = moduleApi;
   }

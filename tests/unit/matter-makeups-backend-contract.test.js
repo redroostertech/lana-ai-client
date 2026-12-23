@@ -145,6 +145,10 @@ describeBackend('the real makeups service and controller drive the page', () => 
     mocked('src/repositories/makeup-readiness.repository', () => readinessCounts);
     mocked('@agents/src/repositories/agent-execution.repository', () => agentRules);
     mocked('src/services/implementation-assurance/assurance.service', () => ({ getImplementationAssuranceService: () => assurance }));
+    // Firm-defined object types add tabs of their own; this suite's makeups have none.
+    mocked('src/services/custom-objects/custom-object-availability', () => ({
+      typesForMatter: jest.fn(async () => []), isTypeAvailableOnMatter: jest.fn(async () => false),
+    }));
 
     // Hermetic: the tracer is in memory (its own tests' seam), never chat_traces.
     tracer = hermeticTracing(checkout.path);

@@ -1,8 +1,9 @@
 /* Sidebar Footer Hydration — shared helper for sub-app pages.
 
    Mirrors the user-block + version + canonical user menu that <lex-app>
-   renders on host pages, without dictating the primary nav. Each app sets
-   its own `sidebar.sections`; this helper only owns the footer concerns
+   renders on host pages, without dictating the primary nav. The menu
+   itself comes from LexApp.buildUserMenuItems. Each app sets its own
+   `sidebar.sections`; this helper only owns the footer concerns
    (userName, userInitials, userEmail, userRole, version, userMenuItems).
 
    Usage from a sub-app (voice/, automation/, future business-intelligence/):
@@ -69,20 +70,20 @@
     return ADMIN_ROLE_NAMES.some(function (r) { return allRoles.has(r); });
   }
 
-  function buildUserMenu(prefix, isAdmin) {
-    var items = [];
-    if (isAdmin) {
-      items.push({ id: 'admin', label: 'Administration', icon: 'users', href: prefix + 'admin/index.html' });
-    }
-    items.push({ id: 'connectors', label: 'Data Connectors', icon: 'plug', href: prefix + 'data-connectors.html' });
-    items.push({ id: 'firm-handbook', label: 'Firm Handbook', icon: 'book-open', href: prefix + 'firm-handbook.html' });
-    items.push({ id: 'billing', label: 'Plan and billing', icon: 'credit-card', href: prefix + 'settings-v2.html#billing' });
-    items.push({ id: 'personalization', label: 'Personalization', icon: 'sparkles', href: prefix + 'settings-v2.html#personalization' });
-    items.push({ id: 'profile', label: 'Profile', icon: 'user', href: prefix + 'settings-v2.html#profile' });
-    items.push({ id: 'settings', label: 'Settings', icon: 'settings', href: prefix + 'settings-v2.html' });
-    items.push({ id: 'help', label: 'Help & Support', icon: 'help-circle', href: prefix + 'help.html' });
-    items.push({ id: 'signout', label: 'Sign Out', icon: 'log-out', action: 'signout', danger: true });
-    return items;
+  // The menu comes from the shell's one builder (lex-app.js, loaded before
+  // this file on every sub-app page), so sub-apps show exactly what the
+  // shell shows. LANA One is resolved the way the shell resolves it; until it
+  // answers (or when it cannot), Plan and billing stays hidden.
+  function applyUserMenu(sidebar, prefix, isAdmin) {
+    var LexApp = window.customElements && window.customElements.get('lex-app');
+    if (!LexApp || typeof LexApp.buildUserMenuItems !== 'function') return;
+    var build = function (isLanaOne) {
+      return LexApp.buildUserMenuItems({ showAdmin: isAdmin, isLanaOne: isLanaOne, pathPrefix: prefix });
+    };
+    sidebar.userMenuItems = build(false);
+    LexApp.resolveIsLanaOne().then(function (isLanaOne) {
+      if (isLanaOne) sidebar.userMenuItems = build(true);
+    });
   }
 
   function applyVersion(sidebar) {
@@ -114,7 +115,7 @@
     sidebar.userRole = display.role;
     applyVersion(sidebar);
 
-    sidebar.userMenuItems = buildUserMenu(prefix, userIsAdmin(user));
+    applyUserMenu(sidebar, prefix, userIsAdmin(user));
   }
 
   window.LanaSidebarFooter = { hydrate: hydrate };

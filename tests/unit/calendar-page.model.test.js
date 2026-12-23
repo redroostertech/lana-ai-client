@@ -133,6 +133,7 @@ describe('navigation and labels', () => {
   });
 });
 
+
 describe('tasks on the calendar', () => {
   const withTasks = {
     time_zone: 'America/Indiana/Indianapolis',
@@ -156,11 +157,16 @@ describe('tasks on the calendar', () => {
     expect(M.toGridItems(withTasks, VIEWER)).toEqual([]);
   });
 
-  test('a task opens the task, scoped to its matter; an event never takes the task path', () => {
+  // Michael on the demo, 2026-12-17 and 12-18: a task opened from the calendar
+  // must not leave the page, and should show its full details. It opens the
+  // shared task drawer by id, scoped to its matter.
+  test('a task opens in the task drawer by id, scoped to its matter; an event never takes the task path', () => {
     const [draft, deed] = M.taskGridItems(withTasks);
-    expect(M.taskHref(draft)).toBe('my-tasks.html?task=T-1&matter_id=MATT-00025');
-    expect(M.taskHref(deed)).toBe('my-tasks.html?task=T-2');
-    expect(M.taskHref(M.toGridItems(agenda, VIEWER)[0])).toBeNull();
+    expect(M.taskOpenRequest(draft)).toEqual({ taskId: 'T-1', matterId: 'MATT-00025' });
+    expect(M.taskOpenRequest(deed)).toEqual({ taskId: 'T-2', matterId: '' });
+    expect(M.taskOpenRequest(M.toGridItems(agenda, VIEWER)[0])).toBeNull();
+    expect(M.taskPanel).toBeUndefined();
+    expect(M.taskHref).toBeUndefined();
   });
 
   test('an agenda from a server without tasks maps to no task items', () => {

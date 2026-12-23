@@ -92,7 +92,9 @@
         'js/components/note-list.component.js',
         'js/components/note-editor.component.js',
         'js/shared/safe-url.js',
-        'js/components/task-detail-drawer.js',
+        'js/tasks/task-fields.model.js',
+        'js/tasks/task-drawer.model.js',
+        'js/tasks/task-drawer.js',
         'js/components/workspace-artifacts-view.js',
         'js/matter-notes.js',
         'js/vendor/pdf.min.js',
@@ -124,9 +126,11 @@
         'js/components/matter-payments-section.js',
         'js/services/calendar-api.service.js',
         'js/matter-events.js',
+        'js/shared/matter-delete-refusal.js',
         'js/workspace-details.js'
       ],
       stylesheets: [
+        'css/task-drawer.css',
         'css/components/engagement-letters.css',
         'css/components/client-share.css',
         'css/components/matter-assignee.css',
@@ -143,15 +147,6 @@
         'css/title-switcher.css',
         'css/lana-ask-btn.css'
       ]
-    },
-
-    'matters/timeline.html': {
-      title: 'Matter Timeline',
-      activeNav: 'workspaces',
-      scripts: [
-        'js/lex/components/form/lex-select.js'
-      ],
-      stylesheets: []
     },
 
     'document-library.html': {
@@ -328,6 +323,7 @@
         'js/shared/document-library-mapper.js',
         'js/shared/brainchild-promote-builder.js',
         'js/library/brainchild-scope.js',
+        'js/shared/matter-delete-refusal.js',
         // Page controller
         'js/drive.js'
       ],

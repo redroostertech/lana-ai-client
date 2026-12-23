@@ -6,10 +6,48 @@
 
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const { startPage, pageAfterSetup, signInPage } = require('../../electron-start-page');
 
 const SERVER = { url: 'https://firm.example', orgId: 'org-1' };
 const ACCEPTED = '2026-11-09T11:00:00Z';
+
+test.each([true, false])('a failed health check keeps the firm for the next launch (live session %s)', async (liveSession) => {
+  // Exercise the actual startup branch, including its writes to storage.
+  const main = fs.readFileSync(path.join(__dirname, '../../electron-main.js'), 'utf8');
+  const start = main.indexOf('  // Check for saved server', main.indexOf('registerDockReopen(app'));
+  const end = main.indexOf('\n});', start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  let saved = SERVER;
+  let reachable = false;
+  const context = {
+    startPage, pageAfterSetup, logInfo: jest.fn(),
+    getSavedServer: () => saved, clearSavedServer: () => { saved = null; },
+    verifyServer: async () => reachable, refreshHostedDiscovery: async () => null,
+    hasLiveSession: () => liveSession, authTokenStore: { get: () => liveSession ? 'token' : null },
+    firstLaunchPersistence: { read: () => ({ acceptedAt: ACCEPTED }) },
+    localEngine: { sync: async () => {}, untilReady: async () => {} },
+    syncScreenVoiceEntitlement: jest.fn(), syncBriefs: jest.fn(), updateLastVerified: jest.fn(),
+    createWindow: jest.fn(), createLoginWindow: jest.fn()
+  };
+  const launch = () => vm.runInNewContext(`(async () => { ${main.slice(start, end)} })()`, context);
+  await launch();
+  if (liveSession) {
+    expect(context.createWindow).toHaveBeenCalledWith(SERVER.url);
+    expect(context.createLoginWindow).not.toHaveBeenCalled();
+  } else {
+    expect(context.createLoginWindow).toHaveBeenCalledTimes(1);
+    expect(context.createWindow).not.toHaveBeenCalled();
+  }
+  expect(context.updateLastVerified).not.toHaveBeenCalled();
+  expect(saved).toEqual(SERVER);
+  context.createWindow.mockClear();
+  reachable = true;
+  await launch();
+  expect(context.createWindow).toHaveBeenCalledWith(SERVER.url);
+  expect(context.updateLastVerified).toHaveBeenCalledTimes(1);
+});
 
 describe('startPage', () => {
   test('a saved, reachable, signed-in server that never pressed Continue gets the setup screen', () => {
@@ -28,10 +66,10 @@ describe('startPage', () => {
     expect(startPage({ savedServer: null, reachable: false, liveSession: false, acceptedAt: ACCEPTED })).toBe('login');
   });
 
-  test('an unreachable server opens the app offline only with a live session and an offline copy', () => {
+  test('an unreachable saved server opens the app with a live session while it retries', () => {
     expect(startPage({ savedServer: SERVER, reachable: false, liveSession: true, offlineReady: true, acceptedAt: ACCEPTED })).toBe('app');
     expect(startPage({ savedServer: SERVER, reachable: false, liveSession: false, offlineReady: true, acceptedAt: ACCEPTED })).toBe('login');
-    expect(startPage({ savedServer: SERVER, reachable: false, liveSession: true, offlineReady: false, acceptedAt: ACCEPTED })).toBe('login');
+    expect(startPage({ savedServer: SERVER, reachable: false, liveSession: true, offlineReady: false, acceptedAt: ACCEPTED })).toBe('app');
   });
 
   test('an unreachable server that never pressed Continue still gets the setup screen first', () => {
@@ -63,6 +101,16 @@ test('electron-main picks the start page with startPage, so a signed-in install 
   const main = fs.readFileSync(path.join(__dirname, '../../electron-main.js'), 'utf8');
   expect(main).toMatch(/require\('\.\/electron-start-page'\)/);
   expect(main).toMatch(/startPage\(\{/);
+});
+
+test('startup never forgets a saved server just because it is temporarily unreachable', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../../electron-main.js'), 'utf8');
+  const start = main.indexOf('  // Check for saved server');
+  const end = main.indexOf("app.on('window-all-closed'", start);
+  const startup = main.slice(start, end);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  expect(startup).not.toContain('clearSavedServer();');
 });
 
 // 2026-11-13: on macOS the dock-reopen ('activate') handler was registered only after the login

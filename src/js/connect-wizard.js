@@ -6,6 +6,8 @@
  *     connectorName: 'Stripe',          // drawer heading while loading
  *     source: row,                      // GET /connectors item, when known
  *     newInstance: false,               // add another instance (multi instance)
+ *     startStep: 'pick',                // open on this step (health: setup needed)
+ *     pickField: 'site_id',             // with startStep 'pick': load this field's choices
  *     onDone: function () {},           // the drawer closed (refresh lists)
  *     onAdvanced: function ({ sourceId }) {},      // open the connector viewer
  *     onOpenConnector: function ({ sourceId }) {}  // "Open connector" on Done
@@ -163,10 +165,12 @@
       configure: function (config) { return C.configureGuided(connectorType, config); },
       createInstance: function (key) { return C.createInstance(connectorType, key); },
       patchConfig: function (sourceId, config) { return C.patchSourceConfig(sourceId, config); },
+      discover: function (sourceId, sourceName, config) { return C.runDiscoverySource(sourceId, sourceName, config); },
       test: function (sourceId) { return C.testSourceConnection(sourceId); },
       authorize: function (sourceId) {
         return C.authorizeSource(sourceId, flow, flow === 'web' ? window.location.href : '');
       },
+      connectServer: function (sourceId) { return C.connectServer(sourceId); },
       authStatus: function (sourceId) { return C.getAuthStatus(sourceId); },
       exchange: function (data, redirectUri) {
         return window.ConnectorOAuth.exchangeCode(api, { data: data, connectorType: connectorType, redirectUri: redirectUri });
@@ -218,6 +222,11 @@
       if (drawer && !closed) drawer.dispatchEvent(new CustomEvent('lex-close', { bubbles: true }));
     }
 
+    function accountChoiceDone(result) {
+      if (result && result.message && window.Lex.Toast) window.Lex.Toast.success(result.message);
+      if (typeof opts.onAccountChanged === 'function') opts.onAccountChanged(result);
+    }
+
     function advanced(detail) {
       closeDrawer();
       if (typeof opts.onAdvanced === 'function') {
@@ -252,12 +261,28 @@
           userConnection: loaded.userConnection
         },
         options: { newInstance: opts.newInstance === true },
+        startStep: opts.startStep || '',
+        pickField: opts.pickField || '',
         services: buildServices(opts.connectorType, loaded.flow),
         onAdvanced: advanced,
         onOpenConnector: function (detail) {
           closeDrawer();
           if (typeof opts.onOpenConnector === 'function') opts.onOpenConnector(detail);
           else advanced(detail);
+        },
+        // A sign-in with a different account (409): the choice replaces the wizard.
+        onAccountChanged: function (detail) {
+          closeDrawer();
+          if (!window.LanaAccountChange || !detail || !detail.pending) return;
+          window.LanaAccountChange.openFromConflict({ api: window.api, sourceId: detail.pending.integrationSourceId, pending: detail.pending, onDone: accountChoiceDone });
+        },
+        // Any finished sign-in: the callback may not carry the 409, so ask the
+        // server; a pending change swaps the guide for the choice.
+        onSignedIn: function (detail) {
+          if (!window.LanaAccountChange || !detail || !detail.sourceId) return;
+          window.LanaAccountChange.checkAfterSignIn({ api: window.api, sourceId: detail.sourceId, onDone: accountChoiceDone }).then(function (modal) {
+            if (modal) closeDrawer();
+          });
         },
         onClose: closeDrawer
       });

@@ -158,19 +158,21 @@ class ApiClient {
     // Initialize baseUrl - will be updated if running in Electron
     // For Electron: empty string means auto-discovery (server URL comes from electron-storage)
     // For browser: empty string means use current origin
-    this.baseUrl = this.config.API_BASE_URL || '';
+    // Desktop sign-in owns discovery. Until it confirms the saved firm,
+    // neither a cached address nor a pending refresh can be trusted.
+    const desktopLogin = window.isElectron && window.location?.pathname?.endsWith('/login.html');
+    this.baseUrl = desktopLogin ? '' : this.config.API_BASE_URL || '';
     this._ready = false;
     this._streamingActive = false; // Guard: prevents page navigation during SSE streaming
 
     // Override baseUrl with the user's saved server from localStorage. This
-    // runs unconditionally (not gated on window.electronAPI) because iframes
-    // in this app don't get the preload-exposed electronAPI but DO share
+    // also runs in iframes, which lack the preload bridge but share
     // localStorage with the parent. Without this override an iframe's
     // api.js stays on the config default (e.g. http://localhost:8080) while
     // the parent uses the real backend, and every iframe request 401s with
     // a token signed by a different server.
     try {
-      const savedServer = localStorage.getItem('lana_saved_server');
+      const savedServer = !desktopLogin && localStorage.getItem('lana_saved_server');
       if (savedServer) {
         const serverInfo = JSON.parse(savedServer);
         if (serverInfo && serverInfo.url) {
@@ -192,7 +194,11 @@ class ApiClient {
       window.electronAPI.engine.onState((status) => this._applyApiBase(status && status.apiBase));
     }
 
-    if (window.electronAPI) {
+    if (desktopLogin) {
+      // login.html reads getSavedServer once and sets the direct Chef URL.
+      this._ready = true;
+      this._readyPromise = Promise.resolve(this.baseUrl);
+    } else if (window.electronAPI) {
       // Async confirm/update from Electron storage (source of truth in the parent)
       this._readyPromise = window.electronAPI.getSavedServer().then(result => {
         if (result && result.success && result.server && result.server.url) {
@@ -259,7 +265,7 @@ class ApiClient {
 
         // Start automatic token refresh if we have a valid token. A user who
         // must enroll in MFA first gets them once enrollment is done.
-        if (this.token && !LanaSessionGate.holdsSession(this.user)) {
+        if (this.token && !desktopLogin && !LanaSessionGate.holdsSession(this.user)) {
           this.startSessionServices();
           // A user stored by an older sign in has no roles yet.
           Promise.resolve(this._readyPromise).then(() => this.ensureUserRoles());
@@ -1638,7 +1644,6 @@ class ApiClient {
       });
       return {
         files: items,
-        documents: items,
         pagination: result.pagination
       };
     }
@@ -2755,7 +2760,8 @@ class ApiClient {
   /**
    * Get every task on a matter. The route pages (50 by default, at most 100
    * a page); the Board places each task in a column and counts them, so it
-   * needs them all: every page is read and the tasks are joined.
+   * needs them all: the first page names the page count, the rest are read
+   * at most 3 at a time, and the tasks are joined in page order.
    * @param {string} matterId - The matter ID
    * @returns {Promise<Object>} the first page's response with `tasks` holding every page's tasks
    */
@@ -2764,10 +2770,17 @@ class ApiClient {
     const first = await this.get(`${base}&page=1`);
     const tasks = Array.isArray(first && first.tasks) ? first.tasks.slice() : [];
     const totalPages = Math.min(Number(first && first.pagination && first.pagination.total_pages) || 1, 50);
+    const pages = [];
+    let nextPage = 2;
+    const reader = async () => {
+      while (nextPage <= totalPages) {
+        const page = nextPage++;
+        pages[page] = await this.get(`${base}&page=${page}`);
+      }
+    };
+    await Promise.all([reader(), reader(), reader()]);
     for (let page = 2; page <= totalPages; page += 1) {
-      const next = await this.get(`${base}&page=${page}`);
-      if (!next || !Array.isArray(next.tasks) || next.tasks.length === 0) break;
-      tasks.push(...next.tasks);
+      if (pages[page] && Array.isArray(pages[page].tasks)) tasks.push(...pages[page].tasks);
     }
     return { ...first, tasks };
   }
@@ -2989,6 +3002,47 @@ class ApiClient {
 
   async updateTask(taskId, updates) {
     return this.patch(`/api/v1/matters/tasks/${taskId}`, updates);
+  }
+
+  // Task panel: labels, parent picker, checklist, attachments, watching, history.
+  async getTaskLabels(query = '') {
+    return this.get(`/api/v1/tasks/labels?q=${encodeURIComponent(query)}`);
+  }
+
+  async getTaskParentOptions(taskId, query = '', includeDone = false) {
+    return this.get(`/api/v1/tasks/${encodeURIComponent(taskId)}/parent-options?q=${encodeURIComponent(query)}&include_done=${includeDone ? 'true' : 'false'}`);
+  }
+
+  async addTaskChecklistItem(taskId, title) {
+    return this.post(`/api/v1/tasks/${encodeURIComponent(taskId)}/checklist`, { title });
+  }
+
+  async updateTaskChecklistItem(taskId, itemId, changes) {
+    return this.patch(`/api/v1/tasks/${encodeURIComponent(taskId)}/checklist/${encodeURIComponent(itemId)}`, changes);
+  }
+
+  async deleteTaskChecklistItem(taskId, itemId) {
+    return this.delete(`/api/v1/tasks/${encodeURIComponent(taskId)}/checklist/${encodeURIComponent(itemId)}`);
+  }
+
+  async attachTaskDocument(taskId, documentId) {
+    return this.post(`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments`, { document_id: documentId });
+  }
+
+  async removeTaskAttachment(taskId, attachmentId) {
+    return this.delete(`/api/v1/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`);
+  }
+
+  async watchTask(taskId) {
+    return this.post(`/api/v1/tasks/${encodeURIComponent(taskId)}/watch`, {});
+  }
+
+  async unwatchTask(taskId) {
+    return this.delete(`/api/v1/tasks/${encodeURIComponent(taskId)}/watch`);
+  }
+
+  async getTaskHistory(taskId) {
+    return this.get(`/api/v1/tasks/${encodeURIComponent(taskId)}/history`);
   }
 
   /**
@@ -3593,6 +3647,20 @@ class ApiClient {
       }
       throw error;
     }
+  }
+
+  // The client config, fetched once per signed-in user (the chat box reads its
+  // message limit from it). A failed fetch is not kept, so the next asks again.
+  getClientConfigOnce() {
+    const userId = this.user?.id || null;
+    if (!this._clientConfigOnce || this._clientConfigOnce.userId !== userId) {
+      const promise = this.getSystemConfig().catch((error) => {
+        if (this._clientConfigOnce && this._clientConfigOnce.promise === promise) this._clientConfigOnce = null;
+        throw error;
+      });
+      this._clientConfigOnce = { userId, promise };
+    }
+    return this._clientConfigOnce.promise;
   }
 
   applyRuntimeConfig(response) {
@@ -4252,6 +4320,32 @@ class ApiClient {
 
   async resendClientShareRecipient(shareId, recipientId, opts) {
     return this.post('/api/v1/client-shares/' + encodeURIComponent(shareId) + '/recipients/' + encodeURIComponent(recipientId) + '/resend', {}, this.clientShareSendOptions(opts));
+  }
+
+  // What runs on one connector's data: { events, default_event_type, running, suggested }.
+  async getConnectorAutomations(connectorId) {
+    return this.get('/api/v1/automations/for-connector/' + encodeURIComponent(connectorId));
+  }
+
+  async setAutomationEnabled(automationId, enabled) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + (enabled ? '/activate' : '/deactivate'), {});
+  }
+
+  // The normal create; a template's "Turn on" sends its automation_config here.
+  async createAutomation(body) {
+    return this.post('/api/v1/automations', body);
+  }
+
+  // An automation's steps as the person may see them: settings, operations
+  // (with can_run) and views, in each step's own words: { steps }.
+  async getAutomationSteps(automationId) {
+    return this.get('/api/v1/automations/' + encodeURIComponent(automationId) + '/steps');
+  }
+
+  // Start one declared operation of a step; it runs in the background ({ enqueued_at }).
+  async runAutomationStepOperation(automationId, actionId, operationKey) {
+    return this.post('/api/v1/automations/' + encodeURIComponent(automationId) + '/steps/' + encodeURIComponent(actionId) +
+      '/operations/' + encodeURIComponent(operationKey), {});
   }
 
   // The copy is inactive and private; copying a letter step needs an admin.

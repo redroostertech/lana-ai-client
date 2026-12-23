@@ -16,7 +16,7 @@ const path = require('path');
 const vm = require('vm');
 const { JSDOM } = require('jsdom');
 
-const DRAWER_PATH = path.join(__dirname, '../../src/js/components/task-detail-drawer.js');
+const DRAWER_PATH = path.join(__dirname, '../../src/js/tasks/task-drawer.js');
 const drawerSource = fs.readFileSync(DRAWER_PATH, 'utf8');
 
 const TASK_UUID = '11111111-2222-4333-8444-555555555555';
@@ -31,11 +31,11 @@ function loadDrawer(api) {
   const contentStub = {
     innerHTML: '',
     querySelector: (selector) => {
-      const m = /\[data-shared-task-input="([^"]+)"\]/.exec(selector);
+      const m = /\[data-task-input="([^"]+)"\]/.exec(selector);
       return m ? inputs[m[1]] || null : null;
     }
   };
-  const registry = { sharedTaskDetailsContent: contentStub };
+  const registry = { taskDrawerContent: contentStub };
   const documentStub = {
     getElementById: (id) => registry[id] || null,
     createElement: () => ({ setAttribute() {} }),
@@ -43,7 +43,7 @@ function loadDrawer(api) {
     addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }
   };
   const Lex = { Auth: { user: { id: 'user-1', name: 'Test User' } }, Utils: { taskWorkspaceName: (task) => (task && task.matter_name) || '' }, Toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn() } };
-  const windowStub = { Lex, api };
+  const windowStub = { Lex, api, LanaTaskDrawerModel: require('../../src/js/tasks/task-drawer.model.js'), LanaTaskFieldsModel: require('../../src/js/tasks/task-fields.model.js') };
   vm.runInNewContext(drawerSource, {
     window: windowStub,
     document: documentStub,
@@ -60,7 +60,7 @@ function loadDrawer(api) {
   function fire(type, attrs, extra) {
     const target = Object.assign({
       closest(selector) {
-        if (selector === '#sharedTaskDetailsModal') return {};
+        if (selector === '[data-task-drawer]') return {};
         const m = /^\[([a-z-]+)\]$/.exec(selector);
         return m && Object.prototype.hasOwnProperty.call(attrs, m[1]) ? this : null;
       },
@@ -103,7 +103,7 @@ describe('task drawer subtasks', () => {
     expect(api.listSubtasks).toHaveBeenCalledWith({ parent_task_id: TASK_UUID, sort: 'order_index', order: 'asc', limit: 100 });
     expect(html()).toContain('Verify the statement against the contract');
     expect(html()).toContain('Identify discrepancies');
-    expect(html()).toContain('<strong>1/2</strong>');
+    expect(html()).toContain('<span data-task-progress>1 of 2 done</span>');
     expect(html()).not.toContain('No subtasks yet.');
   });
 
@@ -127,17 +127,17 @@ describe('task drawer subtasks', () => {
     drawer.open(boardTask());
     await flush();
 
-    fire('click', { 'data-shared-subtask-toggle': SUB_A });
+    fire('click', { 'data-task-subtask-toggle': SUB_A });
     await flush();
     expect(api.updateSubtask).toHaveBeenLastCalledWith(SUB_A, { status: 'completed' });
-    expect(html()).toContain('<strong>2/2</strong>');
+    expect(html()).toContain('<span data-task-progress>2 of 2 done</span>');
 
     api.updateSubtask.mockRejectedValueOnce(new Error('offline'));
-    fire('click', { 'data-shared-subtask-toggle': SUB_A });
+    fire('click', { 'data-task-subtask-toggle': SUB_A });
     await flush();
     expect(api.updateSubtask).toHaveBeenLastCalledWith(SUB_A, { status: 'pending' });
     expect(Lex.Toast.error).toHaveBeenCalledWith('offline');
-    expect(html()).toContain('<strong>2/2</strong>');
+    expect(html()).toContain('<span data-task-progress>2 of 2 done</span>');
   });
 
   test('adding a subtask saves it under the task', async () => {
@@ -147,12 +147,12 @@ describe('task drawer subtasks', () => {
     await flush();
 
     inputs.subtask = { value: 'Call the client' };
-    fire('click', { 'data-shared-task-add': 'subtask' });
+    fire('click', { 'data-task-add': 'subtask' });
     await flush();
 
     expect(api.createSubtask).toHaveBeenCalledWith({ name: 'Call the client', parent_task_id: TASK_UUID });
     expect(html()).toContain('Call the client');
-    expect(html()).toContain('<strong>1/3</strong>');
+    expect(html()).toContain('<span data-task-progress>1 of 3 done</span>');
   });
 
   test('a subtask added before the server list loads stays local (control)', async () => {
@@ -161,7 +161,7 @@ describe('task drawer subtasks', () => {
     drawer.open(boardTask());
 
     inputs.subtask = { value: 'Call the client' };
-    fire('click', { 'data-shared-task-add': 'subtask' });
+    fire('click', { 'data-task-add': 'subtask' });
     await flush();
 
     expect(api.createSubtask).not.toHaveBeenCalled();
@@ -175,7 +175,7 @@ describe('task drawer keys', () => {
     const { drawer, html } = loadDrawer(api);
     drawer.open(boardTask({ item_key: 'M17-3' }));
     await flush();
-    expect(html()).toContain('<span class="my-task-issue__key">M17-3</span>');
+    expect(html()).toContain('<span class="task-detail__key">M17-3</span>');
     expect(html()).toContain('<span class="my-task-issue__key">M17-4</span> Verify the statement');
   });
 
@@ -185,7 +185,7 @@ describe('task drawer keys', () => {
     const { drawer, fire } = loadDrawer(api);
     drawer.open(boardTask(), { onRefresh });
     await flush();
-    fire('click', { 'data-shared-subtask-toggle': SUB_A });
+    fire('click', { 'data-task-subtask-toggle': SUB_A });
     await flush();
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
@@ -238,17 +238,17 @@ describe('task drawer LANA suggestions', () => {
     await flush();
 
     expect(html()).toContain('LANA suggested these subtasks');
-    expect((html().match(/data-shared-suggestion-index="\d"/g) || []).length).toBe(3);
+    expect((html().match(/data-task-suggestion-index="\d"/g) || []).length).toBe(3);
 
     // uncheck "Confirm dependents"
-    fire('change', { 'data-shared-suggestion-index': '1' }, { checked: false });
-    fire('click', { 'data-shared-suggestions-review': 'accept' });
+    fire('change', { 'data-task-suggestion-index': '1' }, { checked: false });
+    fire('click', { 'data-task-suggestions-review': 'accept' });
     await flush();
 
     expect(api.reviewTaskSuggestions).toHaveBeenCalledWith(TASK_UUID, [0, 2]);
     expect(html()).not.toContain('LANA suggested these subtasks');
     expect(html()).toContain('Ask for missing pages');
-    expect(html()).toContain('<strong>1/4</strong>');
+    expect(html()).toContain('<span data-task-progress>1 of 4 done</span>');
     expect(onRefresh).toHaveBeenCalled();
   });
 
@@ -258,7 +258,7 @@ describe('task drawer LANA suggestions', () => {
     drawer.open(boardTask({ lana_suggestions: ready }));
     await flush();
 
-    fire('click', { 'data-shared-suggestions-review': 'dismiss' });
+    fire('click', { 'data-task-suggestions-review': 'dismiss' });
     await flush();
 
     expect(api.reviewTaskSuggestions).toHaveBeenCalledWith(TASK_UUID, []);
@@ -271,7 +271,7 @@ describe('task drawer LANA suggestions', () => {
     drawer.open(boardTask({ lana_suggestions: ready }));
     await flush();
 
-    fire('click', { 'data-shared-suggestions-review': 'accept' });
+    fire('click', { 'data-task-suggestions-review': 'accept' });
     await flush();
 
     expect(Lex.Toast.error).toHaveBeenCalledWith('no access');
@@ -351,6 +351,6 @@ describe('task drawer description (2026-12-07 demo finding #14)', () => {
     const { drawer, html } = loadDrawer(apiStub());
     drawer.open(boardTask({ description: 'Lana:int_01M98FNX7WDSTSKE5MECKGS43R' }));
     await flush();
-    expect(html()).toContain('No description added.');
+    expect(html()).toContain('Add a description...');
   });
 });

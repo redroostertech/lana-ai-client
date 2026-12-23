@@ -1243,9 +1243,6 @@
     }
     html += '</lex-card>';
 
-    // AI policy section (matter-ai-policy.js): where this matter's AI requests may go
-    html += '<div id="aiPolicySection"></div>';
-
     // Custom Fields section
     html += '<div id="customFieldsSection"></div>';
 
@@ -1266,9 +1263,6 @@
 
     // Render sub-sections
     renderCustomFieldsSection(matter);
-    if (window.MatterAiPolicy && matter && matter.matter_id) {
-      window.MatterAiPolicy.render(document.getElementById('aiPolicySection'), matter.matter_id, api);
-    }
   }
 
   function renderDockContextPanel(matter) {
@@ -1832,6 +1826,13 @@
           Lex.Toast.success('Matter deleted');
           Lex.Nav.go('workspaces.html');
         } catch (error) {
+          if (window.MatterDeleteRefusal && MatterDeleteRefusal.isRefusal(error)) {
+            MatterDeleteRefusal.show(error, { api, onArchived: async function () {
+              Lex.Toast.success('Matter archived');
+              await refreshCurrentMatter();
+            } });
+            return;
+          }
           Lex.Toast.error(error.message || 'Failed to delete matter');
         }
       }
@@ -3034,7 +3035,9 @@
           uploaded[fileIndex] = result;
           return result;
         }).catch(function (error) {
-          Lex.Toast.error('Failed to upload ' + file.name + ': ' + error.message);
+          Lex.Toast.error(file.name + ': ' + error.message, {
+            title: 'Upload failed', groupKey: 'document-upload:' + matterId
+          });
         });
       });
       await Promise.all(batchPromises);

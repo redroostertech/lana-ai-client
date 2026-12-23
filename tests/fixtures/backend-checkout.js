@@ -11,6 +11,12 @@
  * is skipped with a warning saying where it looked, except in CI (CI set to
  * anything but empty, false or 0; npm run test:ci sets it):
  * there it fails loudly, so a missing backend never passes as green.
+ *
+ * A found checkout is hermetic: its database modules are replaced, so backend
+ * code a suite did not mock can never reach a real database (with no
+ * DATABASE_URL the backend's pool defaults to the machine's own LANA
+ * database). Any use is recorded and fails the suite after its tests, naming
+ * the backend file that called it, even when the backend caught the error.
  */
 
 const fs = require('fs');
@@ -48,6 +54,7 @@ function findBackend(required) {
   };
   let describeSuite = describe;
   if (!dir) { describeSuite = inCi() ? missing : describe.skip; }
+  if (dir) { hermeticDatabase(resolve); }
   return {
     dir,
     path: resolve,
@@ -93,4 +100,44 @@ function hermeticTracing(pathOf) {
   return { recorded };
 }
 
-module.exports = { findBackend, answerOf, hermeticTracing, inCi };
+/** The checkout's database modules every backend file reaches its pool through. */
+const DATABASE_MODULES = ['src/shared/database', 'src/shared/database/postgres.client'];
+
+/**
+ * Replaces the checkout's database modules with stand-ins that record any
+ * use, throw, and fail the suite after its tests. Every property is another
+ * stand-in, so `db.postgres.query(...)` is caught as well as `query(...)`.
+ *
+ * @param {(relative: string) => string} pathOf - the checkout's path()
+ * @param {{ failAfterAll?: boolean }} [options] - false only in the fixture's own tests
+ * @returns {{ reached: string[] }}
+ */
+function hermeticDatabase(pathOf, { failAfterAll = true } = {}) {
+  const reached = [];
+  const backendRoot = pathOf('');
+  const callerOf = (stack) => {
+    const frame = String(stack || '').split('\n').slice(1)
+      .find((line) => line.includes(backendRoot) && !line.includes('/src/shared/database/') && !line.includes('/node_modules/'));
+    return frame ? frame.trim().replace(/^at\s+/, '').replace(backendRoot, '') : 'unknown caller';
+  };
+  const standIn = (name) => new Proxy(function databaseStandIn() {}, {
+    get: (_target, key) => ((typeof key === 'symbol' || key === 'then') ? undefined : standIn(name + '.' + key)),
+    apply: () => {
+      const error = new Error('[backend contract] The suite reached the database (' + name + '); mock the repository that called it.');
+      reached.push(name + ' from ' + callerOf(error.stack));
+      throw error;
+    },
+  });
+  for (const relative of DATABASE_MODULES) {
+    jest.doMock(pathOf(relative), () => standIn(relative));
+  }
+  if (failAfterAll) afterAll(() => {
+    if (reached.length) {
+      throw new Error('[backend contract] Backend code reached the database ' + reached.length + ' time(s): '
+        + [...new Set(reached)].join('; '));
+    }
+  });
+  return { reached };
+}
+
+module.exports = { findBackend, answerOf, hermeticTracing, hermeticDatabase, inCi };

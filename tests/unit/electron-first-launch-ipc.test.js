@@ -19,6 +19,7 @@ function fakeFirstLaunch() {
     plan: jest.fn(async () => ({ chatChoices: [{ id: 'small', fit: 'comfortable' }, { id: 'huge', fit: 'wont_fit' }], plan: {}, download: {} })),
     choose: jest.fn(),
     accept: jest.fn(() => new Promise(() => {})), // a download that never ends
+    skipLocalAi: jest.fn(),
     findExisting: jest.fn(async () => [{ id: 'small', kind: 'chat', name: 'Small', bytes: 5, source: 'Pip' }]),
     start: jest.fn(() => new Promise(() => {})),
     pause: jest.fn(async () => null),
@@ -30,9 +31,17 @@ function fakeFirstLaunch() {
 test('registers every channel', () => {
   const ipc = fakeIpc();
   registerFirstLaunchIpc({ ipcMain: ipc, firstLaunch: fakeFirstLaunch() });
-  for (const channel of [CHANNELS.plan, CHANNELS.findExisting, CHANNELS.choose, CHANNELS.continue, CHANNELS.pause, CHANNELS.resume, CHANNELS.status, CHANNELS.capabilities, CHANNELS.servers, CHANNELS.switchChat]) {
+  for (const channel of [CHANNELS.plan, CHANNELS.findExisting, CHANNELS.choose, CHANNELS.continue, CHANNELS.skipLocalAi, CHANNELS.pause, CHANNELS.resume, CHANNELS.status, CHANNELS.capabilities, CHANNELS.servers, CHANNELS.switchChat]) {
     expect(ipc.handlers[channel]).toEqual(expect.any(Function));
   }
+});
+
+test('Skip local AI persists the deferred setup choice and answers at once', async () => {
+  const ipc = fakeIpc();
+  const firstLaunch = fakeFirstLaunch();
+  registerFirstLaunchIpc({ ipcMain: ipc, firstLaunch });
+  await expect(ipc.call(CHANNELS.skipLocalAi)).resolves.toEqual({ success: true });
+  expect(firstLaunch.skipLocalAi).toHaveBeenCalledTimes(1);
 });
 
 test('choose saves a model that fits and returns the new plan', async () => {

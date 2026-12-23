@@ -22,6 +22,9 @@ const EventDisplayNames = (() => {
     'document_view': 'Viewed a document',
     'document_delete': 'Deleted a document',
 
+    // Trash
+    'trash.emptied': 'Emptied the trash',
+
     // Search
     'search_query': 'Performed a search',
 

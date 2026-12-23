@@ -10,14 +10,16 @@
   box-shadow: var(--lex-shadow-sm);
 }
 
-.connector-table table { min-width: 1310px; table-layout: fixed; }
+.connector-table table { min-width: 1330px; table-layout: fixed; }
 .connector-table th { white-space: nowrap; }
 .connector-table td { overflow: hidden; }
+/* A status or scope badge is one line, like every other badge. */
+.connector-table td lex-badge { white-space: nowrap; }
 .connector-table th:nth-child(1) { width: 44px; }
 .connector-table th:nth-child(3) { width: 150px; }
 .connector-table th:nth-child(4) { width: 140px; }
 .connector-table th:nth-child(5) { width: 104px; }
-.connector-table th:nth-child(6) { width: 132px; }
+.connector-table th:nth-child(6) { width: 152px; } /* fits "Reconnect needed" on one line */
 .connector-table th:nth-child(7) { width: 96px; }
 .connector-table th:nth-child(8) { width: 176px; }
 .connector-table th:nth-child(9) { width: 200px; } /* Open, details, Update, Add another */

@@ -41,7 +41,13 @@ test('the pages without lex-tokens.css and the separate windows load the theme s
 
 test('only pages already dark-ready ask for the theme on <html> (the batches add the rest)', () => {
   const marked = pages.filter((p) => /<html[^>]*data-lex-theme="auto"/.test(p.html)).map((p) => p.rel).sort();
-  expect(marked).toEqual(['accept-invite.html', 'activate.html', 'admin/dashboard-detail.html', 'briefs/dashboard.html', 'briefs/index.html', 'calendar.html', 'data-connectors.html', 'firm-handbook.html', 'first-launch.html', 'mfa-setup.html', 'settings-v2.html', 'shared-link.html', 'workspace-details.html']);
+  expect(marked).toEqual(['accept-invite.html', 'activate.html', 'admin/dashboard-detail.html', 'approval-detail.html', 'approvals.html', 'briefs/dashboard.html', 'briefs/index.html', 'calendar.html', 'dashboard.html', 'data-connectors.html', 'firm-handbook.html', 'first-launch.html', 'integrations/connector-viewer.html', 'mfa-setup.html', 'settings-v2.html', 'shared-link.html', 'workspace-details.html']);
+});
+
+test('the main Dashboard follows the shared appearance theme like Calendar', () => {
+  for (const name of ['dashboard.html', 'calendar.html']) {
+    expect(fs.readFileSync(path.join(SRC, name), 'utf8')).toContain('<html lang="en" data-lex-theme="auto">');
+  }
 });
 
 test('the app-link pages are themed on <html> and no longer read prefers-color-scheme themselves', () => {

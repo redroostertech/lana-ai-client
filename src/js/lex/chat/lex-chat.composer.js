@@ -17,9 +17,50 @@
 (function (global) {
   'use strict';
 
-  const { LexElement, ChatFormat } = global.Lex;
-  if (!LexElement) { console.error('[lex-chat-composer] LexElement not loaded'); return; }
-  const CHAT_MESSAGE_MAX_CODE_UNITS = 2000;
+  // ---------------------------------------------------------------------------
+  // Message limit (pure, no DOM). The server owns the number: it validates
+  // the chat request against it and sends it in GET /api/v1/system/client-config
+  // as chat.message_max_code_units (UTF-16 code units, what maxlength counts).
+  // ---------------------------------------------------------------------------
+  const ComposerLimit = (function () {
+    // Every server accepts this many; kept only until the server's limit
+    // arrives, or for a server that does not send one.
+    const FALLBACK_MAX_CODE_UNITS = 2000;
+    const COUNT_FROM = 0.9;
+    const number = (n) => Number(n).toLocaleString('en-US');
+
+    function limitFrom(response) {
+      const root = response && (response.config || response);
+      const n = root && root.chat && root.chat.message_max_code_units;
+      return Number.isInteger(n) && n > 0 ? n : FALLBACK_MAX_CODE_UNITS;
+    }
+
+    function countLabel(length, limit) {
+      return length >= Math.ceil(limit * COUNT_FROM) ? `${number(length)} / ${number(limit)}` : '';
+    }
+
+    // The part of a paste that fits between value[0, start) and value[end, ...),
+    // or null when all of it fits. A surrogate pair is kept or left out whole.
+    function fitPaste(value, start, end, pasted, limit) {
+      const room = Math.max(0, limit - (String(value).length - (end - start)));
+      const text = String(pasted);
+      if (text.length <= room) return null;
+      let keep = room;
+      const code = keep > 0 ? text.charCodeAt(keep - 1) : 0;
+      if (code >= 0xD800 && code <= 0xDBFF) keep -= 1;
+      return { text: text.slice(0, keep), left: text.length - keep };
+    }
+
+    function cutNotice(left, limit) {
+      return `Your paste was too long, so the last ${number(left)} characters were left out. A message can be up to ${number(limit)} characters.`;
+    }
+
+    return Object.freeze({ FALLBACK_MAX_CODE_UNITS, limitFrom, countLabel, fitPaste, cutNotice });
+  })();
+  if (typeof module !== 'undefined' && module.exports) module.exports = { ComposerLimit };
+
+  const { LexElement, ChatFormat } = global.Lex || {};
+  if (!LexElement) { if (global.document) console.error('[lex-chat-composer] LexElement not loaded'); return; }
 
   // Escape helper (safe even if ChatFormat not loaded yet)
   function esc(s) { return ChatFormat ? ChatFormat.escapeHtml(String(s)) : String(s); }
@@ -348,6 +389,18 @@
       }
 
       /* ── Hint ───────────────────────────────────────────────── */
+      .lex-cmp-count {
+        font-size: 11px;
+        color: var(--lex-chat-text-dim);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .lex-cmp-limit-notice {
+        font-size: 12px;
+        color: var(--lex-chat-text);
+        padding: 6px 18px 0;
+      }
+      .lex-cmp-limit-notice[hidden] { display: none; }
       .lex-cmp-hint {
         font-size: 10px;
         color: var(--lex-chat-text-dim);
@@ -671,6 +724,7 @@
     constructor() {
       super();
       this._textarea = null;
+      this._maxChars = ComposerLimit.FALLBACK_MAX_CODE_UNITS;
       this._plusOpen = false;
       this._toolsOpen = false;
       this._toolsLocked = false;
@@ -717,6 +771,7 @@
       injectStyles();
       this._buildDOM();
       this._bindEvents();
+      this._loadMessageLimit();
       this._boundOutsideClick = (e) => this._onOutsideClick(e);
       document.addEventListener('click', this._boundOutsideClick, true);
     }
@@ -764,7 +819,7 @@
             class="lex-cmp-textarea"
             placeholder="${esc(this.placeholder)}"
             rows="1"
-            maxlength="${CHAT_MESSAGE_MAX_CODE_UNITS}"
+            maxlength="${this._maxChars}"
             ${this.disabled ? 'disabled' : ''}
             data-input
           ></textarea>
@@ -787,10 +842,12 @@
             </div>
             <span class="lex-cmp-active-chips" data-active-chips></span>
             <div class="lex-cmp-spacer"></div>
+            <span class="lex-cmp-count" data-char-count aria-live="polite"></span>
             <button type="button" class="lex-cmp-send" data-send ${this.disabled ? 'disabled' : ''} title="Send">${ICON_ARROW_UP}</button>
             <button type="button" class="lex-cmp-stop" data-stop style="display:none" title="Stop">${ICON_STOP}</button>
           </div>
         </div>
+        <div class="lex-cmp-limit-notice" data-limit-notice role="status" hidden></div>
         <div class="lex-cmp-hint">Press Enter to send, Shift+Enter for new line</div>`;
 
       this._textarea = this.querySelector('[data-input]');
@@ -815,10 +872,24 @@
       // The @-trigger is additive: it never blocks the existing # path or
       // suppresses normal typing.
       ta.addEventListener('input', () => {
+        this._refreshCount();
         this._autoResize();
         this._checkHashTrigger();
         this._checkAtTrigger();
         this._checkSlashTrigger();
+      });
+
+      // A paste longer than the room left is cut where it stops fitting and
+      // the person is told; maxlength alone would cut it without a word.
+      ta.addEventListener('paste', (e) => {
+        const pasted = e.clipboardData && e.clipboardData.getData('text/plain');
+        if (!pasted) return;
+        const fit = ComposerLimit.fitPaste(ta.value, ta.selectionStart, ta.selectionEnd, pasted, this._maxChars);
+        if (!fit) return;
+        e.preventDefault();
+        ta.setRangeText(fit.text, ta.selectionStart, ta.selectionEnd, 'end');
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        this._showLimitNotice(ComposerLimit.cutNotice(fit.left, this._maxChars));
       });
 
       // Enter → send, Shift+Enter → newline, Escape → close picker
@@ -1642,14 +1713,40 @@
       this._textarea.style.height = Math.min(this._textarea.scrollHeight, this.maxHeight) + 'px';
     }
 
+    // The server's limit (GET /api/v1/system/client-config); until it
+    // arrives, or from a server that sends none, the fallback stays.
+    _loadMessageLimit() {
+      const api = global.api;
+      if (!api || typeof api.getClientConfigOnce !== 'function') return;
+      api.getClientConfigOnce().then((response) => {
+        this._maxChars = ComposerLimit.limitFrom(response);
+        if (this._textarea) this._textarea.maxLength = this._maxChars;
+        this._refreshCount();
+      }).catch(() => {});
+    }
+
+    _refreshCount() {
+      const el = this.querySelector('[data-char-count]');
+      const length = this._textarea ? this._textarea.value.length : 0;
+      if (el) el.textContent = ComposerLimit.countLabel(length, this._maxChars);
+      if (length < this._maxChars) this._showLimitNotice('');
+    }
+
+    _showLimitNotice(text) {
+      const el = this.querySelector('[data-limit-notice]');
+      if (!el) return;
+      el.textContent = text;
+      el.hidden = !text;
+    }
+
     _handleSend() {
       const value = this.getValue();
       if (!value) return;
-      if (value.length > CHAT_MESSAGE_MAX_CODE_UNITS) {
+      if (value.length > this._maxChars) {
         this.emit('lex-composer-validation-error', {
           code: 'VALIDATION_ERROR',
           field: 'message',
-          message: `Message must be ${CHAT_MESSAGE_MAX_CODE_UNITS} characters or fewer.`
+          message: `Message must be ${this._maxChars} characters or fewer.`
         });
         return;
       }
@@ -1694,6 +1791,7 @@
         this._textarea.value = '';
         this._textarea.style.height = 'auto';
       }
+      this._refreshCount();
       this._attachedDocs = [];
       this._selectedMentions = [];
       this._renderDocBadges();
@@ -1708,6 +1806,7 @@
         this._textarea.value = text;
         this._autoResize();
       }
+      this._refreshCount();
     }
 
     /**

@@ -290,7 +290,7 @@ describe('<lex-connect-wizard>', () => {
     const { services, calls } = fakeServices({
       subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
       exchange: (data, redirectUri) => { exchanged = true; calls.push(['exchange', data, redirectUri]); return Promise.resolve({}); },
-      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured' })
+      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured', signed_in: exchanged })
     });
     const catalog = {
       connector: { id: 'hubspot', metadata: { name: 'HubSpot' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
@@ -317,6 +317,129 @@ describe('<lex-connect-wizard>', () => {
     expect(calls).toContainEqual(['exchange', { code: 'c1', state: 'abc' }, 'https://lanaai.io/oauth/callback/x']);
     expect(wizard.currentStep.id).toBe('result');
     expect(callback).toBeNull();
+    wizard.remove();
+  });
+
+  test('org OAuth reconnect: only the sign-in result decides; a refused sign-in is not shown as success', async () => {
+    // The connection keeps working with its old tokens, so its status says connected the
+    // whole time. Polling it would report success before a refused sign-in comes back.
+    const window = boot();
+    let callback = null;
+    const { services, calls } = fakeServices({
+      subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
+      exchange: () => Promise.reject(Object.assign(new Error('You signed in to a different HubSpot account than this connection uses.'), { status: 409, code: 'CONNECTOR_ACCOUNT_CHANGED' })),
+      authStatus: () => Promise.resolve({ auth_status: 'connected', signed_in: true })
+    });
+    const waits = [];
+    const realWait = window.ConnectorOAuth.waitForSignIn;
+    window.ConnectorOAuth.waitForSignIn = (opts) => { waits.push(opts); return realWait(opts); };
+    const catalog = {
+      connector: { id: 'hubspot', metadata: { name: 'HubSpot' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'hubspot' }
+    };
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+
+    expect(waits).toHaveLength(1);
+    await expect(waits[0].poll()).resolves.toBeNull();
+
+    callback({ code: 'c1', state: 'abc' }); await flush(); await flush(); await flush();
+    expect(wizard.currentStep.id).not.toBe('result');
+    expect(wizard.textContent).toContain('You signed in to a different HubSpot account than this connection uses.');
+    expect(calls.filter((c) => c[0] === 'openExternal')).toHaveLength(1);
+    wizard.remove();
+  });
+
+  test('a different account with a pending choice: the host gets the choice, the wizard does not show a dead end', async () => {
+    const window = boot();
+    window.eval(require('fs').readFileSync(require('path').join(__dirname, '../../src/js/shared/connector-account-change.model.js'), 'utf8'));
+    let callback = null;
+    const refused = Object.assign(new Error('You signed in with a different Google account than this connection uses.'), {
+      status: 409, code: 'CONNECTOR_ACCOUNT_CHANGED',
+      data: { error: { code: 'CONNECTOR_ACCOUNT_CHANGED', details: { integration_source_id: 'src-9', account_change_id: 'chg-9',
+        current_account_label: 'old@firm.test', new_account_label: 'new@firm.test', current_account_known: true, expires_at: '2099-01-01T00:00:00Z' } } }
+    });
+    const { services } = fakeServices({
+      subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
+      exchange: () => Promise.reject(refused),
+      authStatus: () => Promise.resolve({ auth_status: 'connected', signed_in: true })
+    });
+    const catalog = {
+      connector: { id: 'google_drive', metadata: { name: 'Google Drive' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'google_drive' }
+    };
+    const changed = [];
+    window.LanaAccountChange = {};
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services, { onAccountChanged: (detail) => changed.push(detail) });
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+    callback({ code: 'c1', state: 'abc' }); await flush(); await flush(); await flush();
+    expect(changed).toHaveLength(1);
+    expect(changed[0].pending).toMatchObject({ integrationSourceId: 'src-9', id: 'chg-9', newLabel: 'new@firm.test' });
+    expect(wizard.currentStep.id).not.toBe('result');
+    wizard.remove();
+  });
+
+  test('a finished sign-in tells the host, so it can ask the server for a pending change', async () => {
+    const window = boot();
+    const { services } = fakeServices({ subscribeOAuth: () => () => {}, authStatus: () => Promise.resolve({ auth_status: 'connected', signed_in: true }) });
+    const catalog = {
+      connector: { id: 'google_drive', metadata: { name: 'Google Drive' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'google_drive' }
+    };
+    const signedIn = [];
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services, { onSignedIn: (detail) => signedIn.push(detail) });
+    wizard._oauthConnected('src-7');
+    expect(signedIn).toHaveLength(1);
+    expect(signedIn[0].sourceId).toBe('src-7');
+    wizard.remove();
+  });
+
+  test('the wizard host checks for a pending change after a sign-in, and swaps the guide for the choice', () => {
+    const js = require('fs').readFileSync(require('path').join(__dirname, '../../src/js/connect-wizard.js'), 'utf8');
+    const handler = js.slice(js.indexOf('onSignedIn: function (detail) {'), js.indexOf('onClose: closeDrawer'));
+    expect(handler).toMatch(/window\.LanaAccountChange\.checkAfterSignIn\(\{ api: window\.api, sourceId: detail\.sourceId, onDone: accountChoiceDone \}\)/);
+    expect(handler).toMatch(/if \(modal\) closeDrawer\(\);/);
+  });
+
+  test('the wizard host closes the drawer and opens the account choice', () => {
+    const js = require('fs').readFileSync(require('path').join(__dirname, '../../src/js/connect-wizard.js'), 'utf8');
+    const handler = js.slice(js.indexOf('onAccountChanged: function (detail) {'), js.indexOf('onClose: closeDrawer'));
+    expect(handler).toMatch(/closeDrawer\(\);/);
+    expect(handler).toMatch(/window\.LanaAccountChange\.openFromConflict\(\{ api: window\.api, sourceId: detail\.pending\.integrationSourceId, pending: detail\.pending, onDone: accountChoiceDone \}\)/);
+  });
+
+  test('org OAuth first sign-in still finishes on the poll when the callback never arrives', async () => {
+    const window = boot();
+    let connected = false;
+    const { services } = fakeServices({
+      subscribeOAuth: () => () => {},
+      authStatus: () => Promise.resolve({ auth_status: connected ? 'connected' : 'configured', signed_in: connected })
+    });
+    const waits = [];
+    const realWait = window.ConnectorOAuth.waitForSignIn;
+    window.ConnectorOAuth.waitForSignIn = (opts) => { waits.push(opts); return realWait(opts); };
+    const catalog = {
+      connector: { id: 'hubspot', metadata: { name: 'HubSpot' }, auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
+      metadata: { connectorType: 'hubspot' }
+    };
+    const wizard = await mountWizard(window, {
+      catalog, capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush(); await flush();
+    connected = true;
+    await expect(waits[0].poll()).resolves.toEqual({ sourceId: 'src-1' });
     wizard.remove();
   });
 
@@ -355,7 +478,7 @@ describe('<lex-connect-wizard>', () => {
     const ticks = [];
     window.setTimeout = (fn) => { ticks.push(fn); return ticks.length; };
     window.clearTimeout = () => {};
-    let rows = [{ id: 'user-src', connector_id: 'gmail', status: 'connected', auth_status: 'connected', updated_at: '2026-10-01T00:00:00Z' }];
+    let rows = [{ id: 'user-src', connector_id: 'gmail', status: 'connected', auth_status: 'connected', signed_in: true, updated_at: '2026-10-01T00:00:00Z' }];
     const { services } = fakeServices({ userConnections: () => Promise.resolve({ connections: rows }) });
     const catalog = {
       connector: { id: 'gmail', metadata: { name: 'Gmail' }, connector_scope: 'user', auth: { type: 'oauth2' }, configuration: { required_fields: [] } },
@@ -414,6 +537,224 @@ describe('<lex-connect-wizard>', () => {
     click(wizard, 'advanced'); await flush(); await flush();
     expect(calls).toContainEqual(['configure', {}]);
     expect(advanced).toEqual([{ connectorType: 'stripe', scope: 'org', sourceId: 'src-1' }]);
+  });
+});
+
+describe('<lex-connect-wizard> dynamic source pickers', () => {
+  function sharepointCatalog(scope) {
+    return {
+      connector: {
+        id: 'microsoft-sharepoint',
+        metadata: { name: 'SharePoint' },
+        connector_scope: scope || 'org',
+        auth: { type: 'oauth2' },
+        configuration: {
+          required_fields: [
+            { name: 'site_id', label: 'SharePoint Site ID', type: 'string', required: true, dynamic_source: 'list_sites', discovery_button_label: 'Choose a site' },
+            { name: 'drive_id', label: 'Drive ID', type: 'string', required: true, dynamic_source: 'list_site_drives', discovery_button_label: 'Choose a library' }
+          ]
+        }
+      },
+      metadata: { connectorType: 'microsoft-sharepoint' }
+    };
+  }
+
+  function pick(wizard, name, value) {
+    const el = wizard.querySelector('[data-cw-pick="' + name + '"]');
+    el.dispatchEvent(new wizard.ownerDocument.defaultView.CustomEvent('lex-change', { bubbles: true, detail: { name, value } }));
+  }
+
+  test('after sign in: choose a site, then a library with the site in config, then save the picks', async () => {
+    const window = boot();
+    let callback = null;
+    let exchanged = false;
+    const { services, calls } = fakeServices({
+      subscribeOAuth: (handler) => { callback = handler; return () => { callback = null; }; },
+      exchange: () => { exchanged = true; return Promise.resolve({}); },
+      authStatus: () => Promise.resolve({ auth_status: exchanged ? 'connected' : 'configured', signed_in: exchanged }),
+      discover: (sourceId, sourceName, config) => {
+        calls.push(['discover', sourceId, sourceName, config]);
+        return Promise.resolve(sourceName === 'list_sites'
+          ? { source: sourceName, options: [{ value: 'site-a', label: 'Legal' }, { value: 'site-b', label: 'Ops' }] }
+          : { source: sourceName, options: [{ value: 'drv-1', label: 'Documents' }] });
+      }
+    });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+    await flush();
+    click(wizard, 'connect'); await flush(); await flush();
+    expect(calls).toContainEqual(['configure', {}]);
+    callback({ code: 'c1', state: 'abc' }); await flush(); await flush(); await flush();
+    expect(wizard.currentStep.id).toBe('result');
+
+    click(wizard, 'next'); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    const siteBtn = wizard.querySelector('[data-cw-discover="site_id"]');
+    expect(siteBtn.textContent).toContain('Choose a site');
+    expect(wizard.querySelector('[data-cw-discover="drive_id"]').textContent).toContain('Choose a library');
+
+    // Required picks block moving on.
+    click(wizard, 'next'); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    expect(wizard.querySelector('.lex-cw-error').textContent).toContain('SharePoint Site ID');
+
+    wizard.querySelector('[data-cw-discover="site_id"]').click(); await flush(); await flush();
+    expect(calls).toContainEqual(['discover', 'src-1', 'list_sites', {}]);
+    const siteSelect = wizard.querySelector('lex-select[data-cw-pick="site_id"]');
+    expect(siteSelect.options.map((o) => o.value)).toEqual(['site-a', 'site-b']);
+    pick(wizard, 'site_id', 'site-a'); await flush();
+
+    wizard.querySelector('[data-cw-discover="drive_id"]').click(); await flush(); await flush();
+    expect(calls).toContainEqual(['discover', 'src-1', 'list_site_drives', { site_id: 'site-a' }]);
+    pick(wizard, 'drive_id', 'drv-1'); await flush();
+
+    click(wizard, 'next'); await flush(); await flush();
+    expect(calls).toContainEqual(['patchConfig', 'src-1', { site_id: 'site-a', drive_id: 'drv-1' }]);
+    expect(wizard.currentStep.id).toBe('sync');
+    wizard.remove();
+  });
+
+  test('changing an earlier pick clears the later ones', async () => {
+    const window = boot();
+    const { services } = fakeServices({
+      discover: (id, sourceName) => Promise.resolve({ options: [{ value: sourceName + '-1', label: 'One' }] })
+    });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._sourceId = 'src-1';
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'pick'));
+    await flush();
+    wizard.querySelector('[data-cw-discover="site_id"]').click(); await flush(); await flush();
+    pick(wizard, 'site_id', 'list_sites-1'); await flush();
+    wizard.querySelector('[data-cw-discover="drive_id"]').click(); await flush(); await flush();
+    pick(wizard, 'drive_id', 'list_site_drives-1'); await flush();
+    pick(wizard, 'site_id', 'other-site'); await flush();
+    expect(wizard._values.drive_id).toBeUndefined();
+    expect(wizard.querySelector('lex-select[data-cw-pick="drive_id"]')).toBeNull();
+  });
+
+  test('setup needed: starts on the pick step and loads the choices for that field', async () => {
+    const window = boot();
+    const { services, calls } = fakeServices({
+      discover: (sourceId, sourceName, config) => {
+        calls.push(['discover', sourceId, sourceName, config]);
+        return Promise.resolve({ options: [{ value: 'site-a', label: 'Legal' }] });
+      }
+    });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true },
+      source: { id: '11111111-2222-4333-8444-555555555555', connector_id: 'microsoft-sharepoint', status: 'connected' }
+    }, services, { startStep: 'pick', pickField: 'site_id' });
+    await flush(); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    expect(calls).toContainEqual(['discover', '11111111-2222-4333-8444-555555555555', 'list_sites', {}]);
+    expect(calls.filter((c) => c[0] === 'discover')).toHaveLength(1);
+    expect(wizard.querySelector('lex-select[data-cw-pick="site_id"]').options.map((o) => o.value)).toEqual(['site-a']);
+  });
+
+  test('control: no start step begins at the first step without discovery', async () => {
+    const window = boot();
+    const { services, calls } = fakeServices({ discover: (...args) => { calls.push(['discover', ...args]); return Promise.resolve({ options: [] }); } });
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog(), capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    expect(wizard.currentStep.id).toBe(wizard.model.steps[0].id);
+    expect(calls.filter((c) => c[0] === 'discover')).toHaveLength(0);
+  });
+
+  test('a list field: several choices in one picker, saved as a list', async () => {
+    const window = boot();
+    const { services, calls } = fakeServices({
+      discover: () => Promise.resolve({ options: [
+        { value: 's1', label: 'Budget' }, { value: 's2', label: 'Leads' }, { value: 's3', label: 'Old' }
+      ] })
+    });
+    const wizard = await mountWizard(window, {
+      catalog: {
+        connector: {
+          id: 'google-sheets', metadata: { name: 'Google Sheets' }, connector_scope: 'org', auth: { type: 'oauth2' },
+          configuration: { dynamic_fields: [{
+            name: 'spreadsheets', label: 'Spreadsheets', type: 'array', min_items: 1, max_items: 2,
+            item_fields: [{ name: 'spreadsheet_id', dynamic_source: 'list_spreadsheets', discovery_button_label: 'Choose spreadsheets' }, { name: 'label' }]
+          }] }
+        },
+        metadata: { connectorType: 'google-sheets' }
+      },
+      capability: { canManageCredentials: true }, oauthApp: { lana_managed_available: true }
+    }, services);
+    wizard._sourceId = 'src-1';
+    wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'pick'));
+    await flush();
+    wizard.querySelector('[data-cw-discover="spreadsheets"]').click(); await flush(); await flush();
+    expect(wizard.querySelector('lex-select[data-cw-pick="spreadsheets"]').multiple).toBe(true);
+
+    pick(wizard, 'spreadsheets', ['s1', 's2', 's3']); await flush();
+    click(wizard, 'next'); await flush();
+    expect(wizard.currentStep.id).toBe('pick');
+    expect(wizard.querySelector('.lex-cw-error').textContent).toContain('up to 2');
+
+    pick(wizard, 'spreadsheets', ['s1', 's2']); await flush();
+    click(wizard, 'next'); await flush(); await flush();
+    expect(calls).toContainEqual(['patchConfig', 'src-1', {
+      spreadsheets: [{ spreadsheet_id: 's1', label: 'Budget' }, { spreadsheet_id: 's2', label: 'Leads' }]
+    }]);
+    wizard.remove();
+  });
+
+  describe('a client_credentials package', () => {
+    const input = () => ({
+      catalog: {
+        connector: {
+          id: 'example', metadata: { name: 'Example' }, connector_scope: 'org',
+          auth: { type: 'oauth2', grant_type: 'client_credentials' },
+          configuration: { required_fields: [{ name: 'account_id', label: 'Account ID' }] }
+        },
+        metadata: { connectorType: 'example' }
+      },
+      capability: { canManageCredentials: true }
+    });
+    async function connect(connectServer) {
+      const window = boot();
+      const { services, calls } = fakeServices();
+      services.connectServer = (id) => { calls.push(['connectServer', id]); return connectServer(); };
+      const wizard = await mountWizard(window, input(), services);
+      wizard._values = { account_id: 'a', client_id: 'b', client_secret: 'c' };
+      wizard._goTo(wizard.model.steps.findIndex((s) => s.id === 'connect'));
+      await flush();
+      const copy = wizard.textContent;
+      click(wizard, 'connect'); await flush(); await flush(); await flush();
+      return { wizard, copy, names: calls.map((c) => c[0]) };
+    }
+
+    test('saves, connects on the server, then tests; no browser opens', async () => {
+      const { wizard, copy, names } = await connect(() => Promise.resolve({ auth_status: 'connected', signed_in: true }));
+      expect(copy).toContain('no sign in page');
+      expect(names).toEqual(['configure', 'connectServer', 'test']);
+      expect(wizard.currentStep.id).toBe('result');
+      wizard.remove();
+    });
+
+    test('a refusal is shown and nothing is tested', async () => {
+      const { wizard, names } = await connect(() => Promise.reject(new Error('The app was refused.')));
+      expect(names).toEqual(['configure', 'connectServer']);
+      expect(wizard.currentStep.id).toBe('connect');
+      expect(wizard.querySelector('.lex-cw-error').textContent).toContain('The app was refused.');
+      wizard.remove();
+    });
+  });
+
+  test('user scope: no pick step after sign in', async () => {
+    const window = boot();
+    const { services } = fakeServices();
+    const wizard = await mountWizard(window, {
+      catalog: sharepointCatalog('user'), capability: { canManageCredentials: false }, userConnection: { status: 'available' }
+    }, services);
+    expect(wizard.model.steps.map((s) => s.id)).not.toContain('pick');
+    expect(wizard.model.steps.map((s) => s.id).slice(-3)).toEqual(['result', 'sync', 'done']);
   });
 });
 

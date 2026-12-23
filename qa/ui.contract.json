@@ -1,0 +1,35 @@
+{
+  "version": "0.1",
+  "app": {
+    "id": "lana-notifications", "name": "LANA notification stacks", "rootDir": "..",
+    "baseUrl": "http://127.0.0.1:18973",
+    "startCommand": ["node", "-e", "const express=require('express'); express().use('/src',express.static('src')).use('/qa',express.static('qa')).listen(18973,'127.0.0.1')"],
+    "ready": { "url": "http://127.0.0.1:18973/qa/notifications.html" }
+  },
+  "ui": {
+    "viewports": [{"name":"desktop","width":1280,"height":800},{"name":"compact","width":360,"height":740}],
+    "routes": [{
+      "id":"bell", "path":"/qa/notifications.html",
+      "assert":[
+        {"type":"visible","target":{"testId":"notifications.panel"}},
+        {"type":"count","target":{"testId":"notice.stack"},"value":5},
+        {"type":"count","target":{"testId":"notice.toggle"},"value":2}
+      ]
+    }],
+    "flows": [
+      {"id":"expand-collapse","path":"/qa/notifications.html?dark","steps":[
+        {"action":"click","target":{"testId":"notice.toggle"}},
+        {"action":"expectVisible","target":{"selector":"[data-notification-id='3']"}},
+        {"action":"click","target":{"selector":".is-open .lana-stack-toggle"}},
+        {"action":"expectVisible","target":{"selector":".is-closed [aria-expanded='false']"}}
+      ]},
+      {"id":"clear-popup-group","path":"/qa/notifications.html?popups","steps":[
+        {"action":"click","target":{"testId":"notice.toggle"}},
+        {"action":"click","target":{"testId":"notice.dismiss"}},
+        {"action":"expectText","value":"2 notifications"},
+        {"action":"click","target":{"testId":"notice.clear"}},
+        {"action":"expectText","value":"Document shared"}
+      ]}
+    ]
+  }
+}

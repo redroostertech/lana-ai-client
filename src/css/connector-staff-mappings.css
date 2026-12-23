@@ -1,0 +1,101 @@
+/* The connector viewer's "Staff" panel (integrations/connector-viewer.html,
+   Configuration tab; built by integrations/js/connector-staff-mappings.js). */
+
+#staffMappingsPanel {
+  border: 1px solid var(--lex-border-default);
+  border-radius: var(--lex-card-radius);
+  container: csm-panel / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+#staffMappingsPanel.hidden {
+  display: none;
+}
+
+.csm-intro {
+  color: var(--lex-text-secondary);
+  font-size: 0.875rem;
+  margin: 0.5rem 0 0;
+}
+
+.csm-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Four fixed columns on every row (who, picker, preview, actions), so the
+   pickers and buttons line up down the list. */
+.csm-row {
+  align-items: end;
+  background: var(--lex-surface-subtle);
+  border: 1px solid var(--lex-border-subtle);
+  border-radius: var(--lex-card-radius);
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(12rem, 1fr) 17rem 11rem 8rem;
+  padding: 1rem;
+}
+
+.csm-who {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.csm-name {
+  color: var(--lex-text-primary);
+  font-weight: 600;
+}
+
+.csm-meta {
+  color: var(--lex-text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.csm-status {
+  font-size: 0.8125rem;
+}
+
+.csm-status-matched,
+.csm-status-mapped {
+  color: var(--lex-status-success-text);
+}
+
+.csm-status-unmatched {
+  color: var(--lex-status-warning-text);
+}
+
+.csm-picker lex-select {
+  display: block;
+  width: 100%;
+}
+
+.csm-preview {
+  color: var(--lex-text-secondary);
+  font-size: 0.8125rem;
+  padding-bottom: 0.5rem;
+}
+
+.csm-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  padding-bottom: 0.25rem;
+}
+
+@container csm-panel (max-width: 719px) {
+  .csm-row {
+    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .csm-actions {
+    justify-content: flex-start;
+  }
+}

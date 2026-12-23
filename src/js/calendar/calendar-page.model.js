@@ -155,12 +155,13 @@
     });
   }
 
-  /** Where a task item opens: the task itself (my-tasks.html opens it by id, scoped to its matter). */
-  function taskHref(item) {
+  /**
+   * How a task item opens: the shared task drawer, by the task's id, scoped to
+   * its matter. null for anything that is not a task.
+   */
+  function taskOpenRequest(item) {
     if (!item || item.kind !== 'task' || !item.taskId) return null;
-    var matterCode = item.matter && item.matter.matter_id;
-    return 'my-tasks.html?task=' + encodeURIComponent(item.taskId)
-      + (matterCode ? '&matter_id=' + encodeURIComponent(matterCode) : '');
+    return { taskId: String(item.taskId), matterId: (item.matter && item.matter.matter_id) || '' };
   }
 
   /**
@@ -250,7 +251,7 @@
     peopleIndex: peopleIndex,
     toGridItems: toGridItems,
     taskGridItems: taskGridItems,
-    taskHref: taskHref,
+    taskOpenRequest: taskOpenRequest,
     openTargetFor: openTargetFor,
     coworkerOptions: coworkerOptions,
     selectedUserIds: selectedUserIds,

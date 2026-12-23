@@ -53,9 +53,9 @@
       "source": "LANA.cpp CI run 46776751240 (head 86feeedc6554), job linux-shipping, artifact lqe-linux-x64 (GitHub digest sha256:3184f0f7...); kept in the private Cloudflare parts bucket lana-build-parts at linux-x64/lqe-86feeedc6554/lqe-linux-x64 (the GitHub artifact expires 2026-12-16). Placed as build/pip/lqe. Imports libvulkan.so.1 (fallback in pip/vulkan-fallback)."
     },
     "macos-x64": {
-      "sha256": "6654a8b92b16ea041b7bd163c7b6d132f1658f07d79fd9e02a2fba48c7a8a309",
-      "bytes": 5822640,
-      "source": "Local Intel build on the Apple-chip build Mac under Rosetta 2 (arch -x86_64), scripts/build-pip.sh with the macos-x64 cmake contract above, AppleClang 21.0.0, SDK 26.5; ctest 29/29; verify-pip-macos-x64.js passed (x86_64 only, minos 13.3, links only /usr/lib and /System: libSystem, libc++, Accelerate). Kept in the private Cloudflare parts bucket lana-build-parts at macos-x64/lqe-86feeedc6554/lqe-darwin-x64. A local build embeds its checkout path, so a rebuild elsewhere gets a different sha256. Placed as build/pip/lqe; electron-builder signs it (mac.binaries)."
+      "sha256": "3b117c775f468ff01a1b264c6a718ffe4d3e6d07a87c8e357fdc3275b4f073ad",
+      "bytes": 5780304,
+      "source": "Native Intel build on the Intel build Mac (i7-9750H, macOS 15.6), scripts/build-pip.sh with the macos-x64 cmake contract above, from a fresh LANA.cpp clone at v3.1.1 (86feeedc6554); Xcode 16.4, SDK 15.5, cmake 4.3.3; ctest 29/29; x86_64 only, minos 13.3, links only /usr/lib and /System. Replaces the 2026-12-02 Rosetta build (6654a8b9), which was never stored and cannot be rebuilt (a local build embeds its checkout path). Kept in the private Cloudflare parts bucket lana-build-parts at macos-x64/lqe-86feeedc6554/lqe-darwin-x64. Placed as build/pip/lqe; electron-builder signs it (mac.binaries)."
     }
   },
   "vulkanLoader": {

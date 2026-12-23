@@ -12,7 +12,7 @@
  * service (resource_type "task"), delete confirms via Lex.Modal, and the
  * message-circle button toggles the reply editor.
  *
- * task-detail-drawer.js is a browser IIFE; per repo convention we avoid
+ * task-drawer.js (js/tasks) is a browser IIFE; per repo convention we avoid
  * jsdom and hand-build the minimal DOM surface each method touches, driving
  * clicks through the drawer's real document click listener.
  */
@@ -20,7 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SOURCE_PATH = path.join(__dirname, '../../src/js/components/task-detail-drawer.js');
+const SOURCE_PATH = path.join(__dirname, '../../src/js/tasks/task-drawer.js');
 const source = fs.readFileSync(SOURCE_PATH, 'utf8');
 
 const TASK_UUID = '11111111-2222-4333-8444-555555555555';
@@ -46,14 +46,14 @@ function loadDrawer(options = {}) {
   const contentStub = {
     innerHTML: '',
     querySelector: (selector) => {
-      let match = /\[data-shared-comment-content="([^"]+)"\]/.exec(selector);
+      let match = /\[data-task-comment-content="([^"]+)"\]/.exec(selector);
       if (match) return editTargets[match[1]] || null;
-      match = /\[data-shared-reply-editor="([^"]+)"\]/.exec(selector);
+      match = /\[data-task-reply-editor="([^"]+)"\]/.exec(selector);
       if (match) return replyEditors[match[1]] || null;
       return null;
     },
   };
-  const registry = { sharedTaskDetailsContent: contentStub };
+  const registry = { taskDrawerContent: contentStub };
   const documentStub = {
     getElementById: (id) => registry[id] || null,
     createElement: () => ({ setAttribute() {} }),
@@ -66,7 +66,7 @@ function loadDrawer(options = {}) {
     Utils: { taskWorkspaceName: (task) => (task && task.matter_name) || '' },
     Modal: { confirm: jest.fn((title, message, onConfirm) => onConfirm && onConfirm()) },
   };
-  const windowStub = { Lex, api: options.api };
+  const windowStub = { Lex, api: options.api, LanaTaskDrawerModel: require('../../src/js/tasks/task-drawer.model.js'), LanaTaskFieldsModel: require('../../src/js/tasks/task-fields.model.js') };
   const sandbox = {
     window: windowStub,
     document: documentStub,
@@ -99,7 +99,7 @@ function ownComment(overrides) {
 function clickAction(listeners, action, commentId, closestMap) {
   const actionEl = {
     getAttribute: (name) => {
-      if (name === 'data-shared-comment-action') return action;
+      if (name === 'data-task-comment-action') return action;
       if (name === 'data-comment-id') return String(commentId);
       return null;
     },
@@ -109,8 +109,8 @@ function clickAction(listeners, action, commentId, closestMap) {
     preventDefault() {},
     target: {
       closest: (selector) => {
-        if (selector === '#sharedTaskDetailsModal') return {};
-        if (selector === '[data-shared-comment-action]') return actionEl;
+        if (selector === '[data-task-drawer]') return {};
+        if (selector === '[data-task-comment-action]') return actionEl;
         return null;
       },
     },
@@ -119,9 +119,9 @@ function clickAction(listeners, action, commentId, closestMap) {
 }
 
 describe('shared drawer comment action contract', () => {
-  test('every rendered data-shared-comment-action has a handler branch', () => {
+  test('every rendered data-task-comment-action has a handler branch', () => {
     const rendered = new Set();
-    for (const m of source.matchAll(/data-shared-comment-action="([a-z-]+)"/g)) rendered.add(m[1]);
+    for (const m of source.matchAll(/data-task-comment-action="([a-z-]+)"/g)) rendered.add(m[1]);
     expect(rendered.size).toBeGreaterThanOrEqual(7);
 
     const handlerBody = source.slice(source.indexOf('function handleCommentAction'));
@@ -143,9 +143,9 @@ describe('shared drawer comment actions (local fallback)', () => {
     })]));
     const html = contentStub.innerHTML;
     expect(html).toContain('is-active');
-    expect(html).toContain('data-shared-comment-action="like"');
+    expect(html).toContain('data-task-comment-action="like"');
     expect(html).toContain('<span>2</span>');
-    expect(html).toContain('data-shared-comment-action="reply"');
+    expect(html).toContain('data-task-comment-action="reply"');
     expect(html).toContain('<span>1</span>');
     expect(html).toContain('my-task-comment-replies');
     expect(html).toContain('A nested reply');
@@ -158,10 +158,10 @@ describe('shared drawer comment actions (local fallback)', () => {
       { id: 'c2', author_name: 'Ron', author_id: 'user-2', content: 'Someone else', created_at: '2026-08-16T01:00:00.000Z' },
     ]));
     const html = contentStub.innerHTML;
-    expect(html).toContain('data-shared-comment-action="edit" data-comment-id="c1"');
-    expect(html).toContain('data-shared-comment-action="delete" data-comment-id="c1"');
-    expect(html).not.toContain('data-shared-comment-action="edit" data-comment-id="c2"');
-    expect(html).not.toContain('data-shared-comment-action="delete" data-comment-id="c2"');
+    expect(html).toContain('data-task-comment-action="edit" data-comment-id="c1"');
+    expect(html).toContain('data-task-comment-action="delete" data-comment-id="c1"');
+    expect(html).not.toContain('data-task-comment-action="edit" data-comment-id="c2"');
+    expect(html).not.toContain('data-task-comment-action="delete" data-comment-id="c2"');
   });
 
   test('the message-circle reply button toggles the reply editor', () => {
@@ -204,8 +204,8 @@ describe('shared drawer comment actions (local fallback)', () => {
     clickAction(listeners, 'edit', 'c1');
     expect(editTargets.c1.innerHTML).toContain('my-task-comment-edit');
     expect(editTargets.c1.innerHTML).toContain('Original content');
-    expect(editTargets.c1.innerHTML).toContain('data-shared-comment-action="save-edit"');
-    expect(editTargets.c1.innerHTML).toContain('data-shared-comment-action="cancel-edit"');
+    expect(editTargets.c1.innerHTML).toContain('data-task-comment-action="save-edit"');
+    expect(editTargets.c1.innerHTML).toContain('data-task-comment-action="cancel-edit"');
     expect(textarea.focus).toHaveBeenCalled();
   });
 

@@ -15,7 +15,7 @@ const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '../..');
 
-function loadLanaDisplay() {
+function loadNotifications() {
   const source = fs.readFileSync(path.join(ROOT, 'src/js/notifications.js'), 'utf8');
   const storage = new Map();
   const sandbox = {
@@ -38,11 +38,14 @@ function loadLanaDisplay() {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   vm.runInContext(source, sandbox, { filename: 'notifications.js' });
-  return sandbox.LanaDisplay;
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'src/js/lex/lex.icons.js'), 'utf8'), sandbox);
+  return sandbox;
 }
 
+const app = loadNotifications();
+
 describe('LanaDisplay notification type labels', () => {
-  const display = loadLanaDisplay();
+  const display = app.LanaDisplay;
 
   test.each([
     ['approval_requested', 'Approval requested'],
@@ -60,31 +63,29 @@ describe('LanaDisplay notification type labels', () => {
   });
 });
 
-describe('approval_resume_failed uses the failure style', () => {
-  const DANGER = "{ bg: 'var(--lex-status-danger-bg)', text: 'var(--lex-status-danger-text)' }";
-
-  test('Lex notification panel maps it to the danger style and failure icon', () => {
-    const source = fs.readFileSync(
-      path.join(ROOT, 'src/js/lex/components/layout/lex-notification-panel.js'),
-      'utf8'
-    );
-    expect(source).toMatch(new RegExp('approval_resume_failed:\\s*' + escapeRegExp(DANGER)));
-    expect(source).toMatch(/approval_resume_failed:\s*'<path /);
-  });
-
-  test('notifications page maps it to the danger style and error icon', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'src/js/pages/notifications-page.js'), 'utf8');
-    expect(source).toMatch(new RegExp('approval_resume_failed:\\s*' + escapeRegExp(DANGER)));
-    expect(source).toMatch(/type === 'approval_resume_failed'[^\n]*key = 'error'/);
-  });
-
-  test('legacy notification panel maps it to the red icon and background', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'src/js/notifications.js'), 'utf8');
-    expect(source).toMatch(/'approval_resume_failed': '<svg class="w-5 h-5 text-red-600"/);
-    expect(source).toMatch(/'approval_resume_failed': 'bg-red-100'/);
+describe('shared notification styles for the bell, page and popups', () => {
+  test.each([
+    ['approval_resume_failed', 'error', 'alert-circle'],
+    ['automation_run_failed', 'error', 'alert-circle'],
+    ['agent_run_failed', 'error', 'alert-circle'],
+    ['agent_run_succeeded', 'success', 'check'],
+    ['automation_run_succeeded', 'success', 'check']
+  ])('%s uses the %s style and %s icon', (type, tone, icon) => {
+    const detail = app.LanaNotifications.describe({ type });
+    expect(detail.type).toBe(tone);
+    expect(detail.icon).toBe(String(app.Lex.Icons[icon]));
   });
 });
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+test('group by type and matter across different resource shapes, keeping unrelated alerts separate', () => {
+  const messages = [
+    { id: 1, type: 'comment_mention', matter_id: 'A' },
+    { id: 2, type: 'comment_mention', metadata: { matter_id: 'B' } },
+    { id: 3, type: 'comment_mention', action_url: '/matters/A/documents/3' },
+    { id: 4, type: 'task_due', resource_type: 'matter', resource_id: 'A' },
+    { id: 5, type: 'info', title: 'One' },
+    { id: 6, type: 'info', title: 'Two' }
+  ];
+  const groups = app.LanaNotifications.groups(messages);
+  expect(Array.from(groups.values(), items => items.map(n => n.id))).toEqual([[1,3],[2],[4],[5],[6]]);
+});

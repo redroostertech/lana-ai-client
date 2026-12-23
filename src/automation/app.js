@@ -300,14 +300,8 @@ function bindGlobalEvents() {
 
   if (els.topbar) {
     // Settings + Administration live in the host shell (LanaWorks). The
-    // topbar menu and cog route there so every sub-app reaches the same
-    // canonical pages — see LanaSidebarFooter.hydrate() for the matching
-    // user-menu items in the sidebar drawer.
-    els.topbar.menuItems = [
-      { id: 'settings', label: 'Settings', icon: 'settings' },
-      { divider: true },
-      { id: 'logout', label: 'Sign Out', icon: 'log-out', variant: 'danger' }
-    ];
+    // topbar menu is the shell's account menu (lex-app builds it with the
+    // '../' prefix); its links and the cog route to the canonical pages.
     els.topbar.addEventListener('topbar-menu-action', onTopbarMenuAction);
     els.topbar.addEventListener('topbar-settings-click', () => {
       window.location.href = '../settings-v2.html';
@@ -419,6 +413,23 @@ async function bootstrapApp() {
   // First visit to Automate's Library: show the walkthrough once.
   if (state.currentView === 'library' && window.LanaAppWalkthrough) {
     window.LanaAppWalkthrough.showFirstRun('automate');
+  }
+
+  // A connector page's "Create automation": ?trigger=<event>&connector=<id>
+  // opens a new automation with that trigger and connector filter.
+  const builderPreset = window.AutomationRoutes ? window.AutomationRoutes.parseBuilderPreset(window.location.search) : null;
+  if (builderPreset) {
+    if (typeof history !== 'undefined' && history.replaceState) {
+      history.replaceState(null, '', window.location.pathname);
+    }
+    gotoBuilder();
+    state.builder.triggerEvent = builderPreset.triggerEvent;
+    state.builder.triggerMode = builderPreset.triggerEvent.startsWith('schedule.') ? 'scheduled' : 'event';
+    state.builder.triggerConnectorId = builderPreset.connectorId;
+    state.builder.scopeType = 'organization';
+    syncBuilderJson(createContext());
+    renderCurrentView();
+    return;
   }
 
   // Check for deep-link: /builder?automationId=<uuid>
@@ -644,12 +655,13 @@ function onAutomationPopState() {
 function onTopbarMenuAction(event) {
   event.stopPropagation();
   const action = event.detail?.actionId;
-  if (action === 'settings') {
-    window.location.href = '../settings-v2.html';
-    return;
-  }
   if (action === 'signout' || action === 'logout') {
     onLogout();
+    return;
+  }
+  const item = (els.topbar?.menuItems || []).find((entry) => entry.id === action);
+  if (item && item.href) {
+    window.location.href = item.href;
   }
 }
 

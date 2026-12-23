@@ -12,14 +12,14 @@ const { DownloadError } = require('../../electron-model-download');
 const GB = 1024 ** 3;
 
 function memoryState(initial = {}) {
-  let value = { chatId: null, acceptedAt: null, completedAt: null, ...initial };
+  let value = { chatId: null, acceptedAt: null, skippedAt: null, completedAt: null, ...initial };
   return { read: () => ({ ...value }), write: (changes) => { value = { ...value, ...changes }; return { ...value }; } };
 }
 
 // Docling's sizes are the pinned archive's and models' (electron-docling-install.js).
 const DOCLING_SIZES = require('../../electron-docling-install').sizes('macos-arm64');
 
-function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, state = memoryState(), reuse = undefined, doclingKey = null, doclingProvided = false, doclingMemoryBytes = 0 } = {}) {
+function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, state = memoryState(), reuse = undefined, doclingKey = null, doclingProvided = false, doclingMemoryBytes = 0, localAiEnabled = undefined, setLocalAiEnabled = undefined } = {}) {
   const have = new Set(installed);
   const doclingReady = jest.fn();
   const downloads = [];
@@ -61,6 +61,8 @@ function setup({ memoryGb = 24, diskGb = 200, installed = [], failOn = null, sta
     onDoclingReady: doclingReady,
     onStatus: (s) => statuses.push(s),
     onReady: ready,
+    ...(localAiEnabled === undefined ? {} : { localAiEnabled }),
+    ...(setLocalAiEnabled === undefined ? {} : { setLocalAiEnabled }),
     io: {
       readHardware: () => ({ totalMemoryBytes: memoryGb * GB, accelerator: { backend: 'metal' }, freeDiskBytes: diskGb * GB, chip: 'Test' }),
       loadModelCatalog: async () => ({ ...parseCatalog(BUILT_IN), source: 'built_in' }),
@@ -182,6 +184,35 @@ test('Continue notes the acceptance and starts; resume runs setup on every launc
   expect(missing.downloads).toEqual(['mmproj-qwen3.5-9b']);
 });
 
+test('Skip local AI skips chat and the local server; the document reader and speech models still come', async () => {
+  let enabled = true;
+  const setLocalAiEnabled = jest.fn((value) => { enabled = value; });
+  const run = setup({
+    localAiEnabled: () => enabled,
+    setLocalAiEnabled,
+    doclingKey: 'macos-arm64',
+    doclingMemoryBytes: 1
+  });
+
+  await run.firstLaunch.skipLocalAi();
+
+  expect(setLocalAiEnabled).toHaveBeenCalledWith(false, '2026-11-09T12:00:00.000Z');
+  expect(run.state.read()).toMatchObject({
+    acceptedAt: '2026-11-09T12:00:00.000Z',
+    skippedAt: '2026-11-09T12:00:00.000Z',
+    completedAt: null
+  });
+  await run.firstLaunch.resume();
+  expect(run.downloads).toEqual(['docling']);
+  expect(await run.firstLaunch.speechModels()).not.toEqual([]);
+  expect(run.state.read().skippedAt).toBe('2026-11-09T12:00:00.000Z');
+
+  enabled = true;
+  await run.firstLaunch.start();
+  expect(run.state.read().skippedAt).toBeNull();
+  expect(run.downloads).toEqual(['docling', 'nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b']);
+});
+
 test('speech models for Briefs follow the plan, and none before Continue', async () => {
   const accepted = () => memoryState({ acceptedAt: '2026-11-09T00:00:00Z' });
   expect(await setup().firstLaunch.speechModels()).toEqual([]);
@@ -300,5 +331,82 @@ describe('Docling', () => {
     await run.firstLaunch.start();
     expect(run.firstLaunch.status()).toMatchObject({ phase: 'paused' });
     expect(run.ready).not.toHaveBeenCalled();
+  });
+});
+
+describe('"Use this computer for AI" off (electron-local-ai-switch.js)', () => {
+  test('setup downloads no chat, image or search model, still installs Docling, and is ready', async () => {
+    const { firstLaunch, downloads, ready } = setup({ doclingKey: 'macos-arm64', localAiEnabled: () => false });
+    await firstLaunch.start();
+    expect(downloads).toEqual(['docling']);
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  test('turned back on, setup downloads them again', async () => {
+    let on = false;
+    const { firstLaunch, downloads } = setup({ localAiEnabled: () => on });
+    await firstLaunch.start();
+    expect(downloads).toEqual([]);
+    on = true;
+    await firstLaunch.start();
+    expect(downloads).toEqual(['nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b']);
+  });
+
+  test('modelEntries names every chat, image and search model LANA could have downloaded, with its kind', async () => {
+    const { firstLaunch } = setup();
+    const list = await firstLaunch.modelEntries();
+    const kinds = new Set(list.map((item) => item.kind));
+    expect(kinds).toEqual(new Set(['embedding', 'chat', 'vision']));
+    expect(list.find((item) => item.entry.id === 'nomic-embed-text-v1.5-f16').kind).toBe('embedding');
+    expect(list.find((item) => item.entry.id === 'qwen3.5-9b-q4').kind).toBe('chat');
+    expect(list.find((item) => item.entry.id === 'mmproj-qwen3.5-9b').kind).toBe('vision');
+    expect(list.every((item) => typeof item.entry.filename === 'string')).toBe(true);
+  });
+});
+
+describe('progress is sent at most a few times a second (the download must not flood the app)', () => {
+  const { createFirstLaunch: create } = require('../../electron-first-launch');
+
+  function harness() {
+    const sent = [];
+    let clock = 0;
+    const timers = [];
+    const firstLaunch = create({
+      userDataDir: '/user',
+      state: { read: () => ({}), write: () => {} },
+      onStatus: (s) => sent.push({ ...s }),
+      io: {
+        nowMs: () => clock,
+        setTimeout: (fn, ms) => { const t = { fn, at: clock + ms }; timers.push(t); return t; },
+        clearTimeout: (t) => { const i = timers.indexOf(t); if (i !== -1) timers.splice(i, 1); }
+      }
+    });
+    const advance = (ms) => {
+      clock += ms;
+      timers.filter((t) => t.at <= clock).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); });
+    };
+    return { firstLaunch, sent, advance };
+  }
+
+  test('a burst of byte counts becomes one update; the latest count is the one sent', () => {
+    const { firstLaunch, sent, advance } = harness();
+    const publish = firstLaunch._publishForTests;
+    publish({ phase: 'downloading', totalBytes: 1000, receivedBytes: 0 });
+    for (let i = 1; i <= 100; i++) {publish({ receivedBytes: i * 10 });}
+    expect(sent).toHaveLength(1);
+    advance(250);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].receivedBytes).toBe(1000);
+  });
+
+  test('a phase change goes out at once, with the latest count, and drops the pending one', () => {
+    const { firstLaunch, sent, advance } = harness();
+    const publish = firstLaunch._publishForTests;
+    publish({ phase: 'downloading', totalBytes: 1000, receivedBytes: 0 });
+    publish({ receivedBytes: 500 });
+    publish({ phase: 'ready', receivedBytes: 1000 });
+    expect(sent.map((s) => s.phase)).toEqual(['downloading', 'ready']);
+    advance(1000);
+    expect(sent).toHaveLength(2);
   });
 });

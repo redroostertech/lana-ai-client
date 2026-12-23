@@ -172,6 +172,12 @@
     // by settings-ai-models.js for the Cloud group.
     window.addEventListener('lana-server-ai', function (event) { controller.setServerAi(event.detail); });
     window.addEventListener('lana-briefs-models', function () { controller.redraw(); });
+    // "Use this computer for AI" off: chat runs on the organization's server.
+    var localAi = window.electronAPI && window.electronAPI.localAi;
+    if (localAi) {
+      localAi.getState().then(function (r) { if (r && r.state) controller.setLocalAiOff(r.state.enabled === false); }).catch(function () {});
+      localAi.onStateChanged(function (state) { controller.setLocalAiOff(Boolean(state) && state.enabled === false); });
+    }
     if (typeof api.onStatus === 'function') {api.onStatus(function (status) { controller.onStatus(status); });}
     document.addEventListener('lex-refresh', function () { controller.load(); });
     // Live server states while the page is open and showing.

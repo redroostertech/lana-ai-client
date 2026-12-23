@@ -226,6 +226,15 @@ describe('Audit table', () => {
     expect(Object.keys(map).sort()).toEqual(['created_at', 'event_type', 'ip_address', 'user_email']);
     expect(map.event_type.options.map((o) => o.label)).toEqual(['Auth failed', 'User login']);
   });
+
+  test('Empty Trash is a user action and reads "Emptied the trash"', () => {
+    expect(t.classifyEvent('trash.emptied')).toBe('user');
+    expect(t.getCategoryEventTypes('user')).toContain('trash.emptied');
+    const names = {};
+    // eslint-disable-next-line no-new-func
+    new Function('window', read('js/utils/event-display-names.js'))(names);
+    expect(names.EventDisplayNames.getEventDisplayName('trash.emptied')).toBe('Emptied the trash');
+  });
 });
 
 describe('Traces table', () => {
