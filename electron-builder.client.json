@@ -201,7 +201,8 @@
     ],
     "target": [
       "AppImage",
-      "deb"
+      "deb",
+      "rpm"
     ],
     "category": "Office",
     "icon": "build/icons/",

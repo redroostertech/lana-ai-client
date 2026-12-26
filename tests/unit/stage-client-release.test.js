@@ -46,6 +46,7 @@ beforeEach(() => {
   write('latest.yml', yaml.dump({ version: V, files: [{ url: `LanaAI--genesis--${V}-setup.exe`, sha512: 'w', size: 1 }], path: `LanaAI--genesis--${V}-setup.exe` }));
   write(`windows/LanaAI--genesis--${V}-setup.exe`, 'e');
   write(`linux/LanaAI--genesis--${V}.deb`, 'deb');
+  write(`linux/LanaAI--genesis--${V}.rpm`, 'rpm');
   write('mac-arm64/Lana AI Client.app/Contents/Info.plist', 'skip me');
 });
 afterEach(() => fs.rmSync(dist, { recursive: true, force: true }));
@@ -78,10 +79,12 @@ test('files land in client/<version>/ with blockmaps, and installers get stable 
     `client/${V}/LanaAI--genesis--${V}-x64.dmg`,
     `client/${V}/LanaAI--genesis--${V}-setup.exe`,
     `client/${V}/LanaAI--genesis--${V}.deb`,
+    `client/${V}/LanaAI--genesis--${V}.rpm`,
     'client/latest/LANA-mac-arm64.dmg',
     'client/latest/LANA-mac-x64.dmg',
     'client/latest/LANA-windows-x64-setup.exe',
-    'client/latest/LANA-linux-amd64.deb'
+    'client/latest/LANA-linux-amd64.deb',
+    'client/latest/LANA-linux-x86_64.rpm'
   ]));
   expect(new Set(keys).size).toBe(keys.length);
   expect(keys.some((k) => k.includes('Info.plist'))).toBe(false);
@@ -122,6 +125,7 @@ test('the app and the build use the same releases address', () => {
   const root = path.resolve(__dirname, '../..');
   const builder = JSON.parse(fs.readFileSync(path.join(root, 'electron-builder.client.json'), 'utf8'));
   expect(builder.publish).toEqual({ provider: 'generic', url: stage.PUBLIC_BASE });
+  expect(builder.linux.target).toEqual(expect.arrayContaining(['AppImage', 'deb', 'rpm']));
   expect(yaml.load(fs.readFileSync(path.join(root, 'dev-app-update.yml'), 'utf8'))).toEqual({ provider: 'generic', url: stage.PUBLIC_BASE });
   const updater = fs.readFileSync(path.join(root, 'electron-updater-custom.js'), 'utf8');
   expect(updater).toContain(`const RELEASES_URL = '${stage.PUBLIC_BASE}'`);

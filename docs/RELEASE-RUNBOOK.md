@@ -102,12 +102,12 @@ Platform outputs in `dist/` (artifact name pattern `LanaAI--genesis--<version>`)
 
 - macOS: `dist/macos-arm64/` and `dist/macos-x64/`, each with `.dmg` and `.zip` (signed and notarized)
 - Windows: `dist/windows/` with NSIS `-setup.exe` (x64) and `.zip` (not code signed yet)
-- Linux: `dist/linux/` with `.AppImage` and `.deb`
+- Linux: `dist/linux/` with `.AppImage`, `.deb`, and `.rpm`
 
 `--publish` uploads nothing. It runs `node scripts/stage-client-release.js --dist dist --version <version>`, which lays the build out in `dist/r2/` in the bucket's exact shape and prints the object list:
 
 - `client/<version>/`: every installer, zip and `.blockmap`
-- `client/latest/`: stable-name copies for the download page and emails (`LANA-mac-arm64.dmg`, `LANA-mac-x64.dmg`, `LANA-windows-x64-setup.exe`, `LANA-linux-x86_64.AppImage`, `LANA-linux-amd64.deb`)
+- `client/latest/`: stable-name copies for the download page and emails (`LANA-mac-arm64.dmg`, `LANA-mac-x64.dmg`, `LANA-windows-x64-setup.exe`, `LANA-linux-x86_64.AppImage`, `LANA-linux-amd64.deb`, `LANA-linux-x86_64.rpm`)
 - `client/latest.yml`, `client/latest-mac.yml`, `client/latest-linux.yml`: the update feeds installed apps read (electron-updater generic provider, `https://releases.lanaai.io/client/`). Mac builds made one arch at a time are merged into one `latest-mac.yml`.
 
 Upload `dist/r2/` to bucket `lana-releases` keeping those paths, with the `latest*.yml` feeds last so no app is pointed at a file that is not there yet. Then `curl -sI` each `client/latest/` link and expect 200.

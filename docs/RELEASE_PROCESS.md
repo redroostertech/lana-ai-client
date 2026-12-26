@@ -76,6 +76,7 @@ dist/
 ├── windows/LanaAI--genesis--X.Y.Z-setup.exe       # Windows
 ├── linux/LanaAI--genesis--X.Y.Z.AppImage          # Linux AppImage
 ├── linux/LanaAI--genesis--X.Y.Z.deb               # Linux Debian
+├── linux/LanaAI--genesis--X.Y.Z.rpm               # Linux RPM
 ├── LanaAI--genesis--X.Y.Z.zip                     # macOS auto-update
 ├── latest.yml                                      # Windows update manifest
 ├── latest-mac.yml                                  # macOS update manifest
