@@ -68,7 +68,7 @@
   function row(id, name, on, stateKey, summary, where) {
     var b = on ? badge(stateKey) : BADGES.off;
     var facts = [{ label: 'What it does', value: WHAT[id] }];
-    if (on && where) {facts.push({ label: 'Where it runs', value: where });}
+    if (on && where && stateKey === 'ready') {facts.push({ label: 'Where it runs', value: where });}
     return { id: id, name: name, summary: summary || '', badge: b.label, tone: b.tone, facts: facts };
   }
 
@@ -107,9 +107,14 @@
    * show it: the cloud only when the server has it on, the server's model only when it runs.
    * Empty when the server has not said.
    */
+  function cloudOnly(serverAi) {
+    return Boolean(serverAi && serverAi.routing === 'relay_only' && serverAi.relay && serverAi.relay.enabled);
+  }
+
   function meanwhile(serverAi, started) {
     if (!serverAi) {return '';}
-    if (serverAi.relay && serverAi.relay.enabled === true) {return 'Uses the cloud for now.';}
+    if (cloudOnly(serverAi)) {return 'Uses the cloud for now.';}
+    if (serverAi.relay && serverAi.relay.enabled) {return 'Your server can use the cloud.';}
     if (serverAi.chat && serverAi.chat.state === 'running') {return 'Uses your server\'s model for now.';}
     return started ? 'Chat has nowhere to run until setup finishes.' : 'Chat has nowhere to run until local AI is set up.';
   }
@@ -137,29 +142,30 @@
    * @returns {{ runs: string, note: string }}
    */
   function chatPlace(plan, servers, view, status, serverAi, localAiOff) {
-    if (localAiOff || !plan.chat || plan.chat.where !== 'local') {
+    if (localAiOff || (servers && servers.offlineDisabled) || !plan.chat || plan.chat.where !== 'local') {
       // Too small for a chat model here, or "Use this computer for AI" is off: the
       // organization's server answers, by its own facts.
       if (!serverAi) {return { runs: 'On your organization\'s server', note: '' };}
-      if (serverAi.relay && serverAi.relay.enabled === true) {return { runs: 'In the cloud', note: '' };}
+      if (cloudOnly(serverAi)) {return { runs: 'In the cloud', note: '' };}
+      if (serverAi.relay && serverAi.relay.enabled) {return { runs: 'Your server can use the cloud.', note: '' };}
       if (serverAi.chat && serverAi.chat.state === 'running') {return { runs: 'On your server', note: '' };}
-      return { runs: 'Nowhere yet. This computer is too small for a chat model, and your server has none running.', note: '' };
+      return { runs: 'Your server has no chat model running.', note: '' };
     }
     var started = Boolean(view.acceptedAt) || settingUp(status);
-    if (servers && servers.pipInstalled === false) {
+    if (servers && servers.chat === 'ready' && servers.engineReady !== false) {
+      return { runs: 'On this computer', note: view.completedAt ? '' : 'Until this model is ready, chat keeps using the one it has now.' };
+    }
+    if (servers && servers.pipInstalled === false && servers.chat !== 'ready') {
       var why = 'LANA\'s AI server is not on this computer yet.';
       return { runs: sentence('Not on this computer yet.', meanwhile(serverAi, started)), note: sentence(why, meanwhile(serverAi, started)) };
     }
     if (!view.completedAt) {
-      // A switch leaves the running chat server alone until the new files are in place.
-      if (servers && servers.chat === 'ready') {
-        return { runs: 'On this computer', note: 'Until this model is ready, chat keeps using the one it has now.' };
-      }
       var head = settingUp(status) ? gettingReady(status)
         : view.acceptedAt ? 'Getting ready.' : 'Not set up on this computer yet.';
       return { runs: sentence(head, meanwhile(serverAi, started)), note: '' };
     }
-    return { runs: 'On this computer', note: '' };
+    var reason = servers && servers.chat === 'starting' ? 'Local chat is starting.' : 'Local chat is unavailable.';
+    return { runs: sentence(reason, meanwhile(serverAi, started)), note: '' };
   }
 
   /**
@@ -209,7 +215,7 @@
         canChange: false
       };
     }
-    var stateKey = servers && servers.pipInstalled !== false && view.completedAt ? servers.chat : null;
+    var stateKey = servers && !servers.offlineDisabled && (servers.pipInstalled !== false || servers.chat === 'ready') && view.completedAt ? servers.chat : null;
     var b = stateKey ? badge(stateKey) : null;
     return {
       cloud: false,
@@ -218,7 +224,7 @@
       badge: b ? b.label : null,
       tone: b ? b.tone : null,
       note: place.note || (selected.slow ? selected.reason : '') || serverSummary(stateKey),
-      canChange: choices.some(function (c) { return c.fit !== 'wont_fit' && c.id !== selected.id; })
+      canChange: !(servers && servers.offlineDisabled) && choices.some(function (c) { return c.fit !== 'wont_fit' && c.id !== selected.id; })
     };
   }
 
@@ -242,27 +248,29 @@
     });
   }
 
-  function rowsView(view, servers, status, includeSpeech, serverAi) {
+  function rowsView(view, servers, status, includeSpeech, serverAi, localAiOff) {
     var plan = view.plan || {};
     var s = servers || {};
     var rows = [];
 
-    var searchOn = plan.embedding && plan.embedding.where === 'local';
+    var off = localAiOff || s.offlineDisabled;
+    var offReason = s.offlineDisabled ? 'Offline work is off.' : 'Local AI is off.';
+    var searchOn = !off && plan.embedding && plan.embedding.where === 'local';
     var searchMissing = searchOn ? missingModel(view, [plan.embedding.id], s.embedding, status) : null;
     var searchState = searchMissing ? searchMissing.stateKey : s.embedding;
     rows.push(row('search', 'Search', searchOn, searchState,
-      searchOn ? (searchMissing ? searchMissing.summary : placedSummary(s.embedding, s)) : plan.embedding && plan.embedding.reason, 'On this computer'));
+      searchOn ? (searchMissing ? searchMissing.summary : placedSummary(s.embedding, s)) : off ? offReason : plan.embedding && plan.embedding.reason, 'On this computer'));
 
-    var imagesOn = Boolean(plan.vision && plan.vision.id);
+    var imagesOn = !off && Boolean(plan.vision && plan.vision.id);
     // With chat in the cloud the plan's reason starts with the row's own name, so it is said shorter.
     // "Cloud" only when the server has it on.
-    var relayOn = Boolean(serverAi && serverAi.relay && serverAi.relay.enabled === true);
-    var imagesOff = plan.chat && plan.chat.where === 'cloud' ? (relayOn ? 'Uses the cloud, with chat.' : 'Goes with chat, off this computer.') : plan.vision && plan.vision.reason;
+    var relayOnly = cloudOnly(serverAi);
+    var imagesOff = plan.chat && plan.chat.where === 'cloud' ? (relayOnly ? 'Uses the cloud, with chat.' : 'Goes with chat, off this computer.') : plan.vision && plan.vision.reason;
     // Image reading runs inside the chat model, so it needs both files.
     var imagesMissing = imagesOn ? missingModel(view, [plan.vision.id, plan.chat && plan.chat.id], s.chat, status) : null;
     var imagesState = imagesMissing ? imagesMissing.stateKey : s.chat;
     rows.push(row('images', 'Image reading', imagesOn, imagesState,
-      imagesOn ? (imagesMissing ? imagesMissing.summary : placedSummary(s.chat, s)) : imagesOff, 'On this computer, inside the chat model'));
+      imagesOn ? (imagesMissing ? imagesMissing.summary : placedSummary(s.chat, s)) : off ? offReason : imagesOff, 'On this computer, inside the chat model'));
 
     var docling = plan.docling;
     if (docling && (docling.install || docling.reason)) {
@@ -271,15 +279,15 @@
         : s.docling === 'not_installed' ? (failed ? 'It could not be installed. LANA tries again the next time it opens.'
           : view.acceptedAt ? 'LANA installs it with the other files.' : 'Set up local AI above to install it.')
           : serverSummary(s.docling);
-      var documents = row('documents', 'Document reading', docling.install, s.docling, docSummary, 'On this computer');
+      var documents = row('documents', 'Document reading', !s.offlineDisabled && docling.install, s.docling, s.offlineDisabled ? offReason : docSummary, 'On this computer');
       // Stopped on purpose: Settings can start it again (first-launch:retry-server).
-      if (docling.install && (s.docling === 'stopped' || s.docling === 'not_ready')) {documents.retry = 'docling';}
+      if (!s.offlineDisabled && docling.install && (s.docling === 'stopped' || s.docling === 'not_ready')) {documents.retry = 'docling';}
       rows.push(documents);
     }
 
-    var privacyOn = s.redactor !== 'not_installed';
+    var privacyOn = !s.offlineDisabled && s.redactor !== 'not_installed';
     rows.push(row('privacy', 'Privacy filter', privacyOn, s.redactor,
-      privacyOn ? serverSummary(s.redactor) : 'Not on this computer yet. Until it is, LANA does not send chats to the cloud.',
+      privacyOn ? serverSummary(s.redactor) : s.offlineDisabled ? offReason : 'The privacy filter is not installed on this computer.',
       'On this computer'));
 
     if (includeSpeech) {
@@ -331,7 +339,7 @@
     return {
       computerFacts: computerFacts,
       chat: chatView(view, servers, place),
-      rows: rowsView(view, servers, status, Boolean(input.includeSpeech), input.serverAi || null),
+      rows: rowsView(view, servers, status, Boolean(input.includeSpeech), input.serverAi || null, input.localAiOff === true),
       choices: choicesView(view),
       currentChatId: plan.chat && plan.chat.where === 'local' ? plan.chat.id : null,
       progress: progressView(status),

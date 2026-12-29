@@ -25,6 +25,7 @@
  */
 
 const path = require('path');
+const { DEFAULTS } = require('./electron-process-keeper');
 
 const IDLE_WAIT_MS = 60000;
 const MODEL_KINDS = new Set(['chat', 'vision', 'embedding']);
@@ -32,14 +33,25 @@ const MODEL_KINDS = new Set(['chat', 'vision', 'embedding']);
 /**
  * @param {Object} deps
  * @param {{ read: Function, write: Function }} deps.persistence - electron-storage localAiPersistence
- * @param {{ stop: Function, waitIdle: Function }} deps.pip - electron-pip-supervisor createPip
+ * @param {{ stop: Function, waitIdle: Function, apply: Function, getState: Function, addresses: Function }} deps.pip - electron-pip-supervisor createPip
  * @param {{ start: Function, pause: Function, status: Function }} deps.firstLaunch
  * @param {(addresses: Object) => Promise} [deps.warm] - one short request to the chat server
+ * @param {Function} [deps.startupProblem] - disabled or missing runtime, checked before setup and launch
+ * @param {Object} [deps.external] - developer-managed chat and embedding URLs
+ * @param {Function} [deps.probe] - check an external role without sending a prompt
+ * @param {Function} [deps.waitForEngine] - wait for the local engine to take the new addresses
  * @param {{ remove: Function }} deps.modelFiles - createModelFiles
  * @param {(state: Object) => void} [deps.onState]
  */
-function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () => {}, modelFiles, now = () => new Date(), log = { info: () => {}, warn: () => {} }, onState = () => {} }) {
-  let state = { enabled: persistence.read().enabled, phase: persistence.read().enabled ? 'on' : 'off', error: null, lastDelete: null };
+function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () => {}, modelFiles,
+  startupProblem = () => null, external = {}, probe, waitForEngine = async () => true, startTimeoutMs = DEFAULTS.startTimeoutMs,
+  now = () => new Date(), log = { info: () => {}, warn: () => {} }, onState = () => {} }) {
+  const enabled = persistence.read().enabled;
+  const error = enabled ? startupProblem() : null;
+  let state = { enabled, phase: !enabled ? 'off' : error ? 'failed' : 'on', error, lastDelete: null };
+  let attempt = 0;
+  let deadline = null;
+  let pendingRoles = null;
   let busy = false;
   let resumed = false; // a download this switch did not start is running (setupChanged)
   let waiting = null; // { run, resolvers }: the newest request made while a change runs
@@ -54,9 +66,81 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     return { ...state, changedAt: persistence.read().changedAt };
   }
 
+  // A setup result means the files are ready. Only the supervisor knows whether the
+  // processes have answered. Invalidate pending checks whenever the user's choice changes.
+  function cancelStart() {
+    attempt++;
+    clearTimeout(deadline);
+    deadline = null;
+    pendingRoles = null;
+  }
+
+  function failed(error) {
+    cancelStart();
+    return publish({ phase: 'failed', warmed: false, error });
+  }
+
+  function starting() {
+    cancelStart();
+    deadline = setTimeout(() => {
+      failed({ code: 'start_timeout', message: 'Local AI took too long to start. Try again or turn it off.' });
+    }, startTimeoutMs);
+    deadline.unref?.();
+    return publish({ phase: 'starting', warmed: false, error: null });
+  }
+
+  // Also check immediately after apply. An unchanged plan reuses healthy processes
+  // and does not trigger another address notification.
+  function pipChanged() {
+    if (!pendingRoles) {return;}
+    const { servers } = pip.getState();
+    if (!pendingRoles.every(role => servers[role]?.healthy)) {return;}
+    const roles = pendingRoles;
+    pendingRoles = null;
+    return pipReady(pip.addresses(), roles);
+  }
+
+  async function startModels(result) {
+    if (!persistence.read().enabled) {return;}
+    const problem = startupProblem();
+    if (problem) {return failed(problem);}
+    starting();
+    const current = attempt;
+    try {
+      const roles = ['chat', 'embedding'].filter(role => result.plan[role]?.where === 'local');
+      const applied = await pip.apply(result, firstLaunch.modelsDir);
+      if (attempt !== current) {return;}
+      if (!roles.length) {
+        return failed({ code: 'no_local_models', message: 'This computer cannot run the available AI models.' });
+      }
+      const managed = roles.filter(role => !external[role]);
+      if (applied.problem || managed.some(role => !applied.servers[role])) {
+        return failed({ code: 'missing_server', message: applied.problem || 'A local AI server could not start. Check the installation and try again.' });
+      }
+      for (const role of roles.filter(role => external[role])) {
+        const check = await probe(external[role]);
+        if (attempt !== current) {return;}
+        if (check?.state !== 'running') {
+          return failed({ code: 'external_unavailable', message: 'A configured AI server is not answering. Start it and try again.' });
+        }
+      }
+      if (!managed.length) {
+        return finishStart(current, []);
+      }
+      pendingRoles = managed;
+      return pipChanged();
+    } catch (error) {
+      if (attempt !== current) {return;}
+      log.warn(`[local-ai] model startup failed: ${error.message}`);
+      return failed({ code: 'start_failed', message: 'Local AI could not start. Try again or turn it off.' });
+    }
+  }
+
   async function turnOff({ deleteModels }) {
     const wasOn = persistence.read().enabled;
     if (wasOn) {
+      cancelStart();
+      resumed = false;
       persistence.write({ enabled: false, changedAt: now().toISOString() });
       publish({ enabled: false, phase: 'turning_off', error: null, warmed: false });
       const status = firstLaunch.status() || {};
@@ -83,7 +167,11 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
   async function turnOn() {
     if (persistence.read().enabled && state.phase !== 'failed' && state.phase !== 'off') {return view();}
     persistence.write({ enabled: true, changedAt: now().toISOString() });
-    publish({ enabled: true, phase: 'setting_up', error: null });
+    cancelStart();
+    resumed = false;
+    publish({ enabled: true, phase: 'setting_up', error: null, warmed: false });
+    const problem = startupProblem();
+    if (problem) {return failed(problem);}
     const result = await firstLaunch.start();
     // Turned off again while it was setting up: the off that is waiting finishes the job.
     if (waiting) {return view();}
@@ -92,7 +180,7 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
       return publish({ phase: 'failed', error: status.error || { code: status.phase || 'failed', message: 'The local AI could not be set up.' } });
     }
     // Pip starts from setup's onReady; pipReady() finishes the change.
-    return state.phase === 'on' ? view() : publish({ phase: 'starting' });
+    return state.phase === 'setting_up' ? starting() : view();
   }
 
   /**
@@ -124,6 +212,44 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     }
     busy = false;
     return undefined;
+  }
+
+  // The engine reads endpoints on restart. Do not release a waiting chat while
+  // the previous engine still has the old addresses.
+  async function finishStart(current, roles) {
+    let ready;
+    try { ready = await waitForEngine(); } catch (error) {
+      log.warn(`[local-ai] the engine could not connect: ${error.message}`);
+    }
+    if (attempt !== current || !persistence.read().enabled) {return view();}
+    if (!ready || !roles.every(role => pip.getState().servers[role]?.healthy)) {
+      return failed({ code: 'engine_unavailable', message: 'The local AI engine could not connect to its models. Try again.' });
+    }
+    cancelStart();
+    return publish({ phase: 'on', warmed: state.phase === 'warming', error: null });
+  }
+
+  /**
+   * Pip has answered. With the switch off it was started
+   * by something else and is stopped again; with it on, it is warmed and the change is done.
+   */
+  async function pipReady(addresses, roles = []) {
+    if (!addresses || !(addresses.chat || addresses.embedding)) {return view();}
+    if (!persistence.read().enabled) {
+      log.warn('[local-ai] the local AI started while it is turned off; stopping it');
+      await pip.stop();
+      return view();
+    }
+    if (state.phase === 'on' && state.warmed) {return view();}
+    const current = attempt;
+    publish({ phase: 'warming' });
+    try {
+      await warm(addresses);
+    } catch (error) {
+      log.warn(`[local-ai] warming the chat model did not finish (${error.message}); the first reply may be slower`);
+    }
+    if (attempt !== current) {return view();}
+    return finishStart(current, roles);
   }
 
   return {
@@ -162,12 +288,12 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
       if (status.phase === 'ready') {
         resumed = false;
         // Pip starts from setup's onReady; pipReady() then warms it and says on.
-        return publish({ phase: 'starting' });
+        return starting();
       }
-      if (status.phase === 'failed') {
+      if (status.phase === 'failed' || status.phase === 'paused') {
         resumed = false;
         const error = status.error || {};
-        return publish({ phase: 'failed', error: { code: error.code || 'failed', message: error.message || 'The local AI could not be set up.' } });
+        return failed({ code: error.code || status.phase, message: error.message || (status.phase === 'paused' ? 'Setup is paused.' : 'The local AI could not be set up.') });
       }
       return view();
     },
@@ -177,25 +303,17 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
       return this.setEnabled(true);
     },
 
-    /**
-     * Pip has answered (electron-pip-supervisor onAddresses). With the switch off it was started
-     * by something else and is stopped again; with it on, it is warmed and the change is done.
-     */
-    async pipReady(addresses) {
-      if (!addresses || !(addresses.chat || addresses.embedding)) {return view();}
-      if (!persistence.read().enabled) {
-        log.warn('[local-ai] the local AI started while it is turned off; stopping it');
-        await pip.stop();
-        return view();
+    startModels,
+    pipChanged,
+    pipReady,
+    engineChanged() {
+      const problem = startupProblem();
+      if (!persistence.read().enabled) {return;}
+      if (problem) {failed(problem);}
+      else if (state.error?.code === 'offline_disabled') {
+        resumed = true;
+        publish({ phase: 'setting_up', error: null });
       }
-      if (state.phase === 'on' && state.warmed) {return view();}
-      publish({ phase: 'warming' });
-      try {
-        await warm(addresses);
-      } catch (error) {
-        log.warn(`[local-ai] warming the chat model did not finish (${error.message}); the first reply may be slower`);
-      }
-      return publish({ phase: 'on', warmed: true, error: null });
     }
   };
 }

@@ -113,7 +113,7 @@ test('electron-main.js starts Docling at launch only when it may, and again when
   expect(onReady).toMatch(/docling\.start\(\)/);
   expect(onReady).toMatch(/if \(mayStart\('docling'\)\) \{void docling\.start\(\)/);
   expect(main).toMatch(/if \(mayStart\('redactor'\)\) \{void redactor\.start\(\)/);
-  expect(main).toMatch(/localEngine\.onEnabledChanged\(\(\) => \{ void localServices\.apply\(\); \}\)/);
+  expect(main).toMatch(/localEngine\.onEnabledChanged\(\(\) => \{\s*localAi\.engineChanged\(\);\s*void localServices\.apply\(\);\s*\}\)/);
 });
 
 test('Docling start() twice at once starts one server (whenReady and setup finishing together)', async () => {

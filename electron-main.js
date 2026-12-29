@@ -127,7 +127,7 @@ localEngine.registerIpc();
 
 // Pip on this computer (first-launch plan, phase C): runs the chat and embedding servers the
 // plan picked, and hands their addresses to the local engine.
-const { createPip, resolvePipBinary, engineEndpoints } = require('./electron-pip-supervisor');
+const { createPip, resolvePipBinary, engineEndpoints, ADDRESS_ENV } = require('./electron-pip-supervisor');
 const { pickLoopbackPort } = require('./electron-local-engine');
 // The redactor on this computer, if there is one (electron-redactor.js). Found first: sizing
 // sets its memory aside and the engine is given its address.
@@ -155,11 +155,11 @@ const pip = createPip({
   env: process.env,
   log: { info: logInfo, warn: logWarn, error: (message) => logError(message) },
   onProblem: (message) => localEngine.setLocalAiProblem(message),
+  onState: () => { if (localAi) {void localAi.pipChanged();} },
   onAddresses: (addresses) => {
     logInfo(`[pip] addresses: chat ${addresses.chat || 'none'}, embedding ${addresses.embedding || 'none'}`);
     localServers.pip = engineEndpoints(addresses);
     pushLocalServers();
-    if (localAi) {void localAi.pipReady(addresses).catch((error) => logError('[local-ai] Pip answered but could not be finished', error));}
   }
 });
 
@@ -245,7 +245,7 @@ ipc.on('editor-service:base-url-sync', (event) => { event.returnValue = editorSe
 // What the engine is given for this computer's own servers: Pip's, the redactor's and Docling's together.
 const localServers = { pip: {}, redactor: {}, docling: {} };
 function pushLocalServers() {
-  localEngine.setModelEndpoints({ ...localServers.pip, ...localServers.redactor, ...localServers.docling })
+  return localEngine.setModelEndpoints({ ...localServers.pip, ...localServers.redactor, ...localServers.docling })
     .catch((error) => logError('[electron-main] Local AI engine did not restart for its local servers', error));
 }
 
@@ -275,6 +275,25 @@ const { registerFirstLaunchIpc, broadcastFirstLaunchStatus, devHardwareReader, l
 // Development only (NODE_ENV=development, unpackaged): LANA_DEV_HARDWARE pretends the computer
 // is another size, to see the first-launch screen's other states. Null otherwise.
 const devReadHardware = devHardwareReader({ env: process.env, isPackaged: app.isPackaged, read: require('./electron-hardware').readHardware });
+const externalModels = { chat: process.env[ADDRESS_ENV.chat], embedding: process.env[ADDRESS_ENV.embedding] };
+function startupProblem() {
+  const engine = localEngine.status();
+  if (!engine.configured || engine.reason === 'engine_not_found') {
+    return { code: 'missing_engine', message: app.isPackaged
+      ? 'The local AI engine is missing. Install the full desktop app to use local AI.'
+      : 'This development session has no local AI engine. Restart with npm run electron:dev -- --local-ai.' };
+  }
+  if (!engine.enabled) {
+    return { code: 'offline_disabled', message: 'Turn on “Work offline on this computer” above to start local AI.' };
+  }
+  if (!pipBinary && !externalModels.chat && !externalModels.embedding) {
+    return { code: 'missing_pip', message: app.isPackaged
+      ? 'The local AI server is missing. Reinstall the desktop app to restore it.'
+      : 'This development session has no local AI server. Check LANA_PIP_BINARY and restart.' };
+  }
+  return null;
+}
+
 const firstLaunch = createFirstLaunch({
   userDataDir: app.getPath('userData'),
   state: firstLaunchPersistence,
@@ -300,22 +319,14 @@ const firstLaunch = createFirstLaunch({
     modelDownloadNotice.observe(status);
   },
   // "Use this computer for AI" off: no chat, image or search model is downloaded or started.
-  localAiEnabled: () => localAiPersistence.read().enabled,
+  localAiEnabled: () => localAiPersistence.read().enabled && !startupProblem(),
   // By the time a person can click the onboarding action, the Settings switch below exists.
   // Use its normal path so its in-memory state, persistence and any running Pip process agree.
   setLocalAiEnabled: (enabled, changedAt) => localAi
     ? localAi.setEnabled(enabled)
     : localAiPersistence.write({ enabled, changedAt }),
   onReady: (result) => {
-    if (localAiPersistence.read().enabled && !mayStart('pip')) {
-      logInfo('[first-launch] setup is done; offline work is off on this computer (Settings), so Pip stays stopped');
-    } else if (localAiPersistence.read().enabled) {
-      logInfo('[first-launch] every local model file is in place; starting Pip');
-      pip.apply(result, localModelsCatalog.modelsDir(process.env, app.getPath('userData')))
-        .catch((error) => logError('[electron-main] Pip did not start', error));
-    } else {
-      logInfo('[first-launch] setup is done; the local AI is off on this computer (Settings), so Pip stays stopped');
-    }
+    void localAi.startModels(result);
     // Setup is done: a Docling found on this computer may start now (electron-docling.js).
     if (mayStart('docling')) {void docling.start().catch((error) => logError('[electron-main] Docling did not start', error));}
   }
@@ -324,7 +335,11 @@ registerFirstLaunchIpc({
   ipcMain: ipc,
   firstLaunch,
   // Settings > Capabilities: whether each server on this computer is ready, starting or not running.
-  servers: () => localServerStates({ pip, redactor, docling, env: process.env, probe: (url) => pipEndpoint(url, fetch) }),
+  servers: async () => {
+    const servers = await localServerStates({ pip, redactor, docling, env: process.env, probe: (url) => pipEndpoint(url, fetch) });
+    const engine = localEngine.status();
+    return { ...servers, engineReady: engine.inUse && engine.healthy, offlineDisabled: engine.configured && !engine.enabled };
+  },
   // Settings' Try again on a server that stopped (electron-process-keeper.js limits).
   retryServer: (id) => (id === 'docling' ? docling.retry() : null),
   log: (error) => logError('[first-launch] the setup screen call failed', error)
@@ -344,6 +359,15 @@ registerFirstLaunchIpc({
     pip,
     firstLaunch,
     modelFiles,
+    startupProblem,
+    external: externalModels,
+    probe: (url) => pipEndpoint(url, fetch),
+    waitForEngine: async () => {
+      // First-launch setup may finish before the user connects to an organization.
+      if (!getSavedServer()) {return true;}
+      await pushLocalServers();
+      return localEngine.untilReady();
+    },
     // One short request each, so the first real reply does not pay for loading.
     warm: async (addresses) => {
       if (addresses.chat) {await postJson(`${addresses.chat}/v1/chat/completions`, { messages: [{ role: 'user', content: 'Hi' }], max_tokens: 1 }, 120000);}
@@ -370,7 +394,10 @@ registerFirstLaunchIpc({
     startPip: () => firstLaunch.start(),
     log: { info: logInfo, warn: logWarn }
   });
-  localEngine.onEnabledChanged(() => { void localServices.apply(); });
+  localEngine.onEnabledChanged(() => {
+    localAi.engineChanged();
+    void localServices.apply();
+  });
 }
 
 // Settings > General > Appearance: the one Light / Dark / System setting. Applied before

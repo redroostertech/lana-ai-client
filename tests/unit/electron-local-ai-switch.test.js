@@ -297,3 +297,115 @@ describe('setupChanged: the switch follows a download it did not start (resumed 
     expect(on.localAi.state().phase).toBe('on');
   });
 });
+
+describe('setup finished, but are the planned servers ready?', () => {
+  const result = { plan: { chat: { where: 'local' }, embedding: { where: 'local' } } };
+  function lifecycle({ problem = null, plan = result, external = {}, waitForEngine } = {}) {
+    const persistence = memory({ enabled: false });
+    const servers = { chat: { healthy: false }, embedding: { healthy: false } };
+    const pip = {
+      getState: () => ({ servers }), addresses: () => ({ chat: 'chat', embedding: 'embedding' }),
+      apply: jest.fn(async () => ({ servers })), stop: jest.fn(async () => {}), waitIdle: async () => {}
+    };
+    const warm = jest.fn(async () => {});
+    const flags = { problem };
+    const firstLaunch = {
+      start: jest.fn(async () => { await sw.startModels(plan); return plan; }),
+      pause: async () => {}, status: () => ({ phase: 'ready' })
+    };
+    const sw = createLocalAiSwitch({ persistence, pip, firstLaunch, warm,
+      startupProblem: () => flags.problem, waitForEngine, external, probe: async () => ({ state: 'running' }), startTimeoutMs: 100 });
+    return { sw, servers, pip, firstLaunch, warm, flags };
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test.each(['offline_disabled', 'missing_engine', 'missing_pip'])('%s leaves a saved preference without a stuck toggle or needless download', async code => {
+    const { sw, firstLaunch, flags } = lifecycle({ problem: { code, message: 'Unavailable' } });
+    expect(await sw.setEnabled(true)).toMatchObject({ enabled: true, phase: 'failed', error: { code } });
+    expect(firstLaunch.start).not.toHaveBeenCalled();
+    flags.problem = null;
+    expect((await sw.retry()).phase).toBe('starting');
+  });
+
+  test('a failed launch, no process, or no local role ends the wait', async () => {
+    const { sw, pip } = lifecycle();
+    pip.apply.mockRejectedValueOnce(new Error('spawn failed'));
+    expect((await sw.setEnabled(true)).phase).toBe('failed');
+    pip.apply.mockResolvedValueOnce({ servers: {} });
+    expect((await sw.retry()).phase).toBe('failed');
+    const none = lifecycle({ plan: { plan: { chat: { where: 'cloud' }, embedding: { where: 'cloud' } } } });
+    expect((await none.sw.setEnabled(true)).error.code).toBe('no_local_models');
+  });
+
+  test('one ready role is not enough, timeout releases the switch and retry handles unchanged addresses', async () => {
+    const { sw, servers, warm } = lifecycle();
+    await sw.setEnabled(true);
+    servers.chat.healthy = true;
+    sw.pipChanged();
+    expect(sw.state().phase).toBe('starting');
+    await jest.advanceTimersByTimeAsync(100);
+    expect(sw.state()).toMatchObject({ phase: 'failed', error: { code: 'start_timeout' } });
+    servers.embedding.healthy = true;
+    await sw.retry();
+    expect(sw.state().phase).toBe('on');
+    expect(warm).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(200);
+    expect(sw.state().phase).toBe('on');
+  });
+
+  test('offline work turning off cancels warmup, and enabling it again restarts automatically', async () => {
+    const { sw, servers, flags, warm } = lifecycle();
+    const gate = deferred();
+    warm.mockReturnValueOnce(gate.promise);
+    await sw.setEnabled(true);
+    servers.chat.healthy = servers.embedding.healthy = true;
+    sw.pipChanged();
+    expect(sw.state().phase).toBe('warming');
+    flags.problem = { code: 'offline_disabled', message: 'Offline work is off' };
+    sw.engineChanged();
+    gate.resolve();
+    await Promise.resolve();
+    expect(sw.state().phase).toBe('failed');
+    flags.problem = null;
+    await sw.startModels(result);
+    expect(sw.state().phase).toBe('on');
+  });
+
+  test('chat waits for the engine to accept the new addresses and can retry a failed restart', async () => {
+    const gate = deferred();
+    const waitForEngine = jest.fn().mockReturnValueOnce(gate.promise).mockResolvedValue(true);
+    const { sw, servers } = lifecycle({ waitForEngine });
+    await sw.setEnabled(true);
+    servers.chat.healthy = servers.embedding.healthy = true;
+    const pending = sw.pipChanged();
+    await Promise.resolve();
+    expect(waitForEngine).toHaveBeenCalledTimes(1);
+    expect(sw.state().phase).toBe('warming');
+    gate.resolve(false);
+    await pending;
+    expect(sw.state().error.code).toBe('engine_unavailable');
+    expect((await sw.retry()).phase).toBe('on');
+  });
+
+  test('turning off invalidates a late start failure', async () => {
+    const { sw, pip } = lifecycle();
+    await sw.setEnabled(true);
+    const gate = deferred();
+    pip.apply.mockReturnValueOnce(gate.promise);
+    const pending = sw.startModels(result);
+    await sw.setEnabled(false);
+    gate.resolve({ servers: {} });
+    await pending;
+    await jest.advanceTimersByTimeAsync(200);
+    expect(sw.state().phase).toBe('off');
+  });
+
+  test('external endpoints are checked and never warmed with user data', async () => {
+    const { sw, pip, warm } = lifecycle({ external: { chat: 'http://localhost:1', embedding: 'http://localhost:2' } });
+    pip.apply.mockResolvedValueOnce({ servers: {} });
+    expect((await sw.setEnabled(true)).phase).toBe('on');
+    expect(warm).not.toHaveBeenCalled();
+  });
+});
