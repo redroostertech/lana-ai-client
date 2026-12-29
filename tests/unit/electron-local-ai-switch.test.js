@@ -464,6 +464,24 @@ describe('setup finished, but are the planned servers ready?', () => {
     expect(offState).toMatchObject({ enabled: false, phase: 'off', error: null });
   });
 
+  test('an on request superseding off during warmup starts a fresh attempt', async () => {
+    const { sw, servers, warm, pip } = lifecycle();
+    const gate = deferred();
+    servers.chat.healthy = servers.embedding.healthy = true;
+    warm.mockReturnValueOnce(gate.promise);
+    const first = sw.setEnabled(true);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(sw.state().phase).toBe('warming');
+    const off = sw.setEnabled(false);
+    const last = sw.setEnabled(true);
+    await Promise.all([first, off, last]);
+    expect(sw.state().phase).toBe('on');
+    expect(pip.apply).toHaveBeenCalledTimes(2);
+    gate.resolve();
+    await jest.advanceTimersByTimeAsync(200);
+    expect(sw.state().phase).toBe('on');
+  });
+
   test('turning off while retrying already-healthy servers cancels warmup without waiting for it', async () => {
     const { sw, servers, warm } = lifecycle();
     const gate = deferred();

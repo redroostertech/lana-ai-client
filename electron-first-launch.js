@@ -251,8 +251,13 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     return result;
   }
 
-  /** Download what this computer still needs. Calling it while it runs returns the same run. */
+  /** Share an active download, but never join one that is already being cancelled. */
   function start() {
+    if (running && controller?.signal.aborted) {
+      // Offline work can resume before the downloader finishes saving its partial
+      // file. Recheck the switches after cleanup so a later off still wins.
+      return running.then(() => localAiEnabled() ? start() : null);
+    }
     // A direct start comes from an explicit setup action, such as turning local AI on in
     // Settings. It ends a skip.
     if (!running && state.read().skippedAt) {state.write({ skippedAt: null });}

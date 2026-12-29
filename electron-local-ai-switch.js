@@ -55,6 +55,9 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
   let startTask = null;
   const cancelWaiters = new Set();
   let busy = false;
+  // A queued off cancels startup immediately. A newer on may replace that off
+  // before it writes the preference, so enabled alone cannot identify a live start.
+  let interrupted = false;
   let resumed = false; // a download this switch did not start is running (setupChanged)
   let waiting = null; // { run, resolvers }: the newest request made while a change runs
 
@@ -156,6 +159,7 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
   }
 
   async function turnOff({ deleteModels }) {
+    interrupted = false;
     const wasOn = persistence.read().enabled;
     if (wasOn) {
       cancelStart();
@@ -184,7 +188,8 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
   }
 
   async function turnOn() {
-    if (persistence.read().enabled && state.phase !== 'failed' && state.phase !== 'off') {return view();}
+    if (!interrupted && persistence.read().enabled && state.phase !== 'failed' && state.phase !== 'off') {return view();}
+    interrupted = false;
     persistence.write({ enabled: true, changedAt: now().toISOString() });
     cancelStart();
     resumed = false;
@@ -289,6 +294,7 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
       // Off while a download or startup for on is running: cancel/pause now, so off does not
       // wait for the whole download or warmup (downloaded bytes stay on disk for next time).
       if (!enabled && busy) {
+        interrupted = true;
         cancelStart();
         const status = firstLaunch.status() || {};
         if (state.phase === 'setting_up' || status.phase === 'downloading' || status.phase === 'checking') {
