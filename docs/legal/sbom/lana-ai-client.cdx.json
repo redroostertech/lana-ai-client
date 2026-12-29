@@ -123,6 +123,27 @@
     },
     {
       "type": "library",
+      "bom-ref": "lana:microsoft-vc-runtime",
+      "name": "Microsoft Visual C++ 2015-2022 runtime (Windows, beside the app)",
+      "version": "14.44.35211",
+      "purl": "pkg:generic/microsoft/vc-redist-x64@14.44.35211",
+      "licenses": [
+        {
+          "license": {
+            "name": "Microsoft Software License Terms, Microsoft Visual C++ 2015-2022 Runtime"
+          }
+        }
+      ],
+      "copyright": "Copyright (c) Microsoft Corporation",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "lana:model-nomic-embed-text",
       "name": "Nomic Embed Text v1.5 (search embeddings)",
       "version": "v1.5 (F16 GGUF)",

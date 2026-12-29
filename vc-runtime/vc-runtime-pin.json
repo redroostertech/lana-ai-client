@@ -1,0 +1,30 @@
+{
+  "_comment": "The Microsoft Visual C++ 2015-2022 x64 runtime files the Windows package carries app-locally, beside Lana AI Client.exe (electron-builder.client.json win.extraFiles), so the app starts on a Windows computer without the VC++ redistributable installed (found by 9c on a clean Azure Windows Server 2022). The local engine runs as that same exe (electron-local-engine.js: process.execPath with ELECTRON_RUN_AS_NODE), so one copy beside it serves both processes. Taken at build time only by scripts/fetch-vc-runtime.js from Microsoft's VC_redist.x64.exe at the version below: the download link is Microsoft's own versioned link (the one https://aka.ms/vs/17/release/vc_redist.x64.exe pointed to on 2026-11-12), its path carries the file's sha256, and the exe and each file are Authenticode signed by Microsoft Corporation. The exe is a WiX bundle: its attached container (a cabinet) holds the x64 minimum runtime cabinet (container member, the payload packages\\vcRuntimeMinimum_amd64\\cab1.cab), which holds each file under its member name. scripts/fetch-vc-runtime.js --from <the Microsoft.VC143.CRT folder of a Visual Studio redist directory> takes the same files from a build computer instead, accepted only when each file's sha256 is the pinned one. Change the version only together with every sha256 below.",
+  "version": "14.44.35211",
+  "redist": {
+    "url": "https://download.visualstudio.microsoft.com/download/pr/e9604e21-4b79-4096-a4b3-1b63d4b55b4d/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe",
+    "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+    "sha256Source": "the download link's path, set by Microsoft",
+    "bytes": 25635768,
+    "signer": "Microsoft Corporation",
+    "container": "a12"
+  },
+  "files": {
+    "vcruntime140.dll": {
+      "member": "vcruntime140.dll_amd64",
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066",
+      "bytes": 124544
+    },
+    "vcruntime140_1.dll": {
+      "member": "vcruntime140_1.dll_amd64",
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f",
+      "bytes": 49792
+    },
+    "msvcp140.dll": {
+      "member": "msvcp140.dll_amd64",
+      "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9",
+      "bytes": 557728
+    }
+  },
+  "license": "LicenseRef-Microsoft-VC-Redist"
+}

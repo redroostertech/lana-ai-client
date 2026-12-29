@@ -163,6 +163,13 @@
       }
     ],
     "icon": "build/icons/icon.ico",
+    "extraFiles": [
+      {
+        "from": "build/vc-runtime",
+        "to": ".",
+        "filter": ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"]
+      }
+    ],
     "extraResources": [
       {
         "from": "build/redactor/lana-redactor",

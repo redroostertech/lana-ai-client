@@ -16,6 +16,9 @@
  *                            Without it the installed app has no engine on the computer.
  *   editor-before-pack.js    the LANA document editor at its pinned build
  *                            (scripts/fetch-lana-editor.js). Without it documents open read-only.
+ *   vc-runtime-before-pack.js  Windows only: the Visual C++ runtime files at their pin
+ *                            (scripts/fetch-vc-runtime.js), carried beside the app's exe. Without
+ *                            them the app may not start on a computer without the VC++ redistributable.
  */
 
 const parts = require('./parts-before-pack');
@@ -24,6 +27,7 @@ const redactor = require('./redactor-before-pack');
 const pip = require('./pip-before-pack');
 const engine = require('./engine-before-pack');
 const editor = require('./editor-before-pack');
+const vcRuntime = require('./vc-runtime-before-pack');
 
 async function beforePack(context) {
   await parts(context);
@@ -32,6 +36,7 @@ async function beforePack(context) {
   await pip(context);
   await engine(context);
   await editor(context);
+  await vcRuntime(context);
 }
 
 module.exports = beforePack;
