@@ -408,4 +408,72 @@ describe('setup finished, but are the planned servers ready?', () => {
     expect((await sw.setEnabled(true)).phase).toBe('on');
     expect(warm).not.toHaveBeenCalled();
   });
+
+  test('fire-and-forget onReady waits for startModels before returning setEnabled state', async () => {
+    const persistence = memory({ enabled: false });
+    const events = [];
+    const servers = { chat: { healthy: false }, embedding: { healthy: false } };
+    const pip = {
+      getState: () => ({ servers }), addresses: () => ({ chat: null, embedding: null }),
+      apply: jest.fn(async () => { await Promise.resolve(); await Promise.resolve(); return { servers: {} }; }),
+      stop: jest.fn(async () => {}), waitIdle: async () => {}
+    };
+    let sw;
+    const firstLaunch = {
+      start: jest.fn(async () => { void sw.startModels(result); return result; }),
+      pause: async () => {}, status: () => ({ phase: 'ready' })
+    };
+    sw = createLocalAiSwitch({
+      persistence, pip, firstLaunch,
+      external: { chat: 'http://localhost:1', embedding: 'http://localhost:2' },
+      probe: async () => ({ state: 'running' }),
+      onState: (s) => events.push(s.phase),
+      startTimeoutMs: 100
+    });
+    const finalState = await sw.setEnabled(true);
+    expect(finalState.phase).toBe('on');
+    expect(events[events.length - 1]).toBe('on');
+  });
+
+  test('turning offline work off during an active download pauses setup and keeps turn-off responsive', async () => {
+    const persistence = memory({ enabled: false });
+    const download = deferred();
+    let phase = 'downloading';
+    const pip = {
+      getState: () => ({ servers: {} }), addresses: () => ({ chat: null, embedding: null }),
+      apply: jest.fn(async () => ({ servers: {} })), stop: jest.fn(async () => {}), waitIdle: async () => {}
+    };
+    const firstLaunch = {
+      start: jest.fn(async () => download.promise),
+      pause: jest.fn(async () => { phase = 'paused'; download.resolve(null); return null; }),
+      status: () => ({ phase })
+    };
+    const flags = { problem: null };
+    const sw = createLocalAiSwitch({
+      persistence, pip, firstLaunch,
+      startupProblem: () => flags.problem,
+      startTimeoutMs: 100
+    });
+    const onPromise = sw.setEnabled(true);
+    await Promise.resolve();
+    flags.problem = { code: 'offline_disabled', message: 'Offline work is off' };
+    sw.engineChanged();
+    expect(firstLaunch.pause).toHaveBeenCalledTimes(1);
+    expect(await onPromise).toMatchObject({ enabled: true, phase: 'failed', error: { code: 'offline_disabled' } });
+    const offState = await sw.setEnabled(false);
+    expect(offState).toMatchObject({ enabled: false, phase: 'off', error: null });
+  });
+
+  test('turning off while retrying already-healthy servers cancels warmup without waiting for it', async () => {
+    const { sw, servers, warm } = lifecycle();
+    const gate = deferred();
+    servers.chat.healthy = servers.embedding.healthy = true;
+    warm.mockReturnValueOnce(gate.promise);
+    const onPromise = sw.setEnabled(true);
+    await Promise.resolve(); await Promise.resolve();
+    const offState = await sw.setEnabled(false);
+    await onPromise;
+    expect(offState).toMatchObject({ enabled: false, phase: 'off', error: null });
+    gate.resolve();
+  });
 });

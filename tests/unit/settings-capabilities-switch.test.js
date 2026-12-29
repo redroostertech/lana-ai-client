@@ -172,9 +172,10 @@ test('turning AI back on reuses verified models and waits for both servers', asy
 test('setup ready with no Pip executable cannot leave the switch starting', async () => {
   const h = harness({ binary: null });
   await h.localAi.setEnabled(false);
-  await h.localAi.setEnabled(true);
+  const returned = await h.localAi.setEnabled(true);
   await h.settle();
   expect(h.firstLaunch.status().phase).toBe('ready');
   expect(h.spawns).toHaveLength(0);
+  expect(returned).toMatchObject({ phase: 'failed', error: { code: 'missing_server' } });
   expect(h.localAi.state()).toMatchObject({ phase: 'failed', error: { code: 'missing_server' } });
 });

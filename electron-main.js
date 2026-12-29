@@ -363,9 +363,10 @@ registerFirstLaunchIpc({
     external: externalModels,
     probe: (url) => pipEndpoint(url, fetch),
     waitForEngine: async () => {
-      // First-launch setup may finish before the user connects to an organization.
-      if (!getSavedServer()) {return true;}
       await pushLocalServers();
+      const engine = localEngine.status();
+      // First-launch setup may finish before the user signs in or localEngine.sync() runs.
+      if (!getSavedServer() || (engine.mode === 'off' && engine.enabled && engine.reason !== 'engine_not_found')) {return true;}
       return localEngine.untilReady();
     },
     // One short request each, so the first real reply does not pay for loading.

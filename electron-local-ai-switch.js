@@ -52,6 +52,8 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
   let attempt = 0;
   let deadline = null;
   let pendingRoles = null;
+  let startTask = null;
+  const cancelWaiters = new Set();
   let busy = false;
   let resumed = false; // a download this switch did not start is running (setupChanged)
   let waiting = null; // { run, resolvers }: the newest request made while a change runs
@@ -73,6 +75,14 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     clearTimeout(deadline);
     deadline = null;
     pendingRoles = null;
+    for (const done of cancelWaiters) {done();}
+    cancelWaiters.clear();
+  }
+
+  function raceCancel(promise) {
+    let done;
+    const cancelled = new Promise((resolve) => { done = resolve; cancelWaiters.add(done); });
+    return Promise.race([promise, cancelled]).finally(() => { cancelWaiters.delete(done); });
   }
 
   function failed(error) {
@@ -100,7 +110,16 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     return pipReady(pip.addresses(), roles);
   }
 
-  async function startModels(result) {
+  function startModels(result) {
+    const raw = runStartModels(result);
+    const task = raceCancel(raw).finally(() => {
+      if (startTask === task) {startTask = null;}
+    });
+    startTask = task;
+    return task;
+  }
+
+  async function runStartModels(result) {
     if (!persistence.read().enabled) {return;}
     const problem = startupProblem();
     if (problem) {return failed(problem);}
@@ -175,9 +194,15 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     const result = await firstLaunch.start();
     // Turned off again while it was setting up: the off that is waiting finishes the job.
     if (waiting) {return view();}
+    const after = startupProblem();
+    if (after) {return failed(after);}
     if (!result) {
       const status = firstLaunch.status() || {};
       return publish({ phase: 'failed', error: status.error || { code: status.phase || 'failed', message: 'The local AI could not be set up.' } });
+    }
+    if (startTask) {
+      await startTask;
+      if (waiting) {return view();}
     }
     // Pip starts from setup's onReady; pipReady() finishes the change.
     return state.phase === 'setting_up' ? starting() : view();
@@ -261,9 +286,15 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
      * @param {{ deleteModels?: boolean }} [options] - off only: delete the model files too
      */
     setEnabled(enabled, { deleteModels = false } = {}) {
-      // Off while a download for on is running: pause it now, so off does not wait for the
-      // whole download (its bytes stay on disk for next time).
-      if (!enabled && busy && state.phase === 'setting_up') {void firstLaunch.pause();}
+      // Off while a download or startup for on is running: cancel/pause now, so off does not
+      // wait for the whole download or warmup (downloaded bytes stay on disk for next time).
+      if (!enabled && busy) {
+        cancelStart();
+        const status = firstLaunch.status() || {};
+        if (state.phase === 'setting_up' || status.phase === 'downloading' || status.phase === 'checking') {
+          void firstLaunch.pause();
+        }
+      }
       return enqueue(() => (enabled ? turnOn() : turnOff({ deleteModels: Boolean(deleteModels) })).catch((error) => {
         log.warn(`[local-ai] could not turn the local AI ${enabled ? 'on' : 'off'}: ${error.message}`);
         return publish({ phase: 'failed', error: { code: error.code || 'failed', message: error.message } });
@@ -309,8 +340,14 @@ function createLocalAiSwitch({ persistence, pip, firstLaunch, warm = async () =>
     engineChanged() {
       const problem = startupProblem();
       if (!persistence.read().enabled) {return;}
-      if (problem) {failed(problem);}
-      else if (state.error?.code === 'offline_disabled') {
+      if (problem) {
+        resumed = false;
+        failed(problem);
+        const status = firstLaunch.status() || {};
+        if (status.phase === 'downloading' || status.phase === 'checking') {
+          void firstLaunch.pause();
+        }
+      } else if (state.error?.code === 'offline_disabled' && !busy) {
         resumed = true;
         publish({ phase: 'setting_up', error: null });
       }
