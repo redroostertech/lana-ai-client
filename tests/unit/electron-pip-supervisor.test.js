@@ -760,3 +760,18 @@ describe('turning the local AI off (electron-local-ai-switch.js)', () => {
     expect(h.pip.getState().servers).toEqual({ chat: null, embedding: null });
   });
 });
+
+test('turning off while picking a port cancels the pending spawn', async () => {
+  let release;
+  const pickPort = jest.fn(() => new Promise(resolve => { release = resolve; }));
+  const spawn = jest.fn();
+  const pip = createPip({ binary: BINARY, dir: '/unused', pickPort, spawn, fsImpl: { mkdirSync() {} } });
+  const applying = pip.apply(result(), MODELS);
+  await jest.advanceTimersByTimeAsync(0);
+  expect(pickPort).toHaveBeenCalledTimes(1);
+  await pip.stop();
+  release(12345);
+  await applying;
+  expect(spawn).not.toHaveBeenCalled();
+  expect(pip.addresses()).toMatchObject({ chat: null, embedding: null });
+});

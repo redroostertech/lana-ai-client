@@ -54,9 +54,9 @@
       case 'failed':
         view.status = (s.error && s.error.message) || 'The AI on this computer could not be turned on.';
         view.tone = 'error';
-        view.showRetry = Boolean(s.enabled);
+        view.showRetry = Boolean(s.enabled) && !(s.error && ['offline_disabled', 'no_local_models'].includes(s.error.code));
         break;
-      default: view.status = 'On. Chat and search run on this computer first.';
+      default: view.status = 'On. See which services are ready below.';
     }
     return view;
   }

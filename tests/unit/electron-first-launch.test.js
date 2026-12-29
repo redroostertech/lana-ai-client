@@ -352,6 +352,46 @@ describe('"Use this computer for AI" off (electron-local-ai-switch.js)', () => {
     expect(downloads).toEqual(['nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b']);
   });
 
+  test.each([true, false])('a restart during cancellation follows the latest local AI setting (%s)', async enabledAtFinish => {
+    let enabled = true;
+    const run = setup({ localAiEnabled: () => enabled });
+    let rejectDownload;
+    run.localModels.downloadModel.mockImplementationOnce(() => new Promise((resolve, reject) => { rejectDownload = reject; }));
+    const initial = run.firstLaunch.start();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(run.firstLaunch.status().phase).toBe('downloading');
+    enabled = false;
+    const pause = run.firstLaunch.pause();
+    enabled = true;
+    const restart = run.firstLaunch.start();
+    const duplicate = run.firstLaunch.start();
+    enabled = enabledAtFinish;
+    rejectDownload(new DownloadError('cancelled', 'paused'));
+    await Promise.all([initial, pause, restart, duplicate]);
+    expect(run.firstLaunch.status().phase).toBe(enabled ? 'ready' : 'paused');
+    expect(run.downloads).toHaveLength(enabled ? 3 : 0);
+    expect(run.ready).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  });
+
+  test('turning local AI on while a Docling-only run is in flight downloads the AI models before reporting ready', async () => {
+    let on = false;
+    let releaseDocling;
+    const run = setup({ doclingKey: 'macos-arm64', localAiEnabled: () => on });
+    run.docling.install.mockImplementationOnce(async () => {
+      run.downloads.push('docling');
+      await new Promise((resolve) => { releaseDocling = resolve; });
+      run.have.add('docling');
+    });
+    const first = run.firstLaunch.start();
+    for (let i = 0; i < 20 && !releaseDocling; i += 1) {await Promise.resolve();}
+    on = true;
+    const joined = run.firstLaunch.start();
+    releaseDocling();
+    await Promise.all([first, joined]);
+    expect(run.downloads).toEqual(['docling', 'nomic-embed-text-v1.5-f16', 'qwen3.5-9b-q4', 'mmproj-qwen3.5-9b']);
+    expect(run.ready).toHaveBeenCalledTimes(1);
+  });
+
   test('modelEntries names every chat, image and search model LANA could have downloaded, with its kind', async () => {
     const { firstLaunch } = setup();
     const list = await firstLaunch.modelEntries();

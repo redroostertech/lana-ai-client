@@ -194,7 +194,8 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
     const result = await plan();
     // "Use this computer for AI" off (electron-local-ai-switch.js): no chat, image or search model
     // is downloaded; Docling still is.
-    const local = result.download.files.filter((file) => LOCAL_KINDS.has(file.kind) && (file.kind === 'docling' || localAiEnabled()));
+    const withLocalAi = Boolean(localAiEnabled());
+    const local = result.download.files.filter((file) => LOCAL_KINDS.has(file.kind) && (file.kind === 'docling' || withLocalAi));
     // Docling needs more disk than it downloads (its archive unpacks); progress counts downloads.
     const fetched = (file) => file.downloadBytes || file.bytes;
     const totalBytes = local.reduce((sum, file) => sum + fetched(file), 0);
@@ -239,14 +240,24 @@ function createFirstLaunch({ userDataDir, state, env = process.env, home = requi
       doneBytes += file.bytes;
       publish({ receivedBytes: doneBytes });
     }
+    // Offline work or local AI turned back on while a Docling-only pass was running:
+    // fetch the local AI models too before reporting ready and starting Pip.
+    if (!withLocalAi && localAiEnabled() && !controller.signal.aborted) {
+      return run();
+    }
     state.write({ completedAt: now().toISOString() });
     publish({ phase: 'ready', current: null, receivedBytes: totalBytes });
     onReady(result);
     return result;
   }
 
-  /** Download what this computer still needs. Calling it while it runs returns the same run. */
+  /** Share an active download, but never join one that is already being cancelled. */
   function start() {
+    if (running && controller?.signal.aborted) {
+      // Offline work can resume before the downloader finishes saving its partial
+      // file. Recheck the switches after cleanup so a later off still wins.
+      return running.then(() => localAiEnabled() ? start() : null);
+    }
     // A direct start comes from an explicit setup action, such as turning local AI on in
     // Settings. It ends a skip.
     if (!running && state.read().skippedAt) {state.write({ skippedAt: null });}

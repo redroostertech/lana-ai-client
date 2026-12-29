@@ -12,8 +12,10 @@ const { spawn } = require('child_process');
 const { devElectronPathForRoot } = require('./dev-electron-bundle');
 
 const ROOT = path.join(__dirname, '..');
-const child = spawn(devElectronPathForRoot(ROOT), process.argv.slice(2), {
-  cwd: ROOT, stdio: 'inherit', env: { ...process.env, NODE_ENV: 'development' },
+const args = process.argv.slice(2);
+const env = args.includes('--local-ai') ? require('./local-ai-dev').localAiDevEnv(ROOT, process.env) : process.env;
+const child = spawn(devElectronPathForRoot(ROOT), args.filter(arg => arg !== '--local-ai'), {
+  cwd: ROOT, stdio: 'inherit', env: { ...env, NODE_ENV: 'development' },
 });
 child.on('error', (error) => {
   console.error(`[dev] could not start Electron: ${error.message || error}`);
