@@ -155,7 +155,8 @@ describe('changing the chat model', () => {
   function fakeApi(view) {
     let current = view;
     return {
-      getCapabilities: jest.fn(async () => ({ success: true, plan: current, servers: ALL_READY })),
+      getCapabilities: jest.fn(async () => ({ success: true, plan: current,
+        servers: { ...ALL_READY, localAiPhase: 'on', engineReady: true, activeChatId: current.plan.chat.id } })),
       getServers: jest.fn(async () => ({ success: true, servers: { ...ALL_READY, chat: 'starting' } })),
       switchChat: jest.fn(async (chatId) => {
         current = planView(24, { chosenChatId: chatId, completedAt: null, status: IDLE });
@@ -235,6 +236,89 @@ describe('changing the chat model', () => {
     c.select('qwen3.5-9b-q4');
     await c.confirm();
     expect(api.switchChat).toHaveBeenCalledWith(null);
+  });
+
+  test('setup is not proof that the selected model is serving through the engine', async () => {
+    const { api, c, last } = await loaded();
+    const id = 'qwen3.5-4b-q4';
+    const serving = { ...ALL_READY, activeChatId: id, localAiPhase: 'on', engineReady: true };
+    c.openChooser();
+    c.select(id);
+    await c.confirm();
+    api.finish();
+    const result = await api.getCapabilities();
+    api.getCapabilities.mockResolvedValueOnce({ ...result, servers: { ...serving, activeChatId: 'qwen3.5-9b-q4' } });
+    await c.onStatus(IDLE);
+    expect(last().notice).toBeFalsy();
+    expect(last().view.chat.badge).not.toBe('Ready');
+    for (const changes of [{ engineReady: false }, { activeChatId: null }, { chat: 'starting' }, { chat: 'not_running' },
+      { localAiPhase: 'warming' }, { localAiPhase: 'failed' }, { offlineDisabled: true }]) {
+      api.getServers.mockResolvedValueOnce({ success: true, servers: { ...serving, ...changes } });
+      await c.refreshServers();
+      expect(last().notice).toBeFalsy();
+      expect(last().view.chat.badge).not.toBe('Ready');
+    }
+    api.getServers.mockResolvedValue({ success: true, servers: serving });
+    await c.refreshServers();
+    expect(last().notice).toBe('Now using Qwen3.5 4B.');
+    c.setLocalAiOff(true);
+    expect(last().notice).toBeFalsy();
+    c.setLocalAiOff(false);
+    expect(last().notice).toBeFalsy();
+  });
+
+  test('a hung health check expires without losing an unrelated action error', async () => {
+    jest.useFakeTimers();
+    try {
+      const { api, c, last } = await loaded();
+      api.switchChat.mockResolvedValueOnce({ success: false, error: 'Model unavailable' });
+      c.openChooser();
+      c.select('qwen3.5-4b-q4');
+      await c.confirm();
+      api.getServers.mockReturnValueOnce(new Promise(() => {}));
+      const poll = c.refreshServers();
+      await jest.advanceTimersByTimeAsync(6000);
+      await poll;
+      expect(last().view.chat.badge).toBe('Unknown');
+      await c.refreshServers();
+      expect(last().view.chat.badge).toBe('Starting');
+      expect(last().error).toBe('Model unavailable');
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('a late success cannot undo a failed refresh, and the next good poll restores health', async () => {
+    const { api, c, last } = await loaded();
+    let finish;
+    api.getServers.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const old = c.refreshServers();
+    api.getServers.mockRejectedValueOnce(new Error('offline'));
+    await c.refreshServers();
+    finish({ success: true, servers: ALL_READY });
+    await old;
+    expect(last().view.chat.badge).toBe('Unknown');
+    expect(last().view.rows.every(row => row.badge === 'Unknown')).toBe(true);
+    expect(fact(last().view.computerFacts, 'Chat runs')).toMatch(/unknown/i);
+    expect(last().error).toMatch(/check/i);
+    api.getServers.mockResolvedValueOnce({ success: true, servers: ALL_READY });
+    await c.refreshServers();
+    expect(last().view.chat.badge).toBe('Ready');
+    expect(last().error).toBeFalsy();
+  });
+
+  test('failed health replies remove success and keep a disabled service off', async () => {
+    const { api, c, last } = await loaded();
+    c.openChooser();
+    c.select('qwen3.5-4b-q4');
+    await c.confirm();
+    api.finish();
+    await c.onStatus(IDLE);
+    expect(last().notice).toBeTruthy();
+    api.getServers.mockResolvedValueOnce({ success: false });
+    await c.refreshServers();
+    expect(last().notice).toBeFalsy();
+    c.setLocalAiOff(true);
+    expect(rowOf(last().view, 'search').badge).toBe('Off');
+    expect(rowOf(last().view, 'documents').badge).toBe('Unknown');
   });
 
   test('a refused switch shows the reason and keeps the model', async () => {

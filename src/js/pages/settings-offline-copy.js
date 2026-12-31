@@ -43,7 +43,18 @@
       if (window.Lex && window.Lex.Toast && typeof window.Lex.Toast[kind] === 'function') window.Lex.Toast[kind](text);
     }
 
-    function item(list, title, detail, actions) {
+    function comparisonValue(list, label, value) {
+      var side = document.createElement('div');
+      var term = document.createElement('dt');
+      term.textContent = label;
+      var description = document.createElement('dd');
+      description.textContent = value;
+      side.appendChild(term);
+      side.appendChild(description);
+      list.appendChild(side);
+    }
+
+    function item(list, title, detail, actions, comparisons) {
       var row = document.createElement('div');
       row.className = 'sv2-offline-copy-item';
       row.setAttribute('role', 'listitem');
@@ -57,6 +68,15 @@
       d.textContent = detail;
       copy.appendChild(t);
       copy.appendChild(d);
+      if (comparisons && comparisons.length) {
+        var values = document.createElement('dl');
+        values.className = 'sv2-offline-comparison';
+        comparisons.forEach(function (field) {
+          comparisonValue(values, field.label + ' (yours)', field.mine);
+          comparisonValue(values, field.label + ' (server)', field.theirs);
+        });
+        copy.appendChild(values);
+      }
       row.appendChild(copy);
       var buttons = document.createElement('div');
       buttons.className = 'sv2-offline-copy-item-actions';
@@ -102,10 +122,10 @@
         conflicts.appendChild(head);
       }
       view.conflicts.forEach(function (c) {
-        item(conflicts, c.title, c.detail + ' Yours: "' + c.mine + '". Server: "' + c.theirs + '".', [
+        item(conflicts, c.title, c.detail + ' Your choice applies to the whole change.', [
           { label: 'Keep mine', variant: 'primary', run: function () { resolve(c.opId, 'mine'); } },
           { label: 'Use theirs', run: function () { resolve(c.opId, 'theirs'); } }
-        ]);
+        ], c.comparisons);
       });
       conflicts.hidden = view.conflicts.length === 0;
       clear(refused);

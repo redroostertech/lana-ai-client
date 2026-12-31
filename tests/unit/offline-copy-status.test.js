@@ -25,7 +25,7 @@ describe('offline copy settings view', () => {
     expect(view).toMatchObject({ available: true, badge: 'Ready', tone: 'green' });
     expect(view.rows.find((r) => r.label === 'On this computer').value).toBe('1 matter, 3 tasks, 1 note, 1 contact, 1 chat');
     expect(view.rows.find((r) => r.label === 'Changes waiting to sync').value).toBe('2');
-    expect(view.conflicts[0]).toMatchObject({ opId: 'op-1', mine: 'Mine', theirs: 'Theirs' });
+    expect(view.conflicts[0]).toMatchObject({ opId: 'op-1', comparisons: [{ label: 'Title', mine: 'Mine', theirs: 'Theirs' }] });
     expect(view.refused[0].detail).toMatch(/no longer have permission/);
   });
 
@@ -90,10 +90,23 @@ describe('waiting to sync badge', () => {
 });
 
 describe('conflict sides', () => {
-  test('a status change shows the status on both sides; a title change shows the titles (control)', () => {
-    const view = (fields, current) => offline.settingsView({ state: 'ready', as_of: null, counts: {}, conflicts: [{ op_id: 'o', kind: 'task.update', fields, current }], refused: [] }).conflicts[0];
-    expect(view({ status: 'in_progress' }, { status: 'pending', title: 'Collect logs (admin)' })).toMatchObject({ mine: 'Status: in progress', theirs: 'Status: pending (Collect logs (admin))' });
-    expect(view({ title: 'Mine' }, { title: 'Theirs' })).toMatchObject({ mine: 'Mine', theirs: 'Theirs' });
+  const view = (fields, current, kind = 'task.update') =>
+    offline.settingsView({ conflicts: [{ op_id: 'o', kind, fields, current }] }).conflicts[0];
+  test('a note with an unchanged title still compares the full text', () => {
+    const text = 'Long note '.repeat(500) + 'last paragraph';
+    expect(view({ title: 'Call', content: text }, { title: 'Call', content: 'Other' }, 'note.update').comparisons).toEqual([
+      { label: 'Title', mine: 'Call', theirs: 'Call' },
+      { label: 'Text', mine: text, theirs: 'Other' }
+    ]);
+  });
+  test('shows all submitted fields, including cleared values, without exposing unrelated fields', () => {
+    const task = view({ status: 'in_progress', description: '', due_date: null }, { status: 'pending', title: 'Review', description: 'Text' });
+    expect(task.title).toBe('Review');
+    expect(task.comparisons).toEqual([
+      { label: 'Status', mine: 'in progress', theirs: 'pending' },
+      { label: 'Description', mine: 'Empty', theirs: 'Text' },
+      { label: 'Due date', mine: 'None', theirs: 'Unavailable' }
+    ]);
   });
 });
 
@@ -128,6 +141,26 @@ describe('signing out with changes not yet synced', () => {
   });
   test('no way to ask: changes are never discarded silently', async () => {
     await expect(offline.beforeSignOut(client({ queued: 1 }, new Error('offline')), null)).resolves.toBe(false);
+  });
+  test.each(['conflicts', 'refused'])('checks %s even with an empty queue and again after sync', async key => {
+    const remaining = { queued: 0, [key]: [{ op_id: '1' }] };
+    const ask = jest.fn(async () => false);
+    const empty = client(remaining);
+    await expect(offline.beforeSignOut(empty, ask)).resolves.toBe(false);
+    expect(empty.calls).toHaveLength(1);
+    await expect(offline.beforeSignOut(client({ queued: 1 }, remaining), ask)).resolves.toBe(false);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+  test('a failed sync keeps all three counts and respects explicit discard', async () => {
+    const ask = jest.fn(async () => true);
+    await expect(offline.beforeSignOut(client(READY, new Error('offline')), ask)).resolves.toBe(true);
+    expect(ask.mock.calls[0][1]).toMatch(/2 waiting.*1 conflict.*1 rejected/);
+  });
+  test('unavailable status requires explicit consent', async () => {
+    const ask = jest.fn(async () => false);
+    await expect(offline.beforeSignOut({ get: async () => { throw Error('timeout'); } }, ask)).resolves.toBe(false);
+    expect(ask.mock.calls[0][1]).toMatch(/could not check/i);
+    await expect(offline.beforeSignOut(client(null), null)).resolves.toBe(false);
   });
 });
 

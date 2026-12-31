@@ -68,6 +68,15 @@ Commit `package.json`, `src/version.js`, and `public_html/js/version.js` togethe
 
 Release versions must be clean semver (`X.Y.Z`, no suffix). Prerelease suffixes on the `package.json` version (for example `4.1.0-pre.b11fab0`) interact badly with the update feeds electron-updater reads: strip them before a release build.
 
+## Installed client checks before publishing
+
+Use the signed Mac installer and a clean Windows VM without a preinstalled VC++ redistributable. Confirm the Windows app and local engine load the bundled runtime. Use a test account and disposable records for these checks.
+
+- Edit a note offline. Change the same note on a second device and sync. Verify that Settings shows both titles and both full note bodies. Check that each choice applies to the entire edit.
+- With changes waiting, conflicting or rejected, try signing out. Cancel and verify the edits remain available. Repeat when the last queued change becomes a conflict during sign-out. After resolving all changes, verify normal sign-out.
+- Switch chat models. Confirm that Settings names the new model as active only after it answers and the local engine is ready. Verify chat, image reading and search after switching local AI off and on.
+- Interrupt the service status check. Verify the affected services show Unknown, then recover automatically when the check succeeds. Record the installer version, platform and results on the release card.
+
 ## 4. Build and publish the release
 
 Where things live (2026-11-23): code on GitHub only; everything hosted on Cloudflare R2. Installers and update feeds: bucket `lana-releases`, served at https://releases.lanaai.io/client/. Build parts (Pip, engine, redactor per system): the private bucket `lana-build-parts`, reached with 7-day read-only links. Azure is only for build machines (VMs for Windows and Linux pieces), never storage.

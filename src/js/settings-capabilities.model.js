@@ -36,8 +36,11 @@
   var fit = node ? require('./local-ai-fit.model') : root.LanaLocalAiFit;
   var firstLaunch = node ? require('./first-launch.model') : root.LanaFirstLaunch;
   var formatBytes = firstLaunch.formatBytes;
+  // Allow two poll intervals, including both external endpoint probes.
+  var HEALTH_TIMEOUT_MS = 6000;
 
   var BADGES = {
+    unknown: { label: 'Unknown', tone: 'gray' },
     ready: { label: 'Ready', tone: 'green' },
     starting: { label: 'Starting', tone: 'blue' },
     not_running: { label: 'Not running', tone: 'yellow' },
@@ -74,6 +77,7 @@
 
   /** A line under a server's name only when it is not ready; the badge says the rest. */
   function serverSummary(stateKey) {
+    if (stateKey === 'unknown') {return 'LANA could not check this service.';}
     if (stateKey === 'starting') {return 'Getting ready. This can take a minute.';}
     if (stateKey === 'not_running') {return 'Set up, but not answering. LANA keeps trying.';}
     if (stateKey === 'stopped') {return 'It stopped after failing to start several times. Choose Try again to start it.';}
@@ -151,6 +155,7 @@
       if (serverAi.chat && serverAi.chat.state === 'running') {return { runs: 'On your server', note: '' };}
       return { runs: 'Your server has no chat model running.', note: '' };
     }
+    if (servers && servers.chat === 'unknown') {return { runs: 'Unknown until LANA can check again.', note: '' };}
     var started = Boolean(view.acceptedAt) || settingUp(status);
     if (servers && servers.chat === 'ready' && servers.engineReady !== false) {
       return { runs: 'On this computer', note: view.completedAt ? '' : 'Until this model is ready, chat keeps using the one it has now.' };
@@ -334,6 +339,21 @@
     var servers = input.servers || null;
     var status = input.status || view.status || null;
     var plan = view.plan || {};
+    // While switching, the previous server may still be healthy. Its readiness
+    // does not describe the new model or its image reader.
+    if (servers && servers.chat === 'ready' && plan.chat && plan.chat.where === 'local') {
+      if (servers.localAiPhase === 'failed' || servers.localAiPhase === 'off') {
+        servers = Object.assign({}, servers, { chat: 'not_running' });
+      } else if ((servers.activeChatId && servers.activeChatId !== plan.chat.id) ||
+          (servers.localAiPhase && servers.localAiPhase !== 'on')) {
+        servers = Object.assign({}, servers, { chat: 'starting' });
+      } else if (servers.engineReady === false) {
+        servers = Object.assign({}, servers, { chat: 'not_running' });
+      } else if (servers.activeChatId === null) {
+        // A developer endpoint may be reachable without identifying the model.
+        servers = Object.assign({}, servers, { chat: 'unknown' });
+      }
+    }
     var place = chatPlace(plan, servers, view, status, input.serverAi || null, input.localAiOff === true);
     var computerFacts = firstLaunch.buildChoiceView(view).computerFacts.concat([{ label: 'Chat runs', value: place.runs }]);
     return {
@@ -359,7 +379,22 @@
     var api = options.api;
     var render = options.render;
     var includeSpeech = options.includeSpeech || function () { return false; };
-    var state = { planView: null, servers: null, status: null, serverAi: null, error: null, notice: null, chooserOpen: false, selectedId: null, busy: false, switchingTo: null };
+    var state = { planView: null, servers: null, status: null, serverAi: null, error: null, chooserOpen: false, selectedId: null, busy: false, switchingTo: null };
+
+    var nextRequest = 0;
+    var lastHealth = 0;
+    var lastPlan = 0;
+
+    // A slow response from a previous poll must not restore stale badges.
+    function updateHealth(request, servers) {
+      if (request < lastHealth) {return;}
+      lastHealth = request;
+      var complete = servers && servers.chat && servers.embedding && servers.redactor && servers.docling;
+      state.servers = complete ? servers : {
+        unverified: true, chat: 'unknown', embedding: 'unknown', redactor: 'unknown', docling: 'unknown',
+        offlineDisabled: Boolean(state.servers && state.servers.offlineDisabled)
+      };
+    }
 
     function current() {
       return state.planView ? buildCapabilitiesView({ planView: state.planView, servers: state.servers, status: state.status, serverAi: state.serverAi, includeSpeech: includeSpeech(), localAiOff: state.localAiOff }) : null;
@@ -367,10 +402,17 @@
 
     function draw() {
       var view = current();
+      var servers = state.servers;
+      var active = state.switchingTo && view && state.switchingTo === view.currentChatId &&
+        state.status && state.status.phase === 'ready' && !state.localAiOff &&
+        servers && !servers.offlineDisabled && servers.engineReady === true &&
+        servers.chat === 'ready' && servers.activeChatId === state.switchingTo &&
+        servers.localAiPhase === 'on';
+      var healthError = servers && servers.unverified ? 'LANA could not check local services. It will try again.' : null;
       render({
         loading: !view && !state.error,
-        error: state.error,
-        notice: state.notice,
+        error: state.error || healthError,
+        notice: active ? 'Now using ' + view.chat.name + '.' : null,
         view: view,
         chooserOpen: state.chooserOpen && Boolean(view && view.choices.length),
         selectedId: state.selectedId,
@@ -392,34 +434,52 @@
     }
 
     function load() {
+      var request = ++nextRequest;
+      lastPlan = request;
+      if (!state.planView) {state.error = null;}
       draw();
       return api.getCapabilities().then(unwrap).then(function (result) {
+        if (request !== lastPlan) {return;}
         state.planView = result.plan;
-        state.servers = result.servers || null;
+        updateHealth(request, result.servers);
         state.status = result.plan.status || state.status;
         state.error = null;
         draw();
-      }).catch(fail);
+      }).catch(function (error) {
+        if (request !== lastPlan) {return;}
+        updateHealth(request, null);
+        if (!state.planView) {return fail(error);}
+        draw();
+      });
     }
 
-    function refreshServers() {
-      return api.getServers().then(unwrap).then(function (result) {
-        state.servers = result.servers || null;
-        draw();
-      }).catch(function () { /* the last known states stay */ });
+    async function refreshServers() {
+      if (!state.planView) {return load();}
+      var request = ++nextRequest;
+      var timer;
+      try {
+        var timeout = new Promise(function (resolve) { timer = setTimeout(resolve, HEALTH_TIMEOUT_MS, null); });
+        var result = await Promise.race([api.getServers(), timeout]);
+        updateHealth(request, unwrap(result).servers);
+      } catch (_) {
+        updateHealth(request, null);
+      } finally {
+        clearTimeout(timer);
+      }
+      draw();
     }
 
     /** Try again on a server that stopped (Docling): main starts it, then the new states show. */
     function retryServer(id) {
+      var request = ++nextRequest;
       return api.retryServer(id).then(unwrap).then(function (result) {
-        state.servers = result.servers || state.servers;
+        updateHealth(request, result.servers);
+        state.error = null;
         draw();
-      }).catch(fail);
-    }
-
-    function nameOf(chatId) {
-      var choice = ((state.planView && state.planView.chatChoices) || []).find(function (c) { return c.id === chatId; });
-      return choice ? choice.name : null;
+      }).catch(function (error) {
+        updateHealth(request, null);
+        fail(error);
+      });
     }
 
     /** A status push from the main process. When setup finishes, the plan is read again. */
@@ -427,10 +487,6 @@
       var was = state.status && state.status.phase;
       state.status = status;
       if (status && status.phase === 'ready' && was !== 'ready') {
-        if (state.switchingTo) {
-          state.notice = 'Now using ' + state.switchingTo + '.';
-          state.switchingTo = null;
-        }
         return load();
       }
       draw();
@@ -442,7 +498,7 @@
       if (!view || !view.choices.length) {return;}
       state.chooserOpen = true;
       state.selectedId = view.currentChatId;
-      state.notice = null;
+      state.switchingTo = null;
       draw();
     }
 
@@ -464,14 +520,16 @@
       var chatId = state.selectedId;
       state.busy = true;
       state.error = null;
-      state.notice = null;
       draw();
       var saved = chatId === state.planView.defaultChatId ? null : chatId;
       // Set before the call: with every file already here, setup can finish (and its status
       // arrive) before the call itself answers.
-      state.switchingTo = nameOf(chatId);
+      state.switchingTo = chatId;
+      var request = ++nextRequest;
+      lastPlan = request;
+      lastHealth = request;
       return api.switchChat(saved).then(unwrap).then(function (result) {
-        if (state.switchingTo) {
+        if (lastPlan === request) {
           state.planView = result.plan;
           if (result.status) {state.status = result.status;}
         }
@@ -500,6 +558,7 @@
     /** "Use this computer for AI" (settings-local-ai.js): off means chat runs on the server. */
     function setLocalAiOff(off) {
       state.localAiOff = off === true;
+      if (state.localAiOff) {state.switchingTo = null;}
       draw();
     }
 
@@ -508,7 +567,6 @@
       if (state.busy) {return Promise.resolve();}
       state.busy = true;
       state.error = null;
-      state.notice = null;
       draw();
       return api.continue({ useExisting: false }).then(unwrap).then(function (result) {
         if (result.status) {state.status = result.status;}
