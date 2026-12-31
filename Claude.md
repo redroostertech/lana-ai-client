@@ -152,6 +152,10 @@ Work moves through these steps in order. Each hand-off is written on the card an
 
 In this repository, pull requests target `current_release` for work in the current release and `next_release` for work queued for the following one. The plan names which. Never open a pull request into `production` unless it is a hotfix.
 
+**Squash and merge is the default.** A feature, fix or docs pull request lands on its target as one commit, titled with what changed and the pull request number. Before it is squashed, the branch must be up to date with its target, so a stale branch cannot silently undo newer work. Main-line to main-line merges and promotions (such as `current_release` into `development`) use a normal merge commit, never a squash, because squashing them makes the two branches diverge. After a squash, the branch's commits are not ancestors of the target: confirm the content landed before deleting the branch (see "Verify before you report").
+
+**Hand-offs are card assignments, in this order.** The Staff Engineer and the Technical Writer review the request first (architecture, design patterns, dependencies, the direction of the codebase and the documents), write the plan, then assign the card to a Developer. The Developer assigns it to a QA Engineer once the pull request is open. QA assigns it back to the Developer with issues, or on to the Staff Engineer with a pass. Do not pick up a card that skipped a step: a Developer does not build a card that has no plan and acceptance criteria, and QA does not review work that has no pull request. Send it back and say what is missing.
+
 No direct commits to a main-line branch. The only exception is the owner directly telling you to commit to a named branch. A hotfix into `production` still goes through a branch and a pull request. A session working alone follows the same flow: branch, pull request, then a review by the owner or another session, and the owner's approval before the merge.
 
 ### Pressure-test the owner's ask and return a refined approach
