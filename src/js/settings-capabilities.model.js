@@ -342,16 +342,20 @@
     // While switching, the previous server may still be healthy. Its readiness
     // does not describe the new model or its image reader.
     if (servers && servers.chat === 'ready' && plan.chat && plan.chat.where === 'local') {
+      var nextChat = null;
       if (servers.localAiPhase === 'failed' || servers.localAiPhase === 'off') {
-        servers = Object.assign({}, servers, { chat: 'not_running' });
+        nextChat = 'not_running';
       } else if ((servers.activeChatId && servers.activeChatId !== plan.chat.id) ||
           (servers.localAiPhase && servers.localAiPhase !== 'on')) {
-        servers = Object.assign({}, servers, { chat: 'starting' });
+        nextChat = 'starting';
       } else if (servers.engineReady === false) {
-        servers = Object.assign({}, servers, { chat: 'not_running' });
+        nextChat = 'not_running';
       } else if (servers.activeChatId === null) {
         // A developer endpoint may be reachable without identifying the model.
-        servers = Object.assign({}, servers, { chat: 'unknown' });
+        nextChat = 'unknown';
+      }
+      if (nextChat) {
+        servers = Object.assign({}, servers, { chat: nextChat, pipInstalled: true });
       }
     }
     var place = chatPlace(plan, servers, view, status, input.serverAi || null, input.localAiOff === true);
@@ -433,12 +437,18 @@
       draw();
     }
 
+    function withHealthTimeout(promise) {
+      var timer;
+      var timeout = new Promise(function (resolve) { timer = setTimeout(resolve, HEALTH_TIMEOUT_MS, null); });
+      return Promise.race([promise, timeout]).finally(function () { clearTimeout(timer); });
+    }
+
     function load() {
       var request = ++nextRequest;
       lastPlan = request;
       if (!state.planView) {state.error = null;}
       draw();
-      return api.getCapabilities().then(unwrap).then(function (result) {
+      return withHealthTimeout(api.getCapabilities()).then(unwrap).then(function (result) {
         if (request !== lastPlan) {return;}
         state.planView = result.plan;
         updateHealth(request, result.servers);
@@ -456,15 +466,11 @@
     async function refreshServers() {
       if (!state.planView) {return load();}
       var request = ++nextRequest;
-      var timer;
       try {
-        var timeout = new Promise(function (resolve) { timer = setTimeout(resolve, HEALTH_TIMEOUT_MS, null); });
-        var result = await Promise.race([api.getServers(), timeout]);
+        var result = await withHealthTimeout(api.getServers());
         updateHealth(request, unwrap(result).servers);
       } catch (_) {
         updateHealth(request, null);
-      } finally {
-        clearTimeout(timer);
       }
       draw();
     }

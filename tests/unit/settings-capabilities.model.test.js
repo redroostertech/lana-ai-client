@@ -321,6 +321,45 @@ describe('changing the chat model', () => {
     expect(rowOf(last().view, 'documents').badge).toBe('Unknown');
   });
 
+  test('external developer chat endpoint without Pip shows Unknown or unavailable, never missing installation', () => {
+    const healthy = M.buildCapabilitiesView({
+      planView: planView(24),
+      servers: { ...ALL_READY, pipInstalled: false, activeChatId: null, engineReady: true, localAiPhase: 'on' }
+    });
+    expect(healthy.chat.badge).toBe('Unknown');
+    expect(rowOf(healthy, 'images').badge).toBe('Unknown');
+    expect(fact(healthy.computerFacts, 'Chat runs')).toMatch(/Unknown/);
+
+    const engineDown = M.buildCapabilitiesView({
+      planView: planView(24),
+      servers: { ...ALL_READY, pipInstalled: false, activeChatId: null, engineReady: false, localAiPhase: 'on' }
+    });
+    expect(engineDown.chat.badge).toBe('Not running');
+    expect(fact(engineDown.computerFacts, 'Chat runs')).toBe('Local chat is unavailable.');
+    expect(engineDown.chat.note).not.toMatch(/not on this computer yet/i);
+  });
+
+  test('a hung initial capabilities load times out so polling can retry and recover', async () => {
+    jest.useFakeTimers();
+    try {
+      const view = planView(24);
+      const api = fakeApi(view);
+      api.getCapabilities.mockReturnValueOnce(new Promise(() => {}));
+      const frames = [];
+      const c = M.createCapabilitiesController({ api, render: (f) => frames.push(f) });
+      const initial = c.load();
+      await jest.advanceTimersByTimeAsync(6000);
+      await initial;
+      expect(c.state().planView).toBeNull();
+      expect(c.state().error).toBeTruthy();
+      expect(frames[frames.length - 1].loading).toBe(false);
+      await c.refreshServers();
+      expect(c.state().planView).not.toBeNull();
+      expect(frames[frames.length - 1].error).toBeFalsy();
+      expect(frames[frames.length - 1].view.chat.badge).toBe('Ready');
+    } finally { jest.useRealTimers(); }
+  });
+
   test('a refused switch shows the reason and keeps the model', async () => {
     const { api, c, last } = await loaded();
     api.switchChat.mockResolvedValueOnce({ success: false, error: 'That chat model does not fit this computer.' });
