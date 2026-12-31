@@ -77,6 +77,7 @@ async function localServerStates({ pip, redactor, docling, env = {}, probe = nul
   const doclingState = docling.getState();
   return {
     pipInstalled: Boolean(pipState.installed),
+    activeChatId: env.LANA_ENGINE_CHAT_URL ? null : pipState.activeChatId,
     chat: await named('chat', 'LANA_ENGINE_CHAT_URL'),
     embedding: await named('embedding', 'LANA_ENGINE_EMBEDDING_URL'),
     redactor: env.REDACTOR_URL ? 'ready' : redactorState.installed ? plainServerState(redactorState.server) : 'not_installed',

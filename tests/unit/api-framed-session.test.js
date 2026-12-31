@@ -64,6 +64,30 @@ function loadApi({ framed, token, withLexState = false }) {
 
 const soon = () => jwt(Math.floor(Date.now() / 1000) + 600); // near expiry
 
+test.each(['conflict', 'status failed', 'restarting', 'prompt failed'])('top-level logout keeps the session on cancellation (%s)', async reason => {
+  const { api, context, topBridge } = loadApi({ framed: false, token: soon() });
+  context.LanaOfflineCopy = require('../../src/js/offline-copy-status');
+  context.electronAPI = { engine: { getStatus: async () => {
+    if (reason === 'status failed') throw Error('unreachable');
+    if (reason === 'restarting') return { success: true, status: { inUse: false, configured: true, enabled: true } };
+    return { success: true, status: { inUse: true } };
+  } } };
+  const confirmAsync = jest.fn(async () => {
+    if (reason === 'prompt failed') throw Error('no dialog');
+    return false;
+  });
+  context.Lex = { Modal: { confirmAsync } };
+  api.get = jest.fn(async () => ({ queued: 0, conflicts: [{}] }));
+  api.post = jest.fn();
+  await expect(api.logout()).resolves.toEqual({ cancelled: true });
+  expect(confirmAsync).toHaveBeenCalledTimes(1);
+  expect(api.post).not.toHaveBeenCalled();
+  expect(topBridge.clear).not.toHaveBeenCalled();
+  if (reason === 'status failed' || reason === 'restarting') {
+    expect(api.get).not.toHaveBeenCalledWith('/api/engine/v1/offline/status');
+  }
+});
+
 test('a framed ApiClient starts no refresh timer or activity listener', () => {
   const { context, timers } = loadApi({ framed: true, token: soon() });
   expect(timers.setTimeout).not.toHaveBeenCalled();

@@ -141,11 +141,11 @@ describe('Settings > Capabilities', () => {
   test('each server on this computer, with no address or path in the answer', async () => {
     const running = { process: 'running', healthy: true, url: 'http://127.0.0.1:8081', port: 8081, pid: 4 };
     const states = await localServerStates({
-      pip: { getState: () => ({ installed: true, servers: { chat: running, embedding: { process: 'starting', healthy: false } } }) },
+      pip: { getState: () => ({ installed: true, activeChatId: 'chat-a', servers: { chat: running, embedding: { process: 'starting', healthy: false } } }) },
       redactor: { getState: () => ({ installed: false, server: null }) },
       docling: { getState: () => ({ installed: true, external: false, server: running }) }
     });
-    expect(states).toEqual({ pipInstalled: true, chat: 'ready', embedding: 'starting', redactor: 'not_installed', docling: 'ready' });
+    expect(states).toEqual({ pipInstalled: true, activeChatId: 'chat-a', chat: 'ready', embedding: 'starting', redactor: 'not_installed', docling: 'ready' });
   });
 
   test('a role the environment names is that server\'s: probed, never Pip\'s', async () => {
@@ -158,6 +158,7 @@ describe('Settings > Capabilities', () => {
       probe
     });
     expect(states).toMatchObject({ chat: 'ready', embedding: 'not_running', redactor: 'ready', docling: 'ready' });
+    expect(states.activeChatId).toBeNull();
     expect(probe).toHaveBeenCalledTimes(2);
   });
 });

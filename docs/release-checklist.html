@@ -99,10 +99,10 @@
   <li><span class="box"></span><span class="n">17</span><span><span class="t">The build packed its own parts</span><span class="h">Document editor, Briefs speech package for each system, and the Mac helpers (screen voice, Briefs Bluetooth wake).</span></span></li>
   <li><span class="box"></span><span class="n">18</span><span><span class="t">Mac, Apple chip: .dmg and .zip</span></span></li>
   <li><span class="box"></span><span class="n">19</span><span><span class="t">Mac, Intel: .dmg and .zip</span></span></li>
-  <li><span class="box"></span><span class="n">20</span><span><span class="t">Windows: -setup.exe and .zip</span><span class="h">Not code signed yet; SmartScreen warns on first run.</span></span></li>
+  <li><span class="box"></span><span class="n">20</span><span><span class="t">Windows: -setup.exe and .zip</span><span class="h">On a clean Windows VM without the VC++ redistributable, install and launch the app and local engine. Check the bundled DLLs. SmartScreen may warn on first run.</span></span></li>
   <li><span class="box"></span><span class="n">21</span><span><span class="t">Linux: .AppImage and .deb</span><span class="h">x86_64 only.</span></span></li>
   <li><span class="box"></span><span class="n">22</span><span><span class="t">Blockmap files beside each installer</span></span></li>
-  <li><span class="box"></span><span class="n">23</span><span><span class="t">Mac installers signed and notarized</span><span class="h">spctl says Notarized Developer ID; codesign --verify passes; the app is named LANA AI.</span></span></li>
+  <li><span class="box"></span><span class="n">23</span><span><span class="t">Mac installers signed and notarized</span><span class="h">Check Notarized Developer ID with spctl and verify the signature with codesign --verify. Launch the installed LANA AI app and run the offline and model checks in RELEASE-RUNBOOK.md.</span></span></li>
   <li><span class="box"></span><span class="n">24</span><span><span class="t">Data folder name unchanged</span><span class="h">app.asar package.json still says productName "Lana AI", so people keep their data.</span></span></li>
 </ol>
 

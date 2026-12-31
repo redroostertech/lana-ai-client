@@ -578,6 +578,7 @@ describe('running the servers', () => {
     await settle();
     expect(h.addresses).toEqual([{ chat: 'http://127.0.0.1:8081', embedding: 'http://127.0.0.1:8082', chatModelFile: path.join(MODELS, 'Qwen3.5-4B-Q4_K_M.gguf'), chatSlots: 2 }]);
     expect(h.pip.getState().servers.chat).toMatchObject({ process: 'running', healthy: true });
+    expect(h.pip.getState().activeChatId).toBe('qwen4b');
   });
 
   test('a taken port moves the server to a free one, and that address is the one handed on', async () => {
@@ -595,6 +596,7 @@ describe('running the servers', () => {
     await settle(2000);
     expect(h.addresses).toEqual([]);
     expect(h.pip.getState().servers.chat).toMatchObject({ healthy: false, lastHealthError: 'serving Someone-Else.gguf, expected Qwen3.5-4B-Q4_K_M.gguf' });
+    expect(h.pip.getState().activeChatId).toBeNull();
   });
 
   test('chat in the cloud: only embedding runs and only its address goes out', async () => {

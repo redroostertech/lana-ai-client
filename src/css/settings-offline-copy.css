@@ -131,6 +131,36 @@
   flex-shrink: 0;
 }
 
+#sv2-offline-copy-conflicts .sv2-offline-copy-item {
+  flex-direction: column;
+  align-items: stretch;
+  overflow-wrap: anywhere;
+}
+
+.sv2-offline-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  font-size: var(--lex-body-sm-size);
+}
+
+.sv2-offline-comparison dt {
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.sv2-offline-comparison dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .sv2-offline-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .sv2-offline-copy-note {
   margin-top: 16px;
 }

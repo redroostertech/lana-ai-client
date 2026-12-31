@@ -1902,13 +1902,25 @@ class ApiClient {
     var offline = typeof window !== 'undefined' ? window.LanaOfflineCopy : null;
     // Only the local engine keeps an offline copy; without it there is nothing to send first.
     var engineApi = typeof window !== 'undefined' && window.electronAPI ? window.electronAPI.engine : null;
-    var engineInUse = false;
-    if (offline && typeof offline.engineInUse === 'function' && engineApi && typeof engineApi.getStatus === 'function') {
-      try { engineInUse = offline.engineInUse(await engineApi.getStatus()); } catch (_) { engineInUse = false; }
-    }
-    if (!this.demoMode && engineInUse && typeof offline.beforeSignOut === 'function') {
+    if (!this.demoMode && engineApi && typeof engineApi.getStatus === 'function') {
       var modal = window.Lex && window.Lex.Modal;
-      var proceed = await offline.beforeSignOut(this, modal && typeof modal.confirmAsync === 'function' ? modal.confirmAsync.bind(modal) : null);
+      var ask = modal && typeof modal.confirmAsync === 'function' ? modal.confirmAsync.bind(modal) : null;
+      var engine;
+      try { engine = await engineApi.getStatus(); } catch (_) { /* no reliable status */ }
+      var status = engine && engine.success !== false && (engine.status || engine);
+      var proceed = false;
+      // A failed check is different from knowing the engine is off. Never
+      // request offline data from the organization's server.
+      try {
+        if (status && status.inUse === false && !(status.configured && status.enabled)) {
+          proceed = true;
+        } else if (status && status.inUse && offline && typeof offline.beforeSignOut === 'function') {
+          proceed = await offline.beforeSignOut(this, ask);
+        } else if (ask) {
+          proceed = await ask('Sign out without checking?', 'LANA could not check your offline changes. Signing out may discard unsaved work.',
+            { confirmText: 'Sign out anyway', cancelText: 'Stay signed in', variant: 'danger' });
+        }
+      } catch (_) { /* A failed prompt must not send the person to login. */ }
       if (!proceed) return { cancelled: true };
     }
     try {

@@ -182,7 +182,9 @@
     document.addEventListener('lex-refresh', function () { controller.load(); });
     // Live server states while the page is open and showing.
     setInterval(function () {
-      if (!document.hidden && !el('sv2-cap').hidden) {controller.refreshServers();}
+      var state = controller.state();
+      var retryInitialLoad = !state.planView && state.error;
+      if (!document.hidden && (!el('sv2-cap').hidden || retryInitialLoad)) {controller.refreshServers();}
     }, POLL_MS);
   }
 

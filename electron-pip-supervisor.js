@@ -493,6 +493,8 @@ function createPip(deps) {
   function getState() {
     const out = { installed: Boolean(binary), problem, servers: {} };
     for (const role of Object.keys(running)) {out.servers[role] = running[role] ? running[role].server.getState() : null;}
+    // The requested plan can change while the previous process still answers.
+    out.activeChatId = out.servers.chat?.healthy ? running.chat.modelId : null;
     return out;
   }
 
@@ -563,7 +565,7 @@ function createPip(deps) {
       const requested = want.levers ? want.levers.requested : null;
       const watch = watchVulkanStart(want);
       const server = createKeptProcess({ name: role, label: 'pip', spawn, timers, now, log, openLog: (name) => openLog(name, requested), onChange: (state) => { watch(state); changed(); }, options });
-      running[role] = { server, key, modelFile: want.modelFile, slots: want.levers ? want.levers.slots : null };
+      running[role] = { server, key, modelId: result.plan[role].id, modelFile: want.modelFile, slots: want.levers ? want.levers.slots : null };
       server.start({ command: binary, args: ['serve', '--config', configFile, ...want.args], port, check: readyCheck(want), ...(serverEnv ? { env: serverEnv } : {}) });
     }
     changed();

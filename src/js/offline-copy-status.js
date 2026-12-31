@@ -55,27 +55,31 @@
     return parts.length ? parts.join(', ') : 'Nothing yet';
   }
 
-  var FIELD_LABELS = { status: 'Status', priority: 'Priority', due_date: 'Due date', content: 'Text', description: 'Description' };
+  var FIELD_LABELS = {
+    title: 'Title', status: 'Status', priority: 'Priority', due_date: 'Due date',
+    content: 'Text', description: 'Description', assigned_to_user_id: 'Assigned to'
+  };
 
   function fieldValue(field, value) {
-    if (value === null || value === undefined || value === '') return 'none';
+    if (value === undefined) return 'Unavailable';
+    if (value === null) return 'None';
+    if (value === '') return 'Empty';
     if (field === 'due_date') return formatAsOf(value) || String(value);
     if (field === 'status' || field === 'priority') return String(value).split('_').join(' ');
     return String(value);
   }
 
-  /**
-   * Each side of a conflict in the person's own words: the title when they
-   * changed it, otherwise the first field they changed (Status: in progress)
-   * and the server's value of the same field.
-   */
-  function conflictSides(conflict) {
-    var fields = conflict.fields || {};
+  // Resolution replays or discards the entire submitted edit, even if the titles match.
+  function comparisons(conflict) {
     var current = conflict.current || {};
-    if (fields.title) return { mine: fields.title, theirs: current.title || 'The server\'s version' };
-    var field = Object.keys(fields).filter(function (f) { return FIELD_LABELS[f]; })[0];
-    if (!field) return { mine: 'Your offline change', theirs: current.title || 'The server\'s version' };
-    return { mine: FIELD_LABELS[field] + ': ' + fieldValue(field, fields[field]), theirs: FIELD_LABELS[field] + ': ' + fieldValue(field, current[field]) + (current.title ? ' (' + current.title + ')' : '') };
+    return Object.entries(conflict.fields || {}).map(function (entry) {
+      var field = entry[0];
+      return {
+        label: FIELD_LABELS[field] || field,
+        mine: fieldValue(field, entry[1]),
+        theirs: fieldValue(field, current[field])
+      };
+    });
   }
 
   function conflictTitle(conflict) {
@@ -116,8 +120,7 @@
           opId: c.op_id,
           title: conflictTitle(c),
           detail: (KIND_LABELS[c.kind] || 'Change') + ': someone changed this on your organization\'s server while you were offline.',
-          mine: conflictSides(c).mine,
-          theirs: conflictSides(c).theirs
+          comparisons: comparisons(c)
         };
       }),
       refused: (status.refused || []).map(function (r) {
@@ -188,25 +191,33 @@
     return 'You have ' + plural(count, 'change', 'changes') + ' not yet synced. Signing out will discard them.';
   }
 
-  /**
-   * Before signing out (decision O5): with no waiting changes, go. Otherwise
-   * try to send them now; if some are still waiting (this computer is
-   * offline), ask the person, and go only when they confirm. The copy itself
-   * is removed by the engine when the session ends.
-   * @param {Object} client - the API client (get, post)
-   * @param {Function} confirmFn - (title, message, options) => Promise<boolean>
-   * @returns {Promise<boolean>} true to sign out
-   */
-  function beforeSignOut(client, confirmFn) {
-    var read = function () { return client.get('/api/engine/v1/offline/status').catch(function () { return null; }); };
-    return read().then(function (status) {
-      if (!status || !status.queued) return true;
-      return client.post('/api/engine/v1/offline/sync', {}).catch(function () { return null; }).then(function (after) {
-        var waiting = after && typeof after.queued === 'number' ? after.queued : status.queued;
-        if (!waiting) return true;
-        if (typeof confirmFn !== 'function') return false;
-        return confirmFn('Sign out and discard changes?', discardWarning(waiting), { confirmText: 'Sign out and discard', cancelText: 'Stay signed in', variant: 'danger' });
-      });
+  function signOutWarning(status) {
+    if (!status || !Number.isInteger(status.queued) || status.queued < 0) {
+      return 'LANA could not check your offline changes. Signing out may discard unsaved work.';
+    }
+    var conflicts = (status.conflicts || []).length;
+    var refused = (status.refused || []).length;
+    if (!conflicts && !refused) return status.queued ? discardWarning(status.queued) : null;
+    var counts = [];
+    if (status.queued) counts.push(status.queued + ' waiting to sync');
+    if (conflicts) counts.push(plural(conflicts, 'conflict', 'conflicts'));
+    if (refused) counts.push(plural(refused, 'rejected change', 'rejected changes'));
+    return 'You have ' + counts.join(', ') + '. Signing out will discard these changes. Stay signed in to review them in Settings.';
+  }
+
+  // Sync can move the last queued write into conflicts or refused. Only an
+  // updated status can tell us whether signing out would discard work.
+  async function beforeSignOut(client, confirmFn) {
+    var status = await client.get('/api/engine/v1/offline/status').catch(function () { return null; });
+    if (status && status.queued > 0) {
+      var after = await client.post('/api/engine/v1/offline/sync', {}).catch(function () { return null; });
+      if (after) status = Object.assign({}, status, after);
+    }
+    var warning = signOutWarning(status);
+    if (!warning) return true;
+    if (typeof confirmFn !== 'function') return false;
+    return confirmFn('Sign out and discard changes?', warning, {
+      confirmText: 'Sign out and discard', cancelText: 'Stay signed in', variant: 'danger'
     });
   }
 

@@ -338,7 +338,8 @@ registerFirstLaunchIpc({
   servers: async () => {
     const servers = await localServerStates({ pip, redactor, docling, env: process.env, probe: (url) => pipEndpoint(url, fetch) });
     const engine = localEngine.status();
-    return { ...servers, engineReady: engine.inUse && engine.healthy, offlineDisabled: engine.configured && !engine.enabled };
+    return { ...servers, engineReady: engine.inUse && engine.healthy, offlineDisabled: engine.configured && !engine.enabled,
+      localAiPhase: localAi.state().phase };
   },
   // Settings' Try again on a server that stopped (electron-process-keeper.js limits).
   retryServer: (id) => (id === 'docling' ? docling.retry() : null),
