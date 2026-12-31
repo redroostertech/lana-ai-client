@@ -10,6 +10,7 @@
 
 const path = require('path');
 const { EventEmitter } = require('events');
+const { createLocalAiSwitch } = require('../../electron-local-ai-switch');
 const { createFirstLaunch } = require('../../electron-first-launch');
 const { createPip, DEFAULTS } = require('../../electron-pip-supervisor');
 const { BUILT_IN, parseCatalog } = require('../../electron-model-catalog');
@@ -34,13 +35,14 @@ function fakeChild(pid) {
   return child;
 }
 
-function harness({ hangOn = null } = {}) {
+function harness({ hangOn = null, binary = '/app/pip/lqe' } = {}) {
   // Pip doubles: each spawned server answers /health with the model in its settings file.
   const spawns = [];
   const files = {};
   const serving = {};
   const pip = createPip({
-    binary: '/app/pip/lqe',
+    binary,
+    onState: () => localAi.pipChanged(),
     dir: path.join('/user', 'pip'),
     spawn: jest.fn((command, args) => {
       const child = fakeChild(3000 + spawns.length);
@@ -72,7 +74,7 @@ function harness({ hangOn = null } = {}) {
   const firstLaunch = createFirstLaunch({
     userDataDir: '/user',
     state: { read: () => ({ ...state }), write: (changes) => { state = { ...state, ...changes }; return { ...state }; } },
-    onReady: (result) => { applied.push(pip.apply(result, MODELS)); },
+    onReady: (result) => { applied.push(localAi.startModels(result)); },
     io: {
       readHardware: () => ({ totalMemoryBytes: 24 * GB, accelerator: { backend: 'metal' }, freeDiskBytes: 200 * GB, chip: 'Test', cores: 12, platform: 'darwin' }),
       loadModelCatalog: async () => ({ ...parseCatalog(BUILT_IN), source: 'built_in' }),
@@ -98,11 +100,16 @@ function harness({ hangOn = null } = {}) {
       now: () => new Date('2026-11-09T12:00:00Z')
     }
   });
+  let preference = { enabled: true };
+  const localAi = createLocalAiSwitch({
+    persistence: { read: () => preference, write: value => { preference = value; } },
+    pip, firstLaunch
+  });
   const settle = async () => {
     await Promise.all(applied);
     await jest.advanceTimersByTimeAsync(DEFAULTS.healthIntervalStartingMs);
   };
-  return { pip, firstLaunch, spawns, files, downloads, settle, state: () => state };
+  return { pip, localAi, firstLaunch, spawns, files, downloads, settle, state: () => state };
 }
 
 const role = (spawn) => path.basename(spawn.config, '.json');
@@ -145,4 +152,30 @@ test('a switch while the old model downloads stops that download, then sets up t
   expect(h.downloads.slice(2)).toEqual(['qwen3.5-4b-q4', 'mmproj-qwen3.5-4b']);
   expect(h.files[path.join('/user', 'pip', 'chat.json')].model).toBe(path.join(MODELS, 'Qwen3.5-4B-Q4_K_M.gguf'));
   expect(h.firstLaunch.status().phase).toBe('ready');
+});
+
+test('turning AI back on reuses verified models and waits for both servers', async () => {
+  const h = harness();
+  await h.firstLaunch.start();
+  await h.settle();
+  expect(h.localAi.state().phase).toBe('on');
+  await h.localAi.setEnabled(false);
+  expect(h.pip.addresses()).toMatchObject({ chat: null, embedding: null });
+  expect((await h.localAi.setEnabled(true)).phase).toBe('starting');
+  await h.settle();
+  expect(h.localAi.state().phase).toBe('on');
+  expect(h.downloads).toHaveLength(3);
+  expect(h.spawns.map(role)).toEqual(['chat', 'embedding', 'chat', 'embedding']);
+  await h.localAi.setEnabled(false);
+});
+
+test('setup ready with no Pip executable cannot leave the switch starting', async () => {
+  const h = harness({ binary: null });
+  await h.localAi.setEnabled(false);
+  const returned = await h.localAi.setEnabled(true);
+  await h.settle();
+  expect(h.firstLaunch.status().phase).toBe('ready');
+  expect(h.spawns).toHaveLength(0);
+  expect(returned).toMatchObject({ phase: 'failed', error: { code: 'missing_server' } });
+  expect(h.localAi.state()).toMatchObject({ phase: 'failed', error: { code: 'missing_server' } });
 });

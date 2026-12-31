@@ -137,3 +137,10 @@ describe('turning off asks in a modal; the toggle is the only control', () => {
     expect(html).toMatch(/<lex-modal id="sv2-local-ai-modal"/);
   });
 });
+
+test('an offline prerequisite tells the user how to resume and allows turning off', () => {
+  const error = { code: 'offline_disabled', message: 'Turn on offline work first.' };
+  expect(M.switchView({ enabled: true, phase: 'failed', error })).toMatchObject({
+    disabled: false, busy: false, showRetry: false, status: error.message
+  });
+});

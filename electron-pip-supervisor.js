@@ -354,6 +354,7 @@ function createPip(deps) {
   // on, so a chip that cannot run Pip costs one restart, never a loop.
   let vulkanFailed = false;
   let lastApply = null;
+  let generation = 0;
 
   function setProblem(next) {
     if (next === problem) {return;}
@@ -520,6 +521,8 @@ function createPip(deps) {
    * @param {string} modelsDir
    */
   async function apply(result, modelsDir) {
+    // Stop (or a newer plan) can arrive while a port is being chosen.
+    const current = ++generation;
     lastApply = { result, modelsDir };
     let wanted = binary ? wantedServers({ result, modelsDir, env, accepts, cpuOnly: vulkanFailed }) : { chat: null, embedding: null };
     if (!binary) {log.warn('[pip] Pip is not installed on this computer; chat and embedding use the cloud');}
@@ -551,8 +554,10 @@ function createPip(deps) {
       const key = want ? JSON.stringify([want.settings(0), want.args, Boolean(serverEnv)]) : null;
       if (running[role] && running[role].key === key) {continue;}
       await stopRole(role);
+      if (current !== generation) {return getState();}
       if (!want) {continue;}
       const port = await pickPort(PREFERRED_PORTS[role]);
+      if (current !== generation) {return getState();}
       const configFile = path.join(dir, `${role}.json`);
       fsImpl.writeFileSync(configFile, `${JSON.stringify(want.settings(port), null, 2)}\n`);
       const requested = want.levers ? want.levers.requested : null;
@@ -570,6 +575,7 @@ function createPip(deps) {
    * was already on its way (the Vulkan fallback reads lastApply) finds nothing to restart.
    */
   async function stop() {
+    generation++;
     lastApply = null;
     await Promise.all(Object.keys(running).map(stopRole));
     changed();

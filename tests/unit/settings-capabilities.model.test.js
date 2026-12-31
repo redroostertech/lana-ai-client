@@ -76,7 +76,7 @@ describe('the section', () => {
   });
 
   test('chat in the cloud: no model, no change button, nothing to choose, image reading says why', () => {
-    const view = M.buildCapabilitiesView({ planView: planView(4), servers: { ...ALL_READY, chat: 'not_running' }, serverAi: { relay: { enabled: true }, chat: { state: 'not_set' } }, includeSpeech: true });
+    const view = M.buildCapabilitiesView({ planView: planView(4), servers: { ...ALL_READY, chat: 'not_running' }, serverAi: { routing: 'relay_only', relay: { enabled: true }, chat: { state: 'not_set' } }, includeSpeech: true });
     expect(fact(view.computerFacts, 'Chat runs')).toBe('In the cloud');
     // Where it goes is said only from the server's facts.
     const unknown = M.buildCapabilitiesView({ planView: planView(4), servers: { ...ALL_READY, chat: 'not_running' } });
@@ -103,9 +103,9 @@ describe('the section', () => {
     expect(rowOf(waiting, 'documents').summary).toBe('LANA installs it with the other files.');
   });
 
-  test('no privacy filter: Off, and chats stay off the cloud', () => {
+  test('missing client filter makes no claim about the server', () => {
     const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, redactor: 'not_installed' } });
-    expect(rowOf(view, 'privacy')).toMatchObject({ badge: 'Off', summary: 'Not on this computer yet. Until it is, LANA does not send chats to the cloud.' });
+    expect(rowOf(view, 'privacy')).toMatchObject({ badge: 'Off', summary: 'The privacy filter is not installed on this computer.' });
   });
 
   test('a server starting or not answering shows it on the chat model and the rows it carries', () => {
@@ -116,7 +116,7 @@ describe('the section', () => {
   });
 
   test('no AI server on this computer: says so, and where chat goes only from the server\'s facts', () => {
-    const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, pipInstalled: false, chat: 'not_running' }, serverAi: { relay: { enabled: true }, chat: { state: 'not_set' } } });
+    const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, pipInstalled: false, chat: 'not_running' }, serverAi: { routing: 'relay_only', relay: { enabled: true }, chat: { state: 'not_set' } } });
     expect(fact(view.computerFacts, 'Chat runs')).toBe('Not on this computer yet. Uses the cloud for now.');
     expect(view.chat).toMatchObject({ badge: null, note: 'LANA\'s AI server is not on this computer yet. Uses the cloud for now.' });
   });
@@ -129,7 +129,7 @@ describe('the section', () => {
     expect(fact(view.computerFacts, 'Chat runs')).toBe('On this computer');
     expect(view.chat).toMatchObject({ name: 'Qwen3.5 4B', badge: null, note: 'Until this model is ready, chat keeps using the one it has now.' });
     // On first setup no chat server runs yet: getting ready, and the cloud meanwhile only when the server has it.
-    const first = M.buildCapabilitiesView({ planView: planView(24, { completedAt: null, status }), servers: { ...ALL_READY, chat: 'not_running' }, serverAi: { relay: { enabled: true }, chat: { state: 'not_set' } } });
+    const first = M.buildCapabilitiesView({ planView: planView(24, { completedAt: null, status }), servers: { ...ALL_READY, chat: 'not_running' }, serverAi: { routing: 'relay_only', relay: { enabled: true }, chat: { state: 'not_set' } } });
     expect(fact(first.computerFacts, 'Chat runs')).toBe('Getting ready: downloading the chat model (25%). Uses the cloud for now.');
     expect(first.chat.note).toBe('');
   });
@@ -267,7 +267,7 @@ test('every capsule that means working says Ready: no row uses a second word for
 describe('truthful status before and during setup', () => {
   const NONE_RUNNING = { pipInstalled: true, chat: 'not_running', embedding: 'not_running', redactor: 'ready', docling: 'not_installed' };
   const RELAY_OFF = { relay: { enabled: false }, chat: { state: 'not_set' } };
-  const RELAY_ON = { relay: { enabled: true }, chat: { state: 'not_set' } };
+  const RELAY_ON = { routing: 'relay_only', relay: { enabled: true }, chat: { state: 'not_set' } };
   const SERVER_CHAT = { relay: { enabled: false }, chat: { state: 'running' } };
   const never = (extra = {}) => planView(24, { acceptedAt: null, completedAt: null, ...extra });
   // The status words (not each row's fixed "What it does" line, where the privacy filter names cloud requests).
@@ -393,7 +393,7 @@ describe('the setup offer in Settings', () => {
     const frames = [];
     const c = M.createCapabilitiesController({ api, render: (f) => frames.push(f) });
     await c.load();
-    c.setServerAi({ relay: { enabled: true }, chat: { state: 'not_set' } });
+    c.setServerAi({ routing: 'relay_only', relay: { enabled: true }, chat: { state: 'not_set' } });
     expect(fact(frames[frames.length - 1].view.computerFacts, 'Chat runs')).toBe('Not set up on this computer yet. Uses the cloud for now.');
   });
 });
@@ -416,7 +416,7 @@ describe('"Use this computer for AI" is off', () => {
   test('Chat runs names the organization\'s server, not this computer', () => {
     const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, chat: 'not_running' }, localAiOff: true });
     expect(fact(view.computerFacts, 'Chat runs')).toBe('On your organization\'s server');
-    const cloud = M.buildCapabilitiesView({ planView: planView(24), servers: ALL_READY, serverAi: { relay: { enabled: true } }, localAiOff: true });
+    const cloud = M.buildCapabilitiesView({ planView: planView(24), servers: ALL_READY, serverAi: { routing: 'relay_only', relay: { enabled: true } }, localAiOff: true });
     expect(fact(cloud.computerFacts, 'Chat runs')).toBe('In the cloud');
   });
 
@@ -426,4 +426,22 @@ describe('"Use this computer for AI" is off', () => {
     c.setServerAi(null);
     expect(typeof c.setLocalAiOff).toBe('function');
   });
+});
+
+test('hybrid routing is a choice, and verified model files do not mean chat is answering', () => {
+  const serverAi = { routing: 'hybrid', relay: { enabled: true }, chat: { state: 'running' } };
+  const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, chat: 'not_running', embedding: 'not_running' }, serverAi });
+  expect(fact(view.computerFacts, 'Chat runs')).toBe('Local chat is unavailable. Your server can use the cloud.');
+  for (const role of ['images', 'search']) {
+    expect(fact(rowOf(view, role).facts, 'Where it runs')).toBeUndefined();
+  }
+  const engineDown = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, engineReady: false } });
+  expect(fact(engineDown.computerFacts, 'Chat runs')).toBe('Local chat is unavailable.');
+});
+
+test('turning off AI leaves documents and privacy alone, while offline work governs all four rows', () => {
+  for (const offlineDisabled of [false, true]) {
+    const view = M.buildCapabilitiesView({ planView: planView(24), servers: { ...ALL_READY, offlineDisabled }, localAiOff: !offlineDisabled });
+    expect(view.rows.map(r => r.badge)).toEqual(offlineDisabled ? ['Off','Off','Off','Off'] : ['Off','Off','Ready','Ready']);
+  }
 });
