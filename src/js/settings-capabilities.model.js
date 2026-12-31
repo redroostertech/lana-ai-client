@@ -160,7 +160,7 @@
     if (servers && servers.chat === 'ready' && servers.engineReady !== false) {
       return { runs: 'On this computer', note: view.completedAt ? '' : 'Until this model is ready, chat keeps using the one it has now.' };
     }
-    if (servers && servers.pipInstalled === false && servers.chat !== 'ready') {
+    if (servers && servers.pipInstalled === false && servers.chat !== 'ready' && !servers.chatAnswered) {
       var why = 'LANA\'s AI server is not on this computer yet.';
       return { runs: sentence('Not on this computer yet.', meanwhile(serverAi, started)), note: sentence(why, meanwhile(serverAi, started)) };
     }
@@ -184,8 +184,8 @@
   }
 
   /** A server's line when its file is in place: not answering only when the AI server is here. */
-  function placedSummary(stateKey, servers) {
-    if (stateKey === 'not_running' && servers && servers.pipInstalled === false) {return 'LANA\'s AI server is not on this computer yet.';}
+  function placedSummary(stateKey, servers, answered) {
+    if (stateKey === 'not_running' && servers && servers.pipInstalled === false && !answered) {return 'LANA\'s AI server is not on this computer yet.';}
     return serverSummary(stateKey);
   }
 
@@ -220,7 +220,7 @@
         canChange: false
       };
     }
-    var stateKey = servers && !servers.offlineDisabled && (servers.pipInstalled !== false || servers.chat === 'ready') && view.completedAt ? servers.chat : null;
+    var stateKey = servers && !servers.offlineDisabled && (servers.pipInstalled !== false || servers.chat === 'ready' || servers.chatAnswered) && view.completedAt ? servers.chat : null;
     var b = stateKey ? badge(stateKey) : null;
     return {
       cloud: false,
@@ -275,7 +275,7 @@
     var imagesMissing = imagesOn ? missingModel(view, [plan.vision.id, plan.chat && plan.chat.id], s.chat, status) : null;
     var imagesState = imagesMissing ? imagesMissing.stateKey : s.chat;
     rows.push(row('images', 'Image reading', imagesOn, imagesState,
-      imagesOn ? (imagesMissing ? imagesMissing.summary : placedSummary(s.chat, s)) : off ? offReason : imagesOff, 'On this computer, inside the chat model'));
+      imagesOn ? (imagesMissing ? imagesMissing.summary : placedSummary(s.chat, s, s.chatAnswered)) : off ? offReason : imagesOff, 'On this computer, inside the chat model'));
 
     var docling = plan.docling;
     if (docling && (docling.install || docling.reason)) {
@@ -355,7 +355,7 @@
         nextChat = 'unknown';
       }
       if (nextChat) {
-        servers = Object.assign({}, servers, { chat: nextChat, pipInstalled: true });
+        servers = Object.assign({}, servers, { chat: nextChat, chatAnswered: true });
       }
     }
     var place = chatPlace(plan, servers, view, status, input.serverAi || null, input.localAiOff === true);

@@ -324,19 +324,22 @@ describe('changing the chat model', () => {
   test('external developer chat endpoint without Pip shows Unknown or unavailable, never missing installation', () => {
     const healthy = M.buildCapabilitiesView({
       planView: planView(24),
-      servers: { ...ALL_READY, pipInstalled: false, activeChatId: null, engineReady: true, localAiPhase: 'on' }
+      servers: { ...ALL_READY, pipInstalled: false, activeChatId: null, embedding: 'not_running', engineReady: true, localAiPhase: 'on' }
     });
     expect(healthy.chat.badge).toBe('Unknown');
     expect(rowOf(healthy, 'images').badge).toBe('Unknown');
     expect(fact(healthy.computerFacts, 'Chat runs')).toMatch(/Unknown/);
+    expect(rowOf(healthy, 'search')).toMatchObject({ badge: 'Not running', summary: 'LANA\'s AI server is not on this computer yet.' });
 
     const engineDown = M.buildCapabilitiesView({
       planView: planView(24),
-      servers: { ...ALL_READY, pipInstalled: false, activeChatId: null, engineReady: false, localAiPhase: 'on' }
+      servers: { ...ALL_READY, pipInstalled: false, activeChatId: null, embedding: 'not_running', engineReady: false, localAiPhase: 'on' }
     });
     expect(engineDown.chat.badge).toBe('Not running');
     expect(fact(engineDown.computerFacts, 'Chat runs')).toBe('Local chat is unavailable.');
     expect(engineDown.chat.note).not.toMatch(/not on this computer yet/i);
+    expect(rowOf(engineDown, 'images').summary).not.toMatch(/not on this computer yet/i);
+    expect(rowOf(engineDown, 'search')).toMatchObject({ badge: 'Not running', summary: 'LANA\'s AI server is not on this computer yet.' });
   });
 
   test('a hung initial capabilities load times out so polling can retry and recover', async () => {
