@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="css/tailwind-output.css">
   <link rel="stylesheet" href="css/companion-bridge-consent.css">
   <link rel="stylesheet" href="css/connector-table.css">
+  <link rel="stylesheet" href="css/connection-analytics-preference.css">
   <link rel="stylesheet" href="css/components/connect-wizard.css">
   <link rel="stylesheet" href="css/components/mcp-connect.css">
   <link rel="stylesheet" href="css/connector-account-change.css">
@@ -259,6 +260,25 @@
       <!-- End connectorsContent -->
 
     </main>
+
+    <lex-modal id="connectionAnalytics" heading="Connection analytics" size="sm" hide-actions hide-close expandable="false">
+      <div class="connection-analytics">
+        <strong data-source></strong>
+        <p role="status" aria-live="polite" aria-atomic="true"></p>
+        <div data-settings hidden>
+          <lex-toggle label="Allow analytics for this connection" disabled></lex-toggle>
+          <dl>
+            <div><dt>Invoices</dt><dd data-invoice></dd></div>
+            <div><dt>Payments</dt><dd data-payment></dd></div>
+          </dl>
+          <p>Paid invoice reports need both collections. These collection settings are read-only.</p>
+          <p>This preference applies to supported analytics. It does not control all chat access, authorize financial statements, start a sync or guarantee report availability.</p>
+        </div>
+      </div>
+      <lex-btn data-slot="footer" data-cancel variant="secondary">Cancel</lex-btn>
+      <lex-btn data-slot="footer" data-reload variant="secondary">Reload</lex-btn>
+      <lex-btn data-slot="footer" data-save variant="primary" disabled>Save</lex-btn>
+    </lex-modal>
 
     <!-- Full-screen Connector Dashboard Modal -->
     <lex-modal id="connectorDashboardModal" size="full" flush hide-actions hide-close aria-label="Connector dashboard" style="--lex-z-modal: 10000">
@@ -557,6 +577,7 @@
   <script src="js/lex/lex-page-init.js"></script>
 
   <!-- Page dependencies -->
+  <script src="js/shared/connection-analytics-preference.js"></script>
   <script src="js/connectors.js"></script>
   <script src="js/shared/connector-oauth-exchange.js"></script>
   <script src="js/connect-wizard.model.js"></script>

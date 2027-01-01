@@ -1,0 +1,24 @@
+/* Keep the extra row action reachable alongside Update and Add another. */
+#connectorTableMount .connector-table-actions { flex-wrap: wrap; }
+
+.connection-analytics {
+  overflow-wrap: anywhere;
+  color: var(--lex-text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.connection-analytics strong,
+.connection-analytics dd,
+.connection-analytics [role="status"] { color: var(--lex-text-primary); }
+
+.connection-analytics [role="status"] { margin: 8px 0 16px; }
+.connection-analytics dl { margin: 16px 0 8px; }
+.connection-analytics dl div {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid var(--lex-border-default);
+  padding: 8px 0;
+}
+
+.connection-analytics p + p { margin-top: 12px; }
