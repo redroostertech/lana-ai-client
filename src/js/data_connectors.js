@@ -39,6 +39,9 @@
   var allConnectors = [];
   var allAvailableConnectors = [];
   var currentInstalledConnectors = [];
+  var analyticsPanel = null;
+  var analyticsViewer = null;
+  var connectorLoad = 0;
   var selectedConnectorForActions = null;
   var _suppressActionsClose = false;
   var selectedConnectorFile = null;
@@ -626,6 +629,16 @@
     };
   }
 
+  function currentViewer() {
+    return analyticsPanel && window.LanaConnectionAnalytics.identity(api, canAddInstance());
+  }
+
+  function analyticsSource(id) {
+    if (!analyticsViewer || analyticsViewer !== currentViewer()) return null;
+    if (!allAvailableConnectors.some(function (row) { return row.id === id; })) return null;
+    return window.LanaConnectionAnalytics.sourceFor(id, currentInstalledConnectors, analyticsViewer);
+  }
+
   /** Actions cell: Set up / Open (Reconnect for a lapsed sign-in) / View details, plus Update for packages. */
   function connectorActionsCell(row) {
     var safeName = escapeAttribute(row.name);
@@ -644,6 +657,12 @@
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorEntry', [String(row.id)]) + '>' + reconnect + '</lex-btn>' + details;
     } else {
       html = '<lex-btn variant="primary" size="sm"' + window.LanaDomActions.on('click', 'openConnectorManage', [String(row.id)]) + '>Open</lex-btn>' + details;
+    }
+    var source = analyticsSource(row.id);
+    if (source && row.scope === 'org' && row._raw && row._raw.id === source.id) {
+      html += '<lex-btn variant="ghost" size="sm"' +
+        window.LanaDomActions.on('click', 'openConnectionAnalytics', [source.id], { stop: true }) +
+        '>Analytics<span class="connector-table-sr-only"> for ' + escapeHtml(source.name) + '</span></lex-btn>';
     }
     if (row._raw && row._raw.firm_account) {
       html += '<lex-btn variant="ghost" size="sm"' + window.LanaDomActions.on('click', 'openFirmAccount', [String(row.id)]) + ' title="The firm\'s shared account">' + FIRM_ACCOUNT_LABEL + '</lex-btn>';
@@ -1511,6 +1530,8 @@
     var connectorsContent = document.getElementById('connectorsContent');
 
     if (!connectorsLoading || !connectorsContent) return null;
+    var loadId = ++connectorLoad;
+    var viewer = currentViewer();
 
     // Show loading, hide content (a background reload keeps the list on screen)
     if (!(options && options.quiet === true)) {
@@ -1527,6 +1548,8 @@
       ConnectorRegistry.getCatalog(),
       mcpVisible ? Connectors.mcpListServers() : Promise.resolve([])
     ]).then(function (results) {
+      if (loadId !== connectorLoad) return;
+      analyticsViewer = viewer === currentViewer() ? viewer : null;
       var installedData = results[0];
       var registryData = results[1];
       var mcpData = results[2];
@@ -1566,6 +1589,7 @@
         if (availableSection) availableSection.classList.remove('hidden');
       }
 
+      if (analyticsPanel) analyticsPanel.revalidate();
       renderReauthNotices();
       connectorsLoading.classList.add('hidden');
       connectorsContent.classList.remove('hidden');
@@ -2227,6 +2251,11 @@
 
   function onEnter() {
     resetState();
+    var modal = document.getElementById('connectionAnalytics');
+    if (modal && window.LanaConnectionAnalytics) {
+      analyticsPanel = window.LanaConnectionAnalytics.mount(modal, analyticsSource, Connectors);
+      exposeGlobal('openConnectionAnalytics', analyticsPanel.open);
+    }
 
     // Expose globals needed by inline onclick handlers in data-connectors.html
     exposeGlobal('openImportConnectorModal', openImportConnectorModal);
@@ -2283,6 +2312,9 @@
   }
 
   function onLeave() {
+    connectorLoad++;
+    if (analyticsPanel) analyticsPanel.close();
+    analyticsPanel = analyticsViewer = null;
     // Clear tracked intervals and timeouts
     _intervals.forEach(clearInterval);
     _timeouts.forEach(clearTimeout);
@@ -2342,6 +2374,7 @@
 
 // Actions named by this file's markup (js/shared/dom-actions.js).
 window.LanaDomActions.registerGlobals([
+  'openConnectionAnalytics',
   'installConnector',
   'openAddInstanceModal',
   'openConnectorEntry',

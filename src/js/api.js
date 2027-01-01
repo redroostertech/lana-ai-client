@@ -629,6 +629,10 @@ class ApiClient {
   }
 
   async request(method, endpoint, data = null, options = {}) {
+    const conditionalSettings = options.conditionalSettings === true;
+    if (conditionalSettings && (this.demoMode || this.isInvalidUrl(this.baseUrl))) {
+      throw new ApiError('Settings unavailable', 0, null);
+    }
     // Demo mode: return mock data instead of making real requests
     if (this.demoMode) {
       return this.getMockResponse(method, endpoint, data);
@@ -696,6 +700,13 @@ class ApiClient {
     if (method === 'GET') {
       config.cache = options.cache || 'no-store';
     }
+    // Conditional settings bind a response to this request and server. Keep
+    // the revision out of logs and require a fresh action after a failure.
+    if (conditionalSettings) {
+      delete config.conditionalSettings;
+      config.cache = 'no-store';
+      config.redirect = 'error';
+    }
 
     // Handle different data types
     if (data && method !== 'GET') {
@@ -754,6 +765,7 @@ class ApiClient {
           result = JSON.parse(text);
         } catch (jsonError) {
           // If JSON parsing fails, we already have the text for error message
+          if (conditionalSettings) throw new ApiError('Invalid settings response', response.status, null);
           console.error('[LanaAPI] Failed to parse JSON response:', text);
           throw new ApiError(
             `Server returned invalid response: ${text.substring(0, 100)}`,
@@ -805,7 +817,7 @@ class ApiClient {
         // Honour the server's own delay hint and jitter it so the throttled
         // calls do not all wake at the same instant and trip it again.
         const retryPolicy = (typeof RequestRetry !== 'undefined') ? RequestRetry : null;
-        if (retryPolicy && response.status === 429) {
+        if (!conditionalSettings && retryPolicy && response.status === 429) {
           const attempt = (options.__rateLimitAttempt || 0) + 1;
           const rateLimitError = new ApiError(
             extractApiErrorMessage(result, 'Too many requests'),
@@ -834,7 +846,7 @@ class ApiClient {
 
         // Log the error details for debugging, unless the caller expects this status
         // (options.quietStatuses, e.g. [404] for an endpoint older servers do not have).
-        if (!(Array.isArray(options.quietStatuses) && options.quietStatuses.includes(response.status))) {
+        if (!conditionalSettings && !(Array.isArray(options.quietStatuses) && options.quietStatuses.includes(response.status))) {
           console.error('[LanaAPI] Request failed:', {
             endpoint,
             status: response.status,
@@ -848,6 +860,10 @@ class ApiClient {
         throw new ApiError(finalErrorMessage, response.status, result);
       }
 
+      if (conditionalSettings) {
+        if (response.status !== 200) throw new ApiError('Unconfirmed settings', response.status, null);
+        return { data: result, etag: response.headers.get('ETag') };
+      }
       this.log(`Response:`, ApiClient.redactForLog(result));
       return result;
     } catch (error) {
@@ -861,12 +877,13 @@ class ApiClient {
       // tried again for about 10 seconds before it is reported. Writes are not repeated: one cut
       // off mid-flight may already have happened.
       const engineAttempt = options.__engineRetry || 0;
-      if (ApiClient.retriesLocalEngineRestart(method, url, error, engineAttempt)) {
+      if (!conditionalSettings && ApiClient.retriesLocalEngineRestart(method, url, error, engineAttempt)) {
         await new Promise((resolve) => setTimeout(resolve, ApiClient.LOCAL_ENGINE_RETRY_MS * (engineAttempt + 1)));
         return this.request(method, endpoint, data, { ...options, __engineRetry: engineAttempt + 1 });
       }
 
       // For non-ApiError exceptions, provide more context
+      if (conditionalSettings) throw new ApiError('Settings unavailable', 0, null);
       console.error('[LanaAPI] Unexpected error:', error);
       throw new ApiError(error.message || 'Network error occurred', 0, null);
     } finally {

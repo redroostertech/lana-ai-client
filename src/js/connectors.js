@@ -513,6 +513,19 @@ const Connectors = {
     return api.patch(`/api/v1/generic-connectors/integration-sources/${encodeURIComponent(sourceId)}/config`, config || {});
   },
 
+  async getAnalyticsPreference(sourceId, signal) {
+    const path = window.LanaConnectionAnalytics.endpoint(sourceId);
+    return api.get(path, { conditionalSettings: true, signal });
+  },
+
+  async saveAnalyticsPreference(sourceId, enabled, etag, signal) {
+    const analytics = window.LanaConnectionAnalytics;
+    if (typeof enabled !== 'boolean' || !analytics.validRevision(etag)) throw new Error('Invalid preference');
+    return api.patch(analytics.endpoint(sourceId), { ai_query_enabled: enabled }, {
+      headers: { 'If-Match': etag }, conditionalSettings: true, signal
+    });
+  },
+
   /**
    * Options for a field with a dynamic_source: { source, option_count, options: [{ value, label }] }.
    * config carries picks made so far, for a source that depends on them.
