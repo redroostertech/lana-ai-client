@@ -731,7 +731,15 @@ const Connectors = {
  */
 const ConnectorRegistry = {
   normalizeCatalogConnector(connector) {
+    // Analytics needs the registry's explicit package scope. Never supply
+    // this hint from a display default or an inferred type.
+    const firmPackage = typeof connector.id === 'string' && connector.id &&
+      connector.connector_scope === 'org' &&
+      [connector.connector_id, connector.type].every(value => value === undefined || value === connector.id) &&
+      [connector.scope, connector.manifest?.scope, connector.metadata?.scope]
+        .every(scope => scope === undefined || scope === 'org' || scope === 'organization');
     return {
+      analyticsPackageScope: firmPackage ? 'org' : null,
       id: connector.id || connector.type,
       type: connector.type || connector.id,
       name: connector.name || connector.id || connector.type || 'Unknown Connector',

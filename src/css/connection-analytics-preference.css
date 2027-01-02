@@ -22,3 +22,19 @@
 }
 
 .connection-analytics p + p { margin-top: 12px; }
+
+.connection-analytics [hidden] { display: none; }
+.connection-analytics [data-switch] { margin-left: 8px; }
+.connection-analytics [data-choices]:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.connection-analytics [data-choices] button {
+  justify-content: flex-start;
+  text-align: start;
+  height: auto;
+  min-height: 40px;
+  white-space: normal;
+  width: 100%;
+}

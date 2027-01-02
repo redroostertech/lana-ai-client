@@ -18,6 +18,7 @@ const response = { data: fields, etag };
 const tools = {};
 vm.runInNewContext(read(moduleName), { window: tools });
 const analytics = tools.LanaConnectionAnalytics;
+const packages = [{ id: source.connector_id, analyticsPackageScope: 'org' }];
 
 test('the standalone page registers Lex and settings before row actions mount', () => {
   const positions = ['lex-modal.js', 'lex-toggle.js', moduleName, 'js/connectors.js', 'js/data_connectors.js']
@@ -125,7 +126,7 @@ test('refuses slug, weak revisions and non-boolean changes before fetch', async 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-function panel() {
+function panel(grouped = false) {
   const { window } = new JSDOM(html.match(/<lex-modal id="connectionAnalytics"[\s\S]*?<\/lex-modal>/)[0]);
   const modal = window.document.querySelector('lex-modal');
   const get = css => modal.querySelector(css);
@@ -135,12 +136,15 @@ function panel() {
   const readSettings = jest.fn().mockResolvedValue(response);
   const write = jest.fn().mockResolvedValue({ ...response, data: { ...fields, ai_query_enabled: false } });
   vm.runInNewContext(read(moduleName), { window, setInterval, clearInterval, AbortController, requestAnimationFrame: fn => fn() });
+  const catalog = [...packages];
   const controller = window.LanaConnectionAnalytics.mount(modal,
-    key => analytics.sourceFor(key, sourceRows, analytics.identity(api, api.admin)),
+    key => grouped
+      ? analytics.groupFor(sourceRows.find(row => row.id === key), sourceRows, analytics.identity(api, api.admin), catalog)
+      : analytics.sourceFor(key, sourceRows, analytics.identity(api, api.admin)),
     { getAnalyticsPreference: readSettings, saveAnalyticsPreference: write });
   const toggle = get('lex-toggle');
   const change = value => { toggle.checked = value; toggle.dispatchEvent(new window.Event('lex-change')); };
-  return { modal, api, sourceRows, readSettings, write, ...controller, change, toggle, save: get('[data-save]'),
+  return { window, modal, api, sourceRows, catalog, readSettings, write, ...controller, change, toggle, save: get('[data-save]'),
     cancel: get('[data-cancel]'), status: get('[role="status"]'), reload: get('[data-reload]'), get };
 }
 
@@ -241,7 +245,7 @@ test.each(['user', 'org', 'server', 'access', 'source'])('changed %s invalidates
   }
 });
 
-test.each([409, 412, 428, 403, 429, 500, 0])('save error %i requires reload and explicit choice under new revision', async status => {
+test.each([401, 403, 404, 409, 412, 428, 429, 500, 0])('save error %i requires reload and explicit choice under new revision', async status => {
   const p = panel();
   await p.open(id);
   p.write.mockRejectedValueOnce({ status, message: 'never show' });
@@ -263,5 +267,147 @@ test.each([409, 412, 428, 403, 429, 500, 0])('save error %i requires reload and 
   p.save.click();
   await flush();
   expect(p.write.mock.calls[1][2]).toBe(fresh);
+  p.close();
+});
+
+test('only a displayed, exact installed firm source can expose its own eligible siblings', () => {
+  const sibling = { ...source, id: other, name: 'B', config: { ignored: 'never render' } };
+  const otherGroup = { ...sibling, connector_id: 'another' };
+  const combined = [source, otherGroup];
+  const both = [...packages, { id: 'another', analyticsPackageScope: 'org' }];
+  expect(analytics.groupFor(source, combined, 'viewer', both).choices).toBeUndefined();
+  expect(analytics.groupFor(otherGroup, combined, 'viewer', both).id).toBe(other);
+  for (const patch of [{ connector_id: 'Finance' }, { connector_id: undefined },
+    { source_connector_scope: null }, { user_id: 'viewer' }, { source: 'catalog' }, { demo: true },
+    { firm_account: source }, { manifest: { scope: 'user' } }, { scope: 'personal' }, { is_active: false },
+    { connector_type: 'mcp-server' }, { connector_scope: 'user' }, { connector_scope: undefined }]) {
+    const rows = [source, { ...sibling, ...patch }];
+    expect(analytics.groupFor(source, rows, 'viewer', packages).choices).toBeUndefined();
+    expect(analytics.groupFor(rows[1], rows, 'viewer', packages)).toBeNull();
+  }
+  const rows = [source, sibling];
+  for (const display of [null, { ...source, firm_account: sibling }, { ...source, id: source.connector_id },
+    { ...source, user_id: 'viewer' }, { ...source, connector_id: 'other' }, { ...source, source: 'catalog' }]) {
+    expect(analytics.groupFor(display, rows, 'viewer', packages)).toBeNull();
+  }
+  expect(analytics.groupFor(source, rows, null, packages)).toBeNull();
+  const group = analytics.groupFor(source, rows, 'viewer', packages);
+  expect(group.choices.map(row => row.id)).toEqual([id, other]);
+  expect(JSON.stringify(group)).not.toContain('never render');
+});
+
+test('normalized duplicate UUIDs cannot identify the anchor or a sibling', () => {
+  const rows = [source, { ...source, id: other }];
+  for (const variant of [id, id.toUpperCase(), ' ' + id]) {
+    const ambiguous = [...rows, { ...source, id: variant, user_id: 'personal' }];
+    expect(analytics.groupFor(source, ambiguous, 'admin', packages)).toBeNull();
+    expect(analytics.groupFor(rows[1], ambiguous, 'admin', packages).choices).toBeUndefined();
+  }
+});
+
+test('disambiguation preserves original UUIDs and handles matching suffixes', () => {
+  const sameSuffix = other.slice(0, -8) + id.slice(-8);
+  for (const candidate of [other, sameSuffix]) {
+    const rows = [source, { ...source, id: candidate, name: source.name.toUpperCase() }];
+    const { choices } = analytics.groupFor(source, rows, 'admin', packages);
+    expect(choices.map(row => row.id)).toEqual([id, candidate]);
+    expect(choices[1].name).toContain(candidate === other ? other.slice(-8) : candidate);
+  }
+});
+
+test('no default choice, stale reads abort and an explicit save uses only the selected revision', async () => {
+  const p = panel(true);
+  await p.open(id);
+  p.reload.click();
+  p.save.click();
+  expect(p.readSettings).not.toHaveBeenCalled();
+  expect(p.write).not.toHaveBeenCalled();
+  expect(p.get('[data-choices] img')).toBeNull();
+  let reply;
+  p.readSettings.mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+  p.get('[data-choices] lex-btn').click();
+  p.get('[data-switch]').click();
+  expect(p.readSettings.mock.calls[0][1].aborted).toBe(true);
+  p.get('[data-choices] lex-btn:last-child').click();
+  await flush();
+  reply({ etag, data: { ...fields, ai_query_enabled: false } });
+  await flush();
+  expect(p.readSettings.mock.calls.map(call => call[0])).toEqual([id, other]);
+  expect(p.get('[data-source]').textContent).toBe('B');
+  expect(p.toggle.checked).toBe(true);
+  p.change(false);
+  p.save.click();
+  p.get('[data-switch]').click();
+  p.save.click();
+  await flush();
+  expect(p.write).toHaveBeenCalledTimes(1);
+  expect(p.write).toHaveBeenCalledWith(other, false, etag, expect.any(AbortSignal));
+  expect(p.status.textContent).toMatch(/Saved/);
+  p.close();
+});
+
+test.each(['logout', 'catalog', 'role', 'owner', 'refresh', 'server', 'pagehide', 'close'])(
+  'a stale group cannot apply a late save after %s', async reason => {
+    const p = panel(true);
+    await p.open(id);
+    p.get('[data-choices] lex-btn:last-child').click();
+    await flush();
+    let reply;
+    p.write.mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+    p.change(false);
+    p.save.click();
+    expect(p.status.textContent).toMatch(/may still save/);
+    if (reason === 'catalog') p.catalog.pop();
+    if (reason === 'role') p.api.admin = false;
+    if (reason === 'logout') p.api.isAuthenticated = () => false;
+    if (reason === 'owner') p.sourceRows[1].user_id = 'personal';
+    if (reason === 'refresh') p.sourceRows.pop();
+    if (reason === 'server') p.api.baseUrl += '/new';
+    if (reason === 'pagehide') p.window.dispatchEvent(new p.window.Event('pagehide'));
+    if (reason === 'close') p.cancel.click();
+    p.revalidate();
+    expect(p.write.mock.calls[0][3].aborted).toBe(true);
+    expect(p.modal.open).toBe(false);
+    reply({ ...response, data: { ...fields, ai_query_enabled: false } });
+    await flush();
+    expect(p.status.textContent).toBe('');
+    expect(p.write).toHaveBeenCalledTimes(1);
+  });
+
+test('the real catalog normalizer requires a unique exact firm package without changing other actions', () => {
+  const { ConnectorRegistry } = transport();
+  const normalize = row => ConnectorRegistry.normalizeCatalogConnector(row);
+  const raw = { id: 'finance', connector_scope: 'org', scope: 'organization', source: 'filesystem' };
+  const proven = normalize(raw);
+  const resolve = catalog => analytics.groupFor(source, [source], 'admin', catalog);
+  expect(proven).not.toHaveProperty('connector_scope');
+  expect(proven).not.toHaveProperty('scope');
+  expect(resolve([proven])).toEqual(analytics.sourceFor(id, [source], 'admin'));
+  for (const patch of [{ connector_scope: 'user' }, { connector_scope: 'unknown' }, { scope: 'user' },
+    { id: undefined, type: raw.id }, { connector_id: 'other' }, { manifest: { scope: 'user' } },
+    { metadata: { scope: 'user' } }, { type: 'other' }, { id: 'Finance' }]) {
+    const invalid = normalize({ ...raw, ...patch });
+    expect(resolve([invalid])).toBeNull();
+    expect(resolve([proven, invalid])).toBeNull();
+  }
+  for (const catalog of [null, [], [normalize({ id: raw.id, source: 'database' })], [proven, proven]]) {
+    expect(resolve(catalog)).toBeNull();
+  }
+});
+
+test.each([401, 403, 404, 412])('selected account read error %i cannot fall back to the first account', async status => {
+  const p = panel(true);
+  p.readSettings.mockRejectedValueOnce({ status, message: 'hidden detail' });
+  await p.open(id);
+  p.get('[data-choices] lex-btn:last-child').click();
+  await flush();
+  expect(p.status.textContent).toMatch(/unavailable/);
+  expect(p.status.textContent).not.toContain('hidden detail');
+  expect(p.get('[data-source]').textContent).toBe('B');
+  expect(p.save.disabled).toBe(true);
+  p.reload.click();
+  await flush();
+  expect(p.readSettings.mock.calls.map(call => call[0])).toEqual([other, other]);
+  expect(p.write).not.toHaveBeenCalled();
   p.close();
 });

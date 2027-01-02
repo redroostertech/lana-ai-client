@@ -41,6 +41,8 @@
   var currentInstalledConnectors = [];
   var analyticsPanel = null;
   var analyticsViewer = null;
+  var analyticsInstalled = null;
+  var analyticsCatalog = null;
   var connectorLoad = 0;
   var selectedConnectorForActions = null;
   var _suppressActionsClose = false;
@@ -635,8 +637,11 @@
 
   function analyticsSource(id) {
     if (!analyticsViewer || analyticsViewer !== currentViewer()) return null;
-    if (!allAvailableConnectors.some(function (row) { return row.id === id; })) return null;
-    return window.LanaConnectionAnalytics.sourceFor(id, currentInstalledConnectors, analyticsViewer);
+    // A local setup can append a source before the server has listed it.
+    if (analyticsInstalled !== currentInstalledConnectors) return null;
+    var displayed = allAvailableConnectors.filter(function (row) { return row.id === id; });
+    if (displayed.length !== 1 || !isVisibleConnector(displayed[0])) return null;
+    return window.LanaConnectionAnalytics.groupFor(displayed[0], analyticsInstalled, analyticsViewer, analyticsCatalog);
   }
 
   /** Actions cell: Set up / Open (Reconnect for a lapsed sign-in) / View details, plus Update for packages. */
@@ -1531,6 +1536,8 @@
 
     if (!connectorsLoading || !connectorsContent) return null;
     var loadId = ++connectorLoad;
+    if (analyticsPanel) analyticsPanel.close();
+    analyticsViewer = analyticsInstalled = analyticsCatalog = null;
     var viewer = currentViewer();
 
     // Show loading, hide content (a background reload keeps the list on screen)
@@ -1549,7 +1556,6 @@
       mcpVisible ? Connectors.mcpListServers() : Promise.resolve([])
     ]).then(function (results) {
       if (loadId !== connectorLoad) return;
-      analyticsViewer = viewer === currentViewer() ? viewer : null;
       var installedData = results[0];
       var registryData = results[1];
       var mcpData = results[2];
@@ -1576,6 +1582,11 @@
         var combined = buildCombinedConnectorList(installedConnectors, availableConnectors);
         allAvailableConnectors = combined.concat(mcpRows);
         currentInstalledConnectors = installedConnectors;
+        if (installedData.status === 'fulfilled' && viewer && viewer === currentViewer()) {
+          analyticsInstalled = currentInstalledConnectors;
+          analyticsCatalog = availableConnectors;
+          analyticsViewer = viewer;
+        }
         allConnectors = buildCombinedConnectorList(allConnectors, combined).concat(mcpRows);
         renderConnectorTable();
         if (availableSection) availableSection.classList.remove('hidden');
@@ -2314,7 +2325,7 @@
   function onLeave() {
     connectorLoad++;
     if (analyticsPanel) analyticsPanel.close();
-    analyticsPanel = analyticsViewer = null;
+    analyticsPanel = analyticsViewer = analyticsInstalled = analyticsCatalog = null;
     // Clear tracked intervals and timeouts
     _intervals.forEach(clearInterval);
     _timeouts.forEach(clearTimeout);
