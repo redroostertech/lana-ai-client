@@ -109,6 +109,23 @@ const source = JSON.stringify({ name: canary, instructions: 'Review documents ' 
     assert.equal(second.description, 'Review by Friday');
     assert.equal(JSON.stringify(second).includes(canary), false);
 
+    // With a late API, consuming the draft must also clear the in-memory copy.
+    await page.evaluate(() => {
+      const api = window.api;
+      window.LanaAgentsApp.pendingDraft.write(window.ctx.app, {
+        path: 'import', importVersion: 1, templateSlug: 'documents', currentStep: 3
+      });
+      window.api = undefined;
+      window.mount();
+      window.api = api;
+      document.dispatchEvent(new Event('lex-ready'));
+    });
+    await imported();
+    assert.equal(await page.evaluate(() => window.ctx.app.state.pendingCreate === null), true);
+    assert.deepEqual(await page.evaluate(() => window.entries()), []);
+    await mount();
+    assert.equal(await page.evaluate(() => document.getElementById('root')._createState.imported), false);
+
     // Delayed reads cannot override a failed replacement, cancellation or path switch.
     await mount();
     const drop = data => page.evaluate(value => {

@@ -1254,7 +1254,7 @@
 
   function loadTemplates(state, app) {
     if (!window.api || typeof window.api.get !== 'function') {
-      var ready = function () { loadTemplates(state); };
+      var ready = function () { loadTemplates(state, app); };
       state._lexReadyHandler = ready;
       document.addEventListener('lex-ready', ready, { once: true });
       return;
