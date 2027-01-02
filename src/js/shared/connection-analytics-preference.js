@@ -230,9 +230,10 @@
     function showDecision(result) {
       decision.hidden = false;
       check.disabled = !result;
-      if (result === 'yes') message.textContent = 'Last recorded decision was Yes.';
-      else if (result === 'no') message.textContent = 'Last recorded decision was No.';
-      else if (result === 'none') message.textContent = 'No decision recorded.';
+      if (result === 'yes') message.textContent = 'Last recorded consent setting was On.';
+      else if (result === 'no') {
+        message.textContent = 'Last recorded consent setting was Off. Initial setup or an automatic reset can also leave it Off.';
+      } else if (result === 'none') message.textContent = 'No decision recorded.';
       else message.textContent = 'Decision unavailable. Reload the connection to try again.';
     }
 
