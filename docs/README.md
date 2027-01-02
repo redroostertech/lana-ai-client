@@ -2,6 +2,8 @@
 
 **Backend API service for LanaAI** - A legal practice management AI assistant with document processing, embeddings, and intelligent automation.
 
+[Choose an agent template from a local file](agent-file-import.md)
+
 ## Table of Contents
 
 - [Overview](#overview)
