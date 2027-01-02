@@ -27,7 +27,6 @@
   global.LanaAgentsApp = global.LanaAgentsApp || {};
   global.LanaAgentsApp.Views = global.LanaAgentsApp.Views || {};
 
-  var PENDING_KEY = 'lana_agents_pending_create';
 
   var escHtml = (typeof window !== 'undefined' && window.Lex && window.Lex.Utils && window.Lex.Utils.escapeHtml)
     ? window.Lex.Utils.escapeHtml
@@ -118,33 +117,8 @@
   // Pending-state persistence (shared with agent-create.js)
   // ---------------------------------------------------------------------------
 
-  function readPending(app) {
-    if (app && app.state && app.state.pendingCreate) {
-      return app.state.pendingCreate;
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      try {
-        var raw = sessionStorage.getItem(PENDING_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch (_e) { /* ignore */ }
-    }
-    return null;
-  }
-
-  function writePending(app, snapshot) {
-    if (app && app.state) {
-      app.state.pendingCreate = snapshot;
-    }
-    if (typeof sessionStorage !== 'undefined') {
-      try {
-        if (snapshot) {
-          sessionStorage.setItem(PENDING_KEY, JSON.stringify(snapshot));
-        } else {
-          sessionStorage.removeItem(PENDING_KEY);
-        }
-      } catch (_e) { /* ignore */ }
-    }
-  }
+  function readPending(app) { return global.LanaAgentsApp.pendingDraft.read(app); }
+  function writePending(app, snapshot) { global.LanaAgentsApp.pendingDraft.write(app, snapshot); }
 
   function persistSelected(app, state) {
     var snapshot = readPending(app) || {};
