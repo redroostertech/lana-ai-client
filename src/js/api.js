@@ -138,6 +138,180 @@ function uploadFailure(status, body, fallback) {
   return failure;
 }
 
+// Agent Studio only. The generic request path can log bodies, add headers and
+// retry. This capability never accepts an endpoint or returns a host payload.
+const ResearchPreview = (() => {
+  const charter = {
+    version: 1, trigger: 'manual', delegation: false, auto_apply: false, proposals: 'human_required',
+    scope: 'authorized_organization_and_matter_only', disclosure: 'host_privilege_and_disclosure_checks_required',
+    evidence: 'verify_sources_and_disclose_limits'
+  };
+  const authoring = {
+    executable: false, charter,
+    limits: { max_total_steps: 8, max_duration_ms: 90000, max_input_tokens: 12000, max_output_tokens: 2000, max_tool_calls: 4 },
+    starter: { id: 'overview', custom_instructions: 'Summarize the evidence and identify open questions.' },
+    max_instruction_bytes: 8192, max_request_bytes: 16384
+  };
+  const proofs = new WeakMap();
+  const failure = () => new Error('Instruction check unavailable');
+  function requireCheck(ok) {
+    if (!ok) throw failure();
+  }
+
+  function matches(value, expected) {
+    if (value === expected) return true;
+    return expected && typeof expected === 'object' && value && typeof value === 'object' &&
+      !Array.isArray(value) && Object.keys(value).length === Object.keys(expected).length &&
+      Object.keys(expected).every(key => Object.hasOwn(value, key) && matches(value[key], expected[key]));
+  }
+
+  function measure(text) {
+    if (typeof text !== 'string' || text.length > 8192 || !text.isWellFormed() || text.includes('\0') || !text.trim()) return null;
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode(text).length;
+    if (bytes > authoring.max_instruction_bytes) return null;
+    const body = JSON.stringify({ custom_instructions: text });
+    return encoder.encode(body).length <= authoring.max_request_bytes ? { bytes, body } : null;
+  }
+
+  // The profile includes primary and assigned roles. This can only hide
+  // the control. Core rechecks current roles and grants on every operation.
+  function offered(api) {
+    const user = api?.user;
+    return !api?.demoMode && !api?.framed && !api?.signingOut && !!window.electronAPI?.getSavedServer &&
+      user?.status === 'active' && user.is_active === true && Array.isArray(user.roles) &&
+      user.roles.some(role => ['system_admin', 'org_admin'].includes(role?.name) &&
+        Array.isArray(role.permissions) && role.permissions.some(p => p === 'agents:configure' || p === '*'));
+  }
+
+  function capture(api, signal) {
+    requireCheck(window.api === api && offered(api) && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(api.token));
+    const session = api.captureSettingsSession();
+    const claims = api.parseJWT(api.token.replaceAll('-', '+').replaceAll('_', '/'), true);
+    const user = api.user;
+    const org = user.organization_id || user.organizationId;
+    requireCheck(session && authTokenStore()?.get() === api.token && claims?.iss === 'lana:box' &&
+      claims.aud === 'lana:user-session' && !claims.pwreset && claims.userId === user.id && claims.organizationId === org &&
+      [claims.id, claims.user_id].every(id => id === undefined || id === user.id) &&
+      (claims.organization_id === undefined || claims.organization_id === org));
+    const roles = () => JSON.stringify([api.user.role_id, api.user.role_name, api.user.roles]);
+    const initial = roles();
+    return { api, current() {
+      try {
+        return !signal?.aborted && session() && authTokenStore()?.get() === api.token && offered(api) && roles() === initial;
+      } catch { return false; }
+    } };
+  }
+
+  async function deployment(state) {
+    const selected = await window.electronAPI.getSavedServer();
+    const server = selected?.server;
+    requireCheck(selected?.success === true && server?.localEngine === false &&
+      typeof server.orgId === 'string' && server.orgId.trim() && server.url === state.api.baseUrl &&
+      server.chefUrl === server.url && /^https:\/\/[^\s\\/?#@]+\/?$/.test(server.url));
+    const url = new URL(server.url);
+    // Discovery's orgId is a deployment slug, not the profile's organization UUID.
+    if (!state.slug) state.slug = server.orgId;
+    requireCheck(state.slug === server.orgId && state.current());
+    return url.origin;
+  }
+
+  async function read(response, signal) {
+    requireCheck(response.status === 200 && !response.redirected &&
+      /^application\/json(?:;\s*charset=utf-8)?$/i.test(response.headers.get('content-type')) &&
+      /^private,\s*no-store$/i.test(response.headers.get('cache-control')));
+    const reader = response.body.getReader();
+    const cancel = () => { reader.cancel().catch(() => {}); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      const buffer = new Uint8Array(16384);
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        requireCheck(!signal.aborted);
+        if (done) break;
+        requireCheck(value.byteLength <= buffer.length - size);
+        buffer.set(value, size);
+        size += value.byteLength;
+      }
+      const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size));
+      const json = JSON.parse(raw);
+      requireCheck(JSON.stringify(json) === raw); // Core's compact JSON, including no duplicate keys.
+      return json;
+    } catch {
+      cancel();
+      throw failure();
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
+  }
+
+  async function request(state, signal, draft) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const deadline = performance.now() + 5000;
+    const timer = setTimeout(abort, 5000);
+    signal?.addEventListener('abort', abort, { once: true });
+    const current = () => !signal?.aborted && !controller.signal.aborted && performance.now() < deadline && state.current();
+    async function exchange() {
+      requireCheck(current());
+      const origin = await deployment(state);
+      requireCheck(current());
+      const options = {
+        method: draft ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + state.api.token },
+        credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: controller.signal
+      };
+      if (draft) {
+        options.headers['Content-Type'] = 'application/vnd.lana.research-draft+json';
+        options.body = draft.body;
+      }
+      const url = origin + '/api/v1/agents/research-drafts/' + (draft ? 'preview' : 'authoring');
+      const response = await fetch(url, options);
+      requireCheck(current() && (!response.url || response.url === url));
+      const result = await read(response, controller.signal);
+      const expected = draft ? { executable: false, charter, trust: 'untrusted', instruction_bytes: draft.bytes } : authoring;
+      requireCheck(matches(result, expected) && current() && await deployment(state) === origin && current());
+    }
+    try {
+      const stopped = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(failure()), { once: true }));
+      await Promise.race([stopped, exchange()]);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      abort();
+    }
+  }
+
+  async function open(api, signal) {
+    try {
+      const state = capture(api, signal);
+      await request(state, signal);
+      const proof = Object.freeze({ current: state.current, starter: authoring.starter.custom_instructions });
+      proofs.set(proof, state);
+      return proof;
+    } catch { throw failure(); }
+  }
+
+  async function check(api, proof, text, signal) {
+    const state = proofs.get(proof);
+    requireCheck(state?.api === api && !state.busy);
+    const draft = measure(text);
+    requireCheck(draft);
+    state.busy = true;
+    try {
+      await request(state, signal);
+      await request(state, signal, draft);
+      return draft.bytes;
+    } catch {
+      proofs.delete(proof);
+      throw failure();
+    } finally {
+      state.busy = false;
+    }
+  }
+  return Object.freeze({ open, check, offered, valid: text => !!measure(text) });
+})();
+
 class ApiClient {
   constructor() {
     // In a frame, read the token from the top window's bridge on every use
@@ -654,6 +828,14 @@ class ApiClient {
         !LanaSessionGate.holdsSession(viewer) && !viewer.mustChangePassword;
     };
     return current() ? current : null;
+  }
+
+  getResearchAuthoring(signal) {
+    return ResearchPreview.open(this, signal);
+  }
+
+  checkResearchInstructions(proof, text, signal) {
+    return ResearchPreview.check(this, proof, text, signal);
   }
 
   async request(method, endpoint, data = null, options = {}) {

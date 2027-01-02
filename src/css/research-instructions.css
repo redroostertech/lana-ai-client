@@ -1,0 +1,45 @@
+#researchInstructions[hidden],
+.research-check [hidden] {
+  display: none;
+}
+
+.research-check,
+.research-check [data-editor]:not([hidden]) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.research-check p {
+  margin: 0;
+  line-height: 1.5;
+  color: var(--lex-text-primary);
+}
+
+.research-check .research-check-muted,
+.research-check details {
+  color: var(--lex-text-secondary);
+  font-size: 0.875rem;
+}
+
+.research-check summary {
+  cursor: pointer;
+}
+
+.research-check details p {
+  margin-top: 8px;
+}
+
+.research-check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.research-check [role="status"] {
+  padding: 12px;
+  border-radius: var(--lex-radius-md);
+  background: var(--lex-bg-secondary);
+}

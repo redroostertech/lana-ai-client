@@ -31,6 +31,50 @@ automations, generated documents, contacts, or unsent email drafts. The
 Playwright catalog harness under `tests/playwright` exercises the real Chef
 runtime and keeps approval application opt-in for disposable test data.
 
+## Check research instructions
+
+The catalog has a separate **Check research instructions** action. It opens
+a blank Lex dialog. An administrator can explicitly insert the version 1
+overview starter. The dialog shares no inputs, saved drafts, file handlers
+or actions with the guided builder. Acceptance means the format passed.
+Instructions remain untrusted and cannot run. Nobody has approved an agent.
+
+The top-level desktop must have a full active user profile, a current LANA
+user session and a named `org_admin` or `system_admin` role with
+`agents:configure` or `*`. Missing profile data hides the action. Local
+checks can only restrict access. Core authorizes every read and check against
+current roles, permissions, firm and session.
+
+Use a directly selected Full installation over HTTPS. The main process
+must report the same URL for the direct server and Chef, the same selected
+firm throughout, and local engine off. This includes discovery with an
+explicit port such as 443 or 8443. A renderer setting alone cannot select a
+destination. Demo, embedded, HTTP and local engine sessions cannot send.
+
+- Opening requests `GET /api/v1/agents/research-drafts/authoring`. The
+  editor stays hidden until the exact v1 charter, limits and starter match.
+- **Check instructions** repeats that read and sends a single
+  `POST /api/v1/agents/research-drafts/preview` with
+  `application/vnd.lana.research-draft+json` and only `custom_instructions`.
+  Enter inserts a line break in the text area. Editing clears the result.
+- Each request has five seconds including deployment checks and response
+  reading. Only compact, private, no-store JSON with status 200 and at most
+  16 KiB is accepted. The reply must have the same charter, exact UTF-8
+  byte count, `trust: "untrusted"` and `executable: false`. The dialog
+  uses fixed messages. It never displays a response body or error.
+- `src/js/api.js` owns both bearer requests. No cookies, redirects, retries,
+  body logs, storage or draft IPC. Dismissal, navigation or detected identity
+  changes cancel work and clear the field. A request already sent cannot
+  be recalled.
+
+Deploy Core #135 first. To roll back, remove this client action before
+downgrading the host. There is no saved research draft to migrate.
+The unit suite `tests/unit/research-instructions.test.js` checks the
+Core v1 fixture, byte boundaries, host selection, authorization, refusal
+and cancellation. Offline `tests/browser/research-instructions.browser.cjs`
+checks keyboard use, privacy, both themes and cleanup. Run
+`tests/browser/agent-file-import.browser.cjs` separately to check imports.
+
 ## Pattern alignment
 
 LanaAgents is a **single-page application**, matching the pattern used

@@ -1,0 +1,43 @@
+{
+  "authoring": {
+    "executable": false,
+    "charter": {
+      "version": 1,
+      "trigger": "manual",
+      "delegation": false,
+      "auto_apply": false,
+      "proposals": "human_required",
+      "scope": "authorized_organization_and_matter_only",
+      "disclosure": "host_privilege_and_disclosure_checks_required",
+      "evidence": "verify_sources_and_disclose_limits"
+    },
+    "limits": {
+      "max_total_steps": 8,
+      "max_duration_ms": 90000,
+      "max_input_tokens": 12000,
+      "max_output_tokens": 2000,
+      "max_tool_calls": 4
+    },
+    "starter": {
+      "id": "overview",
+      "custom_instructions": "Summarize the evidence and identify open questions."
+    },
+    "max_instruction_bytes": 8192,
+    "max_request_bytes": 16384
+  },
+  "preview": {
+    "executable": false,
+    "charter": {
+      "version": 1,
+      "trigger": "manual",
+      "delegation": false,
+      "auto_apply": false,
+      "proposals": "human_required",
+      "scope": "authorized_organization_and_matter_only",
+      "disclosure": "host_privilege_and_disclosure_checks_required",
+      "evidence": "verify_sources_and_disclose_limits"
+    },
+    "trust": "untrusted",
+    "instruction_bytes": 5
+  }
+}

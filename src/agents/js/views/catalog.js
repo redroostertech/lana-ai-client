@@ -34,6 +34,7 @@
     +     ' animation="orbit" steps="Build,Run,Review">'
     +     '<lex-btn id="agentsCreateBtn" variant="primary" size="lg" icon="plus">Build an agent</lex-btn>'
     +     '<lex-btn id="agentsImportBtn" variant="secondary" size="lg" icon="upload">Bring one from Claude</lex-btn>'
+    +     '<lex-btn id="researchInstructions" variant="secondary" size="lg" hidden>Check research instructions</lex-btn>'
     +     '<lex-btn id="agentsTourBtn" variant="ghost" size="lg" leading-icon="play">Take the walkthrough</lex-btn>'
     +   '</lex-app-hero>'
 
@@ -598,6 +599,7 @@
   }
 
   function wire(rootEl, ctx, state) {
+    state._unbindFns.push(global.LanaAgentsApp.bindResearchInstructions(el('researchInstructions')));
     bind(state, el('agentsCreateBtn'), 'click', function () { ctx.app.setView('create'); });
     bind(state, el('agentsTourBtn'), 'click', function () { if (global.LanaAppWalkthrough) global.LanaAppWalkthrough.show('agents'); });
     bind(state, el('agentsImportBtn'), 'click', function () { ctx.app.setView('create', { mode: 'import' }); });
