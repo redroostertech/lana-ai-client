@@ -43,6 +43,26 @@
     });
   }
 
+  function decisionEndpoint(id) {
+    if (!validId(id) || id !== id.toLowerCase()) throw new Error('Invalid connection');
+    return '/api/v1/generic-connectors/integration-sources/' + id + '/statement-consent';
+  }
+
+  // Only the three display states leave the transport. Revisions are
+  // opaque to the panel, including those too large for a JS number.
+  function decisionOf(data, id) {
+    if (!exactly(data, ['decision'])) return null;
+    const row = data.decision;
+    if (row === null) return 'none';
+    if (!exactly(row, ['sourceId', 'statementConsent', 'consentRevision', 'accountRevision']) ||
+        row.sourceId !== id || typeof row.statementConsent !== 'boolean' ||
+        !validId(row.accountRevision) || row.accountRevision !== row.accountRevision.toLowerCase()) return null;
+    const revision = row.consentRevision;
+    if (typeof revision !== 'string' || !revision.length || revision.length > 19 || revision.startsWith('0') ||
+        !Array.from(revision).every(c => c >= '0' && c <= '9') || BigInt(revision) > 9223372036854775807n) return null;
+    return row.statementConsent ? 'yes' : 'no';
+  }
+
   function validList(list) {
     if (!Array.isArray(list) || list.length > collections.length || 'toJSON' in list ||
         Reflect.ownKeys(list).length !== list.length + 1) return false;
@@ -194,9 +214,48 @@
     const cancel = modal.querySelector('[data-cancel]');
     const choices = modal.querySelector('[data-choices]');
     const change = modal.querySelector('[data-switch]');
+    const decision = modal.querySelector('[data-statement]');
+    const check = modal.querySelector('[data-check-statement]');
+    const message = modal.querySelector('[data-decision]');
     let active = null;
+    let reading = null;
+
+    function clearDecision() {
+      reading?.abort();
+      reading = null;
+      decision.hidden = check.disabled = true;
+      message.textContent = '';
+    }
+
+    function showDecision(result) {
+      decision.hidden = false;
+      check.disabled = !result;
+      if (result === 'yes') message.textContent = 'Last recorded decision was Yes.';
+      else if (result === 'no') message.textContent = 'Last recorded decision was No.';
+      else if (result === 'none') message.textContent = 'No decision recorded.';
+      else message.textContent = 'Decision unavailable. Reload the connection to try again.';
+    }
+
+    check.addEventListener('click', async () => {
+      const session = active;
+      if (!current(session) || !session.settings || decision.hidden || check.disabled || reading) return;
+      const request = new AbortController();
+      reading = request;
+      check.disabled = true;
+      message.textContent = 'Checking decision…';
+      message.focus();
+      let result;
+      try {
+        result = await connectors.getStatementDecision(session.source.id, session.guard, request.signal);
+      } catch { /* No details from the service belong in the panel. */ }
+      if (!current(session) || reading !== request) return;
+      reading = null;
+      session.unavailable = !['yes', 'no', 'none'].includes(result);
+      showDecision(session.unavailable ? null : result);
+    });
 
     function clearFields() {
+      clearDecision();
       fields.hidden = custom.hidden = true;
       for (const control of controls) control.disabled = true;
       analytics.value = mode.value = '';
@@ -235,6 +294,10 @@
       if (resolve(session.group.id)?.key !== session.group.key) {
         close();
         return false;
+      }
+      if (session.guard && !session.guard()) {
+        session.guard = null;
+        clearDecision();
       }
       return true;
     }
@@ -280,6 +343,10 @@
       });
       for (const control of controls) control.disabled = false;
       fields.hidden = false;
+      if (active.guard) {
+        if (active.unavailable) showDecision(null);
+        else decision.hidden = check.disabled = false;
+      }
       focus(analytics);
     }
 
@@ -299,6 +366,10 @@
       focus(cancel);
       const { id } = session.source;
       const signal = session.controller.signal;
+      if (!write) {
+        session.unavailable = false;
+        session.guard = id === id.toLowerCase() && connectors.captureSettingsSession?.();
+      }
       try {
         const response = write
           ? await connectors.saveAnalyticsProfile(id, patch, previous.etag, signal)
@@ -339,6 +410,10 @@
     cancel.addEventListener('click', close);
     modal.addEventListener('lex-close', close);
     global.addEventListener('pagehide', close);
+    global.addEventListener('lana-session-ending', () => {
+      if (active) active.guard = null;
+      clearDecision();
+    });
 
     function show(group, source) {
       reset();
@@ -378,5 +453,5 @@
     return { open, close, revalidate: () => current(active) };
   }
 
-  global.LanaConnectionAnalytics = { endpoint, validRevision, settingsOf, profileEndpoint, profileOf, validPatch, identity, sourceFor, groupFor, mount };
+  global.LanaConnectionAnalytics = { endpoint, validRevision, settingsOf, profileEndpoint, profileOf, decisionEndpoint, decisionOf, validPatch, identity, sourceFor, groupFor, mount };
 })(window);

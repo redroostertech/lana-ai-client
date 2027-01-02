@@ -531,6 +531,16 @@ const Connectors = {
     return api.get(path, { conditionalSettings: true, signal });
   },
 
+  captureSettingsSession() {
+    return api.captureSettingsSession();
+  },
+
+  async getStatementDecision(sourceId, current, signal) {
+    const path = window.LanaConnectionAnalytics.decisionEndpoint(sourceId);
+    const response = await api.get(path, { conditionalSettings: true, privateRead: current, signal });
+    return window.LanaConnectionAnalytics.decisionOf(response.data, sourceId);
+  },
+
   async saveAnalyticsProfile(sourceId, patch, etag, signal) {
     const analytics = window.LanaConnectionAnalytics;
     if (!analytics.validRevision(etag) || !analytics.validPatch(patch)) throw new Error('Invalid analytics changes');

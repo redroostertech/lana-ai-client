@@ -282,6 +282,11 @@
           </div>
           <p>Paid invoice reports need both collections. Clear both to exclude all collections.</p>
           <p><strong>Saving a change invalidates existing statement consent.</strong> These settings do not grant statement access or start a sync.</p>
+          <div data-statement hidden>
+            <lex-btn data-check-statement variant="secondary" size="sm" disabled>Check statement decision</lex-btn>
+            <p data-decision role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>
+            <p>This does not confirm report access or data coverage.</p>
+          </div>
         </div>
       </div>
       <lex-btn data-slot="footer" data-cancel variant="secondary">Cancel</lex-btn>
