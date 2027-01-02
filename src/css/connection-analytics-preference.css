@@ -38,3 +38,13 @@
   white-space: normal;
   width: 100%;
 }
+
+.connection-analytics lex-radio,
+.connection-analytics [data-settings] p { margin-top: 16px; }
+
+.connection-analytics [data-custom]:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}

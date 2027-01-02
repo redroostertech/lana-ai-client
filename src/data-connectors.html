@@ -268,13 +268,20 @@
         <div data-choices role="group" aria-label="Firm connections" hidden></div>
         <p role="status" aria-live="polite" aria-atomic="true"></p>
         <div data-settings hidden>
-          <lex-toggle label="Allow analytics for this connection" disabled></lex-toggle>
-          <dl>
+          <dl aria-label="Current collections">
             <div><dt>Invoices</dt><dd data-invoice></dd></div>
             <div><dt>Payments</dt><dd data-payment></dd></div>
           </dl>
-          <p>Paid invoice reports need both collections. These collection settings are read-only.</p>
-          <p>This preference applies to supported analytics. It does not control all chat access, authorize financial statements, start a sync or guarantee report availability.</p>
+          <lex-radio data-analytics name="connection-analytics" label="Allow analytics" direction="horizontal" disabled
+            options='[{"value":"inherit","label":"Use default"},{"value":"on","label":"On"},{"value":"off","label":"Off"}]'></lex-radio>
+          <lex-radio data-mode name="connection-collections" label="Collections" direction="horizontal" disabled
+            options='[{"value":"inherit","label":"Use default"},{"value":"custom","label":"Custom"}]'></lex-radio>
+          <div data-custom role="group" aria-label="Custom collections" hidden>
+            <lex-checkbox data-check-invoice name="analytics-invoice" label="Invoices" disabled></lex-checkbox>
+            <lex-checkbox data-check-payment name="analytics-payment" label="Payments" disabled></lex-checkbox>
+          </div>
+          <p>Paid invoice reports need both collections. Clear both to exclude all collections.</p>
+          <p><strong>Saving a change invalidates existing statement consent.</strong> These settings do not grant statement access or start a sync.</p>
         </div>
       </div>
       <lex-btn data-slot="footer" data-cancel variant="secondary">Cancel</lex-btn>
@@ -570,6 +577,7 @@
   <script src="js/lex/components/foundation/lex-stepper.js"></script>
   <script src="js/lex/components/form/lex-toggle.js"></script>
   <script src="js/lex/components/form/lex-radio.js"></script>
+  <script src="js/lex/components/form/lex-checkbox.js"></script>
   <script src="js/lex/components/integrations/lex-connect-wizard.js"></script>
   <script src="js/lex/components/integrations/lex-mcp-tool-review.js"></script>
   <script src="js/lex/components/integrations/lex-mcp-connect-wizard.js"></script>

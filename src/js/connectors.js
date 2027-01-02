@@ -526,6 +526,19 @@ const Connectors = {
     });
   },
 
+  async getAnalyticsProfile(sourceId, signal) {
+    const path = window.LanaConnectionAnalytics.profileEndpoint(sourceId);
+    return api.get(path, { conditionalSettings: true, signal });
+  },
+
+  async saveAnalyticsProfile(sourceId, patch, etag, signal) {
+    const analytics = window.LanaConnectionAnalytics;
+    if (!analytics.validRevision(etag) || !analytics.validPatch(patch)) throw new Error('Invalid analytics changes');
+    return api.patch(analytics.profileEndpoint(sourceId), patch, {
+      headers: { 'If-Match': etag }, conditionalSettings: true, signal
+    });
+  },
+
   /**
    * Options for a field with a dynamic_source: { source, option_count, options: [{ value, label }] }.
    * config carries picks made so far, for a source that depends on them.
