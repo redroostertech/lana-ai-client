@@ -68,12 +68,65 @@ destination. Demo, embedded, HTTP and local engine sessions cannot send.
   be recalled.
 
 Deploy Core #135 first. To roll back, remove this client action before
-downgrading the host. There is no saved research draft to migrate.
+downgrading the host. Preview itself stores no revisions.
 The unit suite `tests/unit/research-instructions.test.js` checks the
 Core v1 fixture, byte boundaries, host selection, authorization, refusal
 and cancellation. Offline `tests/browser/research-instructions.browser.cjs`
 checks keyboard use, privacy, both themes and cleanup. Run
 `tests/browser/agent-file-import.browser.cjs` separately to check imports.
+
+## Private research drafts
+
+From a blank instruction check, **Saved drafts** opens a separate Lex panel.
+The panel discards the preview input. It never reads imported files, builder
+settings, a prior preview or browser storage. Loading the catalog makes no
+draft requests. These instructions are untrusted and cannot be published,
+scheduled or executed.
+
+Use Core #162 (`312c7f830`) for revision reads and #165 (`e40f35c58`) for
+the storage check. The client keeps the same live profile, firm, bearer
+session and selected direct HTTPS installation throughout. Each request
+uses the private research media type under `/api/v1/agents/research-drafts`.
+The server checks its own human administrator permissions. The renderer
+cannot determine any change made solely on the server until a new request.
+
+- **Saved drafts** sends `list` with a limit of eight. Paging uses only
+  the preceding response's validated UUID cursor. **Open** requests the
+  latest revision by ID. A changed version or expiry requires a fresh list.
+  The version 1 contract, charter, policy and non-executable state must
+  match. All responses must be compact, private, no-store JSON. The revision
+  envelope limit is 65,536 bytes. Text is limited to 8,192 UTF-8 bytes.
+  A carriage return, including CRLF, prevents opening for editing because
+  a browser text area would change the bytes.
+- **New draft** and **Edit draft** each check `storage-availability`
+  with an empty JSON object before enabling input. A confirmed action
+  repeats this check immediately before sending any text. Each check
+  requires exactly the version 1 positive, non-executable response and
+  HTTP 200. There is no fallback. Unconfigured or older hosts may still
+  support preview and independent reads. A positive check cannot promise
+  successful storage or replace the server's final authorization.
+- Only **Confirm save** or **Confirm revision** sends instructions.
+  The client creates a fresh Web Crypto UUID for each confirmed operation.
+  A revision includes the selected ID and expected revision. A receipt
+  reports a server revision, which may already have changed again.
+  A conflict keeps edits visible read-only in the current authorized
+  session. Reload and reopen to proceed. Uncertain writes are never
+  automatically replayed. Verify the list and contents independently.
+- The panel removes old inputs, clears local text and cancels pending
+  work on dismissal or detected session, role, installation or expiry
+  changes. A request already sent may still commit. Recheck saved drafts
+  after an interruption. Never treat a closed window as a cancellation receipt.
+
+Keep production writes disabled pending approval of retention, legal
+holds and purge procedures. This client changes no server settings.
+Every revision may remain on the firm server and in backups after it
+expires from view. Edits do not extend expiry. Roll back the saved panel
+and its client methods first, preserving preview. Removing the user
+interface cannot remove stored records. Preserve populated tables.
+
+The private browser scenarios run from `research-instructions.browser.cjs`
+using offline Lex controls and synthetic host responses. The unit fixtures
+include `tests/fixtures/research-draft-revisions-v1.json`.
 
 ## Pattern alignment
 

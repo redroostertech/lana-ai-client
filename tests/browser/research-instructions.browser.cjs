@@ -34,7 +34,8 @@ const canary = 'PRIVATE-DRAFT-CANARY 𐀀';
     for (const file of ['js/time-utils', 'js/api', 'js/lex/lex.core', 'js/lex/lex.forms', 'js/lex/lex.utils',
       'js/lex/components/foundation/lex-btn', 'js/lex/components/foundation/lex-modal',
       'js/lex/components/layout/lex-app-hero', 'js/lex/components/form/lex-textarea',
-      'agents/js/agents-dashboard-model', 'agents/js/views/research-instructions', 'agents/js/views/catalog']) {
+      'agents/js/agents-dashboard-model', 'agents/js/views/private-research-drafts',
+      'agents/js/views/research-instructions', 'agents/js/views/catalog']) {
       assert.ok(html.includes(file.replace('agents/', './') + '.js'), file);
       await page.addScriptTag({ path: path.join(src, file + '.js') });
     }
@@ -157,6 +158,7 @@ const canary = 'PRIVATE-DRAFT-CANARY 𐀀';
     await trigger.waitFor({ state: 'hidden' });
     assert.equal(await count(), 16);
     await page.evaluate(() => { window.api.token = window.lanaAuthToken.get(); });
+    await require('./private-research-drafts.cjs')({ page, open, input, closed, status, canary });
     await open();
     await input.fill(canary);
     await page.evaluate(() => window.catalog.destroy(document.getElementById('root')));

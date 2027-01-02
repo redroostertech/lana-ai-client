@@ -244,3 +244,268 @@ test.each(['lookup', 'read'])('five seconds includes stalled %s and late complet
     expect(calls.length).toEqual(kind === 'lookup' ? 0 : 1);
   } finally { jest.useRealTimers(); }
 });
+
+// Core #162 (312c7f830) and #165 (e40f35c58), direct Full host only.
+const { available, receipt } = require('../fixtures/research-draft-revisions-v1.json');
+const page = { drafts: [receipt], next_after: null };
+const loaded = { ...receipt, trust: 'untrusted', custom_instructions: 'One\n𐀀 <script>\n' };
+const operation = '76543210-1234-4567-89ab-abcdef000001';
+async function saved() {
+  const state = setup();
+  const { w, api } = state;
+  w.crypto = { randomUUID: jest.fn(() => operation) };
+  const controller = new AbortController();
+  const proof = await api.getResearchAuthoring(controller.signal);
+  const drafts = api.privateResearchDrafts(proof, controller.signal);
+  return { ...state, controller, drafts, proof };
+}
+
+test('listing and opening send no instructions or availability check, even on a read-only host', async () => {
+  const { drafts, w, calls } = await saved();
+  expect(calls).toHaveLength(1);
+  w.fetch.mockResolvedValueOnce(reply(page)).mockResolvedValueOnce(reply(loaded));
+  const rows = await drafts.list();
+  expect(rows).toEqual(page);
+  expect(await drafts.open(rows.drafts[0])).toBe(loaded.custom_instructions);
+  expect(calls.map(([url]) => url)).toEqual(['authoring', 'list', 'open'].map(x => root + x));
+  expect(JSON.parse(calls[2][1].body)).toEqual({ draft_id: receipt.draft_id });
+  expect(JSON.stringify(calls)).not.toContain('script');
+  await expect(drafts.save(canary)).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+});
+
+test('creation sends exact bytes after two separate positive checks and never retries', async () => {
+  const { drafts, w, calls, log } = await saved();
+  w.fetch.mockResolvedValueOnce(reply(page)).mockResolvedValueOnce(reply(available))
+    .mockResolvedValueOnce(reply(available)).mockResolvedValueOnce(reply(receipt));
+  await drafts.list();
+  await drafts.begin();
+  const pending = drafts.save(canary);
+  await expect(drafts.save(canary)).rejects.toThrow();
+  expect(await pending).toEqual({ status: 'saved', receipt });
+  expect(calls.map(([url]) => url)).toEqual(
+    ['authoring', 'list', 'storage-availability', 'storage-availability', 'save'].map(x => root + x));
+  expect(calls.map(([, options]) => options.body).slice(2)).toEqual(['{}', '{}',
+    JSON.stringify({ operation_id: operation, custom_instructions: canary })]);
+  expect(w.crypto.randomUUID).toHaveBeenCalledTimes(1);
+  expect(log).not.toHaveBeenCalled();
+  expect(w.localStorage.setItem).not.toHaveBeenCalled();
+});
+
+function respond(w, ...items) {
+  for (const item of items) w.fetch.mockResolvedValueOnce(item instanceof Response ? item : reply(item));
+}
+
+const unexpected = [
+  ['unsupported', () => reply({ error: 'unavailable' }, { status: 404 })],
+  ['non-200', () => reply(available, { status: 201 })],
+  ['disabled', () => ({ ...available, can_attempt_save: false })],
+  ['malformed', () => ({ ...available, can_attempt_save: 1 })],
+  ['executable', () => ({ ...available, executable: true })],
+  ['wrong version', () => ({ ...available, contract_version: 2 })],
+  ['extra', () => ({ ...available, id: canary })],
+  ['duplicate', () => '{"contract_version":1,"contract_version":1,"can_attempt_save":true,"executable":false}'],
+  ['cacheable', () => reply(available, { headers: { 'Content-Type': 'application/json' } })],
+  ['redirected', () => Object.defineProperty(reply(available), 'redirected', { value: true })],
+  ['wrong URL', () => Object.defineProperty(reply(available), 'url', { value: root + 'other' })],
+  ['oversized', () => 'X'.repeat(65537)]
+];
+test.each(unexpected)('storage refuses %s both on entry and on confirmation, no draft bytes', async (_, bad) => {
+  for (const onEntry of [true, false]) {
+    const { drafts, calls, w, log } = await saved();
+    respond(w, page, ...(onEntry ? [] : [available]), bad());
+    await drafts.list();
+    if (onEntry) await expect(drafts.begin()).rejects.toThrow();
+    else {
+      await drafts.begin();
+      await expect(drafts.save(canary)).rejects.toThrow();
+    }
+    await expect(drafts.save(canary)).rejects.toThrow();
+    expect(calls.slice(2).map(([url, req]) => [url, req.body])).toEqual(
+      Array(onEntry ? 1 : 2).fill([root + 'storage-availability', '{}']));
+    expect(log).not.toHaveBeenCalled();
+  }
+});
+
+test('keyset and row selection are scoped to the same proof and page', async () => {
+  const { drafts, w, calls, api, proof, controller } = await saved();
+  const rows = Array.from({ length: 8 }, (_, i) => ({ ...receipt, draft_id: receipt.draft_id.slice(0, -1) + (i + 1) }));
+  const after = rows.at(-1).draft_id;
+  respond(w, { drafts: rows, next_after: after }, { drafts: [], next_after: null });
+  const first = await drafts.list();
+  expect(Object.isFrozen(first.drafts[0])).toBe(true);
+  expect(await drafts.list(true)).toEqual({ drafts: [], next_after: null });
+  expect(calls[2][1].body).toBe(JSON.stringify({ limit: 8, after }));
+  await expect(drafts.open(first.drafts[0])).rejects.toThrow();
+  await expect(drafts.list(true)).rejects.toThrow();
+  expect(() => api.privateResearchDrafts({ ...proof }, controller.signal)).toThrow();
+  expect(() => api.privateResearchDrafts(proof, controller.signal)).toThrow();
+  await expect(api.checkResearchInstructions(proof, canary)).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+});
+
+test.each([
+  { ...receipt, draft_id: receipt.draft_id.toUpperCase() },
+  { ...receipt, draft_id: receipt.draft_id.replace('-4567-', '-3567-') },
+  { ...receipt, executable: true }, { ...receipt, contract_version: '1' },
+  { ...receipt, edit_revision: 2147483648 }, { ...receipt, edit_revision: 0 }, { ...receipt, edit_revision: 1.5 },
+  { ...receipt, kind: 'template' }, { ...receipt, policy_version: 2 }, { ...receipt, charter_version: 2 },
+  { ...receipt, expires_at: '2010-01-01T00:00:00.123456Z' },
+  { ...receipt, expires_at: '2031-02-29T00:00:00.123456Z' }, { ...receipt, expires_at: '2031-02-01T00:00:00Z' },
+  loaded
+].map(item => [item]))('invalid draft metadata %# cannot authorize opening or editing', async item => {
+  const { drafts, calls, w } = await saved();
+  respond(w, { ...page, drafts: [item] });
+  await expect(drafts.list()).rejects.toThrow();
+  await expect(drafts.open(item)).rejects.toThrow();
+  await expect(drafts.begin()).rejects.toThrow();
+  expect(calls).toHaveLength(2);
+});
+
+test.each([
+  { ...page, drafts: [receipt, receipt] }, { ...page, next_after: receipt.draft_id },
+  { ...page, next_after: 'other' }, { ...page, owner: 'other' }, { drafts: [] },
+  { drafts: null, next_after: null }, { ...page, drafts: Array(9).fill(receipt) }
+].map(item => [item]))('malformed list or cursor %# is refused', async item => {
+  const { drafts, w } = await saved();
+  respond(w, item);
+  await expect(drafts.list()).rejects.toThrow();
+});
+
+test.each([
+  { ...loaded, custom_instructions: 'x\r\ny' }, { ...loaded, custom_instructions: 'x\ry' },
+  { ...loaded, trust: 'trusted' }, { ...loaded, custom_instructions: '𐀀'.repeat(2049) },
+  { ...loaded, custom_instructions: 'x\0y' }, { ...loaded, custom_instructions: '\ud800' },
+  { ...loaded, draft_id: operation }, { ...loaded, edit_revision: 2 }, { ...loaded, owner: 'other' },
+  { ...loaded, expires_at: '2032-06-16T12:01:02.123457Z' }, receipt
+].map(item => [item]))('opened revision %# cannot be substituted or silently normalized', async item => {
+  const { drafts, w, calls } = await saved();
+  respond(w, page, item);
+  const rows = await drafts.list();
+  await expect(drafts.open(rows.drafts[0])).rejects.toThrow();
+  await expect(drafts.begin()).rejects.toThrow();
+  expect(calls).toHaveLength(3);
+});
+
+async function prepared() {
+  const state = await saved();
+  const { w, drafts } = state;
+  respond(w, page, loaded, available);
+  const rows = await drafts.list();
+  await drafts.open(rows.drafts[0]);
+  await drafts.begin();
+  return state;
+}
+
+test('revise binds the exact previous revision, text, version, expiry and private transport', async () => {
+  const { drafts, calls, w } = await prepared();
+  const revised = { ...receipt, edit_revision: 2 };
+  const text = ' \n𐀀\t'.repeat(3);
+  respond(w, available, revised);
+  expect(await drafts.save(text)).toEqual({ status: 'saved', receipt: revised });
+  expect(calls.at(-1)[0]).toBe(root + 'revise');
+  expect(JSON.parse(calls.at(-1)[1].body)).toEqual({ operation_id: operation, draft_id: receipt.draft_id,
+    expected_revision: receipt.edit_revision, custom_instructions: text });
+  for (const [, req] of calls.slice(1)) {
+    expect(req).toMatchObject({ method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
+      referrerPolicy: 'no-referrer' });
+    expect(req.headers).toEqual({ Authorization: 'Bearer ' + w.api.token,
+      'Content-Type': 'application/vnd.lana.research-draft+json' });
+  }
+  expect(w.electronAPI.getSavedServer.mock.calls.every(args => !args.length)).toBe(true);
+});
+
+test.each([
+  ['unknown', () => reply({ error: 'private' }, { status: 503 })],
+  ['unknown', () => reply({ error: 'conflict', text: canary }, { status: 409 })],
+  ['unknown', () => ({ ...receipt, draft_id: operation, edit_revision: 2 })],
+  ['unknown', () => ({ ...receipt, edit_revision: 2, expires_at: '2032-06-16T12:01:02.123457Z' })],
+  ['unknown', () => receipt], ['unknown', () => loaded],
+  ['conflict', () => reply({ error: 'conflict' }, { status: 409 })],
+  ['unavailable', () => reply({ error: 'unavailable' }, { status: 404 })]
+])('write outcome %s case %# locks further writes pending independent listing', async (status, result) => {
+  const { drafts, calls, w } = await prepared();
+  respond(w, available, result());
+  expect(await drafts.save(canary)).toEqual({ status });
+  await expect(drafts.save(canary)).rejects.toThrow();
+  await expect(drafts.begin()).rejects.toThrow();
+  expect(calls).toHaveLength(6);
+});
+
+test.each(['server', 'firm', 'grant', 'token', 'cancel'])('change to %s during availability stops dispatch', async kind => {
+  const { w, api, drafts, server, calls, controller } = await prepared();
+  w.fetch.mockImplementationOnce(async () => {
+    if (kind === 'server') server.orgId = 'another';
+    if (kind === 'firm') api.user.organizationId = 'another';
+    if (kind === 'grant') api.user.roles = [];
+    if (kind === 'token') api.token = null;
+    if (kind === 'cancel') controller.abort();
+    return reply(available);
+  });
+  await expect(drafts.save(canary)).rejects.toThrow();
+  expect(calls).toHaveLength(5);
+  expect(drafts.current()).toBe(false);
+});
+
+test('a lost write receipt never retries with a fresh UUID', async () => {
+  const { drafts, calls, w, log } = await prepared();
+  respond(w, available);
+  w.fetch.mockRejectedValueOnce(new Error(canary));
+  expect(await drafts.save(canary)).toEqual({ status: 'unknown' });
+  await expect(drafts.save(canary)).rejects.toThrow();
+  expect(w.crypto.randomUUID).toHaveBeenCalledTimes(1);
+  expect(calls).toHaveLength(6);
+  expect(log).not.toHaveBeenCalled();
+});
+
+test('escaped revision strings use the 64 KiB storage envelope, independently of preview', async () => {
+  const { drafts, w, calls } = await prepared();
+  const exact = '\u0001'.repeat(8192);
+  respond(w, available, { ...receipt, edit_revision: 2 });
+  expect((await drafts.save(exact)).status).toBe('saved');
+  expect(JSON.parse(calls.at(-1)[1].body).custom_instructions).toBe(exact);
+});
+
+test('a conflict cannot keep a revision visible after its original expiry', async () => {
+  const { drafts, w } = await prepared();
+  respond(w, available, reply({ error: 'conflict' }, { status: 409 }));
+  expect(await drafts.save(canary)).toEqual({ status: 'conflict' });
+  expect(drafts.current()).toBe(true);
+  w.Date = class extends Date { static now() { return Date.parse(receipt.expires_at); } };
+  expect(drafts.current()).toBe(false);
+});
+
+test('expiry during the last availability check stops a revision before fetch', async () => {
+  const { drafts, w, calls } = await prepared();
+  w.fetch.mockImplementationOnce(async () => {
+    w.Date = class extends Date { static now() { return Date.parse(receipt.expires_at); } };
+    return reply(available);
+  });
+  await expect(drafts.save(canary)).rejects.toThrow();
+  expect(calls).toHaveLength(5);
+  expect(calls.at(-1)[1].body).toBe('{}');
+});
+
+test.each([undefined, 'raw', receipt.draft_id.toUpperCase()])('a missing or invalid operation UUID %# cannot send', async id => {
+  const { drafts, w, calls } = await prepared();
+  w.crypto.randomUUID = () => id;
+  await expect(drafts.save(canary)).rejects.toThrow();
+  expect(calls).toHaveLength(4);
+});
+
+test('follow-on pages cannot move the cursor back or repeat a row', async () => {
+  const { w, drafts } = await saved();
+  const rows = Array.from({ length: 8 }, (_, index) => ({ ...receipt, draft_id: receipt.draft_id.slice(0, -1) + (index + 1) }));
+  respond(w, { drafts: rows, next_after: rows.at(-1).draft_id }, page);
+  await drafts.list();
+  await expect(drafts.list(true)).rejects.toThrow();
+});
+
+test('a retry after a storage error cannot silently drop to preview', async () => {
+  const { w, drafts, calls, api, proof } = await saved();
+  respond(w, page, reply({ error: 'unavailable' }, { status: 404 }));
+  await drafts.list();
+  await expect(drafts.begin()).rejects.toThrow();
+  await expect(api.checkResearchInstructions(proof, canary)).rejects.toThrow();
+  expect(calls.map(([url]) => url)).toEqual(['authoring', 'list', 'storage-availability'].map(x => root + x));
+});

@@ -204,6 +204,14 @@ const ResearchPreview = (() => {
   }
 
   async function deployment(state) {
+    try { return await pinnedDeployment(state); }
+    catch {
+      state.revoked = true;
+      throw failure();
+    }
+  }
+
+  async function pinnedDeployment(state) {
     const selected = await window.electronAPI.getSavedServer();
     const server = selected?.server;
     requireCheck(selected?.success === true && server?.localEngine === false &&
@@ -216,15 +224,15 @@ const ResearchPreview = (() => {
     return url.origin;
   }
 
-  async function read(response, signal) {
-    requireCheck(response.status === 200 && !response.redirected &&
+  async function read(response, signal, limit) {
+    requireCheck(!response.redirected &&
       /^application\/json(?:;\s*charset=utf-8)?$/i.test(response.headers.get('content-type')) &&
       /^private,\s*no-store$/i.test(response.headers.get('cache-control')));
     const reader = response.body.getReader();
     const cancel = () => { reader.cancel().catch(() => {}); };
     signal.addEventListener('abort', cancel, { once: true });
     try {
-      const buffer = new Uint8Array(16384);
+      const buffer = new Uint8Array(limit);
       let size = 0;
       for (;;) {
         const { done, value } = await reader.read();
@@ -252,7 +260,7 @@ const ResearchPreview = (() => {
     const deadline = performance.now() + 5000;
     const timer = setTimeout(abort, 5000);
     signal?.addEventListener('abort', abort, { once: true });
-    const current = () => !signal?.aborted && !controller.signal.aborted && performance.now() < deadline && state.current();
+    const current = () => !state.revoked && !signal?.aborted && !controller.signal.aborted && performance.now() < deadline && state.current();
     async function exchange() {
       requireCheck(current());
       const origin = await deployment(state);
@@ -265,16 +273,29 @@ const ResearchPreview = (() => {
         options.headers['Content-Type'] = 'application/vnd.lana.research-draft+json';
         options.body = draft.body;
       }
-      const url = origin + '/api/v1/agents/research-drafts/' + (draft ? 'preview' : 'authoring');
+      const action = draft && Object.hasOwn(draft, 'action') ? draft.action : null;
+      const dispatch = action && Object.hasOwn(draft, 'dispatch') ? draft.dispatch : null;
+      const url = origin + '/api/v1/agents/research-drafts/' + (action || (draft ? 'preview' : 'authoring'));
+      dispatch?.();
       const response = await fetch(url, options);
       requireCheck(current() && (!response.url || response.url === url));
-      const result = await read(response, controller.signal);
+      if (action && (response.status === 401 || response.status === 403)) state.revoked = true;
+      const conflict = !!dispatch && response.status === 409;
+      requireCheck(response.status === 200 || conflict || (action && response.status === 404));
+      const limit = action && action !== 'storage-availability' ? 65536 : 16384;
+      const result = await read(response, controller.signal, limit);
+      if (action) {
+        requireCheck(current() && await deployment(state) === origin && current());
+        if (conflict) requireCheck(matches(result, { error: 'conflict' }));
+        if (response.status === 404) requireCheck(matches(result, { error: 'unavailable' }));
+        return { status: response.status, result };
+      }
       const expected = draft ? { executable: false, charter, trust: 'untrusted', instruction_bytes: draft.bytes } : authoring;
       requireCheck(matches(result, expected) && current() && await deployment(state) === origin && current());
     }
     try {
       const stopped = new Promise((_, reject) => controller.signal.addEventListener('abort', () => reject(failure()), { once: true }));
-      await Promise.race([stopped, exchange()]);
+      return await Promise.race([stopped, exchange()]);
     } finally {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
@@ -286,7 +307,7 @@ const ResearchPreview = (() => {
     try {
       const state = capture(api, signal);
       await request(state, signal);
-      const proof = Object.freeze({ current: state.current, starter: authoring.starter.custom_instructions });
+      const proof = Object.freeze({ current: () => !state.revoked && state.current(), starter: authoring.starter.custom_instructions });
       proofs.set(proof, state);
       return proof;
     } catch { throw failure(); }
@@ -294,7 +315,7 @@ const ResearchPreview = (() => {
 
   async function check(api, proof, text, signal) {
     const state = proofs.get(proof);
-    requireCheck(state?.api === api && !state.busy);
+    requireCheck(state?.api === api && !state.busy && !state.saved);
     const draft = measure(text);
     requireCheck(draft);
     state.busy = true;
@@ -309,7 +330,158 @@ const ResearchPreview = (() => {
       state.busy = false;
     }
   }
-  return Object.freeze({ open, check, offered, valid: text => !!measure(text) });
+  // Core #162. Only metadata from the current page can select a revision.
+  const pageSize = 8;
+  const uuid = value => typeof value === 'string' && value.length === 36 &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
+  function editable(text) {
+    return typeof text === 'string' && text.length <= 8192 && text.isWellFormed() && !!text.trim() &&
+      !/[\r\0]/.test(text) && new TextEncoder().encode(text).length <= 8192;
+  }
+
+  function metadata(row, opened = false) {
+    requireCheck(uuid(row?.draft_id) && Number.isInteger(row.edit_revision) &&
+      row.edit_revision >= 1 && row.edit_revision <= 2147483647);
+    const expires = row.expires_at;
+    requireCheck(typeof expires === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(expires) &&
+      Date.parse(expires) > apiNowMs() && new Date(expires).toISOString() === expires.slice(0, 23) + 'Z');
+    const expected = { draft_id: row.draft_id, edit_revision: row.edit_revision, expires_at: expires,
+      kind: 'custom_research_draft', executable: false, contract_version: 1, charter_version: 1, policy_version: 1 };
+    if (opened) {
+      requireCheck(editable(row.custom_instructions));
+      requireCheck(matches(row, { ...expected, trust: 'untrusted', custom_instructions: row.custom_instructions }));
+    } else requireCheck(matches(row, expected));
+    return Object.freeze(expected);
+  }
+
+  function checkedPage(result, after) {
+    requireCheck(Array.isArray(result?.drafts) && result.drafts.length <= pageSize &&
+      matches(result, { drafts: result.drafts, next_after: result.next_after }));
+    let previous = after;
+    const drafts = result.drafts.map(item => {
+      const row = metadata(item);
+      requireCheck(!previous || previous < row.draft_id);
+      previous = row.draft_id;
+      return row;
+    });
+    const next = result.next_after;
+    requireCheck(next === null || (drafts.length === pageSize && next === previous));
+    return Object.freeze({ drafts: Object.freeze(drafts), next_after: next });
+  }
+
+  function saved(api, proof, signal) {
+    const state = proofs.get(proof);
+    requireCheck(state?.api === api && !state.busy && !state.saved && proof.current() && signal && !signal.aborted);
+    state.saved = true;
+    let page;
+    let target;
+    let prepared = false;
+    let conflictExpiry = Infinity;
+    const current = () => !signal.aborted && proof.current();
+    const expired = () => apiNowMs() >= conflictExpiry || page?.drafts.some(item => Date.parse(item.expires_at) <= apiNowMs());
+    function clear() {
+      page = target = null;
+      prepared = false;
+    }
+    signal.addEventListener('abort', clear, { once: true });
+
+    async function exclusive(work) {
+      requireCheck(current() && !state.busy);
+      state.busy = true;
+      try {
+        const result = await work();
+        requireCheck(current() && !expired());
+        return result;
+      } catch {
+        clear();
+        throw failure();
+      } finally { state.busy = false; }
+    }
+
+    async function readAction(action, payload) {
+      const { status, result } = await request(state, signal, { action, body: JSON.stringify(payload) });
+      requireCheck(status === 200 && current());
+      return result;
+    }
+
+    async function availability() {
+      const result = await readAction('storage-availability', {});
+      requireCheck(matches(result, { contract_version: 1, can_attempt_save: true, executable: false }));
+      requireCheck(!expired());
+    }
+
+    async function write(text) {
+      requireCheck(prepared && page && !expired() && editable(text));
+      prepared = false;
+      const operation_id = window.crypto.randomUUID();
+      requireCheck(uuid(operation_id));
+      const row = target;
+      const action = row ? 'revise' : 'save';
+      const body = JSON.stringify({ operation_id, ...(row && {
+        draft_id: row.draft_id, expected_revision: row.edit_revision
+      }), custom_instructions: text });
+      requireCheck(new TextEncoder().encode(body).length <= 65536);
+      await availability();
+      let sent = false;
+      try {
+        const { status, result } = await request(state, signal, { action, body, dispatch() {
+          requireCheck(current() && page && !expired());
+          sent = true;
+        } });
+        if (status === 409) {
+          if (row) conflictExpiry = Date.parse(row.expires_at);
+          return { status: 'conflict' };
+        }
+        if (status === 404) return { status: 'unavailable' };
+        const receipt = metadata(result);
+        requireCheck(row ? receipt.draft_id === row.draft_id && receipt.expires_at === row.expires_at &&
+          receipt.edit_revision === row.edit_revision + 1 : receipt.edit_revision === 1);
+        return { status: 'saved', receipt };
+      } catch {
+        if (sent && current()) return { status: 'unknown' };
+        throw failure();
+      } finally { clear(); }
+    }
+
+    return Object.freeze({
+      current: () => current() && !expired(),
+      async verifyHost() {
+        let timer;
+        try {
+          requireCheck(current());
+          await Promise.race([deployment(state), new Promise((_, reject) => {
+            timer = setTimeout(() => reject(failure()), 5000);
+          })]);
+          return current();
+        } catch { return false; }
+        finally { clearTimeout(timer); }
+      },
+      list: (more = false) => exclusive(async () => {
+        requireCheck(!expired());
+        conflictExpiry = Infinity;
+        const after = more && page?.next_after;
+        requireCheck(!more || uuid(after));
+        clear();
+        page = checkedPage(await readAction('list', { limit: pageSize, ...(after && { after }) }), after);
+        return page;
+      }),
+      open: row => exclusive(async () => {
+        requireCheck(page?.drafts.includes(row) && !target && !prepared && !expired());
+        const data = await readAction('open', { draft_id: row.draft_id });
+        requireCheck(matches(metadata(data, true), row));
+        target = row;
+        return data.custom_instructions;
+      }),
+      editable,
+      begin: () => exclusive(async () => {
+        requireCheck(page && !prepared && !expired() && (!target || target.edit_revision < 2147483647));
+        await availability();
+        prepared = true;
+      }),
+      save: text => exclusive(() => write(text))
+    });
+  }
+  return Object.freeze({ open, check, saved, offered, valid: text => !!measure(text) });
 })();
 
 class ApiClient {
@@ -832,6 +1004,10 @@ class ApiClient {
 
   getResearchAuthoring(signal) {
     return ResearchPreview.open(this, signal);
+  }
+
+  privateResearchDrafts(proof, signal) {
+    return ResearchPreview.saved(this, proof, signal);
   }
 
   checkResearchInstructions(proof, text, signal) {

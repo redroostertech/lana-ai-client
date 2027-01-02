@@ -1,0 +1,13 @@
+{
+  "available": { "contract_version": 1, "can_attempt_save": true, "executable": false },
+  "receipt": {
+    "draft_id": "01234567-1234-4567-89ab-abcdef000001",
+    "edit_revision": 1,
+    "kind": "custom_research_draft",
+    "executable": false,
+    "contract_version": 1,
+    "charter_version": 1,
+    "policy_version": 1,
+    "expires_at": "2032-06-16T12:01:02.123456Z"
+  }
+}
