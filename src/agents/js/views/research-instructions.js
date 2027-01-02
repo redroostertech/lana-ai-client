@@ -11,6 +11,7 @@
         <lex-textarea label="Research instructions" rows="5" resize="false"></lex-textarea>
         <div class="research-check-actions">
           <lex-btn data-starter variant="secondary" size="sm">Use overview starter</lex-btn>
+          <lex-btn data-saved variant="secondary" size="sm">Saved drafts</lex-btn>
           <span class="research-check-muted">8,192 UTF-8 bytes maximum</span>
         </div>
         <details>
@@ -68,7 +69,7 @@
         modal.removeAfterClose();
       }
       dialog = { close, current };
-      for (const event of ['pagehide', 'hashchange', 'lana-session-ending']) global.addEventListener(event, close, { signal });
+      for (const event of ['pagehide', 'hashchange', 'popstate', 'beforeunload', 'lana-session-ending']) global.addEventListener(event, close, { signal });
       for (const event of ['lex-close', 'lex-cancel']) modal.addEventListener(event, close, { signal });
       for (const event of ['dragover', 'drop']) modal.addEventListener(event, e => {
         e.preventDefault();
@@ -83,6 +84,7 @@
         const status = modal.querySelector('[role=status]');
         const check = modal.querySelector('[data-check]');
         const starter = modal.querySelector('[data-starter]');
+        const saved = modal.querySelector('[data-saved]');
         modal.querySelector('[data-close]').addEventListener('click', close, { signal });
         function unavailable() {
           if (!current()) return close();
@@ -103,11 +105,19 @@
         editor.hidden = false;
         function edit() {
           if (!current() || busy) return close();
-          starter.disabled = !!input.value;
+          saved.disabled = starter.disabled = !!input.value;
           check.disabled = !ResearchPreview.valid(input.value);
           status.textContent = !input.value ? 'Start blank or use the overview starter.' :
             check.disabled ? 'Enter nonblank text within the text and request limits. Remove invalid characters.' : 'Ready to check.';
         }
+        saved.addEventListener('click', () => {
+          if (!current() || busy || input.value || !proof || !saved.isConnected) return;
+          busy = true;
+          try {
+            const drafts = api.privateResearchDrafts(proof, signal);
+            app.showPrivateResearchDrafts({ modal, drafts, starter: proof.starter, current, close, signal });
+          } catch { close(); }
+        }, { signal });
         input.addEventListener('input', edit, { signal });
         starter.addEventListener('click', () => {
           if (!current() || !proof || busy || input.value) return;

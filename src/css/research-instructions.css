@@ -43,3 +43,28 @@
   border-radius: var(--lex-radius-md);
   background: var(--lex-bg-secondary);
 }
+
+.private-draft-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.private-draft-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--lex-border);
+}
+
+.private-draft-row p {
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.research-check [role="status"]:focus-visible {
+  outline: 2px solid var(--lex-text-primary);
+}

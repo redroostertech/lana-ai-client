@@ -20,7 +20,7 @@ carry over. Type your own text or choose **Use overview starter**.
 Send only these instructions to your LANA server for a format check. Leave out client details and secrets. This does not save or run an agent.
 
 Review any typed or pasted text for secrets before choosing **Check instructions**.
-Only that button sends the text. Enter adds a new line. Use nonblank text up
+Only that button sends preview text. Enter adds a new line. Use nonblank text up
 to 8,192 UTF-8 bytes. Special characters may expand in transit, so the full
 request must also fit in 16,384 bytes. NUL and invalid Unicode are rejected.
 
@@ -28,6 +28,29 @@ A successful check confirms the format. The instructions remain untrusted
 and need separate review. Editing clears the result. Closing clears your
 text. If access or the server changes, reopen the dialog and start again.
 Older servers and local engine connections cannot check instructions.
+
+## Save and reopen private research instructions
+
+Start with **Check research instructions**. Leave the preview empty and
+choose **Saved drafts**. Close and reopen the dialog to return to preview.
+A saved draft is separate from file import. It cannot run or publish an
+agent. Keep client details and secrets out of these instructions.
+
+1. Select **Open** beside a draft to read the latest revision. The list
+   alone shows only draft details. A changed or expired revision may
+   require you to reload the list.
+2. Choose **Edit draft** or **New draft**. A new draft starts blank.
+   You can insert the overview starter. If your server cannot confirm
+   storage is available, saving remains unavailable. You may still be
+   able to read existing drafts.
+3. Choose **Review changes**. Check the text, then choose **Keep editing**
+   or confirm the save. Your firm server may retain every revision.
+   Editing never extends the expiry shown. Expiry does not guarantee deletion.
+
+After a conflict, review your local text before discarding it to reopen
+the latest draft. If saving is interrupted, check the list and reopen
+drafts before trying again. Closing clears local text and cannot undo
+a save already sent. An older server may support preview only.
 
 ## Release and rollback
 
