@@ -67,6 +67,22 @@ module.exports = async function testPrivateDrafts({ page, open, input, closed, s
     assert.ok(!await field.isEditable());
     await narrow();
   };
+  async function checkIsolatedEditor(editable) {
+    const before = await sequence();
+    const state = await page.evaluate(() => {
+      const editor = document.querySelector('.private-draft-body textarea');
+      const text = editor.value;
+      const rows = document.querySelectorAll('.private-draft-row').length;
+      const detached = !window.previousOpen.isConnected;
+      window.previousOpen.click();
+      return { rows, detached, retained: editor.isConnected && editor.value === text };
+    });
+    assert.deepEqual(state, { rows: 0, detached: true, retained: true });
+    assert.equal(await button('Open').count(), 0);
+    assert.equal(await field.inputValue(), canary);
+    assert.equal(await field.isEditable(), editable);
+    assert.deepEqual(await sequence(), before);
+  }
   await open();
   await input.fill(canary);
   assert.ok(await button('Saved drafts').isDisabled());
@@ -84,14 +100,21 @@ module.exports = async function testPrivateDrafts({ page, open, input, closed, s
   await button('Reload saved drafts').click();
   await status('Open a draft');
   await mode('normal');
-  await button('New draft').click();
+  assert.equal(await page.locator('.private-draft-row').count(), 1);
+  await button('Open').evaluate(el => { window.previousOpen = el.closest('lex-btn'); });
+  await button('New draft').focus();
+  await page.keyboard.press('Enter');
   await status('Enter nonblank');
   assert.equal(await field.inputValue(), '');
   await button('Use overview starter').click();
   assert.match(await field.inputValue(), /^Summarize/);
   await field.fill(canary);
+  await checkIsolatedEditor(true);
   await review();
-  await button('Keep editing').click();
+  await checkIsolatedEditor(false);
+  await button('Keep editing').focus();
+  await page.keyboard.press('Space');
+  await checkIsolatedEditor(true);
   await review();
   await mode('off');
   await button('Confirm save').click();

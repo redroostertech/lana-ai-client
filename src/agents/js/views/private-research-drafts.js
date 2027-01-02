@@ -150,6 +150,8 @@
     }
 
     function enter(row) {
+      // Detach the list before the storage check. Revisions keep their open field.
+      if (!row) clear();
       return task('Checking private storage…', async () => {
         await drafts.begin();
         if (!live()) return close();
