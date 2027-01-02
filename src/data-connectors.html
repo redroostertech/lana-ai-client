@@ -264,6 +264,8 @@
     <lex-modal id="connectionAnalytics" heading="Connection analytics" size="sm" hide-actions hide-close expandable="false">
       <div class="connection-analytics">
         <strong data-source></strong>
+        <lex-btn data-switch variant="ghost" size="sm" hidden>Change connection</lex-btn>
+        <div data-choices role="group" aria-label="Firm connections" hidden></div>
         <p role="status" aria-live="polite" aria-atomic="true"></p>
         <div data-settings hidden>
           <lex-toggle label="Allow analytics for this connection" disabled></lex-toggle>

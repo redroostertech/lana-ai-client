@@ -16,6 +16,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     const errors = [];
     page.setDefaultTimeout(3500);
     page.on('pageerror', error => errors.push(error.message));
+    await page.context().setOffline(true);
     await page.route('**/*', route => route.abort());
     const modal = html.match(/<lex-modal id="connectionAnalytics"[\s\S]*?<\/lex-modal>/)[0];
     await page.setContent('<!doctype html><div id="connectorsLoading"></div><div id="connectorsContent">' +
@@ -25,7 +26,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     }
     for (const file of ['time-utils', 'lex/lex.core', 'lex/lex.forms', 'lex/lex.utils', 'lex/components/foundation/lex-btn',
       'lex/components/foundation/lex-modal', 'lex/components/form/lex-toggle',
-      'shared/dom-actions', 'shared/connection-analytics-preference']) {
+      'shared/dom-actions', 'shared/connection-analytics-preference', 'connectors']) {
       await page.addScriptTag({ path: path.join(src, 'js', file + '.js') });
     }
     await page.evaluate(() => {
@@ -36,25 +37,37 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
       window.api = { user: { id: 'viewer', organization_id: 'firm' }, baseUrl: 'https://test.invalid',
         isDemoMode: () => false, isAuthenticated: () => true, isInvalidUrl: () => false };
       window.Lex.Auth = { isAdmin: () => true };
-      window.Lex.Toast = { error: message => { throw new Error(message); } };
+      window.Lex.Toast = { warning() {}, error: message => { throw new Error(message); } };
       window.LanaConfig = {};
       window.writes = [];
-      window.ConnectorRegistry = { getCatalog: async () => ({ connectors: [] }) };
-      window.Connectors = {
-        getAll: async () => ({ connectors: [source, { ...source, id: '424f6154-92af-473e-af98-f698af71c34a',
-          connector_id: 'gmail', connector_scope: 'user', user_id: 'viewer' }] }),
-        getAnalyticsPreference: async () => ({ etag: '"' + 'a'.repeat(64) + '"',
-          data: { ai_query_enabled: true, enabled_collections: ['invoice'] } }),
+      window.reads = [];
+      window.installed = [source, { ...source, id: '424f6154-92af-473e-af98-f698af71c34a',
+        connector_id: 'gmail', connector_scope: 'user', user_id: 'viewer' }];
+      window.catalog = [{ id: 'quickbooks', connector_scope: 'org', scope: 'organization' }];
+      window.api.get = async url => {
+        if (url !== '/api/v1/integrations/connectors/available') throw new Error('Unexpected request');
+        return { connectors: window.catalog };
+      };
+      Object.assign(window.Connectors, {
+        getAll: async () => ({ connectors: window.installed }),
+        getAnalyticsPreference: async id => {
+          window.reads.push(id);
+          return { etag: '"' + 'a'.repeat(64) + '"',
+            data: { ai_query_enabled: true, enabled_collections: ['invoice'] } };
+        },
         saveAnalyticsPreference: async (id, enabled) => {
           window.writes.push([id, enabled]);
           throw Object.assign(new Error(), { status: 409 });
         }
-      };
+      });
       window.LanaConnectorTable = {
         sectionMarkup: () => '<div class="connector-table-actions"></div>',
         mount: async ({ rows, actionsCell }) => {
-          document.querySelector('.connector-table-actions').innerHTML = rows.map(actionsCell).join('');
-          return { setRows() {} };
+          function setRows(list) {
+            document.querySelector('.connector-table-actions').innerHTML = list.map(actionsCell).join('');
+          }
+          setRows(rows);
+          return { setRows };
         }
       };
     });
@@ -69,6 +82,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await focus('lex-toggle input');
     assert.equal(await page.getByRole('dialog', { name: 'Connection analytics' }).count(), 1);
     assert.equal(await page.getByRole('checkbox', { name: 'Allow analytics for this connection' }).isChecked(), true);
+    assert.deepEqual(await page.evaluate(() => window.reads), ['ac18f952-2173-45ff-afbb-4afcc85199f0']);
     assert.equal(await page.locator('[data-source]').textContent(), 'Finance <North>');
     assert.equal(await page.locator('[data-payment]').textContent(), 'Excluded');
     assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), true);
@@ -98,8 +112,93 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await page.keyboard.press('Enter');
     await focus('[data-on-click="openConnectionAnalytics"] button');
     assert.equal(await page.evaluate(() => window.writes.length), 1);
+    const rejectedCatalogs = await page.evaluate(async () => {
+      const original = window.catalog;
+      const [pkg] = original;
+      const count = () => document.querySelectorAll('[data-on-click="openConnectionAnalytics"]').length;
+      const results = [];
+      for (const catalog of [[], [{ id: pkg.id, source: 'database' }],
+        [{ ...pkg, connector_scope: 'user', scope: 'user' }], [pkg, pkg]]) {
+        window.catalog = catalog;
+        await window.DataConnectorsTable.reloadConnectionsOnce();
+        window.openConnectionAnalytics(window.installed[0].id);
+        results.push(count());
+      }
+      const get = window.api.get;
+      window.api.get = async () => { throw new Error('Catalog unavailable'); };
+      await window.DataConnectorsTable.reloadConnectionsOnce();
+      results.push(count());
+      window.api.get = get;
+      window.catalog = original;
+      return results;
+    });
+    assert.deepEqual(rejectedCatalogs, [0, 0, 0, 0, 0]);
+    const second = '9baa98bd-80b9-4b16-9ed1-cc2f2c486e68';
+    await page.evaluate(async id => {
+      const first = window.installed[0];
+      window.installed.push({ ...first, id, instance_name: 'Finance <South>', config: { hidden: 'never rendered' } },
+        { ...first, id: 'dd44307e-1c4b-4fc8-903a-b8faf428bc71', instance_name: 'Personal', user_id: 'viewer' });
+      window.reads = [];
+      window.writes = [];
+      await window.DataConnectorsTable.reloadConnectionsOnce();
+    }, second);
+    const group = page.getByRole('button', { name: 'Analytics for firm connections' });
+    await page.evaluate(id => window.openConnectionAnalytics(id), second);
+    assert.deepEqual(await page.evaluate(() => window.reads), []);
+    await group.focus();
+    await page.keyboard.press('Enter');
+    await focus('[data-choices] lex-btn:first-child button');
+    const options = page.locator('[data-choices] button');
+    assert.deepEqual(await options.allTextContents(), ['Finance <North>', 'Finance <South>']);
+    assert.deepEqual(await page.evaluate(() => window.reads), []);
+    assert.equal(await page.locator('[data-reload] button').isDisabled(), true);
+    assert.doesNotMatch(await page.locator('#connectionAnalytics').innerText(), /never rendered|Personal/);
+    assert.equal(await options.evaluateAll(buttons => buttons.every(b => b.clientWidth >= b.scrollWidth)), true);
+    await page.keyboard.press('Tab');
+    await focus('[data-choices] lex-btn:last-child button');
+    await page.keyboard.press('Enter');
+    await focus('lex-toggle input');
+    assert.equal(await page.locator('[data-source]').textContent(), 'Finance <South>');
+    assert.deepEqual(await page.evaluate(() => window.reads), [second]);
+    await page.keyboard.press('Space');
+    await focus('lex-toggle input');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await focus('[data-reload] button');
+    assert.deepEqual(await page.evaluate(() => window.writes), [[second, false]]);
+    await page.keyboard.press('Enter');
+    await focus('lex-toggle input');
+    assert.deepEqual(await page.evaluate(() => window.reads), [second, second]);
+    await page.keyboard.press('Shift+Tab');
+    await focus('[data-switch] button');
+    await page.keyboard.press('Enter');
+    await focus('[data-choices] lex-btn:first-child button');
+    await page.keyboard.press('Enter');
+    await focus('lex-toggle input');
+    assert.equal(await page.locator('[data-source]').textContent(), 'Finance <North>');
+    await page.keyboard.press('Escape');
+    await focus('[data-on-click="openConnectionAnalytics"] button');
+    await page.evaluate(async () => {
+      window.installed[2].instance_name = window.installed[0].instance_name;
+      await window.DataConnectorsTable.reloadConnectionsOnce();
+      window.Connectors.getAnalyticsPreference = (id, signal) => new Promise(resolve => {
+        window.pending = { signal, resolve };
+      });
+      window.openConnectionAnalytics(window.installed[0].id);
+    });
+    await focus('[data-choices] lex-btn:first-child button');
+    assert.deepEqual(await options.allTextContents(), ['Finance <North> (c85199f0)', 'Finance <North> (2c486e68)']);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.pending);
+    await page.evaluate(async () => {
+      window.Connectors.getAll = async () => { throw new Error('unavailable'); };
+      await window.DataConnectorsTable.reloadConnectionsOnce();
+      window.pending.resolve({});
+    });
+    assert.equal(await page.evaluate(() => window.pending.signal.aborted), true);
+    assert.equal(await page.locator('[data-on-click="openConnectionAnalytics"]').count(), 0);
+    assert.equal(await page.locator('#connectionAnalytics [data-source]').textContent(), '');
     assert.deepEqual(errors, []);
-    console.log('PASS: row launch, checkbox focus, Space, Tab, save, conflict, reload comparison, Escape, cancel and restored focus.');
+    console.log('PASS grouped choice, refresh, row launch, checkbox focus, Space, Tab, save, conflict, reload comparison, Escape, cancel and restored focus.');
   } finally {
     await browser.close();
   }

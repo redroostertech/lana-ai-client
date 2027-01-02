@@ -33,18 +33,58 @@
     return JSON.stringify([api.baseUrl, user.id, org]);
   }
 
-  // Resolve only by exact installed id. The catalog normalizes missing scope
-  // to org and may group personal entries and firm accounts under one slug.
+  function indexById(installed) {
+    const index = new Map();
+    for (const row of installed) {
+      if (typeof row?.id !== 'string') continue;
+      const key = row.id.trim().toLowerCase();
+      index.set(key, index.has(key) ? null : row);
+    }
+    return index;
+  }
+
   function sourceFor(id, installed, viewer) {
+    return identify(id, indexById(installed), viewer);
+  }
+
+  function identify(id, index, viewer) {
     if (!viewer || !validId(id)) return null;
-    const matches = installed.filter(row => row.id === id);
-    const row = matches[0];
-    if (matches.length !== 1 || row.user_id !== null || row.source_connector_scope !== 'org' ||
-        row.connector_scope !== 'org' || !row.connector_id || row.is_active === false ||
+    const row = index.get(id.toLowerCase());
+    if (!row || row.id !== id || row.user_id !== null || row.source_connector_scope !== 'org' ||
+        row.connector_scope !== 'org' || typeof row.connector_id !== 'string' || !row.connector_id.trim() ||
+        row.connector_id.trim() !== row.connector_id || (row.is_active !== undefined && row.is_active !== true) ||
+        row.firm_account || row.is_demo || row.demo || row.source === 'demo' || row.source === 'catalog' ||
+        (row.connector_type && row.connector_type !== row.connector_id) ||
+        [row.scope, row.manifest?.scope, row.metadata?.scope]
+          .some(scope => scope !== undefined && scope !== 'org' && scope !== 'organization') ||
         [row.connector_id, row.connector_type].some(kind => String(kind).toLowerCase() === 'mcp-server')) return null;
     const name = row.instance_name || row.source_name || row.name;
     if (typeof name !== 'string' || !name.trim()) return null;
-    return { id, name, key: JSON.stringify([viewer, id, row.connector_id, row.instance_key, name]) };
+    return { id, name: name.trim(), key: JSON.stringify([viewer, id, row.connector_id, row.instance_key, name]) };
+  }
+
+  // The visible row must itself be eligible. The package name never identifies
+  // an account. Retain just the ids, labels and identity keys for the dialog.
+  function groupFor(display, installed, viewer, catalog) {
+    const kind = display?.connector_id;
+    if (!viewer || !Array.isArray(catalog) || typeof kind !== 'string') return null;
+    const pkg = indexById(catalog).get(kind.toLowerCase());
+    if (!pkg || pkg.id !== kind || pkg.analyticsPackageScope !== 'org') return null;
+    const index = indexById(installed);
+    const anchor = identify(display.id, index, viewer);
+    if (!anchor || display.firm_account || display.connector_scope !== 'org' || display.source === 'catalog' ||
+        display.user_id !== null || display.source_connector_scope !== 'org' ||
+        index.get(anchor.id.toLowerCase()).connector_id !== display.connector_id) return null;
+    const choices = installed.filter(row => row?.connector_id === display.connector_id)
+      .map(row => identify(row.id, index, viewer)).filter(Boolean);
+    if (choices.length === 1) return anchor;
+    const labels = choices.map(item => item.name.toLowerCase().replace(/\s+/g, ' '));
+    if (new Set(labels).size < choices.length) {
+      const suffixes = choices.map(item => item.id.slice(-8).toLowerCase());
+      const short = new Set(suffixes).size === choices.length;
+      choices.forEach((item, i) => { item.name += ' (' + (short ? suffixes[i] : item.id) + ')'; });
+    }
+    return { id: anchor.id, name: 'firm connections', choices, key: JSON.stringify([anchor.id, choices.map(item => item.key)]) };
   }
 
   function mount(modal, resolve, connectors) {
@@ -54,6 +94,8 @@
     const save = modal.querySelector('[data-save]');
     const reload = modal.querySelector('[data-reload]');
     const cancel = modal.querySelector('[data-cancel]');
+    const choices = modal.querySelector('[data-choices]');
+    const change = modal.querySelector('[data-switch]');
     const label = value => value ? 'On' : 'Off';
     let active = null;
 
@@ -61,23 +103,31 @@
       fields.hidden = true;
       toggle.disabled = true;
       toggle.checked = false;
-      save.disabled = true;
+      save.disabled = reload.disabled = true;
+      choices.hidden = change.hidden = true;
+      choices.replaceChildren();
       modal.querySelector('[data-source]').textContent = '';
       status.textContent = '';
     }
 
-    function close() {
-      if (!active) return;
-      clearInterval(active.timer);
-      active.controller.abort();
+    function reset() {
+      if (active) {
+        clearInterval(active.timer);
+        active.controller.abort();
+      }
       active = null;
       clear();
+    }
+
+    function close() {
+      if (!active) return;
+      reset();
       modal.open = false;
     }
 
     function current(session) {
       if (!session || active !== session) return false;
-      if (resolve(session.source.id)?.key !== session.source.key) {
+      if (resolve(session.group.id)?.key !== session.group.key) {
         close();
         return false;
       }
@@ -94,12 +144,13 @@
 
     async function refresh(write) {
       const session = active;
-      if (!current(session) || session.pending) return;
+      if (!current(session) || !session.source || session.pending) return;
       const previous = session.settings;
       // Lex removes the reflected attribute for Off, yielding null.
       const enabled = Boolean(toggle.checked);
       if (write && (!previous || enabled === previous.enabled)) return;
       session.pending = write ? 'save' : 'load';
+      change.disabled = write;
       session.settings = null;
       if (write) session.attempted = enabled;
       toggle.disabled = save.disabled = reload.disabled = true;
@@ -140,7 +191,7 @@
       } finally {
         if (current(session)) {
           session.pending = null;
-          reload.disabled = false;
+          reload.disabled = change.disabled = false;
         }
       }
     }
@@ -156,21 +207,43 @@
     modal.addEventListener('lex-close', close);
     global.addEventListener('pagehide', close);
 
+    function show(group, source) {
+      reset();
+      const session = { group, source, controller: new AbortController() };
+      active = session;
+      session.timer = setInterval(() => current(session), 500);
+      modal.querySelector('[data-source]').textContent = source ? source.name : 'Choose a firm connection';
+      if (!modal.open) modal.open = true;
+      if (source) {
+        change.hidden = !group.choices;
+        return refresh(false);
+      }
+      choices.hidden = false;
+      for (const item of group.choices) {
+        const button = modal.ownerDocument.createElement('lex-btn');
+        button.setAttribute('variant', 'secondary');
+        button.setAttribute('label', item.name);
+        button.addEventListener('click', () => {
+          if (current(session)) show(group, item);
+        });
+        choices.append(button);
+      }
+      focus(choices);
+    }
+
+    change.addEventListener('click', () => {
+      if (current(active) && active.group.choices && active.pending !== 'save') show(active.group, null);
+    });
+
     function open(id) {
-      const source = resolve(id);
-      if (!source) return;
-      if (current(active) && (active.source.key === source.key || active.pending === 'save')) return;
-      close();
-      active = { source, controller: new AbortController() };
-      // The desktop can switch API bases without navigating away.
-      active.timer = setInterval(() => current(active), 500);
-      modal.querySelector('[data-source]').textContent = source.name;
-      modal.open = true;
-      return refresh(false);
+      const group = resolve(id);
+      if (!group) return;
+      if (current(active) && (active.group.key === group.key || active.pending === 'save')) return;
+      return show(group, group.choices ? null : group);
     }
 
     return { open, close, revalidate: () => current(active) };
   }
 
-  global.LanaConnectionAnalytics = { endpoint, validRevision, settingsOf, identity, sourceFor, mount };
+  global.LanaConnectionAnalytics = { endpoint, validRevision, settingsOf, identity, sourceFor, groupFor, mount };
 })(window);
