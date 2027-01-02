@@ -24,7 +24,7 @@
   global.LanaAgentsApp = global.LanaAgentsApp || {};
   global.LanaAgentsApp.Views = global.LanaAgentsApp.Views || {};
 
-  var PENDING_KEY = 'lana_agents_pending_create';
+  var IMPORT_NOTICE = 'Your file stays on this device. LANA suggests a template and tools. Review the name, purpose and settings before sending them. File instructions will not run.';
   var MAX_IMPORT_BYTES = 1024 * 1024;
 
   var COMMON_TZS = [
@@ -79,7 +79,7 @@
     +         '<div class="agent-builder-panel-head">'
     +           '<span class="agent-builder-kicker">Step 1 of 4</span>'
     +           '<h2>What should your agent handle?</h2>'
-    +           '<p>Describe the repeat work in your own words and LANA can recommend a starting point, or bring over an agent you already use with Claude.</p>'
+    +           '<p>Describe the repeat work in your own words and LANA can recommend a starting point, or use a Claude file to find a starting point.</p>'
     +         '</div>'
     +         '<div class="agent-builder-paths" role="group" aria-label="Choose a starting path">'
     +           '<button id="agentBuilderTemplatePath" class="agent-builder-path active" type="button" data-path="template">'
@@ -89,7 +89,7 @@
     +           '</button>'
     +           '<button id="agentBuilderImportPath" class="agent-builder-path" type="button" data-path="import">'
     +             '<span class="agent-builder-path-icon agent-builder-path-icon--claude">C</span>'
-    +             '<span><strong>Bring one from Claude</strong><small>Map a CLAUDE.md or JSON agent config into LANA.</small></span>'
+    +             '<span><strong>Match a Claude file</strong><small>Find a LANA template using Markdown or JSON.</small></span>'
     +             '<span class="agent-builder-path-check" aria-hidden="true">✓</span>'
     +           '</button>'
     +         '</div>'
@@ -112,7 +112,7 @@
     +             '<span class="agent-builder-dropzone-icon">C → L</span>'
     +             '<strong>Choose a Claude agent file</strong>'
     +             '<span>CLAUDE.md, Markdown, or JSON · up to 1 MB</span>'
-    +             '<small>The file is read locally. Its source instructions are not uploaded.</small>'
+    +             '<small>' + IMPORT_NOTICE + '</small>'
     +           '</button>'
     +           '<div id="agentBuilderImportResult" class="agent-builder-import-result hidden" aria-live="polite"></div>'
     +         '</div>'
@@ -260,26 +260,8 @@
     return 'custom';
   }
 
-  function readPending(app) {
-    if (app && app.state && app.state.pendingCreate) return app.state.pendingCreate;
-    if (typeof sessionStorage !== 'undefined') {
-      try {
-        var raw = sessionStorage.getItem(PENDING_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch (_err) { /* ignored */ }
-    }
-    return null;
-  }
-
-  function writePending(app, snapshot) {
-    if (app && app.state) app.state.pendingCreate = snapshot;
-    if (typeof sessionStorage !== 'undefined') {
-      try {
-        if (snapshot) sessionStorage.setItem(PENDING_KEY, JSON.stringify(snapshot));
-        else sessionStorage.removeItem(PENDING_KEY);
-      } catch (_err) { /* ignored */ }
-    }
-  }
+  function readPending(app) { return global.LanaAgentsApp.pendingDraft.read(app); }
+  function writePending(app, snapshot) { global.LanaAgentsApp.pendingDraft.write(app, snapshot); }
 
   function clearPending(app) { writePending(app, null); }
 
@@ -295,7 +277,10 @@
       currentStep: 1,
       furthestStep: 1,
       path: ctx && ctx.mode === 'import' ? 'import' : 'template',
-      imported: null,
+      imported: false,
+      importRead: 0,
+      editedName: false,
+      editedPurpose: false,
       pendingPilotMatterId: '',
       pendingVisibilityMatterId: '',
       pendingSnapshot: readPending(ctx && ctx.app),
@@ -525,6 +510,8 @@
     state.selectedTpl = template || null;
     if (!template) return;
     if (!preserveIdentity) {
+      state.editedName = false;
+      state.editedPurpose = false;
       setVal('agentCreateName', template.name || template.slug || '');
       setVal('agentCreateDescription', template.description || '');
     }
@@ -658,6 +645,10 @@
   }
 
   function setPath(state, path) {
+    if (state.path !== path) {
+      state.importRead++;
+      if (state.imported) clearImport(state);
+    }
     state.path = path === 'import' ? 'import' : 'template';
     var templateButton = el('agentBuilderTemplatePath');
     var importButton = el('agentBuilderImportPath');
@@ -766,9 +757,18 @@
   function parseClaudeSource(text, filename) {
     var source = String(text || '').split('\r').join('').trim();
     var fallbackName = baseName(filename);
-    if (!source) return { name: fallbackName, description: '', instructions: '', requestedTools: [], sourceKind: 'Claude file' };
-    if (source.charAt(0) === '{') {
-      try { return readJsonImport(JSON.parse(source), fallbackName); } catch (_err) { /* continue as markdown */ }
+    if (!source) return null;
+    if (source.charAt(0) === '{' || String(filename || '').toLowerCase().endsWith('.json')) {
+      try {
+        var data = JSON.parse(source);
+        if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+        var known = ['name', 'title', 'instructions', 'system_prompt', 'systemPrompt', 'prompt', 'description'];
+        var parsed = readJsonImport(data, fallbackName);
+        if (!parsed.requestedTools.length && !known.some(function (key) {
+          return typeof data[key] === 'string' && data[key].trim();
+        })) return null;
+        return parsed;
+      } catch (_err) { return null; }
     }
     var lines = source.split('\n');
     var title = '';
@@ -913,6 +913,7 @@
     }
     applyTemplateDefaults(state, mapping.template, false);
     setVal('agentCreateDescription', goal);
+    state.editedPurpose = true;
     renderIdentityPreview(state);
     renderReview(state);
     updateContinueState(state);
@@ -924,17 +925,24 @@
     if (selected && typeof selected.scrollIntoView === 'function') selected.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
-  function renderImportResult(state, imported, mapping, filename) {
+  function renderImportResult(state) {
     var holder = el('agentBuilderImportResult');
     if (!holder) return;
-    var templateName = mapping.template ? (mapping.template.name || humanize(mapping.template.slug)) : 'No matching template';
-    holder.innerHTML = '<div class="agent-builder-import-result-head"><span class="agent-builder-import-success">✓</span><div><strong>' + escHtml(filename || imported.sourceKind) + '</strong><span>Ready to review in LANA</span></div></div>'
-      + '<div class="agent-builder-import-map">'
-      + '<div><span>Name</span><strong>' + escHtml(imported.name || 'Imported agent') + '</strong></div>'
-      + '<div><span>Closest LANA starting point</span><strong>' + escHtml(templateName) + '</strong></div>'
-      + '<div><span>Capabilities mapped</span><strong>' + escHtml(String(mapping.mappedTools.length)) + '</strong></div>'
-      + '</div><p><strong>What transfers:</strong> the agent name, purpose, and matching capability intent. LANA uses its governed runtime instructions so permissions and approvals stay enforceable.</p>';
+    var template = state.selectedTpl;
+    holder.innerHTML = '<div class="agent-builder-import-map">'
+      + '<div><span>Suggested template</span><strong>' + escHtml(template.name || humanize(template.slug)) + '</strong></div>'
+      + '<div><span>Selected tools</span><strong>' + selectedToolList(state).length + '</strong></div>'
+      + '</div><p>' + IMPORT_NOTICE + '</p>';
     show(holder);
+  }
+
+  function clearImport(state) {
+    state.imported = false;
+    state.selectedTpl = null;
+    state.selectedTools = {};
+    state.furthestStep = 1;
+    hide(el('agentBuilderImportResult'));
+    updateContinueState(state);
   }
 
   function handleImportText(state, text, filename) {
@@ -942,47 +950,45 @@
       notifyError('Starting points are still loading. Try the file again in a moment.');
       return;
     }
+    // File data is used only for local matching. Form fields start from the
+    // catalog. Never copy a file label, paragraph or prompt to the form.
     var imported = parseClaudeSource(text, filename);
-    var mapping = mapClaudeImport(imported, state.templates);
-    if (!mapping.template) {
-      notifyError('LANA could not find a governed starting point for this file.');
+    var mapping = imported && mapClaudeImport(imported, state.templates);
+    if (!mapping || !mapping.template) {
+      notifyError('Choose a Markdown file or a valid agent JSON file.');
       return;
     }
-    state.imported = {
-      sourceName: filename || imported.sourceKind,
-      sourceKind: imported.sourceKind,
-      templateSlug: mapping.template.slug,
-      mappedTools: mapping.mappedTools.slice(),
-      name: imported.name,
-      description: imported.description
-    };
+    state.imported = true;
+    if (!state.editedName) setVal('agentCreateName', mapping.template.name || mapping.template.slug);
+    if (!state.editedPurpose) setVal('agentCreateDescription', mapping.template.description || '');
     applyTemplateDefaults(state, mapping.template, true);
-    setVal('agentCreateName', imported.name || mapping.template.name || 'Imported agent');
-    setVal('agentCreateDescription', imported.description || mapping.template.description || '');
     state.selectedTools = {};
     for (var i = 0; i < mapping.mappedTools.length; i++) state.selectedTools[mapping.mappedTools[i]] = true;
     renderChips(state);
     refreshRecentDropdown(state);
-    renderImportResult(state, imported, mapping, filename);
+    renderImportResult(state);
     updateContinueState(state);
     renderReview(state);
   }
 
-  function handleImportFile(state, file) {
+  async function handleImportFile(state, file) {
+    if (state.path !== 'import' || state.destroyed) return;
+    var sequence = ++state.importRead;
+    clearImport(state);
     if (!file) return;
     if (file.size > MAX_IMPORT_BYTES) {
-      notifyError('Choose a file smaller than 1 MB.');
+      notifyError('Choose a file of 1 MB or less.');
       return;
     }
-    if (typeof file.text !== 'function') {
-      notifyError('This file cannot be read in the current app version.');
-      return;
+    try {
+      var text = await file.text();
+      if (state.destroyed || sequence !== state.importRead) return;
+      handleImportText(state, text, file.name);
+    } catch (_err) {
+      if (state.destroyed || sequence !== state.importRead) return;
+      clearImport(state);
+      notifyError('LANA could not read that file.');
     }
-    file.text().then(function (text) {
-      if (!state.destroyed) handleImportText(state, text, file.name);
-    }).catch(function () {
-      if (!state.destroyed) notifyError('LANA could not read that file.');
-    });
   }
 
   function runModeToSchedule(mode, timezone, customCron) {
@@ -1024,7 +1030,6 @@
       selectedTools: selectedToolList(state),
       currentStep: state.currentStep,
       path: state.path,
-      imported: state.imported,
       goal: String((el('agentBuilderGoalInput') && el('agentBuilderGoalInput').value) || ''),
       firstTask: String((el('agentCreateFirstTask') && el('agentCreateFirstTask').value) || ''),
       firstTaskMatterId: String((el('agentCreateFirstTaskMatter') && el('agentCreateFirstTaskMatter').value) || '')
@@ -1033,9 +1038,12 @@
 
   function restoreFromSnapshot(state, snapshot) {
     if (!snapshot) return;
-    if (snapshot.templateSlug) selectTemplateBySlug(state, snapshot.templateSlug, true);
-    if (snapshot.name) setVal('agentCreateName', snapshot.name);
-    if (snapshot.description) setVal('agentCreateDescription', snapshot.description);
+    var fromImport = snapshot.path === 'import';
+    if (snapshot.templateSlug && !selectTemplateBySlug(state, snapshot.templateSlug, !fromImport)) return;
+    state.editedName = typeof snapshot.name === 'string';
+    state.editedPurpose = typeof snapshot.description === 'string';
+    if (state.editedName) setVal('agentCreateName', snapshot.name);
+    if (state.editedPurpose) setVal('agentCreateDescription', snapshot.description);
     var mode = snapshot.runMode || (snapshot.scheduleEnabled ? 'advanced' : 'on_demand');
     setVal('agentCreateRunMode', mode);
     if (mode !== 'on_demand') setVal('agentCreateSchedulePreset', mode);
@@ -1058,29 +1066,20 @@
     if (Array.isArray(snapshot.selectedTools)) {
       for (var i = 0; i < snapshot.selectedTools.length; i++) if (snapshot.selectedTools[i]) state.selectedTools[snapshot.selectedTools[i]] = true;
     }
-    state.imported = snapshot.imported || null;
     setPath(state, snapshot.path || state.path);
+    state.imported = fromImport;
     renderChips(state);
     refreshRecentDropdown(state);
     renderIdentityPreview(state);
     renderBuilderContext(state);
     configurePilotWorkspace(state);
-    if (state.imported && state.selectedTpl) {
-      renderImportResult(state, {
-        name: state.imported.name || snapshot.name,
-        description: state.imported.description || snapshot.description,
-        sourceKind: state.imported.sourceKind || 'Claude file'
-      }, {
-        template: state.selectedTpl,
-        mappedTools: Array.isArray(state.imported.mappedTools) ? state.imported.mappedTools : selectedToolList(state)
-      }, state.imported.sourceName || state.imported.sourceKind);
-    }
+    if (state.imported) renderImportResult(state);
     state.furthestStep = Math.max(1, Number(snapshot.currentStep) || 1);
     updateStep(state, state.furthestStep);
   }
 
   function buildCreateBody(state, formValues) {
-    if (!state.selectedTpl) return null;
+    if (!state.selectedTpl || (state.path === 'import' && !state.imported)) return null;
     var tools = formValues.selectedTools || [];
     var body = {
       template_slug: state.selectedTpl.slug,
@@ -1108,7 +1107,7 @@
     if (!holder || !state.selectedTpl) return;
     var snapshot = captureFormSnapshot(state);
     var name = snapshot.name.trim() || state.selectedTpl.name || 'Your agent';
-    var source = state.imported ? 'Mapped from ' + state.imported.sourceKind : 'LANA starting point';
+    var source = state.imported ? 'Suggested from a local file' : 'LANA starting point';
     var visibility = exposureLabel(snapshot.visibility);
     var purpose = snapshot.description.trim() || 'Add a clear outcome before deploying.';
     var contextCount = contextProvidersFor(state.selectedTpl).length;
@@ -1121,7 +1120,7 @@
         ? (snapshot.firstTask && snapshot.firstTask.trim() ? 'Then whenever you start it' : 'Start it from Agent Studio')
         : (snapshot.firstTask && snapshot.firstTask.trim() ? 'Then ' + scheduleLabel(snapshot.runMode).toLowerCase() : (snapshot.scheduleTimezone || ''))) + '</small></div>'
       + '<div><span>Who can use it</span><strong>' + escHtml(visibility) + '</strong><small>' + escHtml(snapshot.discoverable ? 'Findable in chat for people with access' : 'Available from Agent Studio') + '</small></div>'
-      + '</div>';
+      + '</div>' + (state.imported ? '<p>' + IMPORT_NOTICE + '</p>' : '');
   }
 
   function showDeploySuccess(state, slug, definitionId) {
@@ -1253,9 +1252,9 @@
     });
   }
 
-  function loadTemplates(state) {
+  function loadTemplates(state, app) {
     if (!window.api || typeof window.api.get !== 'function') {
-      var ready = function () { loadTemplates(state); };
+      var ready = function () { loadTemplates(state, app); };
       state._lexReadyHandler = ready;
       document.addEventListener('lex-ready', ready, { once: true });
       return;
@@ -1273,6 +1272,8 @@
       loadToolLabels(state);
 
       if (state.pendingSnapshot) {
+        // Consume imports once. Switching paths must not resurrect old selections.
+        if (state.pendingSnapshot.path === 'import') clearPending(app);
         restoreFromSnapshot(state, state.pendingSnapshot);
         state.pendingSnapshot = null;
       } else if (state.requestedTemplateSlug) {
@@ -1319,7 +1320,7 @@
       if (validateCurrentStep(state)) updateStep(state, state.currentStep + 1);
     });
     bind(state, el('agentBuilderBackBtn'), 'click', function () { updateStep(state, state.currentStep - 1); });
-    bind(state, el('agentCreateCancelBtn'), 'click', function () { clearPending(ctx.app); ctx.app.setView('catalog'); });
+    bind(state, el('agentCreateCancelBtn'), 'click', function () { state.importRead++; clearPending(ctx.app); ctx.app.setView('catalog'); });
     bind(state, el('agentCreateSaveBtn'), 'click', function () { submitCreate(ctx, state); });
     bind(state, el('agentBuilderSuccessOpenBtn'), 'click', function () {
       if (state.deployedSlug) ctx.app.setView('agentDetail', { slug: state.deployedSlug, definitionId: state.deployedDefinitionId || '' });
@@ -1328,13 +1329,21 @@
 
     var fileInput = el('agentBuilderImportFile');
     bind(state, el('agentBuilderDropzone'), 'click', function () { if (fileInput) fileInput.click(); });
-    bind(state, fileInput, 'change', function () { handleImportFile(state, fileInput.files && fileInput.files[0]); });
+    bind(state, fileInput, 'change', function () {
+      var file = fileInput.files && fileInput.files[0];
+      fileInput.value = '';
+      state.pendingSnapshot = null;
+      clearPending(ctx.app);
+      handleImportFile(state, file);
+    });
     var dropzone = el('agentBuilderDropzone');
     bind(state, dropzone, 'dragover', function (event) { event.preventDefault(); dropzone.classList.add('dragging'); });
     bind(state, dropzone, 'dragleave', function () { dropzone.classList.remove('dragging'); });
     bind(state, dropzone, 'drop', function (event) {
       event.preventDefault();
       dropzone.classList.remove('dragging');
+      state.pendingSnapshot = null;
+      clearPending(ctx.app);
       handleImportFile(state, event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0]);
     });
 
@@ -1348,6 +1357,12 @@
     });
     bind(state, el('agentCreateBrowseToolsBtn'), 'click', function () {
       var snapshot = captureFormSnapshot(state);
+      if (state.path === 'import') {
+        if (!state.imported) return;
+        snapshot.importVersion = 1;
+        if (!state.editedName) delete snapshot.name;
+        if (!state.editedPurpose) delete snapshot.description;
+      }
       snapshot.currentStep = 3;
       writePending(ctx.app, snapshot);
       ctx.app.setView('toolsBrowse', {});
@@ -1367,8 +1382,8 @@
     });
     bind(state, timezone, 'lex-change', function () { renderReview(state); });
     bind(state, el('agentCreateScheduleCron'), 'lex-input', function () { renderReview(state); });
-    bind(state, el('agentCreateName'), 'lex-input', function () { renderIdentityPreview(state); updateContinueState(state); renderReview(state); });
-    bind(state, el('agentCreateDescription'), 'lex-input', function () { renderIdentityPreview(state); updateContinueState(state); renderReview(state); });
+    bind(state, el('agentCreateName'), 'lex-input', function () { state.editedName = true; renderIdentityPreview(state); updateContinueState(state); renderReview(state); });
+    bind(state, el('agentCreateDescription'), 'lex-input', function () { state.editedPurpose = true; renderIdentityPreview(state); updateContinueState(state); renderReview(state); });
     bind(state, el('agentCreateFirstTask'), 'lex-input', function () { renderReview(state); });
     bind(state, el('agentCreateFirstTaskMatter'), 'lex-change', function () { renderReview(state); });
     bind(state, el('agentCreateDiscoverable'), 'lex-change', function () { renderReview(state); });
@@ -1390,7 +1405,7 @@
     renderStepList(state);
     renderIdentityPreview(state);
     updateStep(state, 1);
-    loadTemplates(state);
+    loadTemplates(state, ctx.app);
   }
 
   function destroy(rootEl) {
