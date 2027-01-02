@@ -360,9 +360,10 @@ class ApiClient {
   /**
    * Parse JWT token to extract payload (including expiration time)
    * @param {string} token - JWT token
+   * @param {boolean} [quiet] - Suppress diagnostics on private reads
    * @returns {Object|null} Decoded payload or null if invalid
    */
-  parseJWT(token) {
+  parseJWT(token, quiet = false) {
     if (!token) return null;
     try {
       const parts = token.split('.');
@@ -370,7 +371,7 @@ class ApiClient {
       const payload = JSON.parse(atob(parts[1]));
       return payload;
     } catch (error) {
-      this.log('Failed to parse JWT:', error);
+      if (!quiet) this.log('Failed to parse JWT:', error);
       return null;
     }
   }
@@ -628,8 +629,39 @@ class ApiClient {
     return headers;
   }
 
+  // A settings panel can check continuity without receiving a credential.
+  // A refresh invalidates the check even if the same person is still signed in.
+  captureSettingsSession() {
+    const { baseUrl, user } = this;
+    let token;
+    try { token = this.token; } catch { return null; }
+    if (typeof token !== 'string') return null;
+    // Expiry can only disqualify a display. The host authorizes every read.
+    const exp = this.parseJWT(token.replaceAll('-', '+').replaceAll('_', '/'), true)?.exp;
+    if (!Number.isSafeInteger(exp) || !Number.isSafeInteger(exp * 1000)) return null;
+    const id = user?.id;
+    const org = user?.organization_id || user?.organizationId;
+    const current = () => {
+      const viewer = this.user;
+      try {
+        const store = authTokenStore();
+        if (this.token !== token || (store && store.get() !== token)) return false;
+      } catch { return false; }
+      return window.api === this && !this.signingOut && !this.demoMode && !this.isInvalidUrl(baseUrl) &&
+        this.baseUrl === baseUrl && apiNowMs() < exp * 1000 && !!id && viewer?.id === id && !!org &&
+        (viewer.organization_id || viewer.organizationId) === org &&
+        (!viewer.organizationId || viewer.organizationId === org) &&
+        !LanaSessionGate.holdsSession(viewer) && !viewer.mustChangePassword;
+    };
+    return current() ? current : null;
+  }
+
   async request(method, endpoint, data = null, options = {}) {
     const conditionalSettings = options.conditionalSettings === true;
+    const privateRead = Object.hasOwn(options, 'privateRead');
+    if (privateRead && (!conditionalSettings || method !== 'GET' || typeof options.privateRead !== 'function')) {
+      throw new ApiError('Settings unavailable', 0, null);
+    }
     if (conditionalSettings && (this.demoMode || this.isInvalidUrl(this.baseUrl))) {
       throw new ApiError('Settings unavailable', 0, null);
     }
@@ -704,6 +736,10 @@ class ApiClient {
     // the revision out of logs and require a fresh action after a failure.
     if (conditionalSettings) {
       delete config.conditionalSettings;
+      if (privateRead) {
+        delete config.privateRead;
+        config.credentials = 'omit';
+      }
       config.cache = 'no-store';
       config.redirect = 'error';
     }
@@ -721,7 +757,7 @@ class ApiClient {
       }
     }
 
-    this.log(`${method} ${endpoint}`, ApiClient.redactForLog(data));
+    if (!privateRead) this.log(`${method} ${endpoint}`, ApiClient.redactForLog(data));
 
     const callerSignal = options.signal;
     let timeoutId;
@@ -746,19 +782,23 @@ class ApiClient {
       }
       config.signal = controller.signal;
 
+      // One private read only. Its endpoint rejects query parameters.
+      if (privateRead && (config.signal.aborted || !options.privateRead())) throw new ApiError('Settings unavailable', 0, null);
       let response = await fetch(url, config);
-      if (method === 'GET' && response.status === 304) {
+      if (!privateRead && method === 'GET' && response.status === 304) {
         const separator = url.indexOf('?') === -1 ? '?' : '&';
         response = await fetch(url + separator + '_cache_bust=' + encodeURIComponent(String(apiNowMs())), {
           ...config,
           cache: 'reload'
         });
       }
-      clearTimeout(timeoutId);
+      if (!privateRead) clearTimeout(timeoutId);
 
       // Read response as text first, then parse as JSON
       // This avoids "body stream already read" errors
       const text = await response.text();
+      // A late 401 must not end a replacement session.
+      if (privateRead && (config.signal.aborted || !options.privateRead())) throw new ApiError('Settings unavailable', 0, null);
       let result;
       if (text) {
         try {
@@ -780,7 +820,7 @@ class ApiClient {
       if (!response.ok) {
         // Local AI engine refusals (426 version, 503 server not connected):
         // show the state; never retried here.
-        if (typeof window !== 'undefined' && window.LanaEngineStatus && typeof window.LanaEngineStatus.reportProblem === 'function') {
+        if (!privateRead && typeof window !== 'undefined' && window.LanaEngineStatus && typeof window.LanaEngineStatus.reportProblem === 'function') {
           window.LanaEngineStatus.reportProblem(response.status, result);
         }
         // Check for authentication/session errors - redirect to login
@@ -870,6 +910,7 @@ class ApiClient {
       if (error.name === 'AbortError') {
         throw new ApiError('Request timeout', 408, null);
       }
+      if (privateRead) throw new ApiError('Settings unavailable', error instanceof ApiError ? error.status : 0, null);
       if (error instanceof ApiError) throw error;
 
       // The local engine on this computer restarts for a few seconds when this computer's AI
@@ -887,9 +928,8 @@ class ApiClient {
       console.error('[LanaAPI] Unexpected error:', error);
       throw new ApiError(error.message || 'Network error occurred', 0, null);
     } finally {
-      // Rejected fetches must release their deadline too. The successful
-      // fetch path still clears it before reading the body; caller aborts
-      // remain connected until the body and response handling finish.
+      // Private reads keep the deadline through body handling. All paths
+      // release the caller listener, including rejected fetches.
       clearTimeout(timeoutId);
       if (abortFromCaller) callerSignal.removeEventListener('abort', abortFromCaller);
     }
@@ -1940,6 +1980,8 @@ class ApiClient {
       } catch (_) { /* A failed prompt must not send the person to login. */ }
       if (!proceed) return { cancelled: true };
     }
+    this.signingOut = true;
+    if (window.Event) window.dispatchEvent?.(new window.Event('lana-session-ending'));
     try {
       if (!this.demoMode) {
         await this.post('/api/v1/auth/logout');
@@ -1951,6 +1993,7 @@ class ApiClient {
 
       this.token = null;
       this.user = null;
+      this.signingOut = false;
       authTokenStore()?.clear();
       localStorage.removeItem('user');
     }

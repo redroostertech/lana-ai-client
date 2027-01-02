@@ -53,11 +53,11 @@ test('requires a unique installed id and a current authenticated admin at a know
 function transport() {
   const log = jest.fn();
   const env = {
-    URL, URLSearchParams, Headers, FormData, AbortController, setTimeout, clearTimeout, fetch: jest.fn(),
+    URL, URLSearchParams, Headers, FormData, AbortController, atob, setTimeout, clearTimeout, fetch: jest.fn(),
     console: { log, error: log, warn: log, info: log }, RequestRetry: { shouldRetry: jest.fn(() => true) },
     localStorage: { getItem: () => null }, document: { addEventListener() {} },
     location: { protocol: 'http:', origin: 'https://unit.invalid', pathname: '/data-connectors.html' },
-    LanaConfig: {}, LanaTime: { nowMs: () => 1, millisecondsSince: () => 0, MS_PER_MINUTE: 60000 }
+    LanaConfig: {}, LanaTime: { nowMs: jest.fn(() => 1), millisecondsSince: () => 0, MS_PER_MINUTE: 60000 }
   };
   env.window = env;
   for (const name of ['js/api.js', moduleName, 'js/connectors.js']) vm.runInNewContext(read(name), env);
@@ -135,7 +135,7 @@ function profile(effective = fields, ai = true, list = true, tag = etag) {
   return { data: { version: 1, effective, inherited: { ai_query_enabled: ai, enabled_collections: list } }, etag: tag };
 }
 
-function panel(grouped = false, frame = fn => fn()) {
+function panel(grouped = false, frame = fn => fn(), guard = jest.fn(() => true)) {
   const { window } = new JSDOM(html.match(/<lex-modal id="connectionAnalytics"[\s\S]*?<\/lex-modal>/)[0]);
   const modal = window.document.querySelector('lex-modal');
   const get = css => modal.querySelector(css);
@@ -146,11 +146,13 @@ function panel(grouped = false, frame = fn => fn()) {
   const write = jest.fn().mockResolvedValue(profile({ ...fields, ai_query_enabled: false }, false, true, revision('c')));
   vm.runInNewContext(read(moduleName), { window, setInterval, clearInterval, AbortController, requestAnimationFrame: frame });
   const catalog = [...packages];
+  const readDecision = jest.fn().mockResolvedValue('yes');
   const controller = window.LanaConnectionAnalytics.mount(modal,
     key => grouped
       ? analytics.groupFor(sourceRows.find(row => row.id === key), sourceRows, analytics.identity(api, api.admin), catalog)
       : analytics.sourceFor(key, sourceRows, analytics.identity(api, api.admin)),
-    { getAnalyticsProfile: readSettings, saveAnalyticsProfile: write });
+    { getAnalyticsProfile: readSettings, saveAnalyticsProfile: write,
+      getStatementDecision: readDecision, captureSettingsSession: () => guard });
   const allow = get('[data-analytics]');
   const mode = get('[data-mode]');
   const notify = control => control.dispatchEvent(new window.Event('lex-change'));
@@ -162,7 +164,8 @@ function panel(grouped = false, frame = fn => fn()) {
     notify(box);
   };
   return { window, modal, api, sourceRows, catalog, readSettings, write, ...controller, change, allow, mode, select, check,
-    save: get('[data-save]'),
+    guard, readDecision, statement: get('[data-statement]'), inspect: get('[data-check-statement]'),
+    result: get('[data-decision]'), save: get('[data-save]'),
     cancel: get('[data-cancel]'), status: get('[role="status"]'), reload: get('[data-reload]'), get };
 }
 
@@ -650,4 +653,281 @@ test('a delayed opening frame cannot move focus from the second firm connection 
   } finally {
     p.close();
   }
+});
+
+const receipt = { sourceId: id, statementConsent: true, accountRevision: other, consentRevision: '9007199254740993' };
+const route = '/api/v1/generic-connectors/integration-sources/' + id + '/statement-consent';
+function signedTransport() {
+  const env = transport();
+  env.api.user = { id: 'viewer', organizationId: 'firm' };
+  env.api.token = 'fixture.' + Buffer.from(JSON.stringify({ exp: 60 })).toString('base64url') + '.signature';
+  env.log.mockClear();
+  return env;
+}
+
+test('private settings read refuses 304 without retry, credentials in cookies or diagnostics', async () => {
+  const { api, fetch, log } = signedTransport();
+  fetch.mockResolvedValueOnce(reply(304)).mockResolvedValueOnce(reply(200, { decision: receipt }));
+  await expect(api.get(route, { conditionalSettings: true, privateRead: () => true })).rejects.toMatchObject({ status: 304 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0]).toEqual([api.baseUrl + route, expect.objectContaining({
+    method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store'
+  })]);
+  expect(fetch.mock.calls[0][1]).not.toHaveProperty('privateRead');
+  expect(log).not.toHaveBeenCalled();
+});
+
+test('selected firm settings include a separate decision check by explicit action only', async () => {
+  const p = panel();
+  try {
+    await p.open(id);
+    expect(p.get('[data-check-statement]')?.textContent).toBe('Check statement decision');
+    expect(p.readDecision).not.toHaveBeenCalled();
+    expect(p.statement.hidden).toBe(false);
+    p.change(false);
+    for (const [state, label] of [['none', 'No decision recorded.'], ['yes', 'Last recorded decision was Yes.'],
+      ['no', 'Last recorded decision was No.']]) {
+      p.readDecision.mockResolvedValueOnce(state);
+      p.inspect.click();
+      p.inspect.click();
+      expect(p.inspect.disabled).toBe(true);
+      expect(p.result.textContent).toBe('Checking decision…');
+      await flush();
+      expect(p.result.textContent).toBe(label);
+      expect(p.allow.value).toBe('off');
+      expect(p.save.disabled).toBe(false);
+    }
+    expect(p.statement.textContent).toContain('This does not confirm report access or data coverage.');
+    expect(p.readDecision.mock.calls.map(call => call[0])).toEqual([id, id, id]);
+    expect(p.write).not.toHaveBeenCalled();
+  } finally {
+    p.close();
+  }
+});
+
+test.each([[null, 'none'], [receipt, 'yes'], [{ ...receipt, statementConsent: false }, 'no']])(
+  'read the exact decision once through the configured API #%#', async (decision, expected) => {
+    const { api, Connectors, fetch, log } = signedTransport();
+    const guard = Connectors.captureSettingsSession();
+    expect(typeof guard).toBe('function');
+    expect(guard()).toBe(true);
+    fetch.mockResolvedValueOnce(reply(200, { decision }, null));
+    expect(await Connectors.getStatementDecision(id, guard, new AbortController().signal)).toBe(expected);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = fetch.mock.calls[0];
+    expect(url).toBe(api.baseUrl + route);
+    expect(options.headers).toEqual(api.getHeaders());
+    expect(Object.keys(options).sort()).toEqual(['cache', 'credentials', 'headers', 'method', 'redirect', 'signal']);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+test.each([null, {}, { decision: null, extra: true }, { decision: undefined }, { decision: [receipt] },
+  ...[{ sourceId: other }, { statementConsent: 'false' }, { extra: true }, { accountRevision: '1' },
+    { accountRevision: other.toUpperCase() }, ...[1, '', '0', '01', '-1', '1.5', ' 1', '9223372036854775808',
+      '1'.repeat(20)].map(consentRevision => ({ consentRevision }))].map(row => ({ decision: { ...receipt, ...row } }))
+])('unavailable on malformed or mismatched decision #%#', data => {
+  expect(analytics.decisionOf(data, id)).toBeNull();
+});
+
+test.each([0, 202, 304, 401, 403, 404, 429, 503])('no fallback or details on failed decision read %i', async status => {
+  const { api, Connectors, RequestRetry, fetch, log, window } = signedTransport();
+  window.LanaEngineStatus = { reportProblem: jest.fn() };
+  if (status) fetch.mockResolvedValueOnce(reply(status, { error: { message: route }, ...receipt }));
+  else fetch.mockRejectedValueOnce(new TypeError(route));
+  await expect(Connectors.getStatementDecision(id, Connectors.captureSettingsSession()))
+    .rejects.toMatchObject({ status, message: 'Settings unavailable', data: null });
+  expect(api.showSessionExpiredModal).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+  expect(window.LanaEngineStatus.reportProblem).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(RequestRetry.shouldRetry).not.toHaveBeenCalled();
+  expect(log).not.toHaveBeenCalled();
+});
+
+test('never dispatch on missing proof, noncanonical source or changed credentials, viewer, firm or host', async () => {
+  const { api, Connectors, fetch, window } = signedTransport();
+  const guard = Connectors.captureSettingsSession();
+  for (const key of ['finance', id.toUpperCase()]) {
+    await expect(Connectors.getStatementDecision(key, guard)).rejects.toThrow();
+  }
+  await expect(Connectors.getStatementDecision(id, null)).rejects.toThrow();
+  const { token, user, baseUrl } = api;
+  for (const patch of [{ token: null }, { token: 'other' }, { demoMode: true }, { user: null },
+    { user: { ...user, id: 'other' } }, { user: { ...user, organizationId: 'new' } },
+    { user: { ...user, organization_id: 'new' } }, { baseUrl: 'https://other.invalid' }]) {
+    Object.assign(api, { token, user, baseUrl, demoMode: false }, patch);
+    await expect(Connectors.getStatementDecision(id, guard)).rejects.toThrow();
+  }
+  api.baseUrl = baseUrl;
+  window.lanaAuthToken = { get: () => null };
+  expect(Connectors.captureSettingsSession()).toBeNull();
+  await expect(Connectors.getStatementDecision(id, guard)).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('abort or replacement session during read rejects even a late 401 without ending the new session', async () => {
+  const { api, Connectors, fetch } = signedTransport();
+  for (const abort of [true, false]) {
+    const controller = new AbortController();
+    fetch.mockResolvedValueOnce(reply(401));
+    const pending = Connectors.getStatementDecision(id, Connectors.captureSettingsSession(), controller.signal);
+    if (abort) controller.abort();
+    else api.token = 'new';
+    await expect(pending).rejects.toMatchObject({ data: null });
+    expect(fetch.mock.calls.at(-1)[1].signal.aborted).toBe(abort);
+    expect(api.showSessionExpiredModal).not.toHaveBeenCalled();
+  }
+});
+
+test.each(['reload', 'save', 'close', 'account', 'session', 'firm', 'package', 'access'])(
+  'late decision is cancelled and ignored on %s', async cause => {
+    const p = panel(true);
+    try {
+      await p.open(id);
+      p.inspect.click();
+      expect(p.readDecision).not.toHaveBeenCalled();
+      p.get('[data-choices] lex-btn:last-child').click();
+      await flush();
+      let complete;
+      p.readDecision.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+      p.change(false);
+      p.inspect.click();
+      const [key, guard, signal] = p.readDecision.mock.calls[0];
+      expect(key).toBe(other);
+      expect(guard).toBe(p.guard);
+      if (cause === 'reload') p.reload.click();
+      if (cause === 'save') p.save.click();
+      if (cause === 'close') p.close();
+      if (cause === 'account') p.get('[data-switch]').click();
+      if (cause === 'session') p.guard.mockReturnValue(false);
+      if (cause === 'firm') p.api.user.organization_id = 'other';
+      if (cause === 'package') p.catalog.length = 0;
+      if (cause === 'access') p.api.admin = false;
+      complete('yes');
+      await flush();
+      expect(signal.aborted).toBe(true);
+      expect(p.result.textContent).toBe('');
+      expect(p.write).toHaveBeenCalledTimes(cause === 'save' ? 1 : 0);
+      if (cause === 'session') expect(p.statement.hidden).toBe(true);
+    } finally { p.close(); }
+  });
+
+test('a failed check blocks only this action until reload and never renders untrusted detail', async () => {
+  const p = panel();
+  try {
+    await p.open(id);
+    p.change(false);
+    p.readDecision.mockRejectedValueOnce(new Error(route));
+    p.inspect.click();
+    await flush();
+    expect(p.result.textContent).toBe('Decision unavailable. Reload the connection to try again.');
+    expect(p.modal.outerHTML).not.toContain(route);
+    expect(p.inspect.disabled).toBe(true);
+    expect(p.save.disabled).toBe(false);
+    p.inspect.click();
+    expect(p.readDecision).toHaveBeenCalledTimes(1);
+    p.reload.click();
+    await flush();
+    expect(p.result.textContent).toBe('');
+    expect(p.inspect.disabled).toBe(false);
+    p.inspect.click();
+    await flush();
+    expect(p.result.textContent).toContain('Yes.');
+    p.guard.mockReturnValue(false);
+    p.revalidate();
+    expect(p.result.textContent).toBe('');
+    p.inspect.click();
+    expect(p.readDecision).toHaveBeenCalledTimes(2);
+  } finally { p.close(); }
+});
+
+test('malformed credentials and missing expiry never expose a guard or log parsing details', () => {
+  const { api, Connectors, log } = signedTransport();
+  for (const token of ['opaque', 'bad.?.token', 'fixture.e30.signature']) {
+    api.token = token;
+    expect(Connectors.captureSettingsSession()).toBeNull();
+  }
+  expect(log).not.toHaveBeenCalled();
+});
+
+test('one unchanged session expires before another dispatch or a late response', async () => {
+  const { api, Connectors, fetch, LanaTime } = signedTransport();
+  const guard = Connectors.captureSettingsSession();
+  fetch.mockResolvedValueOnce(reply(200, { decision: receipt }));
+  const pending = Connectors.getStatementDecision(id, guard);
+  LanaTime.nowMs.mockReturnValue(60000);
+  await expect(pending).rejects.toMatchObject({ data: null });
+  await expect(Connectors.getStatementDecision(id, guard)).rejects.toThrow();
+  expect(api.captureSettingsSession()).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test.each(['pending', 'displayed'])('expiry and logout clear %s decisions before logout responds', async stage => {
+  for (const change of ['logout', 'expiry']) {
+    const { api, Connectors, window, LanaTime } = signedTransport();
+    const p = panel(false, fn => fn(), Connectors.captureSettingsSession());
+    window.Event = p.window.Event;
+    window.dispatchEvent = event => p.window.dispatchEvent(event);
+    window.localStorage.removeItem = jest.fn();
+    let finishRead;
+    let finishLogout;
+    let logout;
+    try {
+      await p.open(id);
+      if (stage === 'pending') p.readDecision.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
+      p.inspect.click();
+      await flush();
+      expect(p.result.textContent).toContain(stage === 'pending' ? 'Checking' : 'Yes.');
+      if (change === 'logout') {
+        api.post = () => new Promise(resolve => { finishLogout = resolve; });
+        logout = api.logout();
+        expect(Connectors.captureSettingsSession()).toBeNull();
+        expect(p.result.textContent).toBe('');
+      } else {
+        LanaTime.nowMs.mockReturnValue(60000);
+        if (stage === 'displayed') p.revalidate();
+      }
+      finishRead?.('yes');
+      await flush();
+      expect(p.statement.hidden).toBe(true);
+      expect(p.result.textContent).toBe('');
+      if (stage === 'pending') expect(p.readDecision.mock.calls[0][2].aborted).toBe(true);
+    } finally {
+      p.close();
+      finishLogout?.();
+      await logout;
+    }
+  }
+});
+
+test('no usable session guard masks the check without blocking ordinary settings', async () => {
+  const p = panel(false, fn => fn(), null);
+  try {
+    await p.open(id);
+    p.change(false);
+    p.inspect.click();
+    expect(p.readDecision).not.toHaveBeenCalled();
+    expect(p.statement.hidden).toBe(true);
+    expect(p.save.disabled).toBe(false);
+    p.save.click();
+    await flush();
+    expect(p.write).toHaveBeenCalledTimes(1);
+  } finally { p.close(); }
+});
+
+test('starting even an unconfirmed save clears a previously displayed decision immediately', async () => {
+  const p = panel();
+  try {
+    await p.open(id);
+    p.inspect.click();
+    await flush();
+    expect(p.result.textContent).toContain('Yes.');
+    p.change(false);
+    p.write.mockResolvedValueOnce({});
+    p.save.click();
+    expect(p.result.textContent).toBe('');
+    await flush();
+    expect(p.statement.hidden).toBe(true);
+    expect(p.result.textContent).toBe('');
+    expect(p.readDecision).toHaveBeenCalledTimes(1);
+  } finally { p.close(); }
 });

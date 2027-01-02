@@ -39,12 +39,20 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
       window.Lex.Auth = { isAdmin: () => true };
       window.Lex.Toast = { warning() {}, error: message => { throw new Error(message); } };
       window.LanaConfig = {};
+      window.decisions = [];
+      window.api.captureSettingsSession = () => () => true;
       window.writes = [];
       window.reads = [];
       window.installed = [source, { ...source, id: '424f6154-92af-473e-af98-f698af71c34a',
         connector_id: 'gmail', connector_scope: 'user', user_id: 'viewer' }];
       window.catalog = [{ id: 'quickbooks', connector_scope: 'org', scope: 'organization' }];
-      window.api.get = async url => {
+      window.api.get = async (url, options) => {
+        if (url.endsWith('/statement-consent')) {
+          window.decisions.push(url);
+          if (window.delay) return new Promise(resolve => { window.late = { resolve, signal: options.signal }; });
+          return { data: { decision: { sourceId: source.id, statementConsent: true,
+            accountRevision: window.installed[1].id, consentRevision: '54123' } } };
+        }
         if (url !== '/api/v1/integrations/connectors/available') throw new Error('Unexpected request');
         return { connectors: window.catalog };
       };
@@ -74,7 +82,9 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     });
     await page.addScriptTag({ path: path.join(src, 'js/data_connectors.js') });
     const action = page.getByRole('button', { name: 'Analytics for Finance <North>' });
-    const status = page.locator('#connectionAnalytics [role=status]');
+    const status = page.locator('.connection-analytics > [role=status]');
+    const inspect = page.getByRole('button', { name: 'Check statement decision' });
+    const decision = page.locator('[data-decision]');
     const focus = selector => page.waitForFunction(css => document.activeElement.matches(css), selector);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator('[data-on-click="openConnectionAnalytics"]').count(), 1);
@@ -102,6 +112,19 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     }
     assert.equal(await page.locator('[data-payment]').textContent(), 'Included');
     assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), false);
+    assert.deepEqual(await page.evaluate(() => window.decisions), []);
+    await page.keyboard.press('Tab');
+    await focus('[data-check-statement] button');
+    await page.keyboard.press('Enter');
+    await focus('[data-decision]');
+    assert.equal(await decision.textContent(), 'Last recorded decision was Yes.');
+    assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), false);
+    assert.deepEqual(await page.evaluate(() => window.writes), []);
+    assert.deepEqual(await page.evaluate(() => window.decisions), [
+      '/api/v1/generic-connectors/integration-sources/ac18f952-2173-45ff-afbb-4afcc85199f0/statement-consent'
+    ]);
+    assert.equal(await page.locator('[data-statement]').evaluate(section =>
+      !section.innerHTML.includes('54123') && window.installed.every(row => !section.innerHTML.includes(row.id))), true);
     for (const name of ['cancel', 'reload', 'save']) {
       await page.keyboard.press('Tab');
       await focus('[data-' + name + '] button');
@@ -109,6 +132,8 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await page.keyboard.press('Enter');
     await focus('[data-reload] button');
     assert.match(await status.textContent(), /Reload to compare/);
+    assert.equal(await decision.textContent(), '');
+    assert.equal(await inspect.isVisible(), false);
     await page.keyboard.press('Enter');
     await focus('[data-analytics] input:checked');
     assert.match(await status.textContent(), /On.*Off.*collections none/);
@@ -133,6 +158,8 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
       const rect = el.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth;
     }), true);
+    await page.keyboard.press('Tab');
+    await focus('[data-check-statement] button');
     await page.keyboard.press('Tab');
     await focus('[data-cancel] button');
     await page.keyboard.press('Enter');
@@ -174,6 +201,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await group.focus();
     await page.keyboard.press('Enter');
     await focus('[data-choices] lex-btn:first-child button');
+    assert.equal(await inspect.isVisible(), false);
     const options = page.locator('[data-choices] button');
     assert.deepEqual(await options.allTextContents(), ['Finance <North>', 'Finance <South>']);
     assert.deepEqual(await page.evaluate(() => window.reads), []);
@@ -194,6 +222,16 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await page.keyboard.press('Enter');
     await focus('[data-analytics] input:checked');
     assert.deepEqual(await page.evaluate(() => window.reads), [second, second]);
+    await page.evaluate(() => { window.delay = true; });
+    await inspect.focus();
+    await page.keyboard.press('Space');
+    await focus('[data-decision]');
+    assert.equal(await inspect.isDisabled(), true);
+    assert.equal(await decision.textContent(), 'Checking decision…');
+    assert.equal(await page.evaluate(() => window.decisions.length), 2);
+    assert.equal(await page.evaluate(() => window.decisions[1]),
+      '/api/v1/generic-connectors/integration-sources/' + second + '/statement-consent');
+    await page.locator('[data-analytics] input:checked').focus();
     await page.keyboard.press('Shift+Tab');
     await focus('[data-switch] button');
     await page.keyboard.press('Enter');
@@ -201,6 +239,12 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await page.keyboard.press('Enter');
     await focus('[data-analytics] input:checked');
     assert.equal(await page.locator('[data-source]').textContent(), 'Finance <North>');
+    assert.equal(await page.evaluate(() => {
+      window.late.resolve({ data: { decision: null } });
+      return window.late.signal.aborted;
+    }), true);
+    assert.equal(await decision.textContent(), '');
+    assert.equal(await page.evaluate(() => window.writes.length), 1);
     await page.keyboard.press('Escape');
     await focus('[data-on-click="openConnectionAnalytics"] button');
     await page.evaluate(async () => {
@@ -224,7 +268,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     assert.equal(await page.locator('[data-on-click="openConnectionAnalytics"]').count(), 0);
     assert.equal(await page.locator('#connectionAnalytics [data-source]').textContent(), '');
     assert.deepEqual(errors, []);
-    console.log('PASS grouped choice, refresh, row launch, narrow layout, radios, arrows, checkbox focus, Space, Tab, clear all, save, conflict, reload comparison, Escape, cancel and restored focus.');
+    console.log('PASS explicit decision check, late read cancellation, grouped choice, refresh, row launch, narrow layout, radios, arrows, checkbox focus, Space, Tab, clear all, save, conflict, reload comparison, Escape, cancel and restored focus.');
   } finally {
     await browser.close();
   }

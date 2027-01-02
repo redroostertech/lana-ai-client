@@ -48,3 +48,11 @@
   gap: 8px 16px;
   margin-top: 12px;
 }
+
+.connection-analytics [data-statement] {
+  margin-top: 16px;
+  border-top: 1px solid var(--lex-border-default);
+  padding-top: 16px;
+}
+
+.connection-analytics [data-statement] p { margin: 8px 0 0; }
