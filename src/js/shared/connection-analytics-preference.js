@@ -1,4 +1,4 @@
-/* Connection analytics. Only the settings endpoint can authorize a change. */
+/* Only the server can authorize an analytics change for this connection. */
 (function (global) {
   'use strict';
 
@@ -23,6 +23,100 @@
         collections.some(key => key !== 'invoice' && key !== 'payment') ||
         new Set(collections).size !== collections.length) return null;
     return { enabled: data.ai_query_enabled, collections, etag: response.etag };
+  }
+
+  const keys = ['ai_query_enabled', 'enabled_collections'];
+  const collections = ['invoice', 'payment'];
+
+  function profileEndpoint(id) {
+    if (!validId(id)) throw new Error('Invalid connection');
+    return '/api/v1/generic-connectors/integration-sources/' + id + '/analytics-profile';
+  }
+
+  function exactly(obj, names) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
+    const prototype = Object.getPrototypeOf(obj);
+    if (prototype && Object.getPrototypeOf(prototype)) return false;
+    return Reflect.ownKeys(obj).length === names.length && names.every(key => {
+      const field = Object.getOwnPropertyDescriptor(obj, key);
+      return field?.enumerable && Object.hasOwn(field, 'value');
+    });
+  }
+
+  function validList(list) {
+    if (!Array.isArray(list) || list.length > collections.length || 'toJSON' in list ||
+        Reflect.ownKeys(list).length !== list.length + 1) return false;
+    const seen = new Set();
+    for (let i = 0; i < list.length; i++) {
+      const item = Object.getOwnPropertyDescriptor(list, i);
+      if (!item?.enumerable || !collections.includes(item.value) || seen.has(item.value)) return false;
+      seen.add(item.value);
+    }
+    return true;
+  }
+
+  function profileOf(response) {
+    if (!exactly(response, ['etag', 'data']) || !validRevision(response.etag)) return null;
+    const data = response.data;
+    if (!exactly(data, ['version', 'effective', 'inherited']) || data.version !== 1 ||
+        !exactly(data.effective, keys) || !exactly(data.inherited, keys) ||
+        !keys.every(key => typeof data.inherited[key] === 'boolean') ||
+        typeof data.effective.ai_query_enabled !== 'boolean' || !validList(data.effective.enabled_collections)) return null;
+    return {
+      etag: response.etag,
+      inherited: { ...data.inherited },
+      effective: {
+        ai_query_enabled: data.effective.ai_query_enabled,
+        enabled_collections: collections.filter(key => data.effective.enabled_collections.includes(key))
+      }
+    };
+  }
+
+  function validPatch(patch) {
+    const fields = keys.filter(key => patch && Object.hasOwn(patch, key));
+    return fields.length > 0 && exactly(patch, ['version', ...fields]) && patch.version === 1 &&
+      fields.every(key => {
+        const op = patch[key];
+        if (exactly(op, ['action'])) return op.action === 'inherit';
+        return exactly(op, ['action', 'value']) && op.action === 'set' &&
+          (key === 'ai_query_enabled' ? typeof op.value === 'boolean' : validList(op.value));
+      });
+  }
+
+  function sameValue(a, b) {
+    return Array.isArray(a) ? a.length === b.length && a.every(key => b.includes(key)) : a === b;
+  }
+
+  // Presence matters. Storing the current default explicitly changes policy.
+  function changes(previous, draft) {
+    const patch = { version: 1 };
+    for (const key of keys) {
+      const op = draft[key];
+      if (op.action === 'inherit' ? !previous.inherited[key]
+        : previous.inherited[key] || !sameValue(previous.effective[key], op.value)) patch[key] = op;
+    }
+    return validPatch(patch) ? patch : null;
+  }
+
+  function confirmed(previous, patch, current) {
+    if (current.etag === previous.etag) return false;
+    return keys.every(key => {
+      const op = patch[key];
+      if (!op) return current.inherited[key] === previous.inherited[key] &&
+        sameValue(current.effective[key], previous.effective[key]);
+      // On reset, only the server knows the new effective default.
+      if (op.action === 'inherit') return current.inherited[key];
+      return !current.inherited[key] && sameValue(current.effective[key], op.value);
+    });
+  }
+
+  function attemptedChoices(patch) {
+    const items = [];
+    const enabled = patch.ai_query_enabled;
+    const list = patch.enabled_collections;
+    if (enabled) items.push('analytics ' + (enabled.action === 'inherit' ? 'default' : enabled.value ? 'On' : 'Off'));
+    if (list) items.push('collections ' + (list.action === 'inherit' ? 'default' : list.value.join(' and ') || 'none'));
+    return items.join(', ');
   }
 
   function identity(api, admin) {
@@ -88,7 +182,11 @@
   }
 
   function mount(modal, resolve, connectors) {
-    const toggle = modal.querySelector('lex-toggle');
+    const analytics = modal.querySelector('[data-analytics]');
+    const mode = modal.querySelector('[data-mode]');
+    const custom = modal.querySelector('[data-custom]');
+    const boxes = collections.map(key => modal.querySelector('[data-check-' + key + ']'));
+    const controls = [analytics, mode, ...boxes];
     const status = modal.querySelector('[role="status"]');
     const fields = modal.querySelector('[data-settings]');
     const save = modal.querySelector('[data-save]');
@@ -96,13 +194,19 @@
     const cancel = modal.querySelector('[data-cancel]');
     const choices = modal.querySelector('[data-choices]');
     const change = modal.querySelector('[data-switch]');
-    const label = value => value ? 'On' : 'Off';
     let active = null;
 
+    function clearFields() {
+      fields.hidden = custom.hidden = true;
+      for (const control of controls) control.disabled = true;
+      analytics.value = mode.value = '';
+      for (const box of boxes) box.checked = false;
+      for (const key of collections) modal.querySelector('[data-' + key + ']').textContent = '';
+      save.disabled = true;
+    }
+
     function clear() {
-      fields.hidden = true;
-      toggle.disabled = true;
-      toggle.checked = false;
+      clearFields();
       save.disabled = reload.disabled = true;
       choices.hidden = change.hidden = true;
       choices.replaceChildren();
@@ -114,6 +218,7 @@
       if (active) {
         clearInterval(active.timer);
         active.controller.abort();
+        active.settings = active.attempted = null;
       }
       active = null;
       clear();
@@ -138,53 +243,78 @@
     function focus(control) {
       const session = active;
       requestAnimationFrame(() => {
-        if (active === session && modal.open) control.querySelector('input, button')?.focus();
+        if (!current(session) || !modal.open) return;
+        // Lex may already have focused this list. Never undo a Tab to a
+        // different firm connection while waiting for the first frame.
+        if (control === choices && choices.contains(modal.ownerDocument.activeElement)) return;
+        (control.querySelector('input:checked') || control.querySelector('input, button'))?.focus();
       });
+    }
+
+    function pendingChanges(previous) {
+      if (!previous || !['inherit', 'on', 'off'].includes(analytics.value) ||
+          !['inherit', 'custom'].includes(mode.value)) return null;
+      return changes(previous, {
+        ai_query_enabled: analytics.value === 'inherit' ? { action: 'inherit' }
+          : { action: 'set', value: analytics.value === 'on' },
+        enabled_collections: mode.value === 'inherit' ? { action: 'inherit' }
+          : { action: 'set', value: collections.filter((key, i) => boxes[i].checked) }
+      });
+    }
+
+    function display(settings, saved, attempted) {
+      const { effective, inherited } = settings;
+      const enabled = effective.ai_query_enabled ? 'On' : 'Off';
+      const origin = inherited.ai_query_enabled ? 'default' : 'explicit';
+      const list = inherited.enabled_collections ? 'default' : 'custom';
+      const comparison = attempted ? ' You tried to save ' + attempted + '. Review and edit again to retry.' : '';
+      status.textContent = (saved ? 'Saved. ' : '') + 'Current analytics are ' + enabled + ' (' + origin +
+        '). Current collections are ' + list + '.' + comparison;
+      analytics.value = inherited.ai_query_enabled ? 'inherit' : enabled.toLowerCase();
+      mode.value = inherited.enabled_collections ? 'inherit' : 'custom';
+      custom.hidden = inherited.enabled_collections;
+      collections.forEach((key, i) => {
+        const included = effective.enabled_collections.includes(key);
+        modal.querySelector('[data-' + key + ']').textContent = included ? 'Included' : 'Excluded';
+        boxes[i].checked = included;
+      });
+      for (const control of controls) control.disabled = false;
+      fields.hidden = false;
+      focus(analytics);
     }
 
     async function refresh(write) {
       const session = active;
       if (!current(session) || !session.source || session.pending) return;
       const previous = session.settings;
-      // Lex removes the reflected attribute for Off, yielding null.
-      const enabled = Boolean(toggle.checked);
-      if (write && (!previous || enabled === previous.enabled)) return;
+      const patch = write && pendingChanges(previous);
+      if (write && !patch) return;
       session.pending = write ? 'save' : 'load';
       change.disabled = write;
       session.settings = null;
-      if (write) session.attempted = enabled;
-      toggle.disabled = save.disabled = reload.disabled = true;
-      fields.hidden = !write;
-      status.textContent = write ? 'Saving preference… Closing now may still save the change.' : 'Loading preference…';
+      if (write) session.attempted = attemptedChoices(patch);
+      clearFields();
+      reload.disabled = true;
+      status.textContent = write ? 'Saving preferences… Closing now may still save the change.' : 'Loading preferences…';
       focus(cancel);
       const { id } = session.source;
       const signal = session.controller.signal;
       try {
         const response = write
-          ? await connectors.saveAnalyticsPreference(id, enabled, previous.etag, signal)
-          : await connectors.getAnalyticsPreference(id, signal);
+          ? await connectors.saveAnalyticsProfile(id, patch, previous.etag, signal)
+          : await connectors.getAnalyticsProfile(id, signal);
         if (!current(session)) return;
-        const settings = settingsOf(response);
-        if (!settings || (write && settings.enabled !== enabled)) throw new Error('Unconfirmed preference');
+        const settings = profileOf(response);
+        if (!settings || (write && !confirmed(previous, patch, settings))) throw new Error('Unconfirmed preferences');
         session.settings = settings;
-        const comparison = !write && session.attempted !== undefined
-          ? ' You tried to save ' + label(session.attempted) + '. Review before changing it again.' : '';
-        status.textContent = (write ? 'Saved. ' : '') + 'Current preference is ' + label(settings.enabled) + '.' + comparison;
-        session.attempted = undefined;
-        for (const key of ['invoice', 'payment']) {
-          modal.querySelector('[data-' + key + ']').textContent = settings.collections.includes(key) ? 'Included' : 'Excluded';
-        }
-        toggle.checked = settings.enabled;
-        toggle.disabled = false;
-        fields.hidden = false;
-        focus(toggle);
+        display(settings, write, !write && session.attempted);
+        session.attempted = null;
       } catch (error) {
         if (!current(session)) return;
-        fields.hidden = true;
         if (write && [409, 412, 428].includes(error.status)) {
           status.textContent = 'Settings changed. Reload to compare before saving again.';
         } else {
-          status.textContent = write ? 'Save could not be confirmed. Reload to check the current preference.'
+          status.textContent = write ? 'Save could not be confirmed. Reload to check the current preferences.'
             : 'Settings unavailable. Check your connection, access and server version, then reload.';
         }
         focus(reload);
@@ -196,11 +326,14 @@
       }
     }
 
-    toggle.addEventListener('lex-change', () => {
-      if (!current(active) || !active.settings) return;
-      save.disabled = Boolean(toggle.checked) === active.settings.enabled;
-      focus(toggle);
-    });
+    for (const control of controls) {
+      control.addEventListener('lex-change', () => {
+        if (!current(active) || !active.settings) return;
+        custom.hidden = mode.value !== 'custom';
+        save.disabled = !pendingChanges(active.settings);
+        focus(control);
+      });
+    }
     save.addEventListener('click', () => refresh(true));
     reload.addEventListener('click', () => refresh(false));
     cancel.addEventListener('click', close);
@@ -245,5 +378,5 @@
     return { open, close, revalidate: () => current(active) };
   }
 
-  global.LanaConnectionAnalytics = { endpoint, validRevision, settingsOf, identity, sourceFor, groupFor, mount };
+  global.LanaConnectionAnalytics = { endpoint, validRevision, settingsOf, profileEndpoint, profileOf, validPatch, identity, sourceFor, groupFor, mount };
 })(window);

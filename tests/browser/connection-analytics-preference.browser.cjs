@@ -25,7 +25,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
       await page.addStyleTag({ path: path.join(src, 'css', name + '.css') });
     }
     for (const file of ['time-utils', 'lex/lex.core', 'lex/lex.forms', 'lex/lex.utils', 'lex/components/foundation/lex-btn',
-      'lex/components/foundation/lex-modal', 'lex/components/form/lex-toggle',
+      'lex/components/foundation/lex-modal', 'lex/components/form/lex-radio', 'lex/components/form/lex-checkbox',
       'shared/dom-actions', 'shared/connection-analytics-preference', 'connectors']) {
       await page.addScriptTag({ path: path.join(src, 'js', file + '.js') });
     }
@@ -50,13 +50,14 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
       };
       Object.assign(window.Connectors, {
         getAll: async () => ({ connectors: window.installed }),
-        getAnalyticsPreference: async id => {
+        getAnalyticsProfile: async id => {
           window.reads.push(id);
           return { etag: '"' + 'a'.repeat(64) + '"',
-            data: { ai_query_enabled: true, enabled_collections: ['invoice'] } };
+            data: { version: 1, effective: { ai_query_enabled: true, enabled_collections: ['invoice', 'payment'] },
+              inherited: { ai_query_enabled: false, enabled_collections: true } } };
         },
-        saveAnalyticsPreference: async (id, enabled) => {
-          window.writes.push([id, enabled]);
+        saveAnalyticsProfile: async (id, patch, revision) => {
+          window.writes.push([id, patch, revision]);
           throw Object.assign(new Error(), { status: 409 });
         }
       });
@@ -79,15 +80,28 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     assert.equal(await page.locator('[data-on-click="openConnectionAnalytics"]').count(), 1);
     await action.focus();
     await page.keyboard.press('Enter');
-    await focus('lex-toggle input');
+    await focus('[data-analytics] input:checked');
     assert.equal(await page.getByRole('dialog', { name: 'Connection analytics' }).count(), 1);
-    assert.equal(await page.getByRole('checkbox', { name: 'Allow analytics for this connection' }).isChecked(), true);
+    assert.equal(await page.getByRole('radio', { name: 'On', exact: true }).isChecked(), true);
     assert.deepEqual(await page.evaluate(() => window.reads), ['ac18f952-2173-45ff-afbb-4afcc85199f0']);
     assert.equal(await page.locator('[data-source]').textContent(), 'Finance <North>');
-    assert.equal(await page.locator('[data-payment]').textContent(), 'Excluded');
+    assert.equal(await page.locator('[data-payment]').textContent(), 'Included');
+    assert.match(await page.locator('#connectionAnalytics').innerText(), /invalidates existing statement consent/);
     assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), true);
-    await page.keyboard.press('Space');
-    await focus('lex-toggle input');
+    await page.keyboard.press('ArrowRight');
+    await focus('[data-analytics] input:checked');
+    await page.keyboard.press('Tab');
+    await focus('[data-mode] input:checked');
+    await page.keyboard.press('ArrowRight');
+    await focus('[data-mode] input[value=custom]:checked');
+    for (const name of ['invoice', 'payment']) {
+      await page.keyboard.press('Tab');
+      await focus('[data-check-' + name + '] input:checked');
+      await page.keyboard.press('Space');
+      await focus('[data-check-' + name + '] input:not(:checked)');
+    }
+    assert.equal(await page.locator('[data-payment]').textContent(), 'Included');
+    assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), false);
     for (const name of ['cancel', 'reload', 'save']) {
       await page.keyboard.press('Tab');
       await focus('[data-' + name + '] button');
@@ -96,17 +110,29 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await focus('[data-reload] button');
     assert.match(await status.textContent(), /Reload to compare/);
     await page.keyboard.press('Enter');
-    await focus('lex-toggle input');
-    assert.match(await status.textContent(), /On.*Off/);
-    assert.deepEqual(await page.evaluate(() => window.writes), [['ac18f952-2173-45ff-afbb-4afcc85199f0', false]]);
+    await focus('[data-analytics] input:checked');
+    assert.match(await status.textContent(), /On.*Off.*collections none/);
+    assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), true);
+    const off = { version: 1, ai_query_enabled: { action: 'set', value: false } };
+    const tag = '"' + 'a'.repeat(64) + '"';
+    assert.deepEqual(await page.evaluate(() => window.writes), [['ac18f952-2173-45ff-afbb-4afcc85199f0',
+      { ...off, enabled_collections: { action: 'set', value: [] } }, tag]]);
     await page.keyboard.press('Escape');
     await focus('[data-on-click="openConnectionAnalytics"] button');
     await page.waitForFunction(() => !document.querySelector('#connectionAnalytics [data-source]').offsetParent);
+    await page.setViewportSize({ width: 360, height: 640 });
     await page.evaluate(() => { document.documentElement.dataset.lexTheme = 'dark'; });
     await page.keyboard.press('Enter');
-    await focus('lex-toggle input');
-    await page.keyboard.press('Space');
-    await focus('lex-toggle input');
+    await focus('[data-analytics] input:checked');
+    await page.keyboard.press('ArrowRight');
+    await focus('[data-analytics] input:checked');
+    await page.keyboard.press('Tab');
+    await focus('[data-mode] input:checked');
+    assert.doesNotMatch(await status.textContent(), /tried to save/);
+    assert.equal(await page.locator('.connection-analytics').evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth;
+    }), true);
     await page.keyboard.press('Tab');
     await focus('[data-cancel] button');
     await page.keyboard.press('Enter');
@@ -157,30 +183,30 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await page.keyboard.press('Tab');
     await focus('[data-choices] lex-btn:last-child button');
     await page.keyboard.press('Enter');
-    await focus('lex-toggle input');
+    await focus('[data-analytics] input:checked');
     assert.equal(await page.locator('[data-source]').textContent(), 'Finance <South>');
     assert.deepEqual(await page.evaluate(() => window.reads), [second]);
-    await page.keyboard.press('Space');
-    await focus('lex-toggle input');
+    await page.keyboard.press('ArrowRight');
+    await focus('[data-analytics] input:checked');
     await page.getByRole('button', { name: 'Save' }).click();
     await focus('[data-reload] button');
-    assert.deepEqual(await page.evaluate(() => window.writes), [[second, false]]);
+    assert.deepEqual(await page.evaluate(() => window.writes), [[second, off, tag]]);
     await page.keyboard.press('Enter');
-    await focus('lex-toggle input');
+    await focus('[data-analytics] input:checked');
     assert.deepEqual(await page.evaluate(() => window.reads), [second, second]);
     await page.keyboard.press('Shift+Tab');
     await focus('[data-switch] button');
     await page.keyboard.press('Enter');
     await focus('[data-choices] lex-btn:first-child button');
     await page.keyboard.press('Enter');
-    await focus('lex-toggle input');
+    await focus('[data-analytics] input:checked');
     assert.equal(await page.locator('[data-source]').textContent(), 'Finance <North>');
     await page.keyboard.press('Escape');
     await focus('[data-on-click="openConnectionAnalytics"] button');
     await page.evaluate(async () => {
       window.installed[2].instance_name = window.installed[0].instance_name;
       await window.DataConnectorsTable.reloadConnectionsOnce();
-      window.Connectors.getAnalyticsPreference = (id, signal) => new Promise(resolve => {
+      window.Connectors.getAnalyticsProfile = (id, signal) => new Promise(resolve => {
         window.pending = { signal, resolve };
       });
       window.openConnectionAnalytics(window.installed[0].id);
@@ -198,7 +224,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     assert.equal(await page.locator('[data-on-click="openConnectionAnalytics"]').count(), 0);
     assert.equal(await page.locator('#connectionAnalytics [data-source]').textContent(), '');
     assert.deepEqual(errors, []);
-    console.log('PASS grouped choice, refresh, row launch, checkbox focus, Space, Tab, save, conflict, reload comparison, Escape, cancel and restored focus.');
+    console.log('PASS grouped choice, refresh, row launch, narrow layout, radios, arrows, checkbox focus, Space, Tab, clear all, save, conflict, reload comparison, Escape, cancel and restored focus.');
   } finally {
     await browser.close();
   }

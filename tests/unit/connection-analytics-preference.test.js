@@ -21,7 +21,7 @@ const analytics = tools.LanaConnectionAnalytics;
 const packages = [{ id: source.connector_id, analyticsPackageScope: 'org' }];
 
 test('the standalone page registers Lex and settings before row actions mount', () => {
-  const positions = ['lex-modal.js', 'lex-toggle.js', moduleName, 'js/connectors.js', 'js/data_connectors.js']
+  const positions = ['lex-modal.js', 'lex-toggle.js', 'lex-radio.js', 'lex-checkbox.js', moduleName, 'js/connectors.js', 'js/data_connectors.js']
     .map(file => html.indexOf(file + '"'));
   expect(positions.every((n, i) => n > (positions[i - 1] ?? -1))).toBe(true);
   expect(html).toContain('css/connection-analytics-preference.css');
@@ -126,25 +126,43 @@ test('refuses slug, weak revisions and non-boolean changes before fetch', async 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-function panel(grouped = false) {
+const revision = letter => '"' + letter.repeat(64) + '"';
+const set = value => ({ action: 'set', value });
+const inherit = { action: 'inherit' };
+const command = changes => ({ version: 1, ...changes });
+const off = command({ ai_query_enabled: set(false) });
+function profile(effective = fields, ai = true, list = true, tag = etag) {
+  return { data: { version: 1, effective, inherited: { ai_query_enabled: ai, enabled_collections: list } }, etag: tag };
+}
+
+function panel(grouped = false, frame = fn => fn()) {
   const { window } = new JSDOM(html.match(/<lex-modal id="connectionAnalytics"[\s\S]*?<\/lex-modal>/)[0]);
   const modal = window.document.querySelector('lex-modal');
   const get = css => modal.querySelector(css);
   const sourceRows = [source, { ...source, id: other, name: 'B' }];
   const api = { user: { id: 'viewer', organization_id: 'firm' }, baseUrl: 'https://unit.invalid',
     admin: true, isDemoMode: () => false, isAuthenticated: () => true, isInvalidUrl: () => false };
-  const readSettings = jest.fn().mockResolvedValue(response);
-  const write = jest.fn().mockResolvedValue({ ...response, data: { ...fields, ai_query_enabled: false } });
-  vm.runInNewContext(read(moduleName), { window, setInterval, clearInterval, AbortController, requestAnimationFrame: fn => fn() });
+  const readSettings = jest.fn().mockResolvedValue(profile());
+  const write = jest.fn().mockResolvedValue(profile({ ...fields, ai_query_enabled: false }, false, true, revision('c')));
+  vm.runInNewContext(read(moduleName), { window, setInterval, clearInterval, AbortController, requestAnimationFrame: frame });
   const catalog = [...packages];
   const controller = window.LanaConnectionAnalytics.mount(modal,
     key => grouped
       ? analytics.groupFor(sourceRows.find(row => row.id === key), sourceRows, analytics.identity(api, api.admin), catalog)
       : analytics.sourceFor(key, sourceRows, analytics.identity(api, api.admin)),
-    { getAnalyticsPreference: readSettings, saveAnalyticsPreference: write });
-  const toggle = get('lex-toggle');
-  const change = value => { toggle.checked = value; toggle.dispatchEvent(new window.Event('lex-change')); };
-  return { window, modal, api, sourceRows, catalog, readSettings, write, ...controller, change, toggle, save: get('[data-save]'),
+    { getAnalyticsProfile: readSettings, saveAnalyticsProfile: write });
+  const allow = get('[data-analytics]');
+  const mode = get('[data-mode]');
+  const notify = control => control.dispatchEvent(new window.Event('lex-change'));
+  const change = value => { allow.value = value === null ? 'inherit' : value ? 'on' : 'off'; notify(allow); };
+  const select = value => { mode.value = value; notify(mode); };
+  const check = (key, value) => {
+    const box = get('[data-check-' + key + ']');
+    box.checked = value;
+    notify(box);
+  };
+  return { window, modal, api, sourceRows, catalog, readSettings, write, ...controller, change, allow, mode, select, check,
+    save: get('[data-save]'),
     cancel: get('[data-cancel]'), status: get('[role="status"]'), reload: get('[data-reload]'), get };
 }
 
@@ -155,10 +173,10 @@ test('effective value stays implicit until changed, one explicit save and no gen
   await p.open(id);
   expect(p.get('[data-source]').textContent).toBe(source.name);
   expect(p.get('img')).toBeNull();
-  for (const next of [true, false, true]) p.change(next);
+  for (const next of [true, false, null]) p.change(next);
   p.save.click();
   expect(p.write).not.toHaveBeenCalled();
-  p.change(null);
+  p.change(false);
   p.save.click();
   p.save.click();
   p.reload.click();
@@ -166,7 +184,7 @@ test('effective value stays implicit until changed, one explicit save and no gen
   await flush();
   expect(p.readSettings).toHaveBeenCalledTimes(1);
   expect(p.write).toHaveBeenCalledTimes(1);
-  expect(p.write).toHaveBeenCalledWith(id, false, etag, expect.any(AbortSignal));
+  expect(p.write).toHaveBeenCalledWith(id, off, etag, expect.any(AbortSignal));
   expect(p.status.textContent).toMatch(/Saved.*Off/);
   expect(p.save.disabled).toBe(true);
   p.cancel.click();
@@ -214,10 +232,10 @@ test('late and cancelled reads cannot replace the active instance', async () => 
   await p.open(other);
   expect(p.readSettings).toHaveBeenCalledTimes(2);
   expect(p.readSettings.mock.calls[0][1].aborted).toBe(true);
-  finish({ ...response, data: { ...fields, ai_query_enabled: false } });
+  finish(profile({ ...fields, ai_query_enabled: false }, false));
   await first;
   expect(p.get('[data-source]').textContent).toBe('B');
-  expect(p.toggle.checked).toBe(true);
+  expect(p.allow.value).toBe('inherit');
   p.cancel.click();
 });
 
@@ -256,7 +274,7 @@ test.each([401, 403, 404, 409, 412, 428, 429, 500, 0])('save error %i requires r
   expect(p.status.textContent).toMatch([409, 412, 428].includes(status) ? /Reload to compare/ : /Reload to check/);
   p.save.click();
   const fresh = '"' + 'b'.repeat(64) + '"';
-  p.readSettings.mockResolvedValueOnce({ etag: fresh, data: { ...fields, enabled_collections: [] } });
+  p.readSettings.mockResolvedValueOnce(profile({ ...fields, enabled_collections: [] }, true, false, fresh));
   p.reload.click();
   await flush();
   expect(p.status.textContent).toMatch(/On.*Off/);
@@ -334,14 +352,14 @@ test('no default choice, stale reads abort and an explicit save uses only the se
   await flush();
   expect(p.readSettings.mock.calls.map(call => call[0])).toEqual([id, other]);
   expect(p.get('[data-source]').textContent).toBe('B');
-  expect(p.toggle.checked).toBe(true);
+  expect(p.allow.value).toBe('inherit');
   p.change(false);
   p.save.click();
   p.get('[data-switch]').click();
   p.save.click();
   await flush();
   expect(p.write).toHaveBeenCalledTimes(1);
-  expect(p.write).toHaveBeenCalledWith(other, false, etag, expect.any(AbortSignal));
+  expect(p.write).toHaveBeenCalledWith(other, off, etag, expect.any(AbortSignal));
   expect(p.status.textContent).toMatch(/Saved/);
   p.close();
 });
@@ -368,7 +386,7 @@ test.each(['logout', 'catalog', 'role', 'owner', 'refresh', 'server', 'pagehide'
     p.revalidate();
     expect(p.write.mock.calls[0][3].aborted).toBe(true);
     expect(p.modal.open).toBe(false);
-    reply({ ...response, data: { ...fields, ai_query_enabled: false } });
+    reply(profile({ ...fields, ai_query_enabled: false }, false, true, revision('c')));
     await flush();
     expect(p.status.textContent).toBe('');
     expect(p.write).toHaveBeenCalledTimes(1);
@@ -410,4 +428,226 @@ test.each([401, 403, 404, 412])('selected account read error %i cannot fall back
   expect(p.readSettings.mock.calls.map(call => call[0])).toEqual([other, other]);
   expect(p.write).not.toHaveBeenCalled();
   p.close();
+});
+
+test('legacy two-key parsing remains distinct from versioned presence', () => {
+  expect(analytics.settingsOf(response)).toMatchObject({ enabled: true, collections: fields.enabled_collections });
+  expect(analytics.settingsOf(profile())).toBeNull();
+  expect(analytics.profileOf(response)).toBeNull();
+  expect(analytics.profileOf(profile()).inherited.ai_query_enabled).toBe(true);
+  expect(analytics.profileOf(profile(fields, false)).inherited.ai_query_enabled).toBe(false);
+});
+
+test('profile GET and PATCH keep the configured origin, signal, exact selected id and strong revision', async () => {
+  const { api, Connectors, fetch, log } = transport();
+  const url = api.baseUrl + '/api/v1/generic-connectors/integration-sources/' + other + '/analytics-profile';
+  const { signal } = new AbortController();
+  const changes = command({ ai_query_enabled: inherit, enabled_collections: set([]) });
+  const saved = profile({ ...fields, enabled_collections: [] }, true, false, revision('b'));
+  fetch.mockResolvedValueOnce(reply(304)).mockResolvedValueOnce(reply(200, profile().data))
+    .mockResolvedValueOnce(reply(200, saved.data, saved.etag));
+  expect(await Connectors.getAnalyticsProfile(other, signal)).toEqual(profile());
+  expect(await Connectors.saveAnalyticsProfile(other, changes, etag, signal)).toEqual(saved);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[0]).toEqual([url, expect.objectContaining({ method: 'GET', cache: 'no-store', redirect: 'error' })]);
+  expect(fetch.mock.calls[1][0]).toContain(url + '?_cache_bust=');
+  expect(fetch.mock.calls[2]).toEqual([url, expect.objectContaining({ method: 'PATCH', cache: 'no-store',
+    redirect: 'error', headers: expect.objectContaining({ 'If-Match': etag }), body: JSON.stringify(changes) })]);
+  expect(fetch.mock.calls[2][1]).not.toHaveProperty('conditionalSettings');
+  expect(JSON.stringify(log.mock.calls)).not.toContain('a'.repeat(64));
+});
+
+test('a second 304 refuses the profile and never calls legacy settings', async () => {
+  const { fetch, Connectors } = transport();
+  fetch.mockResolvedValueOnce(reply(304)).mockResolvedValueOnce(reply(304));
+  await expect(Connectors.getAnalyticsProfile(id)).rejects.toMatchObject({ status: 304 });
+  expect(fetch.mock.calls).toHaveLength(2);
+  expect(fetch.mock.calls.every(([url]) => url.includes('/analytics-profile'))).toBe(true);
+});
+
+test.each([202, 304, 401, 403, 404, 409, 412, 428, 429, 500, 0])('profile PATCH never retries or falls back on %i', async status => {
+  const { fetch, Connectors, RequestRetry } = transport();
+  if (status) fetch.mockResolvedValueOnce(reply(status, profile().data));
+  else fetch.mockRejectedValueOnce(new TypeError('unavailable'));
+  await expect(Connectors.saveAnalyticsProfile(id, off, etag)).rejects.toMatchObject({ status });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(RequestRetry.shouldRetry).not.toHaveBeenCalled();
+});
+
+test('a caller abort is propagated to the profile request', async () => {
+  const { fetch, Connectors } = transport();
+  const controller = new AbortController();
+  fetch.mockImplementationOnce((url, options) => new Promise((resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(Object.assign(new Error(), { name: 'AbortError' })));
+  }));
+  const result = Connectors.getAnalyticsProfile(id, controller.signal);
+  controller.abort();
+  await expect(result).rejects.toMatchObject({ status: 408 });
+  expect(fetch.mock.calls[0][1].signal.aborted).toBe(true);
+});
+
+test.each([
+  ['finance', off, etag], [id, off, null], [id, off, '*'], [id, off, 'W/' + etag],
+  [id, { ...off, version: '1' }, etag], [id, { ...off, version: 2 }, etag], [id, { version: 1 }, etag],
+  [id, { ...off, metadata: {} }, etag], [id, { ...off, enabled_collections: null }, etag],
+  [id, { ...off, ai_query_enabled: set(1) }, etag], [id, { ...off, ai_query_enabled: { ...inherit, value: false } }, etag],
+  [id, { ...off, enabled_collections: set(['invoice', 'invoice']) }, etag],
+  [id, { ...off, enabled_collections: set(['other']) }, etag],
+  [id, { ...off, enabled_collections: set(new Array(2)) }, etag],
+  [id, Object.assign(Object.create({ toJSON: () => fields }), off), etag],
+  [id, { ...off, enabled_collections: set(Object.defineProperty([], '0', { get: () => 'invoice' })) }, etag]
+])('refuse invalid id, patch or tag before fetch %#', async (key, patch, tag) => {
+  const { fetch, Connectors } = transport();
+  await expect(Connectors.saveAnalyticsProfile(key, patch, tag)).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([
+  response, { ...profile(), data: { ...profile().data, version: '1' } },
+  { ...profile(), data: { ...profile().data, version: 2 } }, { ...profile(), data: { ...profile().data, config: {} } },
+  { ...profile(), data: { ...profile().data, inherited: { ai_query_enabled: true } } },
+  profile({ ...fields, extra: false }), profile({ ...fields, ai_query_enabled: 1 }),
+  profile(fields, 1), profile(fields, true, null), profile(fields, true, true, 'W/' + etag),
+  ...[null, ['invoice', 'invoice'], ['contacts'], ['Payment'], ['invoice', undefined], [null]].map(
+    enabled_collections => profile({ ...fields, enabled_collections }))
+])('unsupported or incomplete profile %# cannot expose a writable form', async result => {
+  const p = panel();
+  p.readSettings.mockResolvedValueOnce(result);
+  await p.open(id);
+  expect(p.get('[data-settings]').hidden).toBe(true);
+  p.change(false);
+  p.save.click();
+  expect(p.write).not.toHaveBeenCalled();
+  p.close();
+});
+
+test('explicit On persists despite an identical effective default and reset uses the server result', async () => {
+  const p = panel();
+  await p.open(id);
+  expect(p.allow.value).toBe('inherit');
+  p.change(true);
+  expect(p.save.disabled).toBe(false);
+  expect(p.status.textContent).toMatch(/On \(default\)/);
+  p.write.mockResolvedValueOnce(profile(fields, false, true, revision('b')));
+  p.save.click();
+  await flush();
+  expect(p.write.mock.calls[0].slice(0, 3)).toEqual([id, command({ ai_query_enabled: set(true) }), etag]);
+  expect(p.status.textContent).toMatch(/On \(explicit\)/);
+  p.change(null);
+  expect(p.status.textContent).toMatch(/On \(explicit\)/);
+  p.write.mockResolvedValueOnce(profile({ ...fields, ai_query_enabled: false }, true, true, revision('c')));
+  p.save.click();
+  await flush();
+  expect(p.write.mock.calls[1].slice(0, 3)).toEqual([id, command({ ai_query_enabled: inherit }), revision('b')]);
+  expect(p.status.textContent).toMatch(/Saved.*Off \(default\)/);
+  p.close();
+});
+
+test('explicit all differs from default, reordered choices do not, empty and reset remain distinct', async () => {
+  const p = panel();
+  await p.open(id);
+  p.select('custom');
+  expect(p.save.disabled).toBe(false);
+  p.write.mockResolvedValueOnce(profile({ ...fields, enabled_collections: ['payment', 'invoice'] }, true, false, revision('b')));
+  p.save.click();
+  await flush();
+  expect(p.write.mock.calls[0][1]).toEqual(command({ enabled_collections: set(['invoice', 'payment']) }));
+  expect(p.status.textContent).toMatch(/Saved/);
+  p.check('payment', false);
+  p.check('payment', true);
+  p.save.click();
+  expect(p.write).toHaveBeenCalledTimes(1);
+  p.check('invoice', false);
+  p.check('payment', false);
+  p.write.mockResolvedValueOnce(profile({ ...fields, enabled_collections: [] }, true, false, revision('c')));
+  p.save.click();
+  await flush();
+  expect(p.write.mock.calls[1][1]).toEqual(command({ enabled_collections: set([]) }));
+  expect(p.status.textContent).toMatch(/Saved/);
+  p.select('inherit');
+  expect(p.get('[data-invoice]').textContent).toBe('Excluded');
+  p.write.mockResolvedValueOnce(profile(fields, true, true, revision('d')));
+  p.save.click();
+  await flush();
+  expect(p.write.mock.calls[2][1]).toEqual(command({ enabled_collections: inherit }));
+  expect(p.get('[data-invoice]').textContent).toBe('Included');
+  expect(p.get('[data-custom]').hidden).toBe(true);
+  expect(p.save.disabled).toBe(true);
+  p.close();
+});
+
+test.each([
+  profile(fields, false, true, etag),
+  profile(fields, true, true, revision('b')),
+  profile(fields, false, false, revision('b')),
+  profile({ ...fields, ai_query_enabled: false }, false, true, revision('b')),
+  profile({ ...fields, enabled_collections: [] }, false, true, revision('b')),
+  profile(fields, false, true, 'W/' + revision('b'))
+])('an unproven save %# stays unconfirmed until deliberate reload', async result => {
+  const p = panel();
+  await p.open(id);
+  p.change(true);
+  p.write.mockResolvedValueOnce(result);
+  p.save.click();
+  await flush();
+  expect(p.status.textContent).toMatch(/could not be confirmed/);
+  expect(p.get('[data-settings]').hidden).toBe(true);
+  p.save.click();
+  expect(p.write).toHaveBeenCalledTimes(1);
+  p.close();
+});
+
+test.each(['account', 'user', 'firm', 'server'])('scope change purges the conflict draft on %s switch', async scope => {
+  const p = panel(true);
+  await p.open(id);
+  p.get('[data-choices] lex-btn:last-child').click();
+  await flush();
+  p.change(false);
+  p.select('custom');
+  p.check('payment', false);
+  p.write.mockRejectedValueOnce({ status: 409 });
+  p.save.click();
+  await flush();
+  expect(p.write.mock.calls[0][1]).toEqual({ ...off, enabled_collections: set(['invoice']) });
+  if (scope === 'account') p.get('[data-switch]').click();
+  else {
+    if (scope === 'user') p.api.user.id = 'new';
+    if (scope === 'firm') p.api.user.organization_id = 'new';
+    if (scope === 'server') p.api.baseUrl = 'https://other.invalid';
+    p.revalidate();
+    expect(p.modal.open).toBe(false);
+    expect(p.status.textContent).toBe('');
+    await p.open(id);
+  }
+  p.get('[data-choices] lex-btn').click();
+  await flush();
+  expect(p.status.textContent).not.toMatch(/tried to save|Off/);
+  expect(p.get('[data-check-payment]').checked).toBe(true);
+  expect(p.mode.value).toBe('inherit');
+  expect(p.save.disabled).toBe(true);
+  p.close();
+});
+
+test('a delayed opening frame cannot move focus from the second firm connection back to the first', async () => {
+  const frames = [];
+  const p = panel(true, callback => frames.push(callback));
+  try {
+    await p.open(id);
+    const buttons = Array.from(p.modal.querySelectorAll('[data-choices] lex-btn'), option => {
+      const button = p.window.document.createElement('button');
+      option.append(button);
+      return button;
+    });
+    // Lex initially focuses the first choice in a microtask. Tab can move
+    // to another account before the editor's first animation frame.
+    buttons[0].focus();
+    buttons[1].focus();
+    frames.splice(0).forEach(frame => frame());
+    expect(p.window.document.activeElement).toBe(buttons[1]);
+    p.window.document.activeElement.click();
+    await flush();
+    expect(p.readSettings.mock.calls.map(call => call[0])).toEqual([other]);
+  } finally {
+    p.close();
+  }
 });
