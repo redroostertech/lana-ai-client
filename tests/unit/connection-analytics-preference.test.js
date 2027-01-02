@@ -657,6 +657,8 @@ test('a delayed opening frame cannot move focus from the second firm connection 
 
 const receipt = { sourceId: id, statementConsent: true, accountRevision: other, consentRevision: '9007199254740993' };
 const route = '/api/v1/generic-connectors/integration-sources/' + id + '/statement-consent';
+const recordedOn = 'Last recorded consent setting was On.';
+const recordedOff = 'Last recorded consent setting was Off. Initial setup or an automatic reset can also leave it Off.';
 function signedTransport() {
   const env = transport();
   env.api.user = { id: 'viewer', organizationId: 'firm' };
@@ -685,8 +687,7 @@ test('selected firm settings include a separate decision check by explicit actio
     expect(p.readDecision).not.toHaveBeenCalled();
     expect(p.statement.hidden).toBe(false);
     p.change(false);
-    for (const [state, label] of [['none', 'No decision recorded.'], ['yes', 'Last recorded decision was Yes.'],
-      ['no', 'Last recorded decision was No.']]) {
+    for (const [state, label] of [['none', 'No decision recorded.'], ['yes', recordedOn], ['no', recordedOff]]) {
       p.readDecision.mockResolvedValueOnce(state);
       p.inspect.click();
       p.inspect.click();
@@ -703,6 +704,57 @@ test('selected firm settings include a separate decision check by explicit actio
   } finally {
     p.close();
   }
+});
+
+// Only the test knows which event occurred. Core sends the same fields for all three.
+test.each([
+  ['prepare', '1'], ['disable', '2'], ['invalidate', '3']
+])('shows recorded Off without attributing %s to a person', async (_event, consentRevision) => {
+  const { api, Connectors, fetch, log } = signedTransport();
+  const p = panel(false, fn => fn(), Connectors.captureSettingsSession());
+  try {
+    await p.open(id);
+    p.readDecision.mockImplementation(Connectors.getStatementDecision);
+    fetch.mockResolvedValueOnce(reply(200, { decision: { ...receipt, statementConsent: false, consentRevision } }, null));
+    p.inspect.click();
+    p.inspect.click();
+    await flush();
+    expect(p.result.textContent).toBe(recordedOff);
+    expect(p.statement.textContent).toContain('This does not confirm report access or data coverage.');
+    expect(fetch.mock.calls).toEqual([[api.baseUrl + route, expect.objectContaining({ method: 'GET', cache: 'no-store' })]]);
+    expect(p.write).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+  } finally { p.close(); }
+});
+
+test('a malformed check clears the old setting and needs a new explicit read after reload', async () => {
+  const { Connectors, fetch, log } = signedTransport();
+  const p = panel(false, fn => fn(), Connectors.captureSettingsSession());
+  try {
+    await p.open(id);
+    p.readDecision.mockImplementation(Connectors.getStatementDecision);
+    fetch.mockResolvedValueOnce(reply(200, { decision: receipt }, null))
+      .mockResolvedValueOnce(reply(200, { decision: { ...receipt, statementConsent: 'false' } }, null))
+      .mockResolvedValueOnce(reply(200, { decision: null }, null));
+    p.inspect.click();
+    await flush();
+    expect(p.result.textContent).toBe(recordedOn);
+    p.inspect.click();
+    expect(p.result.textContent).toBe('Checking decision…');
+    await flush();
+    expect(p.result.textContent).toBe('Decision unavailable. Reload the connection to try again.');
+    expect(p.inspect.disabled).toBe(true);
+    p.reload.click();
+    await flush();
+    expect(p.result.textContent).toBe('');
+    expect(fetch).toHaveBeenCalledTimes(2);
+    p.inspect.click();
+    await flush();
+    expect(p.result.textContent).toBe('No decision recorded.');
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(p.write).not.toHaveBeenCalled();
+    expect(log).not.toHaveBeenCalled();
+  } finally { p.close(); }
 });
 
 test.each([[null, 'none'], [receipt, 'yes'], [{ ...receipt, statementConsent: false }, 'no']])(
@@ -831,7 +883,7 @@ test('a failed check blocks only this action until reload and never renders untr
     expect(p.inspect.disabled).toBe(false);
     p.inspect.click();
     await flush();
-    expect(p.result.textContent).toContain('Yes.');
+    expect(p.result.textContent).toBe(recordedOn);
     p.guard.mockReturnValue(false);
     p.revalidate();
     expect(p.result.textContent).toBe('');
@@ -876,7 +928,7 @@ test.each(['pending', 'displayed'])('expiry and logout clear %s decisions before
       if (stage === 'pending') p.readDecision.mockReturnValueOnce(new Promise(resolve => { finishRead = resolve; }));
       p.inspect.click();
       await flush();
-      expect(p.result.textContent).toContain(stage === 'pending' ? 'Checking' : 'Yes.');
+      expect(p.result.textContent).toBe(stage === 'pending' ? 'Checking decision…' : recordedOn);
       if (change === 'logout') {
         api.post = () => new Promise(resolve => { finishLogout = resolve; });
         logout = api.logout();
@@ -920,7 +972,7 @@ test('starting even an unconfirmed save clears a previously displayed decision i
     await p.open(id);
     p.inspect.click();
     await flush();
-    expect(p.result.textContent).toContain('Yes.');
+    expect(p.result.textContent).toBe(recordedOn);
     p.change(false);
     p.write.mockResolvedValueOnce({});
     p.save.click();

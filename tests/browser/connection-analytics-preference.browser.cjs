@@ -40,6 +40,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
       window.Lex.Toast = { warning() {}, error: message => { throw new Error(message); } };
       window.LanaConfig = {};
       window.decisions = [];
+      window.recordedSetting = true;
       window.api.captureSettingsSession = () => () => true;
       window.writes = [];
       window.reads = [];
@@ -50,7 +51,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
         if (url.endsWith('/statement-consent')) {
           window.decisions.push(url);
           if (window.delay) return new Promise(resolve => { window.late = { resolve, signal: options.signal }; });
-          return { data: { decision: { sourceId: source.id, statementConsent: true,
+          return { data: { decision: { sourceId: source.id, statementConsent: window.recordedSetting,
             accountRevision: window.installed[1].id, consentRevision: '54123' } } };
         }
         if (url !== '/api/v1/integrations/connectors/available') throw new Error('Unexpected request');
@@ -117,7 +118,7 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await focus('[data-check-statement] button');
     await page.keyboard.press('Enter');
     await focus('[data-decision]');
-    assert.equal(await decision.textContent(), 'Last recorded decision was Yes.');
+    assert.equal(await decision.textContent(), 'Last recorded consent setting was On.');
     assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), false);
     assert.deepEqual(await page.evaluate(() => window.writes), []);
     assert.deepEqual(await page.evaluate(() => window.decisions), [
@@ -160,6 +161,17 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     }), true);
     await page.keyboard.press('Tab');
     await focus('[data-check-statement] button');
+    await page.evaluate(() => { window.recordedSetting = false; });
+    await page.keyboard.press('Space');
+    await focus('[data-decision]');
+    assert.equal(await decision.textContent(),
+      'Last recorded consent setting was Off. Initial setup or an automatic reset can also leave it Off.');
+    assert.equal(await decision.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && el.scrollWidth <= el.clientWidth &&
+        el.scrollHeight <= el.clientHeight;
+    }), true);
+    assert.equal(await page.evaluate(() => window.decisions.length), 2);
     await page.keyboard.press('Tab');
     await focus('[data-cancel] button');
     await page.keyboard.press('Enter');
@@ -228,8 +240,8 @@ const html = fs.readFileSync(path.join(src, 'data-connectors.html'), 'utf8');
     await focus('[data-decision]');
     assert.equal(await inspect.isDisabled(), true);
     assert.equal(await decision.textContent(), 'Checking decision…');
-    assert.equal(await page.evaluate(() => window.decisions.length), 2);
-    assert.equal(await page.evaluate(() => window.decisions[1]),
+    assert.equal(await page.evaluate(() => window.decisions.length), 3);
+    assert.equal(await page.evaluate(() => window.decisions[2]),
       '/api/v1/generic-connectors/integration-sources/' + second + '/statement-consent');
     await page.locator('[data-analytics] input:checked').focus();
     await page.keyboard.press('Shift+Tab');
